@@ -13,21 +13,38 @@ struct GroupsInCommonSection: View {
     let isLoading: Bool
     let hadFailures: Bool
     let onOpen: (ChatItem) -> Void
+    /// Opens Add to Group; nil hides the row (your own profile, a blocked person, no account).
+    var onAddToGroup: (() -> Void)? = nil
+
+    /// The row's second line, or nil when it would be blank or only repeat the group's name, so a
+    /// shared group's name shows once (M-8).
+    static func visibleSubtitle(of group: ChatItem) -> String? {
+        let subtitle = group.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = group.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !subtitle.isEmpty, subtitle.localizedCaseInsensitiveCompare(title) != .orderedSame else {
+            return nil
+        }
+        return subtitle
+    }
 
     var body: some View {
+        // `GroupsInCommon.candidates` already leaves direct chats out, so the rows and the
+        // failure state describe the same conversations.
+        let shown = groups
         Section(L10n.string("Groups in Common")) {
-            if isLoading && groups.isEmpty {
+            if isLoading && shown.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
                     Text(L10n.string("Checking shared groups…"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
-            } else if groups.isEmpty {
+            } else if shown.isEmpty && !hadFailures {
+                // Only a lookup that checked every group may say there are none.
                 Label(L10n.string("No groups in common"), systemImage: "person.2.slash")
                     .foregroundStyle(WNColor.backgroundContentSecondary)
-            } else {
-                ForEach(groups) { commonGroup in
+            } else if !shown.isEmpty {
+                ForEach(shown) { commonGroup in
                     Button {
                         onOpen(commonGroup)
                     } label: {
@@ -41,19 +58,23 @@ struct GroupsInCommonSection: View {
                                 isSelected: false
                             )
                             VStack(alignment: .leading, spacing: 2) {
+                                // The member rows' title style, so a person's groups read like the
+                                // group's people.
                                 Text(commonGroup.title)
-                                    .font(.callout.weight(.semibold))
+                                    .font(.body.weight(.medium))
                                     .foregroundStyle(WNColor.backgroundContentPrimary)
                                     .lineLimit(1)
-                                Text(commonGroup.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                                    .lineLimit(1)
+                                if let subtitle = Self.visibleSubtitle(of: commonGroup) {
+                                    Text(subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                                        .lineLimit(1)
+                                }
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(WNColor.backgroundContentTertiary)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
                     }
@@ -65,6 +86,17 @@ struct GroupsInCommonSection: View {
                 Text(L10n.string("Some groups could not be checked."))
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
+            }
+
+            // Drawn as group info's Add Members… row.
+            if let onAddToGroup {
+                Button(action: onAddToGroup) {
+                    Label(L10n.string("Add to Group…"), systemImage: "person.2.badge.plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("You can add people only to groups where you’re an admin."))
             }
         }
     }
@@ -87,7 +119,8 @@ struct GroupsInCommonSection: View {
             ],
             isLoading: false,
             hadFailures: true,
-            onOpen: { _ in }
+            onOpen: { _ in },
+            onAddToGroup: {}
         )
         GroupsInCommonSection(groups: [], isLoading: true, hadFailures: false, onOpen: { _ in })
     }

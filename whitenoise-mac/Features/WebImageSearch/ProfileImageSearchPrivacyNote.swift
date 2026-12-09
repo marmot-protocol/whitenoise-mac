@@ -32,11 +32,8 @@ struct ProfileImageSearchPrivacyNote: View {
             Spacer(minLength: 0)
         }
         .padding(10)
+        // Fill only, like every other note in the app: no outline (M-137).
         .background(WNColor.fillSecondary, in: .rect(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary)
-        }
         .accessibilityElement(children: .combine)
     }
 }

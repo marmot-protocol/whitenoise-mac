@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -326,6 +328,114 @@ struct ModerationReportTests {
     }
 
     // MARK: Block and Report
+
+    private struct BlockConfirmationHost: View {
+        @State var reporter: ModerationReporter?
+        var onReporterReady: ((Binding<ModerationReporter?>) -> Void)?
+        let onAppear: (Binding<MessageBlockTarget?>) -> Void
+        @State private var target: MessageBlockTarget?
+
+        var body: some View {
+            Color.clear
+                .messageModerationPresentations(report: .constant(nil), blockTarget: $target, reporter: reporter)
+                .onAppear {
+                    onReporterReady?($reporter)
+                    onAppear($target)
+                }
+        }
+    }
+
+    @Test func replacingTheMessageAuthorInvalidatesTheOpenBlockConfirmation() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.isModerationReportingAvailable = true
+        let reporter = await Self.loadedReporter(runtime)
+        var target: Binding<MessageBlockTarget?>?
+        let host = HostedViewWindow(
+            BlockConfirmationHost(reporter: reporter) { target = $0 },
+            size: CGSize(width: 420, height: 320))
+        defer {
+            if let sheet = host.window.attachedSheet { host.window.endSheet(sheet, returnCode: .cancel) }
+            host.close()
+        }
+
+        func button(_ title: String, in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == L10n.string(title) { return button }
+            for child in view.subviews {
+                if let match = button(title, in: child) { return match }
+            }
+            return nil
+        }
+
+        try #require(await host.settle { target != nil })
+        let selection = try #require(target)
+        selection.wrappedValue = MessageBlockTarget(accountIdHex: Self.alice, reporter: reporter)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let firstSheet = try #require(host.window.attachedSheet)
+        let firstContent = try #require(firstSheet.contentView)
+        let oldReport = try #require(button("Block and Report", in: firstContent))
+        let firstBlock = try #require(button("Block User", in: firstContent))
+        #expect(oldReport.keyEquivalent.isEmpty)
+        #expect(firstBlock.keyEquivalent.isEmpty)
+        #expect(button("Cancel", in: firstContent)?.keyEquivalent == "\u{1b}")
+
+        let bob = String(repeating: "b", count: 64)
+        selection.wrappedValue = MessageBlockTarget(accountIdHex: bob, reporter: reporter)
+        oldReport.performClick(nil)
+        try #require(await host.settle { host.window.attachedSheet != nil && host.window.attachedSheet !== firstSheet })
+        #expect(!reporter.blockedUsers.isBlocked(accountID: Self.alice))
+        #expect(runtime.moderationReportRequests.isEmpty)
+
+        let current = try #require(host.window.attachedSheet?.contentView)
+        let block = try #require(button("Block User", in: current))
+        block.performClick(nil)
+        try #require(
+            await host.settle { reporter.blockedUsers.isBlocked(accountID: bob) && selection.wrappedValue == nil })
+        #expect(!reporter.blockedUsers.isBlocked(accountID: Self.alice))
+        #expect(runtime.moderationReportRequests.isEmpty)
+    }
+
+    enum BlockAlertInterruption: CaseIterable {
+        case accountChanged, rowDetached
+    }
+
+    @Test(arguments: BlockAlertInterruption.allCases)
+    func changingAccountScopeOrDetachingTheMessageRowClosesItsBlockAlert(_ interruption: BlockAlertInterruption)
+        async throws
+    {
+        let firstRuntime = FakeMarmotRuntime(accounts: [])
+        let secondRuntime = FakeMarmotRuntime(accounts: [])
+        let first = await Self.loadedReporter(firstRuntime)
+        let second = await Self.loadedReporter(secondRuntime)
+        var target: Binding<MessageBlockTarget?>?
+        var account: Binding<ModerationReporter?>?
+        let host = HostedViewWindow(
+            BlockConfirmationHost(reporter: first, onReporterReady: { account = $0 }) { target = $0 },
+            size: CGSize(width: 420, height: 320))
+        defer {
+            if let sheet = host.window.attachedSheet { host.window.endSheet(sheet, returnCode: .cancel) }
+            host.close()
+        }
+        try #require(await host.settle { target != nil && account != nil })
+        let selection = try #require(target)
+        let scope = try #require(account)
+        selection.wrappedValue = MessageBlockTarget(accountIdHex: Self.alice, reporter: first)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        switch interruption {
+        case .accountChanged:
+            scope.wrappedValue = second
+            try #require(await host.settle { host.window.attachedSheet == nil && selection.wrappedValue == nil })
+        case .rowDetached:
+            // A transcript cell in the reuse queue retains its hosting view after it leaves the window.
+            let row = try #require(host.window.contentView)
+            host.window.contentView = nil
+            try #require(await host.settle { host.window.attachedSheet == nil })
+            host.window.contentView = row
+            try #require(await host.settle { selection.wrappedValue == nil })
+            #expect(host.window.attachedSheet == nil)
+        }
+        #expect(!first.blockedUsers.isBlocked(accountID: Self.alice))
+        #expect(!second.blockedUsers.isBlocked(accountID: Self.alice))
+    }
 
     @Test func blockAndReportReportsOnlyAfterTheBlockIsConfirmed() async {
         let runtime = FakeMarmotRuntime(accounts: [])

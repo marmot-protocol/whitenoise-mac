@@ -127,6 +127,82 @@ import Testing
         #expect(coordinator.page == .storage)
     }
 
+    @Test(arguments: [true, false])
+    func settingsProfileCardRoutesAChoiceAndRemovesUnavailableProfiles(otherSignsOut: Bool) async throws {
+        var first = desktopAccount()
+        first.label = "Cedar"
+        var second = first
+        second.label = "Maple"
+        second.accountIdHex = String(repeating: "2", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [first, second])
+        for account in [first, second] {
+            runtime.installProfile(
+                accountIdHex: account.accountIdHex,
+                profile: UserProfileMetadataFfi(
+                    name: nil, displayName: account.label, about: nil, picture: nil, nip05: nil, lud16: nil))
+        }
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let active = try #require(workspace.activeAccount)
+        let other = try #require(workspace.signedInAccounts.first { $0.id != active.id })
+        let coordinator = SettingsWindowCoordinator(workspace: workspace)
+        coordinator.open(at: .appearance)
+        let locale = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            ProfileCardFixture(workspace: workspace, coordinator: coordinator, locale: locale),
+            size: CGSize(width: MessagesLayout.settingsSidebarWidth, height: MessagesLayout.settingsWindowSize.height))
+        coordinator.register(host.window)
+        defer { host.close() }
+
+        let switchTitle = L10n.string("Switch Profile", locale: locale)
+        let addTitle = L10n.string("Add Profile…", locale: locale)
+        let categoryTitle = SettingsPage.profile.title(in: locale)
+        // The first navigation row is covered by the open panel. Establish both states in this
+        // window, and keep the card's action position so a panel action can never receive its click.
+        let closed = try #require(
+            await host.settleDrawing {
+                DrawnText.bounds(of: categoryTitle, in: $0) != nil && DrawnText.bounds(of: switchTitle, in: $0) != nil
+            })
+        let row = try #require(DrawnText.bounds(of: switchTitle, in: closed))
+        let size = try #require(host.window.contentView?.bounds.size)
+        let cardAction = CGPoint(x: row.midX * size.width, y: (1 - row.midY) * size.height)
+        host.click(at: cardAction)
+        try #require(
+            await host.settleDrawing {
+                DrawnText.contains(other.displayName, in: $0) && DrawnText.bounds(of: categoryTitle, in: $0) == nil
+            } != nil)
+        if otherSignsOut {
+            // The account list changes while the panel is open. The card must offer Add Profile
+            // again, without delivering a stale choice or starting a switch.
+            _ = try await runtime.signOut(accountRef: other.accountRef, deleteKeyPackages: false)
+            try await workspace.accountRoster.reload(from: runtime)
+            try #require(
+                await host.settleDrawing { drawing in
+                    guard let add = DrawnText.bounds(of: addTitle, in: drawing) else { return false }
+                    return (row.minY...row.maxY).contains(add.midY)
+                        && DrawnText.bounds(of: categoryTitle, in: drawing) != nil
+                } != nil)
+            let addProfile = AddProfileSheetModel()
+            coordinator.installAddProfileAction { addProfile.begin(in: workspace) }
+            coordinator.installPresentationActions(showSettings: {}, showMain: {})
+            host.click(at: cardAction)
+            #expect(await host.settle { addProfile.isPresented(in: workspace) })
+            #expect(workspace.activeAccountId == active.id)
+        } else {
+            try #require(await host.clickLabel(other.displayName))
+            #expect(await host.settle { workspace.activeAccountId == other.id })
+            #expect(workspace.showsMessengerChrome)
+            #expect(
+                await host.settleDrawing { drawing in
+                    DrawnText.bounds(of: categoryTitle, in: drawing) != nil
+                        && DrawnText.contains(other.displayName, in: drawing)
+                        && DrawnText.contains(switchTitle, in: drawing)
+                        && !DrawnText.contains(active.displayName, in: drawing)
+                        && !DrawnText.contains(addTitle, in: drawing)
+                } != nil)
+        }
+    }
+
     @Test func appearanceAndLanguageLabelsFollowRequestedLocale() {
         let german = Locale(identifier: AppLanguage.german.rawValue)
         let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
@@ -143,7 +219,7 @@ import Testing
 
     // MARK: - #1107 Profile grouped form behavior
 
-    @Test func profileSettingsFormRendersEditableFieldsAndTracksUnsavedChanges() async {
+    @Test func profileSettingsFormRendersEditableFieldsAndTracksUnsavedChanges() async throws {
         let account = AccountSummaryFfi(
             label: "Alice",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -170,6 +246,30 @@ import Testing
         }
         #expect(renderedFields)
         #expect(!workspace.hasUnsavedProfileEdits)
+
+        // The first keystroke reveals Save and Cancel. Reverting it hides them. The next
+        // keystroke must still reach Name without clicking the field again.
+        let name = workspace.profileDraft.displayName
+        let content = try #require(host.window.contentView)
+        let field = try #require(Self.textFields(in: content).first { $0.isEditable && $0.stringValue == name })
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        // Focusing a native text field can select its contents. Place the insertion point
+        // as a user would before typing at the end of the name.
+        editor.setSelectedRange(NSRange(location: name.utf16.count, length: 0))
+        editor.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try #require(await host.steadyDrawing() != nil)
+        try #require(workspace.profileDraft.displayName == name + "x")
+        let editing = try #require(host.window.firstResponder as? NSTextView)
+        try #require(field.currentEditor() === editing)
+        try #require(editing.selectedRange() == NSRange(location: name.utf16.count + 1, length: 0))
+        editing.deleteBackward(nil)
+        try #require(await host.steadyDrawing() != nil)
+        #expect(workspace.profileDraft.displayName == name)
+        #expect(!workspace.hasUnsavedProfileEdits)
+        let restored = try #require(host.window.firstResponder as? NSTextView)
+        #expect(field.currentEditor() === restored && restored.string == name)
+        #expect(restored.selectedRange() == NSRange(location: name.utf16.count, length: 0))
 
         // Mutating the draft exposes unsaved edits, and invalid NIP-05 disables saving.
         workspace.profileDraft.nip05 = "not-a-valid-address"
@@ -257,6 +357,50 @@ import Testing
         #expect(!workspace.notificationSettings.nativePushEnabled)
     }
 
+    /// Issue #1051: macOS does not register for Apple push notifications, so Settings →
+    /// Notifications must not expose a non-functional Native push switch or mention native push.
+    @Test func notificationsPageOmitsNonFunctionalNativePushSwitch() async {
+        let account = AccountSummaryFfi(
+            label: "Alice",
+            accountIdHex: "4444444444444444444444444444444444444444444444444444444444444444",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = NotificationSettingsFfi(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            localNotificationsEnabled: true,
+            nativePushEnabled: false
+        )
+        let workspace = WorkspaceState(
+            localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        await workspace.loadSettingsData()
+
+        let host = HostedViewWindow(
+            NotificationsSettingsView()
+                .environment(workspace)
+                .environment(\.locale, Locale(identifier: "en")),
+            size: CGSize(width: 560, height: 700)
+        )
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        guard let drawing = host.snapshot() else {
+            Issue.record("Expected snapshot of NotificationsSettingsView")
+            return
+        }
+        #expect(DrawnText.contains("Local notifications", in: drawing))
+        #expect(!DrawnText.contains("Native push", in: drawing))
+        #expect(!DrawnText.contains("Without native push", in: drawing))
+    }
+
     /// The Notifications page keeps its footers and preview example selectable, like the rest of
     /// Settings, but never disables a section around them. A section's enabled state flips while the
     /// page loads and whenever the app reactivates, and a click on selectable text inside it at that
@@ -304,7 +448,7 @@ import Testing
         let host = HostedViewWindow(
             Form {
                 WNToggle("Local notifications", systemImage: "bell.badge", isOn: .constant(true))
-                WNToggle("Native push", isOn: .constant(false), presentation: .checkbox)
+                WNToggle("Checkbox option", isOn: .constant(false), presentation: .checkbox)
                 Text(verbatim: "Selectable control text")
             }
             .formStyle(.grouped)
@@ -338,7 +482,9 @@ import Testing
             )
             .environment(workspace)
             .textSelection(.enabled),
-            size: CGSize(width: 260, height: 640)
+            // Tall enough for the whole list: the version is its last item (M-99), and a row the
+            // list has scrolled out of view is never drawn.
+            size: CGSize(width: 260, height: 1_000)
         )
         defer { host.close() }
         _ = await host.steadyDrawing()
@@ -348,7 +494,105 @@ import Testing
         #expect(selectable.count == 1, "Only the version footer should be selectable, not a menu row; texts: \(texts)")
     }
 
+    /// Guard the `renderedTexts(in:)` probe itself across AppKit view backings using a hosted
+    /// SwiftUI form with both an enabled section and a `.disabled(true)` section:
+    /// - On macOS 15–26 (where SwiftUI backs selectable `Text` with `NSTextField` and disabling a
+    ///   section triggers the AppKit mouse-tracking hang), the hosted disabled section MUST report
+    ///   `isEnabled == false` while the enabled section reports `isEnabled == true`.
+    /// - On macOS 27+ (where SwiftUI decoupled selectable `Text` from `NSControl` into
+    ///   `AppKitTextInteractionView`), the runtime no longer exposes a disabled control state on
+    ///   selectable `Text`: verify no disabled `NSTextField` backs the hosted disabled section,
+    ///   verify enabled selectable `Text` reports `isEnabled == true` (not `NSView`'s default
+    ///   `isAccessibilityEnabled() == false`), and still verify a disabled selectable `NSTextField`
+    ///   reports `isEnabled == false`.
+    @Test func renderedTextsProbeDistinguishesEnabledSelectableTextAndDisabledTextField() async {
+        let host = HostedViewWindow(
+            Form {
+                Section {
+                    Text(verbatim: "Enabled selectable text")
+                }
+                Section {
+                    Text(verbatim: "Disabled selectable text")
+                }
+                .disabled(true)
+            }
+            .formStyle(.grouped)
+            .textSelection(.enabled),
+            size: CGSize(width: 420, height: 220)
+        )
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        let contentView = host.window.contentView!
+        let hosted = Self.renderedTexts(in: contentView)
+        let enabledEntry = hosted.first { $0.text.contains("Enabled selectable text") }
+        let disabledEntry = hosted.first { $0.text.contains("Disabled selectable text") }
+        #expect(
+            enabledEntry?.isSelectable == true && enabledEntry?.isEnabled == true,
+            "Enabled selectable Text must report isSelectable && isEnabled; texts: \(hosted)"
+        )
+        #expect(
+            disabledEntry?.isSelectable == true,
+            "Hosted disabled section text must still be discovered by the probe; texts: \(hosted)"
+        )
+
+        let usesTextFieldBacking = Self.textFields(in: contentView).contains {
+            $0.stringValue.contains("Disabled selectable text")
+        }
+        if usesTextFieldBacking {
+            #expect(
+                disabledEntry?.isEnabled == false,
+                "On NSTextField-backed runtimes (macOS 15–26), a disabled section must report isEnabled == false; texts: \(hosted)"
+            )
+        } else {
+            let disabledTextFields = Self.textFields(in: contentView).filter { $0.isSelectable && !$0.isEnabled }
+            #expect(
+                disabledTextFields.isEmpty,
+                "AppKitTextInteractionView-backed runtimes must not leave a disabled selectable NSTextField behind"
+            )
+            #expect(
+                disabledEntry?.isEnabled == true,
+                "AppKitTextInteractionView is non-NSControl and stays interactive under .disabled(true); texts: \(hosted)"
+            )
+        }
+
+        let disabledField = NSTextField(labelWithString: "Disabled selectable field")
+        disabledField.isSelectable = true
+        disabledField.isEnabled = false
+        let probedField = Self.renderedTexts(in: disabledField)
+        #expect(probedField.count == 1)
+        #expect(probedField.first?.isSelectable == true)
+        #expect(probedField.first?.isEnabled == false)
+
+        let textView = NSTextView()
+        textView.string = "Selectable text view"
+        textView.isSelectable = true
+        let probedTextView = Self.renderedTexts(in: textView)
+        #expect(probedTextView.count == 1)
+        #expect(probedTextView.first?.isSelectable == true)
+        #expect(probedTextView.first?.isEnabled == true)
+    }
+
     // MARK: - Helpers
+
+    private struct ProfileCardFixture: View {
+        let workspace: WorkspaceState
+        let coordinator: SettingsWindowCoordinator
+        let locale: Locale
+
+        var body: some View {
+            if let account = workspace.activeAccount {
+                SettingsSidebarView(
+                    coordinator: coordinator, account: account, devicesAvailable: true,
+                    isAccountMutationInProgress: workspace.isAccountMutationInProgress,
+                    preferredLocale: locale, signedInAccounts: workspace.signedInAccounts,
+                    onSelectAccount: workspace.selectAccount
+                )
+                .environment(workspace)
+                .environment(\.locale, locale)
+            }
+        }
+    }
 
     /// One run of text the hosted view draws, whichever AppKit view backs it.
     private struct RenderedText: CustomStringConvertible {
@@ -365,6 +609,11 @@ import Testing
     /// macOS 26, but macOS 27 backs selectable `Text` with `AppKitTextInteractionView`, a plain
     /// `NSView` that exists only for selection, so a probe that knows only `NSTextField` finds
     /// nothing there. A recognised text view is one record; its subviews are not walked.
+    ///
+    /// `NSView`'s default `isAccessibilityEnabled()` returns `false` on non-`NSControl` views that
+    /// do not expose `AXEnabled` (including both `NSTextView` and macOS 27's
+    /// `AppKitTextInteractionView`), so only `NSControl` backings can report a disabled control
+    /// state.
     private static func renderedTexts(in view: NSView) -> [RenderedText] {
         if let field = view as? NSTextField {
             return [RenderedText(text: field.stringValue, isSelectable: field.isSelectable, isEnabled: field.isEnabled)]
@@ -374,16 +623,20 @@ import Testing
                 RenderedText(
                     text: textView.string,
                     isSelectable: textView.isSelectable,
-                    isEnabled: textView.isAccessibilityEnabled()
+                    isEnabled: textView.isSelectable || textView.isEditable
                 )
             ]
         }
+        // macOS 27's interaction view is a plain `NSView`, not a control: it reports
+        // `isAccessibilityEnabled() == false` for every text, under `.disabled(true)` or not, so it
+        // carries no enabled state to read. It counts as enabled; the disabled check holds where a
+        // selectable `NSTextField` backs the text.
         if NSStringFromClass(type(of: view)).contains("TextInteraction") {
             return [
                 RenderedText(
                     text: accessibleText(of: view),
                     isSelectable: true,
-                    isEnabled: view.isAccessibilityEnabled()
+                    isEnabled: (view as? NSControl)?.isEnabled ?? true
                 )
             ]
         }

@@ -25,6 +25,28 @@ import UserNotifications
 @testable import whitenoise_mac
 
 struct SettingsTests: WorkspaceTestSupport {
+    /// Email Support is a `mailto:` link, which the untrusted-Markdown policy drops. The Settings
+    /// window's link handler must still hand it, and the website, to the system, while every other
+    /// link keeps going through that policy.
+    @MainActor
+    @Test func settingsWindowOpensItsOwnSupportLinks() {
+        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        let discarded = String(describing: OpenURLAction.Result.discarded)
+        let systemAction = String(describing: OpenURLAction.Result.systemAction)
+        func open(_ url: URL) -> String {
+            String(describing: SupportLinks.openInSettingsWindow(url, messageLink: state.handleMessageLinkOpen))
+        }
+
+        // The precondition the fix answers: the message policy alone discards Email Support.
+        #expect(String(describing: state.handleMessageLinkOpen(SupportLinks.email)) == discarded)
+
+        #expect(open(SupportLinks.email) == systemAction)
+        #expect(open(SupportLinks.website) == systemAction)
+        // A peer-controlled mailto (or any other scheme) is still dropped.
+        #expect(open(URL(string: "mailto:someone@example.com")!) == discarded)
+        #expect(open(URL(string: "file:///etc/passwd")!) == discarded)
+    }
+
     /// The active profile's avatar matches the app's other identity rows rather than shrinking
     /// below the chat list's identity size.
     @MainActor
@@ -198,15 +220,15 @@ struct SettingsTests: WorkspaceTestSupport {
         // The re-render on a language switch comes from a SwiftUI dependency, which only a
         // source contract can guard: the shipped sidebar rows must read `\.locale` and
         // localize through it. Dropping the read reintroduces the stale-label bug.
-        let categoryRowSource = try SourceContract.declaration("SettingsSidebarCategoryRow")
+        let categoryLabelSource = try SourceContract.declaration("SettingsSidebarCategoryLabel")
         let destructiveSectionSource = try SourceContract.declaration("SettingsSidebarDestructiveSection")
 
-        for viewSource in [categoryRowSource, destructiveSectionSource] {
+        for viewSource in [categoryLabelSource, destructiveSectionSource] {
             let normalized = viewSource.components(separatedBy: .whitespacesAndNewlines).joined()
             #expect(normalized.contains("@Environment(\\.locale)privatevarlocale"))
         }
-        #expect(categoryRowSource.contains("page.title(in: locale)"))
-        #expect(destructiveSectionSource.contains("L10n.string(\"Sign Out\", locale: locale)"))
+        #expect(categoryLabelSource.contains("page.title(in: locale)"))
+        #expect(destructiveSectionSource.contains("L10n.string(\"Sign Out…\", locale: locale)"))
     }
 
     @MainActor
@@ -246,7 +268,7 @@ struct SettingsTests: WorkspaceTestSupport {
         state.showProfileImagePicker()
         let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
         search.query = "portrait"
-        await search.search()
+        await search.search()?.value
         #expect(search.results == [result])
 
         try await state.setProfileImage(
@@ -317,8 +339,8 @@ struct SettingsTests: WorkspaceTestSupport {
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
         // The loader is a process-wide singleton, so leave it as this test found it.
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
+        ProfileImageLoader.shared.clearCache()
+        defer { ProfileImageLoader.shared.clearCache() }
 
         await state.bootstrap()
         state.showProfileImagePicker()
@@ -327,7 +349,9 @@ struct SettingsTests: WorkspaceTestSupport {
         let uploaded = try #require(runtime.uploadedProfileImageData)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: state.profileDraft.picture))
         #expect(published.absoluteString == runtime.uploadedProfileImageURL)
-        #expect(RemoteImageLoader.shared.primedSourceByteCount(for: published) == uploaded.count)
+        #expect(uploaded.isEmpty == false)
+        // The test host installs no runtime, so only the primed bytes can draw this picture.
+        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// Same for the sign-up path, where the bytes have been drawing the pane's avatar all along:
@@ -350,8 +374,8 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
+        ProfileImageLoader.shared.clearCache()
+        defer { ProfileImageLoader.shared.clearCache() }
 
         await state.bootstrap()
         state.authenticationMode = .signUp
@@ -373,7 +397,9 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(runtime.lastPublishedProfile?.about == "Hola")
         #expect(runtime.lastPublishedProfile?.picture == runtime.uploadedProfileImageURL)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: runtime.uploadedProfileImageURL))
-        #expect(RemoteImageLoader.shared.primedSourceByteCount(for: published) == staged.data.count)
+        #expect(staged.data.isEmpty == false)
+        // The test host installs no runtime, so only the primed bytes can draw this picture.
+        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// A second picture committed while the first is still saving is refused with an error the
@@ -413,6 +439,194 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func settingsHistoryStepsBackAndForwardThroughVisitedPages() {
+        // The coordinator holds its workspace weakly; keep it alive through the last assertion.
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        router.open(show: {})
+        router.navigate(to: .relays)
+        router.navigate(to: .appearance)
+        router.navigate(to: .notifications)
+
+        router.goBack()
+        #expect(router.page == .appearance)
+        router.goBack()
+        #expect(router.page == .relays)
+        router.goForward()
+        #expect(router.page == .appearance)
+
+        // A new page after going back starts a new branch, as in a browser.
+        router.navigate(to: .storage)
+        #expect(!router.canGoForward)
+        router.goBack()
+        #expect(router.page == .appearance)
+
+        // Delete Profile stays out of history, and returning to the page before it leaves Back
+        // pointing somewhere else rather than at the page already shown.
+        router.navigate(to: .deleteProfile)
+        router.navigate(to: .appearance)
+        #expect(router.backHistory.last?.page != .appearance)
+        #expect(!router.backHistory.contains { $0.page == .deleteProfile })
+    }
+
+    @MainActor
+    @Test func settingsHistoryLeadsToTheRelayListOnceARelayIsGone() {
+        // A relay's detail is a step in the window's history. Once the relay is gone (Restore
+        // Defaults, or a removal from another device) neither the open step nor Back may land on a
+        // detail with nothing to draw under the old relay's title.
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        router.open(show: {})
+        router.navigate(to: .relays)
+        router.relaysDidChange(listing: ["wss://a.example", "wss://b.example"])
+        router.show(.relay(id: "wss://a.example", name: "a.example"))
+        #expect(router.parentPage == .relays)
+
+        router.relaysDidChange(listing: ["wss://b.example"])
+        #expect(router.location == SettingsLocation(page: .relays))
+
+        router.show(.relay(id: "wss://b.example", name: "b.example"))
+        router.navigate(to: .appearance)
+        router.relaysDidChange(listing: [])
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .relays))
+        // The list the gone relay fell back to is not offered a second time.
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .profile))
+    }
+
+    @MainActor
+    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        // The coordinator references its workspace weakly, including after the last window closes.
+        defer { withExtendedLifetime(workspace) {} }
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        try #require(session.accountScope != nil)
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        func showSettingsWindow() -> HostedViewWindow {
+            HostedViewWindow(
+                SettingsWindowView(coordinator: router, workspace: workspace, session: session),
+                size: MessagesLayout.settingsWindowSize)
+        }
+
+        // AppKit registers the window synchronously. Restore the previous identity before
+        // yielding the main actor so another window's queued focus request keeps its own target.
+        do {
+            let originalWindow = SettingsWindowIdentity.window
+            defer { SettingsWindowIdentity.window = originalWindow }
+
+            // A restored window adopts its account without the menu sending an open action.
+            let first = showSettingsWindow()
+            #expect(router.isPresented)
+            router.navigate(to: .relays)
+            router.navigate(to: .appearance)
+            #expect(router.canGoBack)
+            first.close()
+            #expect(!router.isPresented)
+
+            let reopened = showSettingsWindow()
+            #expect(reopened.window.toolbarStyle == .unified)
+            #expect(router.page == .appearance)
+            #expect(!router.canGoBack)
+            #expect(!router.canGoForward)
+            router.navigate(to: .deleteProfile)
+            reopened.close()
+            #expect(!router.isPresented)
+
+            let restored = showSettingsWindow()
+            #expect(router.page == .profile)
+            #expect(!router.canGoBack)
+            router.navigate(to: .deleteProfile)
+            restored.close()
+
+            router.open(show: {})
+            #expect(router.page == .profile)
+            #expect(!router.canGoBack)
+        }
+        await session.deactivate()
+    }
+
+    @MainActor
+    @Test func addProfileLeavesAnExistingMainWindowPromptInFront() {
+        let state = WorkspaceState.preview()
+        let router = SettingsWindowCoordinator(workspace: state)
+        var mainRequests = 0
+        router.installPresentationActions(showSettings: {}, showMain: { mainRequests += 1 })
+        router.open(at: .relays)
+        state.isImprovementsPromptPresented = true
+
+        router.beginAddProfile()
+
+        #expect(mainRequests == 1)
+        #expect(router.page == .relays)
+        #expect(router.isPresented)
+        #expect(state.isImprovementsPromptPresented)
+        #expect(state.phase == .ready)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func addProfileKeepsTheSheetThroughSetup(returnsToSignedOutProfile: Bool) async throws {
+        let state = WorkspaceState.preview()
+        let nextAccount: AccountItem
+        if returnsToSignedOutProfile {
+            nextAccount = try #require(state.activeAccount)
+            state.accountRoster.markSignedOut(accountId: nextAccount.id)
+        } else {
+            nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        }
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+
+        // Sign-in installs the identity before its account-scoped checkpoint arrives.
+        if returnsToSignedOutProfile {
+            try await state.accountRoster.reload(from: FakeMarmotRuntime(accounts: []), including: nextAccount)
+        }
+        state.activeAccountId = nextAccount.id
+        sheet.synchronize(with: state)
+        #expect(sheet.isPresented(in: state))
+        // The same identity change could come from an unlink or a partially completed Sign Up.
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        let presentationID = try #require(sheet.presentationID)
+        sheet.didFinishSignIn(in: state, presentationID: presentationID)
+        #expect(sheet.showsNewProfileSetup(in: state))
+
+        state.phase = .ready
+        sheet.synchronize(with: state)
+        #expect(!sheet.isPresented(in: state))
+    }
+
+    @MainActor
+    @Test func addProfileRejectsAnOlderSheetAndAProfileSignedOutDuringSetup() throws {
+        let state = WorkspaceState.preview()
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        let oldPresentation = try #require(sheet.presentationID)
+        state.leaveAccountOnboarding(returningToSettings: false)
+        sheet.synchronize(with: state)
+
+        sheet.begin(in: state)
+        sheet.didFinishSignIn(in: state, presentationID: oldPresentation)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        #expect(sheet.coversOrigin(in: state))
+
+        let other = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let currentPresentation = try #require(sheet.presentationID)
+        state.activeAccountId = other.id
+        sheet.didFinishSignIn(in: state, presentationID: currentPresentation)
+        #expect(sheet.showsNewProfileSetup(in: state))
+        state.accountRoster.markSignedOut(accountId: other.id)
+        #expect(sheet.isPresented(in: state))
+        #expect(!sheet.showsNewProfileSetup(in: state))
+    }
+
+    @MainActor
     @Test func addProfileCancelReturnsToTheOriginatingPageAndKeepsTheDraft() throws {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
@@ -420,16 +634,22 @@ struct SettingsTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
         var openedPages: [SettingsPage] = []
         var mainWindowRequests = 0
+        let addProfile = AddProfileSheetModel()
+        router.installAddProfileAction { addProfile.begin(in: state) }
         router.installPresentationActions(
             showSettings: { [weak router] in if let router { openedPages.append(router.page) } },
             showMain: { mainWindowRequests += 1 }
         )
         state.draftText = "Keep this draft"
         router.open(at: .manageStorage)
+        router.show(.largestAttachments)
         #expect(router.parentPage == .storage)
 
         router.beginAddProfile()
         #expect(state.phase == .onboarding)
+        // Settings' Add Profile opens the sheet over the main window, not the full-window welcome,
+        // even though the window actions were reinstalled after the add-profile action.
+        #expect(addProfile.isPresented(in: state))
         #expect(router.accountID == nil)
         #expect(mainWindowRequests == 1)
         router.open(at: .profile)
@@ -438,6 +658,10 @@ struct SettingsTests: WorkspaceTestSupport {
         state.leaveAccountOnboarding()
         #expect(openedPages == [.manageStorage, .manageStorage])
         #expect(router.accountID == accountID)
+        // The step and the history come back with the page (M-58).
+        #expect(router.location == SettingsLocation(page: .manageStorage, step: .largestAttachments))
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .manageStorage))
         #expect(state.selection == .chat(chat.id))
         #expect(state.draftText == "Keep this draft")
     }
@@ -525,31 +749,56 @@ struct SettingsTests: WorkspaceTestSupport {
     /// off from a second window would otherwise leave a reader on a page nothing routes to.
     @MainActor
     @Test func turningDeveloperModeOffLeavesTheKeyPackagesPage() async throws {
-        let defaults = UserDefaults.standard
-        let previousDeveloperMode = defaults.object(forKey: "whitenoise.mac.developerMode")
-        defer { restoreDefault(previousDeveloperMode, forKey: "whitenoise.mac.developerMode") }
 
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
         state.developerMode = true
-        router.open(at: .keyPackages)
+        router.open(at: .developerMode)
+        router.navigate(to: .keyPackages)
         #expect(router.page == .keyPackages)
+        #expect(router.canGoBack)
 
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoBack)
 
         state.developerMode = true
         router.navigate(to: .quarantinedGroups)
+        router.goBack()
+        #expect(router.page == .developerMode)
+        #expect(router.canGoForward)
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoForward)
 
         router.navigate(to: .relays)
         state.developerMode = true
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .relays)
+
+        // Reopening on a technical page starts a history with no visit to its parent.
+        state.developerMode = true
+        router.navigate(to: .developerMode)
+        router.navigate(to: .keyPackages)
+        let window = ShellTestWindow()
+        router.register(window)
+        router.didClose(Notification(name: NSWindow.willCloseNotification, object: window))
+        router.open(show: {})
+        #expect(router.page == .keyPackages)
+        router.navigate(to: .relays)
+        router.navigate(to: .developerMode)
+        state.developerMode = false
+        router.synchronize()
+        router.goBack()
+        #expect(router.page == .relays)
+        #expect(!router.canGoBack)
+        router.goBack()
+        #expect(router.page == .relays)
+        router.goForward()
+        #expect(router.page == .developerMode)
     }
 
     /// The rail's sign-out lands in Settings on the overview, because the identity that owned the
@@ -557,8 +806,6 @@ struct SettingsTests: WorkspaceTestSupport {
     /// straight into it on that overview rather than asking the user to pick from a single row.
     @MainActor
     @Test func signingOutTheActiveAccountFromAChatLandsOnTheSettingsOverview() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -572,7 +819,6 @@ struct SettingsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(primary.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -588,7 +834,7 @@ struct SettingsTests: WorkspaceTestSupport {
         if case .settings = state.selection {
             Issue.record("Settings handoff must not take over the main window selection")
         }
-        #expect(router.page == .overview)
+        #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
 
@@ -646,13 +892,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func streamingDebugRequiresDeveloperMode() async throws {
-        let defaults = UserDefaults.standard
-        let previousDeveloperMode = defaults.object(forKey: "whitenoise.mac.developerMode")
-        let previousStreamingDebugMode = defaults.object(forKey: "whitenoise.mac.streamingDebugMode")
-        defer {
-            restoreDefault(previousDeveloperMode, forKey: "whitenoise.mac.developerMode")
-            restoreDefault(previousStreamingDebugMode, forKey: "whitenoise.mac.streamingDebugMode")
-        }
 
         let state = WorkspaceState.preview()
         state.developerMode = false
@@ -808,15 +1047,26 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func settingsAccountSwitchStaysOnTheSettingsPageItWasStartedFrom() async throws {
+    @Test(arguments: [false, true])
+    func settingsAccountSwitchStaysOnTheSettingsPageItWasStartedFrom(opensBeforeSynchronization: Bool) async throws {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
-        router.open(at: .relays)
+        router.open(at: .profile)
+        router.navigate(to: .relays)
+        router.show(.relay(id: "wss://a.example", name: "Profile A relay"))
+        router.navigate(to: .appearance)
+        router.goBack()
+        #expect(router.canGoBack && router.canGoForward)
         state.searchText = "relay"
         state.draftText = "half-written"
 
         state.selectAccount(AccountItem.samples[1])
+        // A Settings command can arrive before the scene observes the active profile change.
+        if opensBeforeSynchronization { router.open() }
         router.synchronize()
+        #expect(router.step == nil)
+        #expect(!router.canGoBack)
+        #expect(!router.canGoForward)
 
         #expect(state.activeAccountId == AccountItem.samples[1].id)
         #expect(!state.isShowingSettings)
@@ -882,7 +1132,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let baselineProfileCalls = runtime.userProfileCallCount
-        let baselineRelayCalls = runtime.accountRelayListsCallCount
 
         // Two concurrent loads for the same active account. The first to run installs the
         // in-flight task before suspending; the second observes it and awaits the same task.
@@ -890,9 +1139,8 @@ struct SettingsTests: WorkspaceTestSupport {
         async let second: Void = state.loadSettingsData()
         _ = await (first, second)
 
-        // Exactly one additional profile + relay fetch despite two concurrent callers.
+        // Exactly one additional profile fetch despite two concurrent callers.
         #expect(runtime.userProfileCallCount == baselineProfileCalls + 1)
-        #expect(runtime.accountRelayListsCallCount == baselineRelayCalls + 1)
         #expect(state.isLoadingSettings == false)
     }
 
@@ -1030,7 +1278,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1063,8 +1310,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleNotificationSettingsLoadDoesNotClobberReenteredAccountSettings() async throws {
         // A monotonic notification-settings generation closes the A→B→A hole that an id-only stale
         // guard leaves open: the older A read must not overwrite a newer A snapshot after re-entry.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1092,7 +1337,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1158,7 +1402,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1192,8 +1435,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleLocalNotificationToggleDoesNotClobberReenteredAccountSettings() async throws {
         // The stale toggle returns an older A snapshot after the user has switched A→B→A and loaded
         // a newer A snapshot. The generation guard must keep the newer A value.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1221,7 +1462,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1261,8 +1501,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleLocalNotificationPermissionRequestDoesNotPublishAuthorizationAfterSwitch() async throws {
         // If account A is waiting on the macOS permission sheet and the user switches accounts, the
         // eventual permission result must not update the now-current account's UI snapshot.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1290,7 +1528,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let notificationCenter = FakeLocalNotificationCenter(
             status: .notDetermined,
             requestedStatus: .authorized
@@ -1495,9 +1732,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func observabilityRuntimeConfigurationSkipsUnchangedRequests() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let primary = AccountSummaryFfi(
             label: "primary-account",
@@ -1583,9 +1817,6 @@ struct SettingsTests: WorkspaceTestSupport {
     /// launch; and a destination the core rejects must not take the rest of startup down with it.
     @MainActor
     @Test func aRejectedAuditDestinationDoesNotBlockObservabilityStartup() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "primary-account",
@@ -1715,36 +1946,6 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func enablingNativePushWritesThroughAndPublishesTheCoreSnapshot() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
-        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
-        let state = WorkspaceState(
-            localNotificationCenter: notificationCenter,
-            clientFactory: { runtime }
-        )
-
-        await state.bootstrap()
-        await state.setNativePushEnabled(true)
-
-        #expect(runtime.nativePushEnabledSet == true)
-        #expect(state.notificationSettings.nativePushEnabled)
-        // Native push carries no message content, so it asks for nothing the local alerts it
-        // supplements have not already been granted.
-        #expect(!notificationCenter.didRequestAuthorization)
-        #expect(state.lastError == nil)
-    }
-
-    @MainActor
     @Test func turningLocalNotificationsOffAlsoClearsNativePushInTheCore() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -1840,34 +2041,6 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!state.notificationSettings.localNotificationsEnabled)
         // …and the flag that did not move still reads as set, because in the core it is.
         #expect(state.notificationSettings.nativePushEnabled)
-        #expect(settings.lastError != nil)
-    }
-
-    @MainActor
-    @Test func failedNativePushWriteSurfacesTheErrorAndLeavesTheSnapshotAlone() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
-        runtime.setNativePushEnabledError = FakeMarmotRuntimeError.nativePushWriteFailed
-        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
-        let state = WorkspaceState(
-            localNotificationCenter: notificationCenter,
-            clientFactory: { runtime }
-        )
-        let settings = SettingsWindowCoordinator(workspace: state)
-
-        await state.bootstrap()
-        await state.setNativePushEnabled(true)
-
-        #expect(!state.notificationSettings.nativePushEnabled)
         #expect(settings.lastError != nil)
     }
 
@@ -2055,8 +2228,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // record of what is filed away — is maintained for the active account alone. A background
         // account's archive state therefore has to come from the core, or archived chats on every
         // account but the open one keep interrupting.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = desktopAccount()
         let accountB = AccountSummaryFfi(
             label: "Backup Account",
@@ -2076,7 +2247,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         var archivedGroup = messageGroup()
         archivedGroup.archived = true
         runtime.installGroups([archivedGroup, directGroup()])
@@ -2237,8 +2407,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // has to come from the core — the same path an invite's first message takes when it lands
         // before the chat list has caught up with the welcome. The two accounts disagree about the
         // same group — accepted on A, pending on B — so answering B from A's row would ring.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = desktopAccount()
         let accountB = AccountSummaryFfi(
             label: "Backup Account",
@@ -2258,7 +2426,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         let sharedGroup = messageGroup()
         runtime.installGroups([sharedGroup, directGroup()])
         var pendingOnB = sharedGroup
@@ -2537,8 +2704,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // Issue #591: the client-wide notification listener serves every local account.
         // Suppression must require the update to target the active account; viewing the
         // same MLS group as account A must not drop a notification addressed to account B.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2567,7 +2732,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         runtime.installDirectGroup(
             sharedGroup,
             selfAccountIdHex: accountA.accountIdHex,
@@ -2608,8 +2772,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchPreservesClientWideNotificationReplayDeduplication() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2637,7 +2799,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
         let state = WorkspaceState(
             localNotificationCenter: notificationCenter,
@@ -2817,7 +2978,7 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func savingProfileUsesAccountRelayLists() async throws {
+    @Test func savingProfileDelegatesRelaySelectionToMDKWithoutCachingRelaysOnWorkspace() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2827,24 +2988,30 @@ struct SettingsTests: WorkspaceTestSupport {
             running: true,
             unlinked: false
         )
-        let publishRelays = ["wss://published.example"]
-        let bootstrapRelays = ["wss://bootstrap.example"]
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installRelayLists(
-            defaultRelays: publishRelays,
-            bootstrapRelays: bootstrapRelays,
-            nip65: ["wss://nip65.example"],
+            defaultRelays: ["wss://initial.example"],
+            bootstrapRelays: ["wss://bootstrap.example"],
+            nip65: ["wss://initial.example"],
             inbox: ["wss://inbox.example"]
         )
         let state = WorkspaceState(clientFactory: { runtime })
-
         await state.bootstrap()
+        let baselineRelayCalls = runtime.accountRelayListsCallCount
         await state.loadSettingsData()
+        #expect(runtime.accountRelayListsCallCount == baselineRelayCalls)
+
+        let relays = RelaySettingsViewModel(accountRef: account.label, runtime: runtime)
+        await relays.load()
+        await relays.addRelay("wss://updated.example", roles: [.profile])
+        await relays.removeRelay("wss://initial.example")
+
         state.profileDraft.displayName = "Desktop Renamed"
         await state.saveProfile()
 
-        #expect(runtime.lastPublishedProfileDefaultRelays == publishRelays)
-        #expect(runtime.lastPublishedProfileBootstrapRelays == bootstrapRelays)
+        #expect(runtime.publishUserProfileCallCount == 1)
+        #expect(runtime.lastPublishedProfileAccountRef == account.label)
+        #expect(runtime.lastPublishedProfile?.displayName == "Desktop Renamed")
         #expect(state.profileDraft.displayName == "Desktop Renamed")
     }
 
@@ -3401,7 +3568,6 @@ struct SettingsTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -3485,7 +3651,6 @@ struct SettingsTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -3514,69 +3679,6 @@ struct SettingsTests: WorkspaceTestSupport {
         let backupEntry = try #require(state.accounts.first { $0.id == "Backup Account" })
         #expect(backupEntry.displayName == "Backup Original")
         #expect(backupEntry.pictureURL == "https://example.com/backup.png")
-    }
-
-    @MainActor
-    @Test func staleSettingsRelayLoadDoesNotClobberSwitchedAccount() async throws {
-        // Issue #283: `performSettingsLoad` reads `accountRelayLists` over the non-cancellation-aware
-        // FFI boundary, then writes `relaySettings`. On an A→B switch while account A's
-        // read is in flight, A's relays must not overwrite B's freshly-loaded relay state.
-        let accountA = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountB = AccountSummaryFfi(
-            label: "Backup Account",
-            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
-        runtime.installRelayLists(
-            defaultRelays: ["wss://published.example"],
-            bootstrapRelays: ["wss://bootstrap.example"],
-            nip65: ["wss://nip65.example"],
-            inbox: ["wss://inbox-a.example"]
-        )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        #expect(state.activeAccountId == "Desktop Account")
-
-        // Arm the gate so account A's relay read suspends in-flight.
-        runtime.accountRelayListsGateEnabled = true
-        async let staleLoad: Void = state.loadSettingsData()
-        while !runtime.didReachAccountRelayListsGate {
-            await Task.yield()
-        }
-
-        // Switch to account B and load its (distinct) inbox to completion.
-        let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.selectAccountFromSettings(backupAccount)
-        #expect(state.activeAccountId == "Backup Account")
-        runtime.installRelayLists(
-            defaultRelays: ["wss://published.example"],
-            bootstrapRelays: ["wss://bootstrap.example"],
-            nip65: ["wss://nip65.example"],
-            inbox: ["wss://inbox-b.example"]
-        )
-        await state.loadSettingsData()
-        #expect(state.relaySettings.inbox == ["wss://inbox-b.example"])
-
-        // Release account A's stale read; its post-await writes must not touch account B's state.
-        runtime.releaseAccountRelayListsGate()
-        _ = await staleLoad
-
-        #expect(state.relaySettings.inbox == ["wss://inbox-b.example"])
     }
 
     // MARK: - Relay editing (issues #18, #287; prototype Relays flows)
@@ -3636,18 +3738,57 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(model.settings == before)
     }
 
-    /// The prototype's Add Relay sheet activates every selected role in one action, which here is
-    /// two published lists from one press.
+    /// The Add Relay sheet puts a new relay on both lists in one action: two published lists from
+    /// one press.
     @MainActor
-    @Test func addRelayAssignsEverySelectedRoleInOneAction() async throws {
+    @Test func addRelayAssignsEveryRoleInOneAction() async throws {
         let (model, _) = await relayEditingModel()
 
-        await model.addRelay("wss://new.example", roles: [.profile, .inbox])
+        #expect(await model.addRelay("wss://new.example", roles: [.profile, .inbox]))
 
         #expect(model.settings.nip65.contains("wss://new.example"))
         #expect(model.settings.inbox.contains("wss://new.example"))
         let endpoint = try #require(model.endpoints.first { $0.id == "wss://new.example" })
         #expect(endpoint.roles == [.profile, .inbox])
+    }
+
+    @MainActor
+    @Test func partiallyPublishedRelayRetriesOnlyTheMissingList() async throws {
+        let (model, runtime) = await relayEditingModel()
+        let relay = "wss://new.example"
+        var partial = PartialRelayAdditions()
+        #expect(partial.isDuplicate("wss://profile.example", endpoints: model.endpoints))
+        let failure = URLError(.cannotConnectToHost)
+        runtime.relayPublishErrors = [.inbox: failure]
+
+        var sheetError: RelaySettingsError?
+        let completed = await model.addRelay(relay, roles: [.profile, .inbox]) { sheetError = $0 }
+        #expect(!completed)
+        #expect(model.settings.nip65.contains(relay))
+        #expect(!model.settings.inbox.contains(relay))
+        #expect(sheetError == .unavailable(L10n.string("Relay update failed")))
+        #expect(model.error == nil)
+
+        partial.recordFailure(for: relay, endpoints: model.endpoints)
+        // A different relay can fail before the original partial publication is retried.
+        let storageError = MarmotKitError.StorageFull(details: "disk full")
+        runtime.relayPublishErrors = [.profile: storageError]
+        let otherAdded = await model.addRelay("wss://second.example", roles: [.profile, .inbox]) {
+            sheetError = $0
+        }
+        #expect(!otherAdded)
+        #expect(sheetError == .unavailable(UserFacingError.message(for: storageError)))
+
+        partial.recordFailure(for: "wss://second.example", endpoints: model.endpoints)
+        #expect(!partial.isDuplicate(relay, endpoints: model.endpoints))
+
+        // Inbox is available again. Profile already succeeded and cannot be reached this time.
+        runtime.relayPublishErrors = [.profile: failure]
+        #expect(await model.addRelay(relay, roles: [.profile, .inbox]))
+        #expect(model.settings.nip65.contains(relay))
+        #expect(model.settings.inbox.contains(relay))
+        #expect(partial.isDuplicate(relay, endpoints: model.endpoints))
+        #expect(model.error == nil)
     }
 
     @MainActor

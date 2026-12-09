@@ -8,11 +8,12 @@
 
 import SwiftUI
 
-/// The nickname prompt: one labelled field, the privacy promise under it, and Save.
+/// The nickname prompt: one titled field, the privacy promise under it in a notice card, and Save.
 ///
-/// The copy is iOS's `ContactNicknameRow` alert word for word; the chrome is the one every small
-/// sheet here wears — `AddRelaySheet`'s header, `WNInput`, and a `.wnSecondaryButtonStyle()` /
-/// `WNPrimaryButton` footer — in pills, so the field and the button that submits it share a shape.
+/// The copy is iOS's `ContactNicknameRow` alert word for word. The field sits directly on the
+/// sheet's surface with its title above it — no grouped-form box — and the promise is a neutral
+/// `WNCallout`; the footer is the `.wnSecondaryButtonStyle()` / `.wnPrimaryButtonStyle()` pair
+/// every small sheet here wears.
 ///
 /// It owns its own draft and reports a decision through `onSave`, so it never reads the workspace.
 struct ContactNicknameEditorSheet: View {
@@ -53,28 +54,27 @@ struct ContactNicknameEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(L10n.string(currentNickname == nil ? "Set Nickname" : "Edit Nickname"))
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L10n.string(currentNickname == nil ? "Set Nickname" : "Edit Nickname"))
+                    .font(.headline)
 
-            Form {
-                Section {
-                    TextField(
-                        L10n.string("Nickname"),
-                        text: $draft,
-                        prompt: Text(publishedName ?? L10n.string("Nickname"))
-                    )
-                    .onSubmit(save)
-                } footer: {
-                    ContactNicknameEditorNotes(
-                        publishedName: currentNickname == nil ? nil : publishedName
-                    )
-                }
+                ContactNicknameEditorField(
+                    draft: $draft,
+                    prompt: publishedName ?? L10n.string("Nickname"),
+                    publishedName: currentNickname == nil ? nil : publishedName,
+                    onSubmit: save
+                )
+
+                // The privacy promise in the app's neutral notice card, as Settings shows its notes.
+                WNCallout(
+                    message: L10n.string("Only you see this on this device. Clearing it restores their profile name."),
+                    systemImage: "lock.fill"
+                )
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
 
             ContactNicknameEditorFooter(
                 canSave: canSave,
@@ -86,6 +86,8 @@ struct ContactNicknameEditorSheet: View {
         }
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
+        // Opening the sheet does not focus the field (M-31): the person clicks into it.
+        .opensWithoutFieldFocus()
     }
 
     private func save() {
@@ -99,12 +101,30 @@ struct ContactNicknameEditorSheet: View {
     }
 }
 
-/// The two promises under the field: whose name this hides, and who can see it.
-private struct ContactNicknameEditorNotes: View {
+/// The nickname field on the sheet's own surface: its title above it, the app's rounded field
+/// (`wnRoundedField`, M-142) with leading text, and the published name under it when a nickname
+/// is hiding it. The title repeats `WNInput`'s label (font, colour and spacing), as
+/// `ReportMessageSheet`'s Reason does, so every titled field in a sheet reads the same.
+private struct ContactNicknameEditorField: View {
+    @Binding var draft: String
+    let prompt: String
+    /// What the contact calls themselves, shown only while a nickname is in force.
     let publishedName: String?
+    let onSubmit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+            Text(L10n.string("Nickname"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityHidden(true)
+
+            TextField(L10n.string("Nickname"), text: $draft, prompt: Text(prompt))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .wnRoundedField()
+                .onSubmit(onSubmit)
+
             if let publishedName {
                 Text(
                     String(
@@ -112,20 +132,12 @@ private struct ContactNicknameEditorNotes: View {
                         PeerDisplayText.templateFragment(publishedName)
                     )
                 )
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             }
-
-            Label {
-                Text(L10n.string("Only you see this on this device. Clearing it restores their profile name."))
-            } icon: {
-                Image(systemName: "lock.fill")
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -137,7 +149,7 @@ private struct ContactNicknameEditorFooter: View {
     let onSave: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             // Leading and apart from the Cancel / Save pair, so removing the nickname is never
             // confused with the primary completion button.
             if canRemove {
@@ -147,17 +159,23 @@ private struct ContactNicknameEditorFooter: View {
 
             Spacer()
 
-            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
+            // One minimum for both, so the pair reads as matched capsules.
+            Button(role: .cancel, action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
 
-            Button(L10n.string("Save"), action: onSave)
-                .wnPrimaryButtonStyle()
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
+            Button(action: onSave) {
+                Text(L10n.string("Save")).frame(minWidth: 72)
+            }
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(.defaultAction)
+            .disabled(!canSave)
         }
+        .wnSheetFooterButtons()
         .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+        .padding(.vertical, 12)
     }
 }
 

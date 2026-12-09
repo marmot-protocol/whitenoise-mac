@@ -31,32 +31,34 @@
 import SwiftUI
 
 struct RelaySettingsView: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: RelaySettingsViewModel
-    /// The relay whose detail is open, as `RelayEndpointItem.id`. Held as an id rather than as
-    /// the item so the detail always re-reads the live snapshot after a role change, and falls
-    /// back to the list when the relay it was showing is gone.
-    @State private var openRelayID: String?
 
+    /// The relay whose detail is open, from the window's history (`SettingsStep.relay`). Held
+    /// there as an id rather than as the item so the detail always re-reads the live snapshot
+    /// after a role change, and falls back to the list when the relay it was showing is gone.
     private var openRelay: RelayEndpointItem? {
-        guard let openRelayID else { return nil }
-        return model.endpoints.first { $0.id == openRelayID }
+        guard case .relay(let id, _)? = settings?.step else { return nil }
+        return model.endpoints.first { $0.id == id }
     }
 
     var body: some View {
         Group {
             if let openRelay {
                 RelayDetailSettingsView(model: model, relay: openRelay) {
-                    openRelayID = nil
+                    settings?.leaveStep()
                 }
             } else {
                 RelayListSettingsView(model: model) { relay in
-                    openRelayID = relay.id
+                    settings?.show(.relay(id: relay.id, name: relay.displayName))
                 }
             }
         }
         .task(id: ObjectIdentifier(model)) { await model.load() }
-        .onChange(of: ObjectIdentifier(model)) { _, _ in
-            openRelayID = nil
+        // The window resolves relay steps in its history against this list, so a relay removed
+        // here (or by Restore Defaults) is never shown again under its own title.
+        .onChange(of: Set(model.endpoints.map(\.id)), initial: true) { _, ids in
+            settings?.relaysDidChange(listing: ids)
         }
     }
 }
@@ -73,22 +75,23 @@ struct RelayListSettingsView: View {
     }
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Relays"),
-            subtitle: L10n.string("Manage the relay lists published for this account.")
-        ) {
+        SettingsScaffold(title: L10n.string("Relays")) {
             if model.settings.relaysNeedAttention {
                 SettingsSection {
                     RelayAttentionRow(summary: model.settings.relayAttentionSummary)
                 }
             }
 
+            // The list, named and explained the way System Settings introduces a group, and the
+            // two actions that change it, which sit trailing under it (M-33). The explanation is
+            // the page's only one, so the page has no purpose line of its own.
             SettingsSection(
-                footer: L10n.string(
+                title: L10n.string("Account Relays"),
+                description: L10n.string(
                     "Relays let this account publish its profile and receive invitations to new chats.")
             ) {
                 if endpoints.isEmpty {
-                    Text(L10n.string("No relays configured."))
+                    Text(L10n.string("No relays"))
                         .font(.subheadline)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
@@ -99,33 +102,32 @@ struct RelayListSettingsView: View {
                     }
                 }
 
-                Button {
-                    isAddRelayPresented = true
-                } label: {
-                    Label(L10n.string("Add relay"), systemImage: "plus.circle")
-                }
-                .disabled(model.isSaving)
-            }
-
-            SettingsSection(footer: L10n.string("Restores the relays a new account starts on.")) {
-                Button(role: .destructive) {
-                    isRestoreDefaultsPresented = true
-                } label: {
-                    Text(L10n.string("Restore default relays"))
-                }
-                .disabled(
-                    model.isSaving || model.settings.isDefaultRelayConfiguration
-                )
-
                 if model.isSaving {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text(L10n.string("Publishing relay lists..."))
+                        Text(L10n.string("Publishing relay lists…"))
                             .font(.subheadline)
                             .foregroundStyle(WNColor.backgroundContentSecondary)
                     }
                 }
+            } footerActions: {
+                Button {
+                    isRestoreDefaultsPresented = true
+                } label: {
+                    Text(L10n.string("Restore Defaults…"))
+                }
+                .help(L10n.string("Restores the relays a new account starts on."))
+                .disabled(
+                    model.isSaving || model.settings.isDefaultRelayConfiguration
+                )
+
+                Button {
+                    isAddRelayPresented = true
+                } label: {
+                    Text(L10n.string("Add Relay…"))
+                }
+                .disabled(model.isSaving)
             }
 
             if let error = model.error?.message {
@@ -146,7 +148,7 @@ struct RelayListSettingsView: View {
             isPresented: $isRestoreDefaultsPresented,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("Restore defaults"), role: .destructive) {
+            Button(L10n.string("Restore Defaults"), role: .destructive) {
                 Task { await model.restoreDefaults() }
             }
             Button(L10n.string("Cancel"), role: .cancel) {}
@@ -169,12 +171,13 @@ struct RelayListSettingsView: View {
     .frame(width: 760, height: 640)
 }
 
-/// The orange notice above the list when a role has no usable relay.
+/// The notice above the list when a role has no usable relay.
 ///
 /// The prototype's inline callout, drawn as a row rather than as a `WNCallout`: it sits inside
 /// the same grouped `Form` the relays do, and a callout brings its own box — a second card
-/// inside the first. A tinted glyph, a title, and the detail underneath is what the prototype's
-/// `Label` is, and it is what this is.
+/// inside the first. A glyph, a title, and the detail underneath is what the prototype's `Label`
+/// is, and it is what this is. The glyph is a primary-colour template symbol (M-22): the triangle
+/// and the words carry the state, not a hue.
 struct RelayAttentionRow: View {
     let summary: String
 
@@ -191,7 +194,7 @@ struct RelayAttentionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(WNColor.intentionWarningContent)
+                .foregroundStyle(WNColor.backgroundContentPrimary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -220,14 +223,12 @@ struct RelayEndpointRow: View {
                         Text(relay.displayName)
 
                         if relay.isInsecure {
-                            Image(systemName: "lock.open.trianglebadge.exclamationmark")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(WNColor.intentionWarningContent)
+                            RelayInsecureTag()
                         }
                     }
 
                     Text(relay.url)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.caption)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -267,22 +268,69 @@ struct RelayEndpointRow: View {
 ///
 /// This is the honest replacement for the prototype's Connected / Reconnecting / Disconnected
 /// dot: nothing here can see a socket, but the core does say which relay lists it has managed
-/// to publish. Everything normal is one quiet green check; the state worth reading is named.
+/// to publish. Everything normal is one quiet check; the state worth reading is named. Both are
+/// monochrome (M-22): the symbol and the word tell the states apart.
 struct RelayPublishStateBadge: View {
     let state: RelayPublishState
 
     var body: some View {
         switch state {
         case .published:
+            // The check alone carries the state, so it names it on hover and to assistive
+            // technologies; the row also folds the word into its accessibility value.
             Image(systemName: state.symbol)
-                .foregroundStyle(WNColor.intentionSuccessContent)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
                 .help(state.label)
-                .accessibilityHidden(true)
+                .accessibilityLabel(Text(state.label))
         case .notPublished:
             Label(state.label, systemImage: state.symbol)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(WNColor.intentionWarningContent)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
                 .accessibilityHidden(true)
         }
     }
+}
+
+/// The word "Insecure" beside a cleartext `ws://` relay's name, as a neutral tag: no colour and no
+/// glyph (M-22, M-24). Drawn like Devices' "This Mac" tag, the sibling in the same role, until the
+/// Mac `WNBadge` exists to take both. The row folds it into its accessibility value.
+struct RelayInsecureTag: View {
+    var body: some View {
+        Text(L10n.string("Insecure"))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(WNColor.fillSecondary, in: Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+#Preview("Relay row states") {
+    Form {
+        Section {
+            RelayEndpointRow(
+                relay: RelayEndpointItem(
+                    id: "wss://relay.example.com",
+                    displayName: "relay.example.com",
+                    url: "wss://relay.example.com",
+                    roles: [.profile, .inbox],
+                    isInsecure: false,
+                    publishState: .published
+                )
+            ) {}
+            RelayEndpointRow(
+                relay: RelayEndpointItem(
+                    id: "ws://localhost:7777",
+                    displayName: "localhost",
+                    url: "ws://localhost:7777",
+                    roles: [.inbox],
+                    isInsecure: true,
+                    publishState: .notPublished
+                )
+            ) {}
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 200)
 }

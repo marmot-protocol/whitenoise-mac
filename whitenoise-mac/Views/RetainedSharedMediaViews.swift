@@ -16,12 +16,14 @@ struct RetainedSharedMediaSection: View {
 
     var body: some View {
         let visualItems = model.items.filter(\.isVisualMedia)
+        let isLoadingFirstPage = model.isLoading && model.items.isEmpty
+        let firstPageError = model.items.isEmpty ? model.error : nil
 
         Section(L10n.string("Shared Media")) {
-            if model.isLoading && model.items.isEmpty {
+            if isLoadingFirstPage {
                 RetainedSharedMediaLoadingRow()
-            } else if let error = model.error, model.items.isEmpty {
-                RetainedSharedMediaErrorRow(error: error) {
+            } else if let firstPageError {
+                RetainedSharedMediaErrorRow(error: firstPageError) {
                     Task { await model.refreshHistory() }
                 }
             } else {
@@ -37,7 +39,7 @@ struct RetainedSharedMediaSection: View {
                 }
                 DetailsDisclosureRow(
                     title: L10n.string("View Shared Media"),
-                    systemImage: "photo.on.rectangle.angled",
+                    systemImage: "photo.on.rectangle",
                     value: "",
                     action: onOpenLibrary
                 )
@@ -133,30 +135,54 @@ struct RetainedSharedMediaLoadingRow: View {
     }
 }
 
+/// One quiet row: what failed in secondary text, a small Retry trailing, and a second line only
+/// when the error says something the title does not.
 struct RetainedSharedMediaErrorRow: View {
     let error: AttachmentFeatureError
     let retry: () -> Void
 
+    private var title: String { L10n.string("Shared media unavailable") }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(L10n.string("Shared media unavailable"), systemImage: "exclamationmark.triangle")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-            Text(description)
-                .font(.caption)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
             Button(L10n.string("Retry"), action: retry)
+                .wnSecondaryButtonStyle()
+                .controlSize(.small)
         }
-        .padding(.vertical, 4)
     }
 
-    private var description: String {
+    private var detail: String? {
+        let message: String
         switch error {
-        case .unavailable(let message): message
-        case .invalidPage: L10n.string("Shared media unavailable")
-        case .assetBecameUnavailable, .truncatedAsset: L10n.string("Attachment couldn’t be read")
+        case .unavailable(let text): message = text
+        case .invalidPage: return nil
+        case .assetBecameUnavailable, .truncatedAsset: message = L10n.string("Attachment couldn’t be read")
+        }
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == title ? nil : trimmed
+    }
+}
+
+#Preview("Shared media error") {
+    Form {
+        Section("Shared Media") {
+            RetainedSharedMediaErrorRow(error: .invalidPage) {}
+            RetainedSharedMediaErrorRow(error: .truncatedAsset) {}
         }
     }
+    .formStyle(.grouped)
+    .frame(width: 320, height: 200)
 }
 
 struct RetainedFileList: View {
@@ -194,20 +220,27 @@ struct RetainedSharedMediaEmptyRow: View {
 /// tile stays square either way.
 struct RetainedMediaTile: View {
     @Environment(\.displayScale) private var displayScale
+    /// Chat info's strip while a profile is pushed over it: mounted, but off screen.
+    @Environment(\.isCoveredByPushedProfile) private var isCovered
     let item: RetainedAttachmentItem
     let model: AttachmentViewModel
     var sideLength: CGFloat?
     var cornerRadius: CGFloat = 4
     /// Hands the tile to the full-pane viewer, which downloads it if the tile could not.
     let onOpen: (RetainedAttachmentItem) -> Void
-    @State private var image: Image?
-    @State private var actionError: String?
+    private struct LoadedPreview {
+        let reference: String
+        let image: Image
+    }
 
+    @State private var preview: LoadedPreview?
+    @State private var actionError: String?
     /// Decode budget in points for a grid tile, whose side the column decides: a three-column
     /// grid on a wide pane draws tiles well past the strip's size.
     private static let gridPointSize: CGFloat = 320
 
     var body: some View {
+        let visiblePreview = preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
         Button {
             if item.reference != nil { onOpen(item) }
         } label: {
@@ -215,8 +248,8 @@ struct RetainedMediaTile: View {
                 .aspectRatio(1, contentMode: .fit)
                 .frame(width: sideLength, height: sideLength)
                 .overlay {
-                    if let image {
-                        image.resizable().scaledToFill()
+                    if let visiblePreview {
+                        visiblePreview.resizable().scaledToFill()
                     } else {
                         RetainedMediaTilePlaceholder(
                             item: item,
@@ -225,7 +258,7 @@ struct RetainedMediaTile: View {
                     }
                 }
                 .overlay {
-                    if item.category == .video, image != nil {
+                    if item.category == .video, visiblePreview != nil {
                         RetainedVideoPlayBadge()
                     }
                 }
@@ -234,12 +267,15 @@ struct RetainedMediaTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.reference?.fileName ?? L10n.string("Attachment"))
-        .task(id: localAssetState) {
+        // Nothing is fetched or decoded for a strip a pushed profile covers; uncovering it runs
+        // this again, as reappearing would.
+        .task(id: isCovered ? nil : localAssetState) {
+            guard !isCovered else { return }
             switch localAssetState {
             case .unknown:
                 return
             case .absent:
-                clearPreview()
+                preview = nil
                 await requestAutomatically()
             case .retained:
                 await loadPreviewIfAvailable()
@@ -283,16 +319,14 @@ struct RetainedMediaTile: View {
         }
     }
 
-    private func clearPreview() {
-        image = nil
-    }
-
     private func loadPreviewIfAvailable() async {
         guard let asset = localAsset, let retainedReference = asset.reference, let reference = item.reference
         else {
-            clearPreview()
+            preview = nil
             return
         }
+        guard preview?.reference != retainedReference else { return }
+        preview = nil
         do {
             let bytes = try await model.readRetainedAsset(
                 reference: retainedReference,
@@ -308,12 +342,12 @@ struct RetainedMediaTile: View {
             case .image:
                 let decoded = await RemoteImageLoader.shared.image(for: loadedPayload, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
-                image = decoded.map { Image(nsImage: $0.nsImage) }
+                preview = decoded.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0.nsImage)) }
             case .video:
                 let poster = await videoPoster(
                     payload: loadedPayload, reference: reference, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
-                image = poster.map { Image(nsImage: $0) }
+                preview = poster.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0)) }
             default:
                 return
             }
@@ -342,6 +376,7 @@ struct RetainedMediaTile: View {
     ) async -> NSImage? {
         guard let url = await playbackFileURL(payload: payload, reference: reference) else { return nil }
         defer { MessageMediaPlaybackFileStore.remove(at: url) }
+        guard !Task.isCancelled else { return nil }
         return await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
     }
 
@@ -417,6 +452,7 @@ private struct RetainedFileRow: View {
     let model: AttachmentViewModel
     @State private var isWorking = false
     @State private var actionError: String?
+    @State private var saveTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -474,20 +510,30 @@ private struct RetainedFileRow: View {
                 }
                 if item.target != nil {
                     Button {
-                        Task { await saveOrDownload() }
+                        guard !isWorking else { return }
+                        isWorking = true
+                        saveTask?.cancel()
+                        saveTask = Task { await saveOrDownload() }
                     } label: {
                         Image(systemName: localAsset?.reference == nil ? "arrow.down.circle" : "square.and.arrow.down")
                     }
                     .buttonStyle(.borderless)
-                    .help(localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save file"))
+                    // Saving opens a save panel to pick a name and place, so it is named like the
+                    // menu command that does the same.
+                    .help(localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save As…"))
                     .accessibilityLabel(
-                        localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save file")
+                        localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save As…")
                     )
                 }
             }
             RetainedAttachmentControlMenu(model: model, status: transferStatus, includeTransferControls: false)
         }
         .padding(.vertical, 2)
+        .onDisappear {
+            saveTask?.cancel()
+            saveTask = nil
+            isWorking = false
+        }
         .retainedAttachmentErrorAlert($actionError)
     }
 
@@ -514,11 +560,18 @@ private struct RetainedFileRow: View {
     }
 
     private func saveOrDownload() async {
-        isWorking = true
-        defer { isWorking = false }
+        defer {
+            if !Task.isCancelled {
+                isWorking = false
+                saveTask = nil
+            }
+        }
         do {
             try await saveRetainedAttachment(item, model: model)
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             actionError = UserFacingError.message(for: error)
         }
     }
@@ -603,6 +656,8 @@ private struct RetainedAttachmentControlMenu: View {
                 Image(systemName: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton)
+            // A bare ⋯, as the member rows' (S06): the symbol already says it opens a menu.
+            .menuIndicator(.hidden)
             .fixedSize()
         }
     }
@@ -672,7 +727,7 @@ extension View {
             )
             DetailsDisclosureRow(
                 title: L10n.string("View Shared Media"),
-                systemImage: "photo.on.rectangle.angled",
+                systemImage: "photo.on.rectangle",
                 value: "",
                 action: {}
             )

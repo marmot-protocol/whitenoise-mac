@@ -65,8 +65,16 @@ struct ChatAdminHandoffSheet: View {
                 }
             )
         }
-        .frame(width: 420, height: 460)
+        // Fits its contents (M-9, M-31): the candidate list scrolls only past its cap.
+        .frame(width: ChatAdminHandoffMetrics.width)
+        .presentationSizing(.fitted)
     }
+}
+
+private enum ChatAdminHandoffMetrics {
+    static let width: CGFloat = 420
+    /// About seven candidates before the list scrolls.
+    static let maximumListHeight: CGFloat = 320
 }
 
 private struct ChatAdminHandoffHeader: View {
@@ -100,23 +108,47 @@ private struct ChatAdminHandoffCandidateList: View {
     @Binding var selectedMemberId: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(candidates) { candidate in
-                    ChatAdminHandoffCandidateRow(
-                        candidate: candidate,
-                        isSelected: candidate.id == selectedMemberId
-                    ) {
-                        selectedMemberId = candidate.id
-                    }
+        ChatAdminHandoffListHeight(maximumHeight: ChatAdminHandoffMetrics.maximumListHeight) {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(candidates) { candidate in
+                        ChatAdminHandoffCandidateRow(
+                            candidate: candidate,
+                            isSelected: candidate.id == selectedMemberId
+                        ) {
+                            selectedMemberId = candidate.id
+                        }
 
-                    if candidate.id != candidates.last?.id {
-                        Divider().padding(.leading, 54)
+                        if candidate.id != candidates.last?.id {
+                            Divider().padding(.leading, 54)
+                        }
                     }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+            .scrollBounceBehavior(.basedOnSize)
         }
+    }
+}
+
+/// Sizes the candidate list to its ideal height — a `ScrollView`'s is its content's — capped at
+/// `maximumHeight` and at the height offered, so a short list fits and a long one scrolls. Decided
+/// in layout, with no measuring pass.
+private struct ChatAdminHandoffListHeight: Layout {
+    let maximumHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let ideal = subview.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let fitted = min(ideal.height, maximumHeight)
+        return CGSize(
+            width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width,
+            height: proposal.height.map { min($0, fitted) } ?? fitted
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -126,23 +158,23 @@ private struct ChatAdminHandoffFooter: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             Spacer()
             Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
                 .wnSecondaryButtonStyle()
                 .keyboardShortcut(.cancelAction)
 
-            Button(action: onConfirm) {
-                Text(L10n.string("Make Admin & Leave")).frame(minWidth: 96)
-            }
-            .keyboardShortcut(.defaultAction)
-            .wnPrimaryButtonStyle()
-            // Only the leave half is destructive, and it is the half the confirmation below the
-            // button already describes — so the affordance stays a plain prominent action rather
-            // than shouting at a user whose alternative is being stuck in the group forever.
-            .disabled(isConfirmDisabled)
+            Button(L10n.string("Make Admin & Leave"), action: onConfirm)
+                .keyboardShortcut(.defaultAction)
+                .wnPrimaryButtonStyle()
+                // Only the leave half is destructive, and it is the half the confirmation below the
+                // button already describes — so the affordance stays a plain prominent action rather
+                // than shouting at a user whose alternative is being stuck in the group forever.
+                .disabled(isConfirmDisabled)
         }
-        .padding(16)
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 

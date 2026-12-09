@@ -36,26 +36,29 @@ import Testing
                 context: MessageReplyContext(targetMessageId: "m1", senderName: "Alice", body: "Quoted message"),
                 cancel: { didCancel = true }
             )
-            .frame(width: size.width),
+            .frame(width: size.width, height: size.height, alignment: .top),
             size: size
         )
         defer { host.close() }
 
-        // Trailing cancel button sits inside 8pt trailing padding with a 24pt hit target.
-        host.click(at: CGPoint(x: size.width - 8 - 12, y: size.height / 2))
+        // The ✕ disc sits in the card's top trailing corner, 4 pt in: a 24 pt hit target flush with
+        // the corner.
+        host.click(at: CGPoint(x: size.width - 12, y: 12))
         #expect(await host.settle { didCancel })
     }
 
-    // MARK: - Voice recording and dictation (#1103)
+    // MARK: - Voice recording (#1103)
 
-    @Test func voiceRecordingBarDrawsAndStopsWhenClicked() async throws {
-        var didStop = false
+    @Test func voiceRecordingBarDrawsAndSendsWhenSendIsClicked() async throws {
+        var didSend = false
+        var didCancel = false
         let size = CGSize(width: 440, height: 56)
         let host = HostedViewWindow(
             VoiceRecordingComposerView(
                 samples: [0.3, 0.7, 0.5, 0.9, 0.4],
                 durationSeconds: 5.0,
-                onStop: { didStop = true }
+                onCancel: { didCancel = true },
+                onSend: { didSend = true }
             )
             .frame(width: size.width),
             size: size
@@ -65,86 +68,72 @@ import Testing
         let drawn = try #require(await host.steadyDrawing())
         #expect(DrawnText.contains("0:05", in: drawn), "read: \(DrawnText.recognized(in: drawn))")
 
-        // Trailing Stop button inside 10pt trailing padding.
-        host.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        #expect(await host.settle { didStop })
+        // Send is the trailing capsule; Cancel stands to its left.
+        host.click(at: CGPoint(x: size.width - 20, y: size.height / 2))
+        #expect(await host.settle { didSend })
+        #expect(!didCancel)
     }
 
-    @Test func dictationComposerDistinguishesStartingListeningAndFinishingStates() async throws {
-        let size = CGSize(width: 480, height: 64)
-
-        let startingHost = HostedViewWindow(
-            DictationComposerView(
-                state: .starting,
-                transcript: DictationTranscript(),
-                claimsReturnAndEscape: false,
+    @Test func voiceRecordingEscapeMonitorStopsRecordingOnBareEscapeOnly() async throws {
+        var stops = 0
+        let host = HostedViewWindow(
+            VoiceRecordingComposerView(
+                samples: [0.3, 0.7],
+                durationSeconds: 2.0,
+                claimsEscape: true,
+                onStop: { stops += 1 },
                 onCancel: {},
-                onFinish: {}
+                onSend: {}
             )
-            .frame(width: size.width),
-            size: size
+            .frame(width: 440),
+            size: CGSize(width: 440, height: 56)
         )
-        defer { startingHost.close() }
-        let startingShot = try #require(await startingHost.steadyDrawing())
-        #expect(
-            DrawnText.contains(L10n.string("Getting dictation ready"), in: startingShot),
-            "read: \(DrawnText.recognized(in: startingShot))"
-        )
+        defer { host.close() }
 
-        var didFinish = false
-        let listeningHost = HostedViewWindow(
-            DictationComposerView(
-                state: .listening,
-                transcript: DictationTranscript(finalized: "Hello ", volatile: "world"),
-                claimsReturnAndEscape: false,
-                onCancel: {},
-                onFinish: { didFinish = true }
-            )
-            .frame(width: size.width),
-            size: size
-        )
-        defer { listeningHost.close() }
-        let listeningShot = try #require(await listeningHost.steadyDrawing())
-        #expect(
-            DrawnText.contains("Hello world", in: listeningShot),
-            "read: \(DrawnText.recognized(in: listeningShot))"
-        )
+        let monitor = try #require(
+            Self.firstSubview(of: WindowEscapeKeyMonitor.MonitorView.self, in: host.window.contentView))
+        let bareEscape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\u{1B}",
+                charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: ComposerSurfaceKey.escape))
+        let cmdEscape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber, context: nil,
+                characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false,
+                keyCode: ComposerSurfaceKey.escape))
 
-        // Trailing Finish button inside 10pt trailing padding.
-        listeningHost.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        #expect(await listeningHost.settle { didFinish })
+        #expect(!monitor.handle(cmdEscape))
+        #expect(stops == 0)
 
-        var finishingDidCancel = false
-        var finishingDidFinish = false
-        let finishingHost = HostedViewWindow(
-            DictationComposerView(
-                state: .finishing,
-                transcript: DictationTranscript(finalized: "Hello world", volatile: ""),
-                claimsReturnAndEscape: false,
-                onCancel: { finishingDidCancel = true },
-                onFinish: { finishingDidFinish = true }
-            )
-            .frame(width: size.width),
-            size: size
-        )
-        defer { finishingHost.close() }
-        let finishingShot = try #require(await finishingHost.steadyDrawing())
-        #expect(
-            DrawnText.contains("Hello world", in: finishingShot),
-            "read: \(DrawnText.recognized(in: finishingShot))"
-        )
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.animationBehavior = .none
+        host.window.beginSheet(sheet, completionHandler: nil)
+        defer { if host.window.attachedSheet === sheet { host.window.endSheet(sheet) } }
+        try #require(await host.settle { host.window.attachedSheet === sheet })
+        #expect(!monitor.handle(bareEscape))
+        #expect(stops == 0)
 
-        // While finishing, Finish is disabled and cannot fire, while Cancel remains clickable.
-        finishingHost.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        try? await Task.sleep(for: .milliseconds(80))
-        #expect(!finishingDidFinish)
+        host.window.endSheet(sheet)
+        try #require(await host.settle { host.window.attachedSheet == nil })
+        let overlayToken = WindowEscapeKeyMonitor.registerTransientOverlay(in: host.window)
+        #expect(!monitor.handle(bareEscape))
+        #expect(stops == 0)
+        WindowEscapeKeyMonitor.unregisterTransientOverlay(overlayToken, in: host.window)
 
-        // Cancel sits immediately to the left of Finish (trailing 10pt + 32pt Finish + 10pt spacing + 16pt center).
-        finishingHost.click(at: CGPoint(x: size.width - 10 - 32 - 10 - 16, y: size.height / 2))
-        #expect(await finishingHost.settle { finishingDidCancel })
+        #expect(monitor.handle(bareEscape))
+        #expect(stops == 1)
     }
 
-    // MARK: - Pickers and poll composer (#1118)
+    private static func firstSubview<T: NSView>(of type: T.Type, in root: NSView?) -> T? {
+        guard let root else { return nil }
+        if let match = root as? T { return match }
+        for child in root.subviews {
+            if let match = firstSubview(of: type, in: child) { return match }
+        }
+        return nil
+    }
 
     @Test func emojiPickerModelTracksCompletedQueryToAvoidPrematureEmptyState() async {
         let model = ChatEmojiPickerModel()

@@ -21,26 +21,7 @@ import Testing
 /// the failure lands on whichever suite happened to be running.
 @Suite(.serialized) @MainActor struct OnboardingTests {
 
-    // MARK: - The mark is sized proportionally, then clamped
-
-    /// The prototype's `count: 2, span: 1` — half the container — held exactly through the phone
-    /// widths it was designed at, and clamped past them. A regression here does not look broken at
-    /// any one size; it looks broken only on somebody's 27" display.
-    @Test func theMarkTakesHalfThePaneUntilItWouldGetSilly() {
-        // Phone-ish widths: the prototype's proportion, untouched.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 400) == 200)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 440) == 220)
-
-        // The window's own minimum and up: clamped, not proportional. Half of 940 is 470.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 940) == OnboardingLayout.maximumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 1600) == OnboardingLayout.maximumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 2560) == OnboardingLayout.maximumMarkWidth)
-
-        // A pane squeezed by the account rail and the chat drawer, and the first frame before
-        // `onGeometryChange` has reported anything at all.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 300) == OnboardingLayout.minimumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 0) == OnboardingLayout.minimumMarkWidth)
-    }
+    // MARK: - The mark keeps its proportions
 
     /// 171 × 132 is the source SVG's `viewBox`. Spelled out here rather than read from the view, so
     /// a mark squashed into a square frame fails against the artwork instead of agreeing with
@@ -96,21 +77,15 @@ import Testing
 
     // MARK: - The two action tiers are the same height
 
-    /// `.frame(height:)` on a `Button` is silently ignored by native button styles, so the label
-    /// claims `OnboardingLayout.actionLabelHeight` and this test re-measures both native
-    /// `.borderedProminent` and `.bordered` tiers to catch any shift in macOS interior padding.
+    /// The card supplies the same native control size to both action tiers.
     @Test func bothActionTiersDrawTheSameHeight() throws {
-        for tier in [OnboardingActionTier.primary, .secondary] {
+        let heights = try [OnboardingActionTier.primary, .secondary].map { tier in
             let button = OnboardingActionButton(title: "Sign Up", tier: tier) {}
-                .controlSize(.large)
+                .onboardingPaneControls()
                 .frame(width: OnboardingLayout.contentWidth)
-
-            let height = try #require(ImageRenderer(content: button).nsImage?.size.height)
-            #expect(
-                height == OnboardingLayout.actionHeight,
-                "\(tier) drew \(height)pt, not \(OnboardingLayout.actionHeight)pt"
-            )
+            return try #require(ImageRenderer(content: button).nsImage?.size.height)
         }
+        #expect(heights[0] == heights[1], "the tiers drew \(heights)")
     }
 
     // MARK: - The onboarding buttons are pills
@@ -122,34 +97,72 @@ import Testing
     /// Asserted on the drawn pixels rather than on the metric, because the metric being right is
     /// not the part that broke: a tier that forgot to *read* it would still pass a value check.
     ///
-    /// The probe is how far in the ground starts 6pt below the button's top edge. That row is
-    /// chosen because it is where the two shapes are furthest apart while both are still well
-    /// inside the button: a 12pt corner has almost finished turning by then and begins at 1.5pt,
-    /// while a pill's 22pt corner is only a quarter of the way round and begins at 6.5pt. The
-    /// bounds below leave a 2pt margin on each side of those two measurements.
-    /// On macOS 15.6, standard `.bordered`/`.borderedProminent` push buttons ignore
-    /// `buttonBorderShape` and fall back to native macOS 15 geometry, so this pixel-outline check
-    /// runs on macOS 26+ where SwiftUI honors `.capsule` and `.roundedRectangle(radius:)`.
+    /// The probe is how far in the ground starts 6pt below the button's top edge, at the panes'
+    /// own control size. A pill's corner is half the button's height and is still turning there;
+    /// a 12pt rounded rectangle of the same size has almost finished turning. The rounded
+    /// rectangle is drawn as a plain shape rather than as a button: every push button in the app is
+    /// a pill now (M-80), and Liquid Glass draws one whatever shape it is handed, so no button is
+    /// left to stand in as the positive control.
     @Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26))
-    func theOnboardingTiersDrawAPillAndTheAppsOwnTiersDoNot() throws {
-        let capsule = try Self.leftEdgeOnset(shape: .capsule)
-        let rounded = try Self.leftEdgeOnset(shape: .rounded)
+    func theOnboardingTiersDrawAPill() throws {
+        let button = OnboardingActionButton(title: "Sign In", tier: .primary) {}
+            .controlSize(.extraLarge)
+            .frame(width: OnboardingLayout.contentWidth)
+        let buttonRep = try Self.rasterize(appearance: .aqua) { button }
+        let pill = try Self.leftEdgeOnset(in: buttonRep)
+        let height = CGFloat(Self.inkedRowSpan(in: buttonRep)) / Self.renderScale
 
-        #expect(capsule >= 4.5, "the onboarding button's edge starts at \(capsule)pt — that is not a pill")
+        let rounded = try Self.leftEdgeOnset(
+            in: try Self.rasterize(appearance: .aqua) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.black)
+                    .frame(width: OnboardingLayout.contentWidth, height: height)
+            })
+
+        #expect(pill >= 3, "the onboarding button's edge starts at \(pill)pt — that is not a pill")
         #expect(
-            rounded <= 3.5,
-            "the rounded tier's edge starts at \(rounded)pt — this test can no longer tell the two apart")
+            rounded <= 2.5,
+            "a 12pt rounded rectangle's edge starts at \(rounded)pt — this test can no longer tell the two apart")
     }
 
-    /// Both onboarding panes set the shape, and they set it on the *pane*. A pane that set it on
-    /// one of two stacked buttons would ship a pill above a rounded rectangle.
-    @Test func bothOnboardingPanesCutTheirButtonsToAPill() throws {
+    /// The panes get the shape from the scaffold they are built on, which sets it on the whole
+    /// pane, in the card window and in the card over the app alike. A pane built outside the scaffold,
+    /// or a scaffold layout that stopped setting it, would ship rounded buttons under a capsule
+    /// field — or a pill above a rounded rectangle, had a pane set it on one of two buttons.
+    @Test func everyOnboardingPaneHandsItsControlsAnExtraLargePill() throws {
         for pane: SourceContract.ViewUnit in [.onboardingWelcome, .onboardingSignIn, .onboardingSignUp] {
             let source = try SourceContract.source(of: pane)
-            #expect(
-                source.contains(".wnButtonShape(.capsule)"),
-                "\(pane) no longer asks for the prototype's pill")
+            #expect(source.contains("OnboardingScaffold("), "\(pane) is no longer built on the onboarding scaffold")
         }
+
+        let recorder = OnboardingControlEnvironmentRecorder()
+        _ = OnboardingFixtures.hostedSize(
+            OnboardingScaffold(
+                hero: { EmptyView() },
+                content: { OnboardingControlEnvironmentProbe(recorder: recorder) },
+                actions: { EmptyView() }
+            )
+        )
+        #expect(recorder.shape == .capsule)
+        #expect(recorder.controlSize == .extraLarge)
+    }
+
+    @Test func aTallOnboardingPaneCanScrollToItsAction() throws {
+        let size = CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        let card = OnboardingCard {
+            OnboardingScaffold {
+                EmptyView()
+            } content: {
+                ProfilePrivacyNote(isExpanded: true)
+                    .frame(minHeight: size.height)
+            } actions: {
+                OnboardingActionButton(title: "Create Profile") {}
+            }
+        }
+        let geometry = try #require(OnboardingFixtures.scrollGeometry(card, size: size))
+        #expect(geometry.documentHeight > geometry.viewportHeight)
+        #expect(abs(geometry.visibleTop) <= 1)
+        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
     }
 
     // MARK: - The mark cannot drift half a pane above the actions
@@ -286,28 +299,6 @@ import Testing
         #expect(try height(showing: SignInFailure.message) == withHint)
     }
 
-    /// The sign-in pane fits the smallest window in each state it can be in: empty with its hint,
-    /// holding a key, and complaining about one. The same budget `theSignUpPaneFitsTheSmallestWindow`
-    /// holds the other pane to.
-    @Test(arguments: ["", "nsec1" + String(repeating: "q", count: 58), "npub1abc"])
-    func theSignInPaneFitsTheSmallestWindow(holding key: String) throws {
-        let workspace = WorkspaceState(
-            appActivityProvider: { false },
-            conversationWindowVisibilityProvider: { false }
-        )
-        workspace.authenticationMode = .login
-        workspace.loginIdentity = key
-        let pane = OnboardingSignInView()
-            .environment(workspace)
-            .environment(SessionState())
-            .frame(width: Self.minimumWindowWidth)
-        let height = try #require(ImageRenderer(content: pane).nsImage?.size.height)
-        let holding = key.isEmpty ? "nothing" : key
-        #expect(
-            height <= Self.minimumWindowHeight,
-            "the sign-in pane holding \(holding) needs \(height)pt of \(Self.minimumWindowHeight)pt")
-    }
-
     /// The core's complaint about the last attempt belongs to the field that attempt was made
     /// from, and `login()` empties that field on failure (issue #32). Anything in the field
     /// afterwards is a different identity, so the draft stops standing behind the complaint —
@@ -413,59 +404,44 @@ import Testing
     /// The pill's two labels have to be two different strings in every language, since the whole
     /// reason it is a label rather than a camera glyph is that it carries the state.
     @Test func thePickerPillSaysWhetherThereIsAlreadyAPhoto() {
-        #expect(L10n.string("Add photo") != L10n.string("Change photo"))
+        #expect(L10n.string("Add Photo") != L10n.string("Change Photo"))
     }
 
-    /// And it is the pane's own secondary tier — the raised one `Sign In` wears — rather than a
-    /// bordered style of its own.
-    ///
-    /// `ProfileImageSourceMenu.Appearance.pushButton` names no `buttonStyle`, so what this pill
-    /// wears is whatever the pane hands down; the probe checks what actually arrived. A ring is
-    /// what any other push style would bring with it (`.bordered`, and the ringed secondary this
-    /// app used to ship), so the ring is what is looked for, with a ringed copy of the same
-    /// control standing in as the positive control: without it a probe that merely finds no
-    /// outline would pass just as happily against a pill that drew nothing, or against a row the
-    /// probe was reading in the wrong place.
-    ///
-    /// This is the regression that cannot be seen by looking at the pane on its own — a ringed
-    /// pill under the avatar looks perfectly deliberate until it is put next to the `Sign In`
-    /// button one pane back.
+    /// Compare the actual picker with the onboarding secondary button on the same OS.
+    /// Native glass can leave the label as the first dark pixel in an ImageRenderer scanline.
     @Test func thePhotoPillWearsThePanesSecondaryTier() throws {
-        let hero = try Self.pickerEdgeColumns(of: OnboardingSignUpAvatar())
-        let ringed = try Self.pickerEdgeColumns(of: Self.ringedPickerStandIn)
+        let actual = try Self.pickerSample(of: OnboardingSignUpAvatar())
+        let secondary = try Self.pickerSample(of: Self.referencePicker(ringed: false))
+        let ringed = try Self.pickerSample(of: Self.referencePicker(ringed: true))
+        try #require(actual.row.count == secondary.row.count && actual.row.count == ringed.row.count)
 
-        // `borderSecondary` is `neutral500`, ~0.45, against the tier's resting ground at ~0.96 and
-        // up. The same 0.75 the tier test uses.
-        #expect(
-            ringed.contains(where: { $0 < 0.75 }),
-            "the ringed stand-in drew no outline — this probe can no longer see a ring at all")
-        #expect(
-            !hero.contains(where: { $0 < 0.75 }),
-            "the sign-up hero's photo control is ringed, so it is not the pane's secondary tier")
+        // Confirm this renderer can distinguish the old outlined control. Compare the actual
+        // height and complete row with the native button so a plain label cannot pass either.
+        #expect(zip(ringed.row, secondary.row).contains { abs($0 - $1) > 0.1 })
+        #expect(actual.height == secondary.height)
+        let largestDifference = zip(actual.row, secondary.row).map { abs($0 - $1) }.max() ?? 0
+        #expect(largestDifference < 0.02)
     }
 
-    /// The hero's picker with a ring laid over it and nothing else changed.
-    ///
-    /// A deliberate copy of `OnboardingSignUpAvatar`'s stack rather than the view itself, because
-    /// the view hands its own tier over from the inside and an outer `.buttonStyle` cannot reach
-    /// past that — which is the property being relied on. Geometry has to match the real one point
-    /// for point, since the probe finds the control by walking a row of the render, which is why
-    /// the ring is an overlay on the same tier rather than a second style with a padding table of
-    /// its own.
-    private static var ringedPickerStandIn: some View {
+    private static func referencePicker(ringed: Bool) -> some View {
         VStack(spacing: OnboardingLayout.signUpAvatarToPickerSpacing) {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
-            ProfileImageSourceMenu(
-                destination: .signUpDraft, appearance: .pushButton, isEnabled: true
-            ) {
-                Text(L10n.string("Add photo"))
-                    .wnFont(OnboardingLayout.signUpPhotoPillTextStyle)
+            Button {
+            } label: {
+                HStack(spacing: 6) {
+                    Text(L10n.string("Add Photo"))
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
             }
+            .fixedSize()
             .onboardingActionTier(.secondary)
-            // `.capsule` because `pickerEdgeColumns` sets that on the container, the way the pane
-            // does; the shape decides where the edge the probe reads is.
-            .overlay { ringOverlay(.capsule, for: OnboardingLayout.signUpPhotoPillControlSize) }
+            .overlay {
+                if ringed {
+                    ringOverlay(.capsule, for: OnboardingLayout.signUpPhotoPillControlSize)
+                }
+            }
             .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
         }
         .frame(maxWidth: .infinity)
@@ -520,45 +496,24 @@ import Testing
         return (ground, mark)
     }
 
-    /// Luminances of the six columns at the left edge of the control under the sign-up avatar.
-    ///
-    /// The edge is *found* rather than computed: the control hugs its own label, so where it starts
-    /// depends on which of the two words is in it and on the language the suite is running in. The
-    /// probe walks in from the pane's margin along the control's centre row and stops at the first
-    /// pixel that is not the pane, then reads 3pt inward from there — far enough to be inside the
-    /// ground whichever tier is drawing it, and nowhere near the label's own ink, which starts a
-    /// further 16pt in at `.large`.
-    ///
-    /// The pane's colour is read off the render rather than resolved from the token, so a shift
-    /// `ImageRenderer` applies to the background applies to the comparison too.
-    private static func pickerEdgeColumns<Hero: View>(of hero: Hero) throws -> [CGFloat] {
+    /// Aligned samples across the middle of the photo control, including both capsule edges.
+    private static func pickerSample(of hero: some View) throws -> (height: Int, row: [CGFloat]) {
         let rep = try rasterize(appearance: .aqua) {
             hero
                 .environment(signUpWorkspace())
                 .frame(width: OnboardingLayout.contentWidth)
                 .padding(.horizontal, 20)
-                // What the pane it stands on sets, since the shape decides where the edge is.
                 .wnButtonShape(.capsule)
                 .background(WNColor.backgroundPrimary)
         }
-
-        // The control is the lowest thing in the hero and draws about 33pt tall at `.large`, so
-        // 16pt up from the bottom edge is its vertical centre — the one row where a capsule's edge
-        // is a straight column of pixels rather than an antialiased curve.
-        let row = rep.pixelsHigh - Int(16 * renderScale)
-        let paneLuminance = try #require(rep.colorAt(x: 0, y: row)?.usingColorSpace(.sRGB))
-            .brightnessComponent
-
-        for x in 0..<(rep.pixelsWide - 6) {
-            let pixel = try #require(rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB))
-            guard abs(pixel.brightnessComponent - paneLuminance) > 0.02 else { continue }
-            return try (x..<(x + 6)).map {
-                try #require(rep.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)).brightnessComponent
-            }
+        let pickerTop = Int(
+            (OnboardingLayout.signUpAvatarSize + OnboardingLayout.signUpAvatarToPickerSpacing) * renderScale)
+        try #require(pickerTop < rep.pixelsHigh)
+        let row = (pickerTop + rep.pixelsHigh) / 2
+        let samples = try (0..<rep.pixelsWide).map { x in
+            try #require(rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB)).brightnessComponent
         }
-
-        Issue.record("the picker control drew no edge on the row the probe reads")
-        return []
+        return (rep.pixelsHigh - pickerTop, samples)
     }
 
     /// Rasterize `SignUpAvatarView` for `workspace` and assert its ground is `expected`.
@@ -595,69 +550,6 @@ import Testing
     }
 
     // MARK: - The sign-up pane fits the window it has to fit
-
-    /// The one thing about this pane that fails invisibly.
-    ///
-    /// It is the tallest of the three — an avatar, a public-profile notice, two labelled fields
-    /// (one of them three lines), a reserved error line and a button, where the other two have a
-    /// field or nothing —
-    /// and the window it lives in can be as short as `ContentView`'s `minHeight`. The scaffold's
-    /// `Spacer`s have a `minLength` floor and its `VStack` does not scroll, so a pane that grows
-    /// past that height does not compress or clip: it pushes its own button off the bottom edge,
-    /// on a small window, in a state nobody testing on a large one will ever see.
-    ///
-    /// Measured rather than added up from `OnboardingLayout`, because every number that could
-    /// drift here — what a `medium14` line actually measures, what the glass button's chrome
-    /// adds, how tall `.semiBold20` draws — is one the arithmetic would be guessing at.
-    /// `ImageRenderer` proposes the ideal size, and the scaffold's `maxHeight: .infinity` under an
-    /// ideal proposal resolves to exactly this: both `Spacer`s at their floor, which is the
-    /// shortest the pane can be drawn.
-    @Test func theSignUpPaneFitsTheSmallestWindow() throws {
-        let height = try Self.signUpPaneHeight()
-        #expect(
-            height <= Self.minimumWindowHeight,
-            "the sign-up pane needs \(height)pt in a window that can be \(Self.minimumWindowHeight)pt tall")
-    }
-
-    /// The same fit, in the language that makes the pane tallest rather than the one the test host
-    /// happens to be running in.
-    ///
-    /// The privacy card is the pane's only multi-line block, and its summary is the one string here
-    /// whose length is a translator's decision: two lines in English, Spanish, Finnish and Chinese, three in
-    /// German, French, Italian, Portuguese and Turkish, four in Russian. The test above measures
-    /// the host's language and would therefore pass in English while shipping a pane whose Create
-    /// profile button is off the bottom edge in Russian.
-    ///
-    /// So the pane is measured once, its own (closed) card is subtracted, and the tallest
-    /// translation of that card is put back. Nothing else on the pane can take a line it did not
-    /// take before: both field labels are one line, and the error slot is reserved at a fixed
-    /// height. The opened card is not budgeted here — opened, the pane scrolls; see
-    /// `theSignUpPaneScrollsToCreateProfileWhenTallerThanTheWindow`.
-    ///
-    /// Measured on 2026-10-29 with a two-line error slot: 590pt in English, 620pt in Russian, of the
-    /// 620pt there is. The slot has since dropped to one line, which takes 16pt off both.
-    @Test func theSignUpPaneFitsTheSmallestWindowInEveryLanguage() throws {
-        let paneHeight = try Self.signUpPaneHeight()
-        let hostNote = try Self.signUpPrivacyNoteHeight(locale: AppLanguage.currentLocale)
-
-        var tallest = hostNote
-        var tallestLanguage = "the host language"
-        for code in Bundle.main.localizations where code != "Base" {
-            let height = try Self.signUpPrivacyNoteHeight(locale: Locale(identifier: code))
-            if height > tallest {
-                tallest = height
-                tallestLanguage = code
-            }
-        }
-
-        let worstCase = paneHeight - hostNote + tallest
-        #expect(
-            worstCase <= Self.minimumWindowHeight,
-            """
-            the sign-up pane needs \(worstCase)pt in \(tallestLanguage), \
-            in a window that can be \(Self.minimumWindowHeight)pt tall
-            """)
-    }
 
     /// `Learn more` opens the card and the chevron closes it: the closed card offers only the link,
     /// the open card only the chevron, and the chevron says what it does in the reader's language.
@@ -734,60 +626,6 @@ import Testing
         }
     }
 
-    /// Past the bottom of the window the sign-up pane scrolls, and scrolling reaches the end of it,
-    /// where `Create profile` is.
-    ///
-    /// A 400pt window forces what an opened privacy card does at 620: a column taller than the
-    /// viewport. The column is the same either way — the card only adds height — so what has to
-    /// hold is that the whole of it is in the scroll view's document (nothing compressed or clipped
-    /// off), that the pane starts at the top (where the card is), and that scrolling down shows the
-    /// last point of the document.
-    @Test func theSignUpPaneScrollsToCreateProfileWhenTallerThanTheWindow() throws {
-        let natural = try Self.signUpPaneHeight()
-        let header = OnboardingFixtures.hostedSize(
-            OnboardingHeaderRow(exit: .back {}).frame(width: Self.minimumWindowWidth)
-        ).height
-        let geometry = try #require(
-            OnboardingFixtures.scrollGeometry(
-                OnboardingSignUpView().environment(Self.signUpWorkspace()),
-                size: CGSize(width: Self.minimumWindowWidth, height: 400)
-            ),
-            "the sign-up pane has no scroll view, so whatever is past the window's edge is unreachable"
-        )
-
-        #expect(geometry.documentHeight > geometry.viewportHeight, "\(geometry)")
-        #expect(geometry.documentHeight >= natural - header - 1, "the column was squeezed: \(geometry)")
-        #expect(abs(geometry.visibleTop) <= 0.5, "the pane did not open at its top, where the card is")
-        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
-    }
-
-    /// With the card opened, the scroll wrapper keeps the card at the top in view and still
-    /// reaches the bottom of the column. Its negative control is the same column unwrapped, which
-    /// has no scroll view at all.
-    @Test func anOpenedPrivacyCardStaysInViewAndTheColumnStaysReachable() throws {
-        func column() -> some View {
-            VStack(spacing: 16) {
-                ProfilePrivacyNote(isExpanded: true)
-                // Where the fields and the primary button are.
-                Color.clear.frame(height: 560)
-            }
-            .frame(width: OnboardingLayout.contentWidth)
-        }
-        let size = CGSize(width: Self.minimumWindowWidth, height: Self.minimumWindowHeight)
-
-        let geometry = try #require(
-            OnboardingFixtures.scrollGeometry(OnboardingShortWindowScroll(isEnabled: true) { column() }, size: size)
-        )
-        #expect(geometry.documentHeight > geometry.viewportHeight, "\(geometry)")
-        #expect(abs(geometry.visibleTop) <= 0.5, "the opened card is scrolled out of view: \(geometry)")
-        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
-
-        #expect(
-            OnboardingFixtures.scrollGeometry(OnboardingShortWindowScroll(isEnabled: false) { column() }, size: size)
-                == nil,
-            "the probe finds a scroll view where there is none")
-    }
-
     /// The card is gray, and stays gray: a standing sentence about privacy must not be the most
     /// colorful thing on a form whose most colorful thing is the button that publishes it.
     /// Sampled against a swatch rendered the same way, with a tinted callout as the control that
@@ -805,26 +643,6 @@ import Testing
         #expect(Self.channelDistance(tinted, neutral) > 0.02, "the probe cannot see a tinted ground")
     }
 
-    /// The collapsed card as the pane draws it, in `locale`.
-    private static func signUpPrivacyNoteHeight(locale: Locale) throws -> CGFloat {
-        let note = ProfilePrivacyNote()
-            .environment(\.locale, locale)
-            .frame(width: OnboardingLayout.contentWidth)
-        return try #require(ImageRenderer(content: note).nsImage?.size.height)
-    }
-
-    /// The shortest the sign-up pane can be drawn — both margin `Spacer`s at their floor. See
-    /// `OnboardingLayout.signUpEdgePadding`, which is what buys the notice its box.
-    private static func signUpPaneHeight() throws -> CGFloat {
-        let workspace = Self.signUpWorkspace()
-        // Unscrolled, so `ImageRenderer` measures the column rather than a scroll view's idea of
-        // its own size.
-        let pane = OnboardingSignUpView(scrollsWhenShort: false)
-            .environment(workspace)
-            .frame(width: Self.minimumWindowWidth)
-        return try #require(ImageRenderer(content: pane).nsImage?.size.height)
-    }
-
     /// The color the notice's box is drawn on, sampled in the padding strip left of the glyph —
     /// the one place inside the box that no glyph or line of text can reach.
     private static func noticeGround<Notice: View>(@ViewBuilder _ notice: () -> Notice) throws -> NSColor {
@@ -834,11 +652,6 @@ import Testing
         return try #require(
             rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
-
-    /// `ContentView`'s window floor, restated so a pane measured against it fails when the pane
-    /// grows rather than when someone quietly shrinks the window.
-    private static let minimumWindowWidth: CGFloat = 940
-    private static let minimumWindowHeight: CGFloat = 620
 
     /// The multi-line field's height comes out of `fieldHeight(forLineLimit:)`, which multiplies a
     /// *named* line height — a number that is right until the type ramp moves under it. Measured
@@ -965,19 +778,14 @@ import Testing
     /// The vertical centre is the one row where a rounded rectangle's edge is a straight vertical
     /// line, so a stroke there is a solid column of pixels rather than an antialiased curve.
     private static func edgeScanline(ringed: Bool) throws -> [CGFloat] {
-        let pane = Button {
-        } label: {
-            OnboardingActionLabel(title: "Sign In", isLoading: false)
-                .frame(minHeight: OnboardingLayout.actionLabelHeight)
-        }
-        .wnSecondaryButtonStyle()
-        .overlay {
-            if ringed { Self.ringOverlay(.rounded, for: .large) }
-        }
-        .controlSize(.large)
-        .frame(width: 360)
-        .frame(width: 400, height: 84)
-        .background { MessagesTranscriptBackground() }
+        let pane = OnboardingActionButton(title: "Sign In", tier: .secondary) {}
+            .onboardingPaneControls()
+            .overlay {
+                if ringed { Self.ringOverlay(.capsule, for: .extraLarge) }
+            }
+            .frame(width: 360)
+            .frame(width: 400, height: 84)
+            .background { MessagesTranscriptBackground() }
 
         let rep = try rasterize(appearance: .aqua) { pane }
         let midY = rep.pixelsHigh / 2
@@ -994,22 +802,27 @@ import Testing
     ///
     /// Probes `.primary` (opaque monochrome `.borderedProminent`) so `alphaComponent` reads the
     /// native `buttonBorderShape` directly in `ImageRenderer`.
-    private static func leftEdgeOnset(shape: WNButtonShape) throws -> CGFloat {
-        let button = OnboardingActionButton(title: "Sign In", tier: .primary) {}
-            .controlSize(.large)
-            .wnButtonShape(shape)
-            .frame(width: OnboardingLayout.contentWidth)
-
-        let rep = try rasterize(appearance: .aqua) { button }
-        let row = Int(6 * Self.renderScale)
+    private static func leftEdgeOnset(in rep: NSBitmapImageRep) throws -> CGFloat {
+        let top =
+            (0..<rep.pixelsHigh).first { y in
+                (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
+            } ?? 0
+        let row = top + Int(6 * Self.renderScale)
 
         for x in 0..<rep.pixelsWide {
             guard let pixel = rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { continue }
             if pixel.alphaComponent > 0.5 { return CGFloat(x) / Self.renderScale }
         }
 
-        Issue.record("the button drew nothing on the row the probe reads")
+        Issue.record("nothing was drawn on the row the probe reads")
         return .infinity
+    }
+
+    /// How many pixel rows carry anything opaque: the drawn shape's height.
+    private static func inkedRowSpan(in rep: NSBitmapImageRep) -> Int {
+        (0..<rep.pixelsHigh).filter { y in
+            (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
+        }.count
     }
 
     /// Everything here rasterizes at 2×, so a probe can convert pixels back to points.
@@ -1021,5 +834,29 @@ import Testing
             max(
                 abs(lhs.greenComponent - rhs.greenComponent),
                 abs(lhs.blueComponent - rhs.blueComponent)))
+    }
+}
+
+/// What the onboarding scaffold's content reads from the environment, written by
+/// `OnboardingControlEnvironmentProbe` as it is laid out.
+@MainActor private final class OnboardingControlEnvironmentRecorder {
+    var shape: WNButtonShape?
+    var controlSize: ControlSize?
+
+    func record(shape: WNButtonShape, controlSize: ControlSize) {
+        self.shape = shape
+        self.controlSize = controlSize
+    }
+}
+
+/// Stands where a pane's controls stand and reports the shape and size they would be drawn at.
+private struct OnboardingControlEnvironmentProbe: View {
+    @Environment(\.wnButtonShape) private var shape
+    @Environment(\.controlSize) private var controlSize
+    let recorder: OnboardingControlEnvironmentRecorder
+
+    var body: some View {
+        let _ = recorder.record(shape: shape, controlSize: controlSize)
+        Color.clear.frame(width: 1, height: 1)
     }
 }

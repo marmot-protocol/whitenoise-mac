@@ -19,59 +19,79 @@ struct DeveloperModeSettingsView: View {
 
         SettingsScaffold(
             title: L10n.string("Developer Tools"),
-            subtitle: L10n.string("Storage and diagnostics.")
+            purpose: L10n.string(
+                "Details for troubleshooting White Noise: where it keeps data on this Mac, diagnostics, audit logs and key packages."
+            )
         ) {
-            SettingsSection(title: L10n.string("Developer")) {
-                WNToggle(
-                    L10n.string("Developer mode"),
-                    systemImage: "stethoscope",
-                    isOn: $workspace.developerMode
-                )
+            // Untitled: the window already names the page, and a title here would sit under the
+            // purpose paragraph as a second name for it.
+            SettingsSection {
+                WNToggle(L10n.string("Developer mode"), isOn: $workspace.developerMode)
 
-                WNToggle(
-                    L10n.string("Streaming debug"),
-                    systemImage: "waveform.path.ecg",
-                    isOn: $workspace.streamingDebugMode
-                )
+                WNToggle(isOn: $workspace.streamingDebugMode) {
+                    SettingsToggleLabel(title: L10n.string("Streaming debug"))
+                }
                 .disabled(!workspace.developerMode)
             }
 
             // Key Packages is a destination of this page rather than a drawer row beside
-            // Profile and Relays, and it is hidden rather than disabled while the master
-            // toggle is off. Both are `wn-ios-prototype`'s: it keeps Key Packages as an
-            // isolated navigation row inside Developer Tools, and its technical sections do
-            // not appear at all until Developer Tools is enabled for the profile.
-            if workspace.developerMode {
-                SettingsSection {
-                    SettingsNavigationRow(page: .keyPackages)
-                    SettingsNavigationRow(page: .quarantinedGroups)
-                }
-            }
-
-            // The path sits under the button that opens it rather than in a row of its own: it
-            // is what the group is about, not a setting beside one. Selectable, because a
-            // developer reading this page wants it in a terminal.
+            // Profile and Relays, as `wn-ios-prototype` keeps it. Like Streaming debug, the rows
+            // depend on Developer mode, so they stay in view and disabled while it is off (M-33),
+            // with a footer naming the switch that turns them on; the coordinator refuses the same
+            // pages while it is off, too.
             SettingsSection(
-                title: L10n.string("Storage"),
-                footer: workspace.storageRootPath,
-                isFooterSelectable: true
+                footer: workspace.developerMode ? nil : L10n.string("Turn on Developer mode to use these.")
             ) {
-                Button {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: workspace.storageRootPath, isDirectory: true))
-                } label: {
-                    Label(L10n.string("Open Storage Folder"), systemImage: "folder")
-                }
-                .wnSecondaryButtonStyle()
+                SettingsNavigationRow(page: .keyPackages)
+                SettingsNavigationRow(page: .quarantinedGroups)
+            }
+            .disabled(!workspace.developerMode)
+
+            SettingsSection(title: L10n.string("Storage")) {
+                DeveloperStorageFolderRow(path: workspace.storageRootPath)
             }
 
+            // Versions and identifiers stay on one line, cut in the middle where the disposable
+            // part is; selectable, so the whole value can still be copied. Every value is in the
+            // regular font, identifiers included (M-133).
             SettingsSection(title: L10n.string("Diagnostics")) {
                 ForEach(workspace.diagnosticsInfo) { item in
-                    SettingsValueRow(title: item.title, value: item.value, isSelectable: true)
+                    SettingsValueRow(
+                        title: item.title,
+                        value: item.value,
+                        truncatesMiddle: true,
+                        isSelectable: true
+                    )
                 }
             }
 
             AuditLogFilesSection(model: model)
 
+        }
+    }
+}
+
+/// Where White Noise keeps its data on this Mac: the name, the path cut in the middle, and the
+/// button that opens it, all on one line. Selectable, because a developer reading this wants it in
+/// a terminal.
+struct DeveloperStorageFolderRow: View {
+    let path: String
+
+    var body: some View {
+        SettingsSingleLineValueRow(title: L10n.string("Location")) {
+            Text(path)
+                .font(.callout)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(path)
+
+            Button(L10n.string("Show in Finder")) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+            }
+            .wnSecondaryButtonStyle()
+            .fixedSize()
         }
     }
 }
@@ -86,45 +106,31 @@ struct DeveloperModeSettingsView: View {
 /// off, and clearing what it wrote, stay on Privacy & Security; this group only looks.
 struct AuditLogFilesSection: View {
     let model: DiagnosticsSettingsViewModel
+    @State private var requestedModel: ObjectIdentifier?
     @State private var exportingPath: String?
     @State private var exportError: String?
 
     var body: some View {
+        let hasRequested = requestedModel == ObjectIdentifier(model)
+        let needsRetry = hasRequested && !model.hasLoadedAuditLogs && !model.isLoadingAuditLogs && model.error == nil
         SettingsSection(
             title: L10n.string("Audit Log Files"),
             footer: L10n.string("Turn audit logging on or off, and clear these files, in Privacy & Security.")
         ) {
-            HStack(spacing: 10) {
-                Button {
-                    Task { await model.loadAuditLogs() }
-                } label: {
-                    SettingsBusyLabel(
-                        title: L10n.string("Refresh"),
-                        systemImage: "arrow.clockwise",
-                        isBusy: model.isLoadingAuditLogs
-                    )
-                }
-                .wnSecondaryButtonStyle()
-                .disabled(model.isLoadingAuditLogs)
-
-                if DiagnosticLogExport.latestFile(in: model.auditLogFiles) != nil {
-                    Button {
-                        Task { await exportLog(path: nil) }
-                    } label: {
-                        SettingsBusyLabel(
-                            title: L10n.string("Export"),
-                            systemImage: "square.and.arrow.up",
-                            isBusy: exportingPath == ""
-                        )
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(exportingPath != nil)
-                }
-            }
-
             if model.auditLogFiles.isEmpty {
-                Text(L10n.string("There are no logs."))
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                // "No audit logs" waits for a successful read: a first read in flight shows a
+                // spinner, and a failed one leaves only its error below, never an empty claim.
+                if model.hasLoadedAuditLogs {
+                    Text(L10n.string("No audit logs"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                } else if needsRetry {
+                    Button(L10n.string("Retry Loading"), action: refresh)
+                        .wnSecondaryButtonStyle()
+                } else if model.isLoadingAuditLogs || (!hasRequested && model.error == nil) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
+                }
             } else {
                 ForEach(model.auditLogFiles, id: \.path) { file in
                     HStack(spacing: 10) {
@@ -154,10 +160,45 @@ struct AuditLogFilesSection: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } footerActions: {
+            // The list's actions trail under its note (M-33), as text: the busy label's glyph is
+            // for its spinner, not for the button at rest.
+            if !needsRetry {
+                Button(action: refresh) {
+                    SettingsBusyLabel(
+                        title: L10n.string("Refresh"),
+                        systemImage: "arrow.clockwise",
+                        isBusy: model.isLoadingAuditLogs
+                    )
+                }
+                .labelStyle(.titleOnly)
+                .disabled(model.isLoadingAuditLogs)
+            }
+
+            if DiagnosticLogExport.latestFile(in: model.auditLogFiles) != nil {
+                // A save panel follows, so the action keeps its ellipsis.
+                Button {
+                    Task { await exportLog(path: nil) }
+                } label: {
+                    SettingsBusyLabel(
+                        title: L10n.string("Export…"),
+                        systemImage: "square.and.arrow.up",
+                        isBusy: exportingPath == ""
+                    )
+                }
+                .labelStyle(.titleOnly)
+                .disabled(exportingPath != nil)
+            }
         }
         .task(id: ObjectIdentifier(model)) {
             await model.loadAuditLogs()
+            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
         }
+    }
+
+    private func refresh() {
+        exportError = nil
+        Task { await model.loadAuditLogs() }
     }
 
     private func exportLog(path: String?) async {
@@ -179,7 +220,7 @@ struct AuditLogFilesSection: View {
         } catch is CancellationError {
             return
         } catch {
-            exportError = L10n.string("Something went wrong")
+            exportError = L10n.string("Couldn’t export the log. Try again.")
         }
     }
 }
@@ -191,7 +232,7 @@ struct AuditLogFileRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(file.fileName)
-                    .font(.caption.monospaced())
+                    .font(.caption)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
@@ -207,7 +248,7 @@ struct AuditLogFileRow: View {
                 .lineLimit(1)
 
             Text(file.path)
-                .font(.caption2.monospaced())
+                .font(.caption2)
                 .foregroundStyle(WNColor.backgroundContentTertiary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -236,4 +277,14 @@ struct AuditLogFileRow: View {
     DeveloperModeSettingsView(model: .preview())
         .environment(WorkspaceState.preview())
         .frame(width: 760, height: 640)
+}
+
+#Preview("Storage folder row") {
+    Form {
+        DeveloperStorageFolderRow(
+            path: "/Users/someone/Library/Application Support/White Noise Dev/marmot"
+        )
+    }
+    .formStyle(.grouped)
+    .frame(width: 560)
 }

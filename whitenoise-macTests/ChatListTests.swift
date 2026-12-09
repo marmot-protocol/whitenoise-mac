@@ -487,6 +487,64 @@ struct ChatListTests: WorkspaceTestSupport {
                     for: Date(timeIntervalSince1970: TimeInterval(sentAt)), now: now))
     }
 
+    /// M-21: a chat row names yesterday and the weekdays of the week before in words, and dates
+    /// anything older numerically, so a row a week old never reads as today's weekday.
+    @Test func chatRowTimestampUsesDayWordsWithinAWeekAndANumericDateAfter() throws {
+        let calendar = Calendar.autoupdatingCurrent
+        let locale = Locale(identifier: "en_US")
+        let now = try #require(calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: Date())))
+        func daysAgo(_ days: Int) throws -> Date {
+            try #require(calendar.date(byAdding: .day, value: -days, to: now))
+        }
+
+        #expect(DisplayText.relativeTimestamp(for: try daysAgo(1), now: now, locale: locale) == "Yesterday")
+        let sixDaysAgo = try daysAgo(6)
+        #expect(
+            DisplayText.relativeTimestamp(for: sixDaysAgo, now: now, locale: locale)
+                == sixDaysAgo.formatted(Date.FormatStyle.dateTime.weekday(.wide).locale(locale)))
+        let aWeekAgo = try daysAgo(7)
+        #expect(
+            DisplayText.relativeTimestamp(for: aWeekAgo, now: now, locale: locale)
+                == aWeekAgo.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+
+        // Calendar days, not 24-hour spans: twenty minutes across midnight is already yesterday.
+        let justAfterMidnight = try #require(
+            calendar.date(byAdding: .minute, value: 10, to: calendar.startOfDay(for: now)))
+        let justBeforeMidnight = try #require(calendar.date(byAdding: .minute, value: -20, to: justAfterMidnight))
+        #expect(
+            DisplayText.relativeTimestamp(for: justBeforeMidnight, now: justAfterMidnight, locale: locale)
+                == "Yesterday")
+
+        // A day that starts at 01:00 (Chile's clocks went forward at midnight on 2026-09-06) is
+        // still the day after the one before it.
+        var santiago = Calendar(identifier: .gregorian)
+        santiago.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        let lateOnSaturday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 23, minute: 50)))
+        let earlyOnSunday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 1, minute: 10)))
+        #expect(
+            DisplayText.relativeTimestamp(for: lateOnSaturday, now: earlyOnSunday, calendar: santiago, locale: locale)
+                == "Yesterday")
+
+        // The Chinese calendar's leap sixth month began on July 25, 2025, immediately after the
+        // regular sixth month. Both months have number six.
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let july24 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let july25 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.relativeTimestamp(for: july24, now: july25, calendar: chinese, locale: locale) == "Yesterday")
+
+        // A later day (a skewed clock) is dated, never named as a weekday.
+        let twoDaysAhead = try daysAgo(-2)
+        #expect(
+            DisplayText.relativeTimestamp(for: twoDaysAhead, now: now, locale: locale)
+                == twoDaysAhead.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+    }
+
     /// Membership rows count as unread activity only in a chat MarmotKit classifies as `.group`.
     /// An unnamed chat the other person left is reclassified `.group` while the app still
     /// remembers that peer and calls it direct, so the read marker must follow MarmotKit's kind,
@@ -936,33 +994,11 @@ struct ChatListTests: WorkspaceTestSupport {
             runtime.syncCallThreadRecord("chatListSubscription.snapshot").count >= 2
         }
         #expect(didRecordChatListSnapshots)
-
-        let targetChat = try #require(
-            state.activeChats.first { chat in
-                state.messagesByChat[chat.id] == nil
-            }
-        )
-        state.selection = .chat(targetChat.id)
-        runtime.timelineStreamEndsAfterUpdates = true
-        let timelineSubscriptionBaseline = runtime.timelineSubscriptionCount
-        await state.loadMessages(groupIdHex: targetChat.id)
-        let didReconnectTimeline = await waitFor {
-            runtime.timelineSubscriptionCount >= timelineSubscriptionBaseline + 2
-        }
-        #expect(didReconnectTimeline)
-        let didRecordTimelineSnapshots = await waitFor {
-            runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").count >= 2
-        }
-        #expect(didRecordTimelineSnapshots)
         runtime.chatListStreamEndsAfterUpdates = false
-        runtime.timelineStreamEndsAfterUpdates = false
 
         let chatListSnapshotThreads = runtime.syncCallThreadRecord("chatListSubscription.snapshot")
-        let timelineSnapshotThreads = runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot")
         #expect(chatListSnapshotThreads.count >= 2)
         #expect(chatListSnapshotThreads.allSatisfy { !$0 })
-        #expect(timelineSnapshotThreads.count >= 2)
-        #expect(timelineSnapshotThreads.allSatisfy { !$0 })
     }
 
     @MainActor
@@ -1072,13 +1108,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.activeChats.isEmpty)
 
         await bootstrap
-        let didRestoreSavedChat = await waitFor {
-            state.selection == .chat("group")
-                && state.messagesByChat["group"]?.map(\.id) == ["group-old"]
-        }
-
-        #expect(didRestoreSavedChat)
-        #expect(runtime.timelineSubscriptionCount == 1)
+        #expect(state.selection == .chat("group"))
     }
 
     @MainActor
@@ -1227,8 +1257,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The memory was per account in storage but only ever read at launch, so a switch fell back
         // to the new account's newest row — and then persisted *that* as the account's last chat,
         // erasing the real one. One hop was enough to make the whole setting look account-blind.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1275,8 +1303,6 @@ struct ChatListTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchWithoutCachedRowsDefersRestorationToTheFreshSnapshot() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1318,8 +1344,6 @@ struct ChatListTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchNeverAdoptsAnotherAccountsRememberedChat() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1360,8 +1384,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // the group from another device meanwhile never reaches that cache, so the switch reopened
         // the group; the fresh snapshot then filed it under Left, and nothing chose again. The user
         // sat in a departed group's transcript with no row beside it in the Active filter.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -1455,8 +1477,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The rail avatar is the way back from Settings, and it picks a conversation for the user —
         // so it needs the same protection as the post-snapshot pass, or a settings-anchored account
         // switch would quietly forget an archived memory on the way out.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let account = AccountItem(
             id: "Desktop Account",
@@ -1513,8 +1533,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The rail can be tapped while the account's rows are still whatever was cached earlier in
         // the process. Deciding a memory is dead from that list would destroy it just before the
         // fresh snapshot arrives to honor it.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let account = AccountItem(
             id: "Desktop Account",
@@ -1765,7 +1783,10 @@ struct ChatListTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         state.client = runtime
         let query = "fullhistoryneedle616"
-        let sender = try #require(state.activeAccount).accountIdHex
+        let account = try #require(state.activeAccount)
+        let sender = account.accountIdHex
+        let visibleId = String(repeating: "6", count: 64)
+        let hiddenId = String(repeating: "7", count: 64)
         let target = try #require(state.activeChats.last)
         #expect(
             !state.activeChats.contains {
@@ -1777,28 +1798,35 @@ struct ChatListTests: WorkspaceTestSupport {
             return TimelinePageFfi(
                 messages: [
                     timelineMessage(
-                        id: String(repeating: "6", count: 64),
+                        id: visibleId,
                         groupIdHex: groupId,
                         sender: sender,
                         plaintext: groupId == target.id
                             ? "A buried message contains \(query)"
                             : "An unrelated message",
                         recordedAt: 10
-                    )
+                    ),
+                    timelineMessage(
+                        id: hiddenId, groupIdHex: groupId, sender: sender,
+                        plaintext: groupId == target.id ? "Hidden \(query)" : "Unrelated", recordedAt: 20),
                 ],
                 hasMoreBefore: false,
                 hasMoreAfter: false
             )
         }
 
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: hiddenId)
         state.searchText = query
-        state.scheduleSidebarMessageSearch()
+        state.scheduleSidebarMessageSearch(scopes: [.init(groupId: target.id, title: target.title)])
 
         #expect(
             await waitFor {
                 !state.isSearchingSidebarMessages && !state.sidebarMessageSearchResultsByGroupId.isEmpty
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
+        #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: visibleId)
+        #expect(state.sidebarMessageSearchResult(for: target) == nil)
     }
 
     @MainActor
@@ -1865,58 +1893,14 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(session.accountScope?.globalMessageSearch !== search)
     }
 
-    @MainActor
-    @Test func globalMessageSearchNavigationLoadsAndCentersTargetsBeyondTwelvePages() async throws {
-        let state = WorkspaceState.preview()
-        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
-        state.client = runtime
-        let targetChat = try #require(state.activeChats.last)
-        let sender = try #require(state.activeAccount).accountIdHex
-        var records: [TimelineMessageRecordFfi] = []
-        records.reserveCapacity(1_650)
-        for index in 0..<1_650 {
-            let record = timelineMessage(
-                id: String(format: "%064x", index + 1),
-                groupIdHex: targetChat.id,
-                sender: sender,
-                plaintext: "message \(index)",
-                recordedAt: UInt64(index + 1)
-            )
-            records.append(record)
-        }
-        runtime.installTimelinePage(
-            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            groupIdHex: targetChat.id
-        )
-        let target = records[25]
-        let result = GlobalMessageSearchResult(
-            messageId: target.messageIdHex,
-            groupId: targetChat.id,
-            chatTitle: targetChat.title,
-            senderName: "Desktop Account",
-            timelineAt: target.timelineAt,
-            snippet: GlobalMessageSearchSnippet(leading: "", match: "message", trailing: " 25")
-        )
-
-        await state.openGlobalMessageSearchResult(result)
-
-        #expect(state.selectedChat?.id == targetChat.id)
-        #expect(state.selectedTimelineContainsMessage(target.messageIdHex))
-        #expect(state.pendingMessageNavigation?.messageId == target.messageIdHex)
-        #expect(runtime.lastTimelineSubscription?.paginateBackwardsCount ?? 0 > 12)
-    }
-
-    /// A chat the conversation projection owns has no legacy subscription to page back through.
-    /// Opening a search result in it must still navigate, leaving the transcript to reach the
-    /// target with a MarmotKit jump, rather than report the message unavailable.
+    /// Opening a global search result selects the chat and records the pending navigation target,
+    /// leaving the conversation projection to jump to the target when it reveals.
     @MainActor
     @Test func globalMessageSearchNavigatesInsideAProjectionOwnedChat() async throws {
         let state = WorkspaceState.preview()
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         state.client = runtime
         let targetChat = try #require(state.activeChats.last)
-        state.selectChat(targetChat)
-        state.timelineTaskGroupId = targetChat.id
         let result = GlobalMessageSearchResult(
             messageId: String(repeating: "f", count: 64),
             groupId: targetChat.id,
@@ -1928,9 +1912,9 @@ struct ChatListTests: WorkspaceTestSupport {
 
         await state.openGlobalMessageSearchResult(result)
 
+        #expect(state.selectedChat?.id == targetChat.id)
         #expect(state.lastError == nil)
         #expect(state.pendingMessageNavigation?.messageId == result.messageId)
-        #expect(runtime.lastTimelineSubscription == nil)
     }
 
     @MainActor
@@ -2139,13 +2123,15 @@ struct ChatListTests: WorkspaceTestSupport {
         let state = WorkspaceState(directPeerMemoryStore: store, clientFactory: { runtime })
 
         await state.bootstrap()
-        // The roster fetch is the enrichment pass this test is about, so wait for it rather than
-        // for a title change — with the fix there is no change to observe.
-        let didEnrich = await waitFor { (runtime.groupDetailsCallCounts["book-club"] ?? 0) >= 1 }
-        #expect(didEnrich)
-        // Bounded negative check: the buggy path retitles the row from the peer profile.
-        let didRetitleFromPeer = await waitFor { state.activeChats.first?.title == "Alice Actual" }
-        #expect(!didRetitleFromPeer)
+        let activeAccount = try #require(state.activeAccount)
+        let namedRow = try #require(
+            try await runtime.presentedChatList(accountRef: activeAccount.accountRef, includeArchived: true).rows
+                .first { $0.row.groupIdHex == "book-club" }?.row
+        )
+        // Also run the enrichment pass directly: even with a two-person roster, a named group
+        // must keep its explicit name and never record or keep a direct peer.
+        await state.enrichChatRows([namedRow], account: activeAccount)
+        #expect((runtime.groupDetailsCallCounts["book-club"] ?? 0) >= 1)
 
         let chat = try #require(state.activeChats.first)
         #expect(chat.title == "Book club")
@@ -2517,15 +2503,17 @@ struct ChatListTests: WorkspaceTestSupport {
         let relaunched = WorkspaceState(directPeerMemoryStore: store, clientFactory: { departedRuntime })
 
         await relaunched.bootstrap()
-        // A correct outcome here is "nothing changes", so there is no positive witness to wait on:
-        // let enrichment run to completion and assert the remembered peer never took the title.
-        let didEnrich = await waitFor { (departedRuntime.groupDetailsCallCounts["group"] ?? 0) >= 1 }
-        let didHijackTitle = await waitFor(attempts: 30) {
-            relaunched.activeChats.first?.title == "Alice Actual"
-        }
+        let active = try #require(relaunched.activeAccount)
+        let row = try #require(
+            try await departedRuntime.presentedChatList(
+                accountRef: active.accountRef,
+                includeArchived: true
+            ).rows.first?.row
+        )
+        // A named group's prepared row needs no backfill, and running enrichment directly must
+        // still keep the group's own name instead of hijacking it from the remembered peer.
+        await relaunched.enrichChatRows([row], account: active)
 
-        #expect(didEnrich)
-        #expect(!didHijackTitle)
         #expect(relaunched.activeChats.first?.title == "Test Group")
         #expect(relaunched.activeChats.first?.subtitle == "Test Group")
     }
@@ -3154,6 +3142,25 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest",
+                        groupIdHex: "direct-group",
+                        sender: aliceId,
+                        plaintext: "Latest message",
+                        recordedAt: 1_700_000_010
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
         let didResolveDirectMetadata = await waitFor(attempts: 300) {
             state.activeChats.first?.title == "Alice Actual"
                 && state.activeChats.first?.pictureURL == "https://example.com/alice.png"
@@ -3202,65 +3209,6 @@ struct ChatListTests: WorkspaceTestSupport {
             )
         )
         runtime.groupDetailsFailureGroupIds.insert("direct-group")
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "m1",
-                    groupIdHex: "direct-group",
-                    sender: account.accountIdHex,
-                    plaintext: "first",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .upsert(
-                                    trigger: .newMessage,
-                                    message: timelineMessage(
-                                        id: "m2",
-                                        groupIdHex: "direct-group",
-                                        sender: account.accountIdHex,
-                                        plaintext: "second",
-                                        recordedAt: 1_700_000_020
-                                    ))
-                            ],
-                            chatListRow: nil,
-                            chatListTrigger: .newLastMessage
-                        )
-                    )),
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .upsert(
-                                    trigger: .newMessage,
-                                    message: timelineMessage(
-                                        id: "m3",
-                                        groupIdHex: "direct-group",
-                                        sender: account.accountIdHex,
-                                        plaintext: "third",
-                                        recordedAt: 1_700_000_030
-                                    ))
-                            ],
-                            chatListRow: nil,
-                            chatListTrigger: .newLastMessage
-                        )
-                    )),
-            ], groupIdHex: "direct-group")
-        runtime.timelineStreamEndsAfterUpdates = true
         let state = WorkspaceState(
             appActivityProvider: { true },
             conversationWindowVisibilityProvider: { true },
@@ -3268,11 +3216,44 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        let didMarkAllVisibleMessages = await waitFor(attempts: 300) {
-            runtime.markedReadMessageIds == ["m1", "m2", "m3"]
+        let activeAccount = try #require(state.activeAccount)
+        let records = [
+            timelineMessage(
+                id: "m1",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "first",
+                recordedAt: 1_700_000_010
+            ),
+            timelineMessage(
+                id: "m2",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "second",
+                recordedAt: 1_700_000_020
+            ),
+            timelineMessage(
+                id: "m3",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "third",
+                recordedAt: 1_700_000_030
+            ),
+        ]
+        for index in 1...records.count {
+            await state.applyTimelineWindow(
+                TimelinePageFfi(
+                    messages: Array(records.prefix(index)),
+                    hasMoreBefore: false,
+                    hasMoreAfter: false
+                ),
+                groupIdHex: "direct-group",
+                account: activeAccount,
+                client: runtime
+            )
         }
 
-        #expect(didMarkAllVisibleMessages)
+        #expect(runtime.markedReadMessageIds == ["m1", "m2", "m3"])
         #expect((runtime.groupDetailsCallCounts["direct-group"] ?? 0) <= 2)
     }
 
@@ -3446,7 +3427,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(!state.hasNoChats)
 
         // Archiving can empty the active drawer while leaving something to select, which is
-        // what keeps the empty detail pane on "Select a chat" instead of inviting a first
+        // what keeps the empty detail pane on "No Chat Selected" instead of inviting a first
         // conversation the account has already had.
         await state.setChatArchived(chat, archived: true)
         #expect(!state.archivedChats.isEmpty)
@@ -4308,6 +4289,559 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(runtime.refreshedProfileIds.contains(unnamedGroupSender))
         #expect(!runtime.refreshedProfileIds.contains(resolvedPeer))
         #expect(!runtime.refreshedProfileIds.contains(namedGroupPeer))
+    }
+
+    /// The sidebar draws `ChatListViewModel.chats(view:nicknames:)`, so a nickname for the person a
+    /// group-system event is about has to reach the line there, not only through `ChatItem(row:)`.
+    @MainActor
+    @Test func sidebarSystemEventPreviewTakesTheSubjectsNickname() async throws {
+        let account = desktopAccount()
+        let bobId = String(repeating: "b", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        var row = chatListRow(
+            groupIdHex: "group",
+            title: "Test Group",
+            preview: "Admin added",
+            sender: account.accountIdHex,
+            timelineAt: 1_700_000_500,
+            kind: 1210
+        )
+        var event = groupSystemEvent(
+            systemType: "admin_added",
+            text: "Admin added",
+            actorAccountIdHex: account.accountIdHex,
+            subjectAccountIdHex: bobId
+        )
+        event.subjectDisplayName = "Bob"
+        row.lastMessage?.groupSystem = event
+        runtime.installChatListUpdates([.row(trigger: .newLastMessage, row: row)])
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        let template = L10n.string("You made %@ an admin")
+        let published = String(format: template, PeerDisplayText.templateFragment("Bob"))
+        let didProject = await waitFor(attempts: 300) {
+            model.chats(view: .chats, nicknames: .none).first { $0.id == "group" }?.preview == published
+        }
+        #expect(didProject)
+
+        let nicknames = ContactNicknames(ownerAccountIdHex: account.accountIdHex, byContactIdHex: [bobId: "Bobby"])
+        let nicknamed = model.chats(view: .chats, nicknames: nicknames).first { $0.id == "group" }
+        #expect(nicknamed?.preview == String(format: template, PeerDisplayText.templateFragment("Bobby")))
+    }
+
+    @MainActor
+    @Test func chatPreferenceMutationsSurfaceErrorsAndReleaseInFlightLock() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        runtime.setChatManuallyUnreadError = FakeMarmotRuntimeError.unused
+        runtime.setChatMutedError = FakeMarmotRuntimeError.unused
+        runtime.clearChatMutedError = FakeMarmotRuntimeError.unused
+        let expectedError = UserFacingError.message(for: FakeMarmotRuntimeError.unused)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first)
+
+        await state.setChatManuallyUnread(chat, manuallyUnread: true)
+        #expect(state.lastError == expectedError)
+        #expect(state.backgroundStatus == expectedError)
+        #expect(!state.isMutatingChatPreferences(chat))
+
+        state.lastError = nil
+        state.backgroundStatus = nil
+        await state.setChatMuted(chat, duration: 3_600)
+        #expect(state.lastError == expectedError)
+        #expect(state.backgroundStatus == expectedError)
+        #expect(runtime.lastMutedUntilMs != nil)
+        #expect(!state.isMutatingChatPreferences(chat))
+
+        state.lastError = nil
+        state.backgroundStatus = nil
+        await state.clearChatMuted(chat)
+        #expect(state.lastError == expectedError)
+        #expect(state.backgroundStatus == expectedError)
+        #expect(!state.isMutatingChatPreferences(chat))
+    }
+
+    @MainActor
+    @Test func enrichmentDownloadsAndCachesDecryptedGroupImagePayload() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.name = "Photo Group"
+        runtime.installGroups([group])
+        let imageBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
+        runtime.downloadedGroupImage = imageBytes
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var row = chatListRow(
+            groupIdHex: group.groupIdHex,
+            title: "Photo Group",
+            preview: "hi",
+            sender: account.accountIdHex,
+            timelineAt: 1_700_000_000
+        )
+        row.groupName = "Photo Group"
+        row.avatar = ChatListAvatarFfi(
+            imageHashHex: String(repeating: "a", count: 64),
+            imageKeyHex: String(repeating: "b", count: 64),
+            imageNonceHex: String(repeating: "c", count: 24),
+            imageUploadKeyHex: String(repeating: "d", count: 64),
+            mediaType: "image/png"
+        )
+
+        let first = await state.decryptedGroupImagePayload(from: row, account: activeAccount, client: runtime)
+        let second = await state.decryptedGroupImagePayload(from: row, account: activeAccount, client: runtime)
+
+        #expect(first?.data == imageBytes)
+        #expect(second == first)
+        #expect(runtime.downloadGroupImageCallCount == 1)
+    }
+
+    @MainActor
+    @Test func enrichmentUpdatesArchivedChatTitleFromGroupMembers() async throws {
+        let account = desktopAccount()
+        let peerId = String(repeating: "d", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var archivedGroup = messageGroup()
+        archivedGroup.groupIdHex = "archived-1"
+        archivedGroup.name = ""
+        archivedGroup.archived = true
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(
+                group: archivedGroup,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: account.accountIdHex,
+                        account: account.accountIdHex,
+                        local: true,
+                        isAdmin: true,
+                        isSelf: true,
+                        npub: "npub1me",
+                        displayName: "Me",
+                        deviceCount: 1
+                    ),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peerId,
+                        account: peerId,
+                        local: false,
+                        isAdmin: false,
+                        isSelf: false,
+                        npub: "npub1dana",
+                        displayName: "Dana",
+                        deviceCount: 1
+                    ),
+                ]
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var row = chatListRow(
+            groupIdHex: "archived-1",
+            title: "Raw Title",
+            preview: "old",
+            sender: peerId,
+            timelineAt: 1_700_000_000
+        )
+        row.archived = true
+        row.groupName = ""
+
+        state.startChatListEnrichment(rows: [row], account: activeAccount, replacingCurrent: false)
+        let enriched = await waitFor(attempts: 200) {
+            state.archivedChats.first(where: { $0.id == "archived-1" })?.title == "Dana"
+        }
+        #expect(enriched)
+    }
+
+    @MainActor
+    @Test func readStateRowEnrichesUncachedGroupAtMostOnce() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        // Install a brand-new group after bootstrap so its roster is not yet cached.
+        var lateGroup = messageGroup()
+        lateGroup.groupIdHex = "read-state-new"
+        lateGroup.name = ""
+        runtime.installGroup(lateGroup)
+
+        var row = chatListRow(
+            groupIdHex: "read-state-new",
+            title: "Raw Title",
+            preview: "hello",
+            sender: account.accountIdHex,
+            timelineAt: 1_700_000_000
+        )
+        row.groupName = ""
+
+        #expect(runtime.groupDetailsCallCounts["read-state-new", default: 0] == 0)
+        await state.applyChatRow(row, account: activeAccount, shouldEnrich: false)
+        let detailsCallsAfterFirst = runtime.groupDetailsCallCounts["read-state-new", default: 0]
+        #expect(detailsCallsAfterFirst == 1)
+
+        // A second read-state-only row for the same group stays on the hot path without re-fetching.
+        await state.applyChatRow(row, account: activeAccount, shouldEnrich: false)
+        #expect(runtime.groupDetailsCallCounts["read-state-new", default: 0] == detailsCallsAfterFirst)
+    }
+
+    @MainActor
+    @Test func batchEnrichmentUpdatesMultipleArchivedChatsAndPreservesSorting() async throws {
+        let account = desktopAccount()
+        let peerA = String(repeating: "c", count: 64)
+        let peerB = String(repeating: "d", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles = [peerA, peerB]
+        var groupA = messageGroup()
+        groupA.groupIdHex = "arch-a"
+        groupA.name = ""
+        groupA.archived = true
+        var groupB = messageGroup()
+        groupB.groupIdHex = "arch-b"
+        groupB.name = ""
+        groupB.archived = true
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(
+                group: groupA,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: account.accountIdHex,
+                        account: account.accountIdHex,
+                        local: true,
+                        isAdmin: true,
+                        isSelf: true,
+                        npub: "npub1me",
+                        displayName: "Me",
+                        deviceCount: 1
+                    ),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peerA,
+                        account: peerA,
+                        local: false,
+                        isAdmin: false,
+                        isSelf: false,
+                        npub: "npub1anna",
+                        displayName: "Anna",
+                        deviceCount: 1
+                    ),
+                ]
+            )
+        )
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(
+                group: groupB,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: account.accountIdHex,
+                        account: account.accountIdHex,
+                        local: true,
+                        isAdmin: true,
+                        isSelf: true,
+                        npub: "npub1me",
+                        displayName: "Me",
+                        deviceCount: 1
+                    ),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peerB,
+                        account: peerB,
+                        local: false,
+                        isAdmin: false,
+                        isSelf: false,
+                        npub: "npub1ben",
+                        displayName: "Ben",
+                        deviceCount: 1
+                    ),
+                ]
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var rowA = chatListRow(
+            groupIdHex: "arch-a",
+            title: "Raw A",
+            preview: "old a",
+            sender: peerA,
+            timelineAt: 1_700_000_100
+        )
+        rowA.archived = true
+        rowA.groupName = ""
+        rowA.conversationKind = .direct
+        var rowB = chatListRow(
+            groupIdHex: "arch-b",
+            title: "Raw B",
+            preview: "old b",
+            sender: peerB,
+            timelineAt: 1_700_000_200
+        )
+        rowB.archived = true
+        rowB.groupName = ""
+        rowB.conversationKind = .direct
+
+        state.setArchivedChats(
+            [
+                state.baseChatItem(from: rowA, account: activeAccount),
+                state.baseChatItem(from: rowB, account: activeAccount),
+            ],
+            forAccountId: activeAccount.id
+        )
+
+        await state.enrichChatRows([rowA, rowB], account: activeAccount)
+        #expect(state.archivedChats.map(\.id) == ["arch-b", "arch-a"])
+        #expect(state.archivedChats.map(\.title) == ["Ben", "Anna"])
+    }
+
+    @MainActor
+    @Test func filteredComposeContactsRanksPrefixMatchesAheadOfSubstringMatches() {
+        let state = WorkspaceState.preview()
+        let alice = ComposeContact(
+            accountIdHex: String(repeating: "1", count: 64),
+            npub: "npub1alice",
+            displayName: "Alice",
+            pictureURL: nil,
+            lastActivity: nil
+        )
+        let malice = ComposeContact(
+            accountIdHex: String(repeating: "2", count: 64),
+            npub: "npub1malice",
+            displayName: "Malice",
+            pictureURL: nil,
+            lastActivity: nil
+        )
+        let bob = ComposeContact(
+            accountIdHex: String(repeating: "3", count: 64),
+            npub: "npub1bob",
+            displayName: "Bob",
+            pictureURL: nil,
+            lastActivity: nil
+        )
+        state.composeContacts = [malice, bob, alice]
+
+        #expect(state.filteredComposeContacts(matching: "   ").map(\.displayName) == ["Malice", "Bob", "Alice"])
+        #expect(state.filteredComposeContacts(matching: "ali").map(\.displayName) == ["Alice", "Malice"])
+        #expect(state.filteredComposeContacts(matching: "zzz").isEmpty)
+    }
+
+    @MainActor
+    @Test func insertCreatedChatIfNeededAddsDirectOrGroupPlaceholderWithoutOverwritingExisting() throws {
+        let state = WorkspaceState.preview()
+        let existing = try #require(state.activeChats.first)
+
+        // Existing chats are not overwritten.
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: existing.id,
+            title: "Overwrite Attempt",
+            avatarSeed: "seed",
+            pictureURL: nil,
+            isDirect: true
+        )
+        #expect(state.activeChats.first(where: { $0.id == existing.id })?.title == existing.title)
+
+        // Missing direct and group chats get their respective placeholder subtitles.
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: "new-dm",
+            title: "Dana",
+            avatarSeed: "dana-seed",
+            pictureURL: nil,
+            isDirect: true
+        )
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: "new-group",
+            title: "Design",
+            avatarSeed: "design-seed",
+            pictureURL: "https://example.com/design.png",
+            isDirect: false
+        )
+        let dm = try #require(state.activeChats.first(where: { $0.id == "new-dm" }))
+        let group = try #require(state.activeChats.first(where: { $0.id == "new-group" }))
+        #expect(dm.isDirect)
+        #expect(dm.subtitle == L10n.string("Direct message"))
+        #expect(!group.isDirect)
+        #expect(group.subtitle == L10n.string("Group chat"))
+    }
+
+    @MainActor
+    @Test func fullSnapshotEnrichmentReplacesPerRowWorkAndAppliesEnrichedTitle() async throws {
+        let account = desktopAccount()
+        let peerId = String(repeating: "f", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles = [peerId]
+        var group = messageGroup()
+        group.groupIdHex = "snap-enrich"
+        group.name = ""
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(
+                group: group,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: account.accountIdHex,
+                        account: account.accountIdHex,
+                        local: true,
+                        isAdmin: true,
+                        isSelf: true,
+                        npub: "npub1me",
+                        displayName: "Me",
+                        deviceCount: 1
+                    ),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peerId,
+                        account: peerId,
+                        local: false,
+                        isAdmin: false,
+                        isSelf: false,
+                        npub: "npub1fiona",
+                        displayName: "Fiona",
+                        deviceCount: 1
+                    ),
+                ]
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var row = chatListRow(
+            groupIdHex: "snap-enrich",
+            title: "Raw Snapshot",
+            preview: "hey",
+            sender: peerId,
+            timelineAt: 1_700_000_000
+        )
+        row.groupName = ""
+        row.conversationKind = .direct
+        state.setChats([state.baseChatItem(from: row, account: activeAccount)], forAccountId: activeAccount.id)
+
+        state.startChatListEnrichment(rows: [row], account: activeAccount, replacingCurrent: true)
+        let didEnrich = await waitFor(attempts: 200) {
+            state.activeChats.first(where: { $0.id == "snap-enrich" })?.title == "Fiona"
+        }
+        #expect(didEnrich)
+    }
+
+    @MainActor
+    @Test func removingArchivedChatReindexesRemainingArchivedChats() throws {
+        let state = WorkspaceState.preview()
+        let accountId = try #require(state.activeAccountId)
+        let first = ChatItem(
+            id: "arch-1",
+            title: "First",
+            subtitle: "",
+            preview: "",
+            updatedAt: Date(timeIntervalSince1970: 300),
+            avatarSeed: "arch-1",
+            pictureURL: nil,
+            unreadCount: 0
+        )
+        let second = ChatItem(
+            id: "arch-2",
+            title: "Second",
+            subtitle: "",
+            preview: "",
+            updatedAt: Date(timeIntervalSince1970: 200),
+            avatarSeed: "arch-2",
+            pictureURL: nil,
+            unreadCount: 0
+        )
+        let third = ChatItem(
+            id: "arch-3",
+            title: "Third",
+            subtitle: "",
+            preview: "",
+            updatedAt: Date(timeIntervalSince1970: 100),
+            avatarSeed: "arch-3",
+            pictureURL: nil,
+            unreadCount: 0
+        )
+        state.setArchivedChats([first, second, third], forAccountId: accountId)
+
+        let remaining = state.removeArchivedChatFromList(chatId: "arch-1", forAccountId: accountId)
+        #expect(remaining.map(\.id) == ["arch-2", "arch-3"])
+        let afterSecond = state.removeArchivedChatFromList(chatId: "arch-3", forAccountId: accountId)
+        #expect(afterSecond.map(\.id) == ["arch-2"])
+    }
+
+    @MainActor
+    @Test func restoringAnEmptyPersistedDraftDeletesItFromStorage() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var g1 = messageGroup()
+        g1.groupIdHex = "g1"
+        runtime.installGroups([g1])
+        runtime.installMessageDraft(
+            MessageDraftFfi(
+                groupIdHex: "g1",
+                content: "",
+                replyToMessageIdHex: nil,
+                mediaAttachments: [],
+                createdAtMs: 1,
+                updatedAtMs: 1
+            ),
+            accountRef: account.label
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        await state.restoreComposerDraftIfNeeded(accountId: activeAccount.id, groupIdHex: "g1")
+        #expect(try runtime.messageDraft(accountRef: account.label, groupIdHex: "g1") == nil)
+    }
+
+    @MainActor
+    @Test func composerDraftPersistenceSurfacesSpecificStatusMessagesOnFailure() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var g1 = messageGroup()
+        g1.groupIdHex = "g1"
+        var g2 = messageGroup()
+        g2.groupIdHex = "g2"
+        runtime.installGroups([g1, g2])
+        let detail = UserFacingError.message(for: FakeMarmotRuntimeError.unused)
+
+        // Restore failure surfaces the restore-specific status message.
+        runtime.selectedMessageDraftError = FakeMarmotRuntimeError.unused
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        let chat1 = try #require(state.activeChats.first(where: { $0.id == "g1" }))
+        let chat2 = try #require(state.activeChats.first(where: { $0.id == "g2" }))
+        #expect(
+            state.backgroundStatus
+                == String(format: L10n.string("A saved draft could not be restored: %@"), detail)
+        )
+
+        // Save failure triggered via public draft editing + flush surfaces the save-specific message.
+        runtime.selectedMessageDraftError = nil
+        runtime.saveMessageDraftError = FakeMarmotRuntimeError.unused
+        state.selectChat(chat1)
+        state.draftText = "unsaved 1"
+        state.selectChat(chat2)
+        state.draftText = "unsaved 2"
+        state.backgroundStatus = nil
+        await state.flushComposerDraftPersistence()
+        #expect(
+            state.backgroundStatus
+                == String(format: L10n.string("A draft could not be saved: %@"), detail)
+        )
+
+        // Delete failure surfaces the remove-specific status message.
+        state.backgroundStatus = nil
+        runtime.selectedMessageDraftError = FakeMarmotRuntimeError.unused
+        let key1 = WorkspaceState.ComposerDraftKey(accountId: activeAccount.id, chatId: "g1")
+        await state.deletePersistedComposerDraft(for: key1, accountRef: activeAccount.accountRef, client: runtime)
+        #expect(
+            state.backgroundStatus
+                == String(format: L10n.string("A sent draft could not be removed: %@"), detail)
+        )
     }
 
     private static func presentedChatRow(

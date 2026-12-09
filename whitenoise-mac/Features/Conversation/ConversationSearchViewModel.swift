@@ -99,7 +99,7 @@ final class ConversationSearchViewModel {
         return matches[currentIndex]
     }
 
-    /// "1" is the newest match; nil without a cursor, which a recount can leave even with matches.
+    /// "1" is the oldest match, in transcript order; nil without a cursor, which a recount can leave even with matches.
     var displayPosition: Int? {
         guard let currentIndex, matches.indices.contains(currentIndex) else { return nil }
         return ConversationSearchEngine.displayPosition(index: currentIndex, matchCount: matches.count)

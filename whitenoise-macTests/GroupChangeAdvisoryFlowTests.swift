@@ -35,10 +35,10 @@ struct GroupChangeAdvisoryFlowTests {
         let prompter = GroupChangeAdvisoryPrompter()
         let answerer = PromptAnswerer(prompter, approve: true)
 
-        let invited = await state.inviteMembers([Self.alice], advisory: prompter)
+        let outcome = await state.inviteMembers([Self.alice], advisory: prompter)
         answerer.stop()
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(answerer.answered.map(\.advisory) == [.catchingUp])
         // Invites get the stronger wording.
         #expect(answerer.answered.map(\.isInvite) == [true])
@@ -48,16 +48,17 @@ struct GroupChangeAdvisoryFlowTests {
     }
 
     /// A held-back group is not a refused member: nobody is marked unreachable and the declined
-    /// note lands on the error line.
+    /// note returns directly to the add-members sheet without overwriting global `lastError`.
     @Test func declinedInviteMarksNobodyUnreachable() async throws {
         let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
         runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCommitUndelivered(groupIdHex: groupIdHex)
+        state.lastError = "group details pane error"
         let staged = [Self.alice, Self.bob]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
-        #expect(state.lastError == GroupChangeAdvisory.commitUndelivered.declinedMessage)
+        #expect(outcome == .failed(GroupChangeAdvisory.commitUndelivered.declinedMessage))
+        #expect(state.lastError == "group details pane error")
         #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(!state.hasUnnamedInviteRefusal)
         #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
@@ -69,12 +70,13 @@ struct GroupChangeAdvisoryFlowTests {
         let (runtime, state, _) = try await Self.openGroupDetails()
         runtime.missingKeyPackageAccountIdHexByMemberRef["npub1p0p"] = Self.bobAccountIdHex
         runtime.obsoleteKeyPackageMemberRefs = ["npub1p0p"]
+        state.lastError = "group details pane error"
         let staged = [Self.bob]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
-        #expect(state.lastError == ChatCreationFailure.needsAppUpdateMessage(recipientName: "Bob"))
+        #expect(outcome == .failed(ChatCreationFailure.needsAppUpdateMessage(recipientName: "Bob")))
+        #expect(state.lastError == "group details pane error")
         #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(runtime.inviteMembersDetailedCallCount == 1)
         #expect(runtime.invitedMemberRefs.isEmpty)

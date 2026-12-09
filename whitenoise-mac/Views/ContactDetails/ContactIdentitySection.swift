@@ -2,68 +2,59 @@
 //  ContactIdentitySection.swift
 //  whitenoise-mac
 //
-//  The top of a contact's profile: avatar, name, npub, bio, then Follow and Message. Ported from
-//  the iOS client's `ProfileIdentityHeader`.
+//  The top of a person's profile page: the same header as a direct chat's Chat Info (M-158), with
+//  Message and Follow as its captioned circles in place of the chat's own actions.
 //
 
 import SwiftUI
 
-/// The contact's identity on the pane's own background, in the same header-only section
-/// `GroupDetailsIdentitySection` uses — see there for why a macOS grouped `Form` needs it.
+/// The person's avatar, name, key pill, then Message and Follow as glass circles. Message is left
+/// out for yourself, another profile on this Mac, or someone you blocked; Follow hides itself for
+/// any identity on this device (`ChatInfoFollowButton`).
 ///
-/// The order is iOS's: a large avatar, the name, the published name under a nickname, the bio,
-/// and the npub as a copyable capsule. The nickname is set, edited and removed from beside the
-/// name it replaces rather than from a form row further down. iOS's Verified Nostr Address line is left out: checking
-/// it means fetching the peer's own domain, which tells that domain who is looking.
+/// iOS's Verified Nostr Address line is left out: checking it means fetching the peer's own
+/// domain, which tells that domain who is looking.
 struct ContactIdentitySection: View {
     let contact: NewChatRecipient
-    /// One of this device's own accounts, which gets no Follow or Message.
-    let isLocalProfile: Bool
-    let isBlocked: Bool
+    /// Nil draws no Message circle.
+    let onMessage: (() -> Void)?
+    let isMessageEnabled: Bool
+    var isLoading = false
+    var showsBlockedNotice = false
 
     var body: some View {
-        Section {
-        } header: {
-            VStack(spacing: 16) {
-                VStack(spacing: 8) {
-                    GroupDetailsHero(
-                        title: contact.title,
-                        subtitle: publishedNameCaption,
-                        description: contact.about ?? ""
-                    ) {
-                        ContactNicknameHeaderActions(
-                            accountIdHex: contact.accountIdHex, publishedName: contact.profileName)
-                    } avatar: {
-                        ProfileImageAvatarView(
-                            seed: contact.accountIdHex,
-                            initials: contact.title,
-                            sanitizedPictureURL: contact.sanitizedPictureURL,
-                            localImagePayload: contact.imagePayload,
-                            size: MessagesLayout.groupDetailsAvatarSize,
-                            isSelected: false
-                        )
-                    }
-
-                    WNCopyCard(
-                        displayText: DisplayText.short(publicKey, head: 14, tail: 4),
-                        value: publicKey,
-                        actionDescription: L10n.string("Copy npub"),
-                        style: .pill
-                    )
-                }
-
-                if !isLocalProfile {
-                    if isBlocked {
-                        BlockedContactNotice()
-                    } else {
-                        ContactProfileActionsRow(contact: contact)
-                    }
+        ChatInfoIdentityHeader(
+            title: contact.title,
+            subtitle: publishedNameCaption,
+            publicKey: contact.npub.isEmpty ? contact.accountIdHex : contact.npub
+        ) {
+            ProfileImageAvatarView(
+                seed: contact.accountIdHex,
+                initials: contact.title,
+                sanitizedPictureURL: contact.sanitizedPictureURL,
+                localImagePayload: contact.imagePayload,
+                size: MessagesLayout.groupDetailsAvatarSize,
+                isSelected: false
+            )
+            .overlay(alignment: .bottomTrailing) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(3)
+                        .background(.regularMaterial, in: Circle())
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 4)
-        } footer: {
-            Color.clear.frame(height: 1)
+        } actions: {
+            if showsBlockedNotice {
+                BlockedContactNotice()
+            } else {
+                ChatInfoQuickActionsLayout {
+                    if let onMessage {
+                        ChatInfoMessageButton(isEnabled: isMessageEnabled, onMessage: onMessage)
+                    }
+                    ChatInfoFollowButton(accountIdHex: contact.accountIdHex)
+                }
+            }
         }
     }
 
@@ -74,13 +65,9 @@ struct ContactIdentitySection: View {
             String(format: L10n.string("Name from profile: %@"), PeerDisplayText.templateFragment($0))
         }
     }
-
-    private var publicKey: String {
-        contact.npub.isEmpty ? contact.accountIdHex : contact.npub
-    }
 }
 
-#Preview("Contact with a bio") {
+#Preview("Contact with a nickname") {
     Form {
         ContactIdentitySection(
             contact: NewChatRecipient(
@@ -93,12 +80,12 @@ struct ContactIdentitySection: View {
                 pictureURL: nil,
                 about: "Designer. Writes about type, color, and very small cameras."
             ),
-            isLocalProfile: false,
-            isBlocked: false
+            onMessage: {},
+            isMessageEnabled: true
         )
     }
     .formStyle(.grouped)
-    .frame(width: 460, height: 520)
+    .frame(width: 380, height: 420)
     .environment(WorkspaceState.preview())
 }
 
@@ -113,11 +100,12 @@ struct ContactIdentitySection: View {
                 displayName: "Bob",
                 pictureURL: nil
             ),
-            isLocalProfile: false,
-            isBlocked: true
+            onMessage: nil,
+            isMessageEnabled: true,
+            showsBlockedNotice: true
         )
     }
     .formStyle(.grouped)
-    .frame(width: 460, height: 420)
+    .frame(width: 380, height: 420)
     .environment(WorkspaceState.preview())
 }

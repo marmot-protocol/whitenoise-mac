@@ -20,15 +20,50 @@ final class SessionState {
     /// "This Mac was unlinked", for any profile on this Mac. Here rather than on the shell so the
     /// sign-in pane can raise it when a key it was given belongs to an unlinked profile.
     let deviceUnlinks = DeviceUnlinkMonitor()
+    /// Delivers unknown sign-in and compromise local notifications using authoritative per-account
+    /// preferences and in-flight deduplication across active and inactive observers.
+    @ObservationIgnored let securityNotifications = DeviceSecurityNotificationDelivery()
+    /// Single shared `LinkedDevicesNoticeFileStore` per runtime instance so `AccountScope`,
+    /// `ProfileLinkRequestsMonitor`, and account removal never hold diverging in-memory caches.
+    @ObservationIgnored private var noticeStoreEntry:
+        (runtimeId: ObjectIdentifier, store: LinkedDevicesNoticeFileStore)?
     /// The app shell has two independent task owners (bootstrap and account-id observation), so
     /// cancelling either task cannot supersede an activation already suspended in old-scope
     /// revocation. This ticket lets only the most recent caller install a replacement scope.
     @ObservationIgnored private var activationToken = UUID()
+    private enum PendingLinkPromptAction: Equatable {
+        case review(accountIdHex: String)
+        case handleRepeatedRequests(accountIdHex: String)
+    }
+    /// One-shot intent set when the user explicitly clicks an inactive profile's link-request
+    /// notice, so the newly activated scope opens its prompt sheet or compromise flow once on load.
+    @ObservationIgnored private var pendingLinkPromptAction: PendingLinkPromptAction?
+
+    func requestLinkPromptReview(forAccountIdHex accountIdHex: String) {
+        let normalized = accountIdHex.lowercased()
+        if let scope = accountScope, scope.account.accountIdHex.lowercased() == normalized {
+            pendingLinkPromptAction = nil
+            scope.deviceLinking.requestOpenFirstAttentionPrompt()
+            return
+        }
+        pendingLinkPromptAction = .review(accountIdHex: normalized)
+    }
+
+    func requestRepeatedLinkRequestsAction(forAccountIdHex accountIdHex: String) {
+        let normalized = accountIdHex.lowercased()
+        if let scope = accountScope, scope.account.accountIdHex.lowercased() == normalized {
+            pendingLinkPromptAction = nil
+            Task { await scope.deviceLinking.handleRepeatedLinkRequests() }
+            return
+        }
+        pendingLinkPromptAction = .handleRepeatedRequests(accountIdHex: normalized)
+    }
 
     func activate(
         account: AccountItem?,
         runtime: (any MarmotRuntime)?,
         connectivityAvailable: Bool,
+        preferences: AppPreferencesStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -52,6 +87,8 @@ final class SessionState {
         let scope = AccountScope(
             account: account,
             runtime: runtime,
+            preferences: preferences,
+            linkedDevicesNotices: linkedDevicesNoticeStore(for: runtime),
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,
             removeAccount: removeAccount,
@@ -61,8 +98,36 @@ final class SessionState {
             globalMessageSearchNicknames: globalMessageSearchNicknames
         )
         accountScope = scope
+        let pendingAction = pendingLinkPromptAction
+        pendingLinkPromptAction = nil
+        switch pendingAction {
+        case .review(let target) where target == account.accountIdHex.lowercased():
+            scope.deviceLinking.requestOpenFirstAttentionPrompt()
+        case .handleRepeatedRequests(let target) where target == account.accountIdHex.lowercased():
+            scope.deviceLinking.requestHandleRepeatedLinkRequests()
+        default:
+            break
+        }
         scope.start(connectivityAvailable: connectivityAvailable)
         await updateProductAnalyticsActivity(.accountChanged)
+    }
+
+    func signInFromWindow(in workspace: WorkspaceState) async {
+        await signIn(in: workspace) { true }
+    }
+
+    func signInForAddProfile(_ sheet: AddProfileSheetModel, in workspace: WorkspaceState, presentationID: UUID) async {
+        await signIn(in: workspace) { sheet.didFinishSignIn(in: workspace, presentationID: presentationID) }
+    }
+
+    private func signIn(in workspace: WorkspaceState, presentSetup: @escaping () -> Bool) async {
+        let unlinked = await workspace.login { accountIdHex in
+            guard workspace.activeAccount?.accountIdHex == accountIdHex, presentSetup(),
+                let scope = self.accountScope, scope.account.accountIdHex == accountIdHex
+            else { return }
+            scope.onboarding.resumeAfterCancelledSignIn()
+        }
+        if let unlinked { deviceUnlinks.present(unlinked) }
     }
 
     /// The Dock / ⌘-Tab badge. MDK's attention snapshot covers every signed-in account, so the
@@ -75,6 +140,16 @@ final class SessionState {
             return accountScope.attentionModel.applicationBadgeCount
         }
         return hasSignedInAccounts ? nil : 0
+    }
+
+    func linkedDevicesNoticeStore(for runtime: any MarmotRuntime) -> LinkedDevicesNoticeFileStore {
+        let runtimeId = ObjectIdentifier(runtime as AnyObject)
+        if let entry = noticeStoreEntry, entry.runtimeId == runtimeId {
+            return entry.store
+        }
+        let store = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        noticeStoreEntry = (runtimeId: runtimeId, store: store)
+        return store
     }
 
     func updateConnectivity(available: Bool) {
@@ -96,6 +171,7 @@ final class SessionState {
 
     func deactivate() async {
         activationToken = UUID()
+        pendingLinkPromptAction = nil
         let previous = accountScope
         accountScope = nil
         await previous?.cancelAll()

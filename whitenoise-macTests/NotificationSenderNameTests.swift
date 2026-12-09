@@ -125,11 +125,6 @@ struct NotificationSenderNameTests {
         let runtime = FakeMarmotRuntime(accounts: [account])
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-
-        let previousPreviewMode = UserDefaults.standard.object(forKey: WorkspaceState.notificationPreviewModeKey)
-        defer { restoreDefault(previousPreviewMode, forKey: WorkspaceState.notificationPreviewModeKey) }
-        // `init` already read the stored mode; set it on the instance (its `didSet` writes the
-        // default back, which the `defer` restores).
         state.notificationPreviewMode = .full
 
         let dm = state.localNotificationRequest(
@@ -168,11 +163,6 @@ struct NotificationSenderNameTests {
             resolved: WorkspaceState.ResolvedPeerFFI(profileDisplayName: "Alice Cached"),
             resolvedAt: Date()
         )
-
-        let previousPreviewMode = UserDefaults.standard.object(forKey: WorkspaceState.notificationPreviewModeKey)
-        defer { restoreDefault(previousPreviewMode, forKey: WorkspaceState.notificationPreviewModeKey) }
-        // `init` already read the stored mode; set it on the instance (its `didSet` writes the
-        // default back, which the `defer` restores).
         state.notificationPreviewMode = .full
 
         let dm = state.localNotificationRequest(
@@ -185,9 +175,6 @@ struct NotificationSenderNameTests {
 
     @MainActor
     @Test func signingInToAnotherAccountDropsThePreviousAccountsCachedProfiles() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let account = desktopAccount()
         let other = AccountSummaryFfi(
             label: "Second Account",
@@ -199,7 +186,6 @@ struct NotificationSenderNameTests {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [account, other])
-        UserDefaults.standard.set(account.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let cachedProfile = WorkspaceState.CachedPeerProfile(

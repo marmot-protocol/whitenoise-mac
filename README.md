@@ -11,7 +11,8 @@ communications in a single-window Mac experience.
 ## Status
 
 Early-stage client. The UI surface (chat list, conversations, composer,
-settings) is functional and driven by a single shared workspace state; the
+settings) is functional, organized into `Session/` (`AccountScope`),
+`Features/` view models, and the legacy `WorkspaceState` shell; the
 cryptographic and protocol heavy lifting lives in the Rust core surfaced via
 `MarmotKit`.
 
@@ -53,14 +54,18 @@ cryptographic and protocol heavy lifting lives in the Rust core surfaced via
 ├── whitenoise-mac/            App target source
 │   ├── whitenoise_macApp.swift  @main entry; single `Window` scene
 │   ├── ContentView.swift        Root view
+│   ├── Session/                 Per-launch and per-account lifetime (AccountScope, SessionState)
+│   ├── Features/                Self-contained feature slices & view models
 │   ├── Core/                    App services & the bridge to MarmotKit
-│   ├── Models/                  View models / data types (MessengerModels.swift)
-│   ├── Views/                   SwiftUI views (MessengerShellView.swift)
+│   ├── DebugSupport/            DEBUG-only fake runtime & UI fixtures
+│   ├── Models/                  Domain models (ChatModels.swift, MessageItem.swift, …)
+│   ├── Views/                   SwiftUI views (MessengerShellView.swift, …)
 │   ├── Assets.xcassets          Colors, accent color, image assets
 │   ├── AppIcon.icon             App icon source
 │   ├── Localizable.xcstrings     String catalog (localization)
 │   └── whitenoise-mac.entitlements  App sandbox + network client entitlements
 ├── whitenoise-macTests/       Unit tests
+├── whitenoise-macUITests/     UI performance & functional tests
 └── whitenoise-mac.xcodeproj/  Xcode project
 ```
 
@@ -69,8 +74,8 @@ cryptographic and protocol heavy lifting lives in the Rust core surfaced via
 | File | Responsibility |
 | --- | --- |
 | `MarmotClient.swift` | Bridge protocol/runtime into the Rust core; `nonisolated` so FFI calls run off the main thread. |
-| `WorkspaceState.swift` | The single observable app state (selection, search, drafts, reply context, sheet flags). Drives the whole UI. |
-| `MarmotMapping.swift` | Maps Rust/FFI value types into app view models. |
+| `WorkspaceState.swift` | Legacy shell observable state (selection, drafts, sheet flags); frozen for new feature state (see `AGENTS.md`). |
+| `MarmotMapping.swift` | Maps Rust/FFI value types into app value types (`struct` projections, not view models). |
 | `RemoteImageLoader.swift` | Off-main remote image loading + downsampling + caching (an `AsyncImage` replacement). |
 | `AppLanguage.swift` / `L10n.swift` | In-app language selection and localized string lookup. |
 | `NativeAppearanceController.swift` | Light/dark appearance control. |
@@ -137,8 +142,8 @@ just reset-staging   # wipe every byte of staging data; production is untouched
 Unit tests run against the development flavor, and the test host never opens
 a Marmot root or connects to a relay of its own.
 
-> The app uses a single `Window` scene (not `WindowGroup`) intentionally — the
-> whole UI is driven by one shared `WorkspaceState`, so multi-window is
+> The app uses a single `Window` scene (not `WindowGroup`) intentionally —
+> app-wide shell state lives in one shared `WorkspaceState`, so multi-window is
 > disabled by design (no ⌘N).
 
 ## How work lands
@@ -211,9 +216,10 @@ whitespace the install step strips.
 Run the tests from Xcode (⌘U) or from the command line:
 
 ```sh
-just test        # the unit tests (the PR test plan), as CI runs them
-just checks      # lint, localizations, project sanity and MarmotKit channel; seconds
-just precommit   # everything CI runs on a pull request, cheapest first
+just checks      # lint, localizations, project sanity and MarmotKit channel; what develop PR CI runs
+just test-only   # targeted unit test suite(s) for fast iteration (e.g. just test-only TimelineTests)
+just test        # the full unit test suite (PR test plan)
+just precommit   # full local verification gate (checks, test, build-release, analyze)
 ```
 
 - `whitenoise-macTests/` — the unit-test target, in the `PR` test plan.

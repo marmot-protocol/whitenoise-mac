@@ -197,6 +197,9 @@ final class GroupAccountDevicesViewModel {
     @ObservationIgnored let groupIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let advisory: GroupChangeAdvisoryPrompter?
+    /// Task cancellation cannot replace `loadGeneration`: `load()` runs on caller-owned `.task`s
+    /// and must be invalidated by `enable()` / `markEnabledAndRefresh()` without cancelling those
+    /// external tasks.
     @ObservationIgnored private var loadGeneration = 0
 
     init(

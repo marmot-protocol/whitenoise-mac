@@ -111,6 +111,64 @@ struct TranscriptTableViewTests {
         #expect(harness.height(of: "row-22") == live)
     }
 
+    @Test func resizingAfterAPreviewLoadsKeepsItsHeight() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        harness.request(.top(id: "row-20", inset: 0))
+        let id = "row-22"
+        let initialHeight = try #require(harness.height(of: id))
+
+        // Like a preview store, this content is visible to both the live cell and the sizing host.
+        harness.model.innerGrowth[id] = 120
+        harness.settle(until: { harness.height(of: id) == initialHeight + 120 })
+        #expect(harness.height(of: id) == initialHeight + 120)
+
+        harness.resize(width: 440)
+
+        #expect(harness.height(of: id) == initialHeight + 120)
+    }
+
+    @Test func aVisibleMessageRewrapsWhileKeepingItsLoadedPreview() throws {
+        var rows = TableTestRow.range(0..<80)
+        rows[22] = TableTestRow(
+            index: 22, lines: 1, message: String(repeating: "A conversation with a loaded preview. ", count: 8))
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.request(.top(id: "row-22", inset: 0))
+        let id = rows[22].id
+        let wide = try #require(harness.height(of: id))
+        harness.model.liveOnlyGrowth = [id]
+        harness.settle(until: { harness.height(of: id) == wide + 50 })
+
+        harness.resize(width: 360)
+        let narrow = try #require(harness.height(of: id))
+        #expect(narrow > wide + 50)
+        harness.model.liveOnlyGrowth.remove(id)
+        harness.settle(until: { harness.height(of: id) == narrow - 50 })
+        #expect(harness.height(of: id) == narrow - 50)
+        harness.resize(width: 520)
+        #expect(harness.height(of: id) == wide)
+    }
+
+    @Test func aSecondResizeKeepsTheHeightWhenAPreviewReplacesItsPlaceholder() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        harness.request(.top(id: "row-20", inset: 0))
+        let id = "row-22"
+        let initial = try #require(harness.height(of: id))
+
+        harness.model.liveOnlyGrowth = [id]
+        let expanded = initial + 50
+        harness.settle(until: { harness.height(of: id) == expanded })
+        harness.resize(width: 440)
+        #expect(harness.height(of: id) == expanded)
+
+        // Replace the cell's placeholder with equally tall content that the sizing host also sees.
+        harness.model.innerGrowth[id] = 50
+        harness.model.liveOnlyGrowth.remove(id)
+        harness.settle()
+        harness.resize(width: 400)
+
+        #expect(harness.height(of: id) == expanded)
+    }
+
     /// A row value change that does not resize the content (a delivery tick, a reaction count on
     /// another row's message, selection mode) must not swap a live cell's height for the sizing
     /// host's: the cell's natural height is unchanged, so it would never report the correction.
@@ -176,6 +234,83 @@ struct TranscriptTableViewTests {
         harness.set(rows: opened + [TableTestRow(index: 60, lines: 2)])
 
         #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
+    }
+
+    @Test func searchCentersAShortMessageAndShowsTheStartOfATallMessageBelowTheToolbar() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        let toolbar: CGFloat = 60
+        let composer: CGFloat = 120
+        harness.model.bottomObscuredHeight = composer
+        let id = "row-40"
+        harness.model.topObscuredHeight = toolbar
+        harness.request(.center(id: id))
+        let viewportHeight = try #require(harness.tableView?.enclosingScrollView?.contentView.bounds.height)
+        let shortHeight = try #require(harness.height(of: id))
+        let shortOffset = try #require(harness.offset(of: id))
+        #expect(abs(shortOffset + shortHeight / 2 - (toolbar + viewportHeight - composer) / 2) <= 1)
+
+        // The message fits the whole window but is taller than the part below its toolbar.
+        let tallHeight = viewportHeight - toolbar / 2
+        harness.model.innerGrowth[id] = tallHeight - shortHeight
+        harness.settle(until: { harness.height(of: id).map { abs($0 - tallHeight) <= 0.5 } == true })
+        let measuredHeight = try #require(harness.height(of: id))
+        #expect(abs(measuredHeight - tallHeight) <= 0.5)
+        harness.request(.center(id: id))
+        let tallOffset = try #require(harness.offset(of: id))
+        #expect(abs(tallOffset - toolbar) <= 1)
+    }
+
+    @Test func theToolbarCoversRowsBeforeTheyEnterTheReadableViewport() async throws {
+        let harness = TranscriptTableHarness(rows: (0..<80).map { TableTestRow(index: $0, lines: 1) })
+        harness.model.topObscuredHeight = 60
+        harness.request(.top(id: "row-20", inset: 0))
+        let targetOffset = try #require(harness.offset(of: "row-20"))
+        #expect(abs(targetOffset - 60) <= 1)
+
+        harness.scrollByReader(toTopOf: "row-20")
+        await harness.deliverReports()
+        let obscuredTop = try #require(harness.offset(of: "row-20"))
+        let obscuredHeight = try #require(harness.height(of: "row-20"))
+        #expect(abs(obscuredTop) <= 1 && obscuredTop + obscuredHeight < 60)
+        let viewport = try #require(harness.model.lastViewport)
+        #expect(!viewport.visibleRowIds.contains("row-20"))
+        #expect(viewport.visibleRowIds.contains("row-22"))
+    }
+
+    @Test func theComposerExcludesCoveredRowsWhileKeepingThePartlyVisibleRow() async throws {
+        let rows = (0..<80).map { TableTestRow(index: $0, lines: 1) }
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.scrollByReader(toTopOf: "row-20")
+        let clip = try #require(harness.tableView?.enclosingScrollView?.contentView)
+        let top = try #require(harness.offset(of: "row-22"))
+        let height = try #require(harness.height(of: "row-22"))
+        harness.model.bottomObscuredHeight = clip.bounds.height - top - height / 2
+        harness.settle()
+        await harness.deliverReports()
+        let viewport = try #require(harness.model.lastViewport)
+        #expect(viewport.visibleRowIds.last == "row-22")
+        #expect(!viewport.isAtBottom)
+
+        // The conversation's footer row supplies clearance for the composer at the foot.
+        harness.model.bottomObscuredHeight = 2.5 * height
+        let footer = (80..<83).map { TableTestRow(index: $0, lines: 1) }
+        harness.set(rows: rows + footer)
+        harness.scrollByReaderToBottom()
+        await harness.deliverReports()
+        let foot = try #require(harness.model.lastViewport)
+        #expect(foot.isAtBottom)
+        #expect(foot.visibleRowIds.contains("row-79"))
+    }
+
+    @Test func changingTheTopRowsContentUpdatesTheFloatingDateInput() async throws {
+        let rows = TableTestRow.range(0..<80)
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.scrollByReader(toTopOf: "row-20")
+        await harness.deliverReports()
+        let old = try #require(harness.model.topRow)
+        harness.set(rows: rows.map { $0.id == old.id ? $0.touched() : $0 })
+        await harness.deliverReports()
+        #expect(harness.model.topRow == old.touched())
     }
 
     @Test func cellsReportWhetherTheyAreOnScreen() {
@@ -316,6 +451,68 @@ struct TranscriptTableViewTests {
         #expect(harness.offset(of: "row-19") == before)
     }
 
+    @Test func aTemporaryInspectorHideFinishesBeforeAQueuedReopenCanNarrowTheTranscript() async throws {
+        let size = CGSize(width: 960, height: 640)
+        let host = HostedViewWindow(Color.clear, size: size)
+        defer { host.close() }
+        let transcript = NSViewController()
+        transcript.view = NSView()
+        let info = NSViewController()
+        info.view = NSView()
+        let split = NSSplitViewController()
+        split.splitView.isVertical = true
+        split.addSplitViewItem(NSSplitViewItem(viewController: transcript))
+        let inspector = NSSplitViewItem(inspectorWithViewController: info)
+        split.addSplitViewItem(inspector)
+        host.window.contentViewController = split
+        host.window.setContentSize(size)
+        split.splitView.setPosition(620, ofDividerAt: 0)
+        try #require(await host.settle { info.view.bounds.width > 200 && !inspector.isCollapsed })
+        let originalWidth = transcript.view.bounds.width
+
+        let workspace = WorkspaceState.preview()
+        workspace.isGroupDetailsPresented = true
+        let presentation = ConversationInspectorPresentation()
+        presentation.update(from: true, to: true, in: host.window)
+        // Message selection temporarily hides the requested inspector. Escape can reopen it
+        // before the next main-queue turn, even if no conversation destination has changed.
+        presentation.update(from: true, to: false, in: host.window)
+        #expect(!presentation.isShown)
+        #expect(inspector.isCollapsed)
+        #expect(transcript.view.bounds.width > originalWidth + 200)
+        presentation.update(from: false, to: true, in: host.window)
+        #expect(!presentation.isShown)
+        // The split can report its old collapse while the inspector is still hidden.
+        presentation.dismissVisibleInspector(in: host.window, workspace: workspace)
+        #expect(workspace.isGroupDetailsPresented)
+        #expect(await host.settle { presentation.isShown })
+        #expect(abs(transcript.view.bounds.width - split.splitView.bounds.width) <= 1)
+
+        // A fresh dismissal after the reveal still closes the requested destination.
+        inspector.isCollapsed = false
+        presentation.dismissVisibleInspector(in: host.window, workspace: workspace)
+        #expect(!workspace.isGroupDetailsPresented)
+        #expect(inspector.isCollapsed)
+    }
+
+    @Test func resizingAfterAnImmediateInspectorCloseKeepsTheTranscriptInsideTheViewport() async throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<8))
+        let table = try #require(harness.tableView)
+        let column = try #require(table.tableColumns.first)
+        let clip = try #require(table.enclosingScrollView?.contentView)
+
+        harness.model.trailingPaneWidth = 120
+        harness.settle()
+        harness.resize(width: 400)
+        await harness.deliverReports()
+        // The native item collapses before SwiftUI reports that the inspector is hidden.
+        harness.resize(width: 520)
+        harness.model.trailingPaneWidth = 0
+        harness.settle()
+        harness.resize(width: 560)
+        #expect(abs(column.width - clip.bounds.width) <= 1)
+    }
+
     @Test func aShortTranscriptSitsAtTheFoot() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<2))
 
@@ -330,16 +527,17 @@ struct TableTestRow: Identifiable, Equatable {
     var isChrome = false
     /// Changes the row's value without changing what it draws.
     var revision = 0
+    var message: String?
     var id: String { isChrome ? "loading-older" : "row-\(index)" }
 
     static let loadingOlder = TableTestRow(index: -1, lines: 1, isChrome: true)
 
     func growing(by extraLines: Int) -> TableTestRow {
-        TableTestRow(index: index, lines: lines + extraLines, isChrome: isChrome, revision: revision)
+        TableTestRow(index: index, lines: lines + extraLines, isChrome: isChrome, revision: revision, message: message)
     }
 
     func touched() -> TableTestRow {
-        TableTestRow(index: index, lines: lines, isChrome: isChrome, revision: revision + 1)
+        TableTestRow(index: index, lines: lines, isChrome: isChrome, revision: revision + 1, message: message)
     }
 
     static func range(_ range: Range<Int>) -> [TableTestRow] {
@@ -352,6 +550,11 @@ struct TableTestRow: Identifiable, Equatable {
 final class TranscriptTableHarnessModel {
     var rows: [TableTestRow]
     var request: TranscriptScrollRequest?
+    var topObscuredHeight: CGFloat = 0
+    var bottomObscuredHeight: CGFloat = 0
+    var topRow: TableTestRow?
+    var trailingPaneWidth: CGFloat = 0
+    var lastViewport: TranscriptViewport?
     /// Extra height a row's content grows by from inside, without its row value changing.
     var innerGrowth: [String: CGFloat] = [:]
     var liveOnlyGrowth: Set<String> = []
@@ -380,10 +583,14 @@ struct TranscriptTableHarnessView: View {
                 rows: model.rows,
                 scrollRequest: model.request,
                 followsBottom: model.followsBottom,
-                onViewportChanged: { _ in },
+                onViewportChanged: { model.lastViewport = $0 },
                 onLiveScrollChanged: { _ in },
                 onScrollRequestApplied: { model.appliedRequestIds.append($0) },
+                topObscuredHeight: model.topObscuredHeight,
+                bottomObscuredHeight: model.bottomObscuredHeight,
+                trailingPaneWidth: model.trailingPaneWidth,
                 anchorsPosition: { !$0.isChrome },
+                onTopRowChanged: { row, _ in model.topRow = row },
                 holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
                 cell: { row in
                     HarnessRowContent(model: model, row: row)
@@ -405,7 +612,7 @@ struct HarnessRowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(0..<row.lines, id: \.self) { line in
-                Text("Row \(row.index), line \(line)")
+                Text(row.message ?? "Row \(row.index), line \(line)")
             }
             Color.clear.frame(height: model.innerGrowth[row.id] ?? 0)
         }

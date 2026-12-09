@@ -59,14 +59,14 @@ extension WorkspaceState {
         WorkspaceAccountPresentation.settingsError(message, accountId: accountId ?? activeAccountId).post(from: self)
     }
 
-    /// Loads the legacy aggregate settings snapshot (profile, relays, and notifications)
+    /// Loads the legacy aggregate settings snapshot (profile and notifications)
     /// for the active account.
     ///
     /// Settings loading is driven from more than one entry point — the settings view's
     /// `.task(id: workspace.activeAccountId)` and explicit reloads after account mutations (e.g.
     /// `removeAccount`, which changes `activeAccountId` *and* calls this directly). Without
     /// coalescing those paths can issue two overlapping loads for the same account, doubling the
-    /// profile/relay/notification work and racing each other to write UI state. This
+    /// profile/notification work and racing each other to write UI state. This
     /// method therefore enforces a single owner per account:
     ///
     /// - A concurrent call for the account already loading awaits the in-flight task (coalesces)
@@ -77,17 +77,15 @@ extension WorkspaceState {
     func loadSettingsData() async {
         guard let activeAccount else {
             // No active account: cancel any in-flight load and reset to defaults synchronously.
-            // The cancelled task may be suspended mid-flight; its `defer` will see a newer
-            // generation (bumped below) and decline to touch `isLoadingSettings`, so this path
-            // owns clearing the spinner — otherwise it would stay stuck `true` forever (issue #4).
+            // The cancelled task's `defer` sees `Task.isCancelled` and declines to touch
+            // `isLoadingSettings`, so this path owns clearing the spinner — otherwise it would
+            // stay stuck `true` forever (issue #4).
             settingsLoadTask?.cancel()
             settingsLoadTask = nil
             settingsLoadAccountId = nil
-            settingsLoadGeneration &+= 1
             isLoadingSettings = false
             profileDraft = ProfileDraft()
             resetProfileEditingState()
-            relaySettings = .defaults
             notificationSettings = .defaults
             return
         }
@@ -103,11 +101,9 @@ extension WorkspaceState {
         // A request for a different account supersedes the stale in-flight load.
         settingsLoadTask?.cancel()
 
-        settingsLoadGeneration &+= 1
-        let generation = settingsLoadGeneration
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performSettingsLoad(accountId: accountId, generation: generation)
+            await self.performSettingsLoad(accountId: accountId)
         }
         settingsLoadTask = task
         settingsLoadAccountId = accountId
@@ -124,32 +120,29 @@ extension WorkspaceState {
     /// Performs the actual settings fetches for `accountId`. Guarded so that if the active account
     /// changes (or the task is canceled) mid-flight, no stale results are written to the UI.
     ///
-    /// `generation` is the monotonic token assigned when this load was started. The `defer` clears
-    /// `isLoadingSettings` only while this is still the current generation. If a newer load has
-    /// since superseded this one, that newer load owns the spinner and we must not dismiss it; if
-    /// instead the load was cancelled with no replacement (active account cleared), the
-    /// no-active-account branch in `loadSettingsData()` has already cleared the spinner. Keying on
-    /// the generation rather than `activeAccountId` also handles a rapid A→B→A switch, where the
-    /// account id alone would spuriously match.
-    func performSettingsLoad(accountId: String, generation: UInt64) async {
+    /// Only invoked inside `settingsLoadTask`, which `loadSettingsData()` and account wipe cancel
+    /// synchronously before superseding or clearing `isLoadingSettings`. Checking `!Task.isCancelled`
+    /// in `defer` therefore ensures a superseded load never dismisses a newer load's spinner,
+    /// including across a rapid A→B→A account switch.
+    private func performSettingsLoad(accountId: String) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
 
         isLoadingSettings = true
         defer {
-            // Only the still-current owner clears the loading flag, so a superseded stale load
+            // Only the still-active owner clears the loading flag, so a superseded stale load
             // cannot prematurely dismiss the spinner for the newer account's load.
-            if settingsLoadGeneration == generation {
+            if !Task.isCancelled {
                 isLoadingSettings = false
             }
         }
 
         let accountIdHex = activeAccount.accountIdHex
-        let accountRef = activeAccount.accountRef
         let fallbackName = activeAccount.displayName
+        let formFallbackName = activeAccount.nameForProfileForm
         let pictureURL = activeAccount.pictureURL
 
         // `FFIExecutor.run` is not cancellation-aware, so an A→B switch during any of the FFI awaits below
-        // leaves account A's load resuming and writing `profileDraft` / `relaySettings` — and, via the
+        // leaves account A's load resuming and writing `profileDraft` — and, via the
         // live `activeAccountId`, clobbering account B's `accounts[]` entry. Re-check after every await
         // before writing (mirroring `saveProfile`) so a stale load can't leak
         // account A's metadata onto B.
@@ -158,7 +151,7 @@ extension WorkspaceState {
                 try client.userProfile(accountIdHex: accountIdHex)
             }
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: profile, fallbackName: fallbackName)
+            profileDraft = ProfileDraft(profile: profile, fallbackName: formFallbackName)
             publishedProfile = profileDraft
             let displayName = profileDraft.primaryDisplayName(fallback: fallbackName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture)
@@ -166,7 +159,7 @@ extension WorkspaceState {
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            profileDraft = ProfileDraft(fallbackName: fallbackName)
+            profileDraft = ProfileDraft(fallbackName: formFallbackName)
             // A profile that could not be read is not a profile with unsaved edits in it. Without
             // this the page would open showing Cancel and Save over a form nobody has touched.
             publishedProfile = profileDraft
@@ -175,24 +168,14 @@ extension WorkspaceState {
                     client.displayName(accountIdHex: accountIdHex)
                 }) ?? nil
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            if let displayName = displayName?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !displayName.isEmpty
+            // MDK's directory name for an unnamed account is its label, the hex id: keep the
+            // account's resolved name (its shortened npub) rather than replace it with a raw key.
+            if let displayName = displayName?.nilIfBlank,
+                !AccountDisplayName.isAccountKey(
+                    displayName, accountIdHex: accountIdHex, npub: activeAccount.npub)
             {
                 updateActiveAccountProfile(displayName: displayName, pictureURL: pictureURL)
             }
-        }
-
-        do {
-            let lists = try await FFIExecutor.run {
-                try client.accountRelayLists(accountRef: accountRef)
-            }
-            guard !Task.isCancelled, activeAccountId == accountId else { return }
-            relaySettings = RelaySettingsSnapshot(lists: lists)
-        } catch {
-            guard !Task.isCancelled, activeAccountId == accountId else { return }
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            relaySettings = .defaults
         }
 
         await refreshNotificationAuthorizationStatus()
@@ -309,43 +292,14 @@ extension WorkspaceState {
         guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
         notificationSettings = NotificationSettingsSnapshot(settings: localResult)
 
-        // Native push only supplements local notifications: it wakes White Noise so it can post
-        // one, so it cannot outlive the alerts it exists to deliver. Turning local alerts off
-        // therefore withdraws the push registration's reason to exist in the core too, rather
-        // than leaving a flag set that the pane draws as off.
+        // Native push only supplements local notifications, so turning local alerts off also clears
+        // any legacy persisted `nativePushEnabled` flag in MDK rather than leaving it set behind.
         guard !enabled, localResult.nativePushEnabled else { return }
 
         do {
             let cleared = try await client.setNativePushEnabled(accountRef: accountRef, enabled: false)
             guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
             notificationSettings = NotificationSettingsSnapshot(settings: cleared)
-        } catch {
-            guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
-            // The snapshot keeps saying native push is on, because in the core it is. The pane
-            // still draws that switch off — it reads local alerts first — so the reader is not
-            // told about a wake-up that can no longer reach them, and the next load reconciles.
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-        }
-    }
-
-    /// The generic wake-up White Noise asks the push service for. It carries nothing about the
-    /// message, so it needs no permission of its own beyond the one local alerts already hold —
-    /// which is why this, unlike `setLocalNotificationsEnabled(_:)`, never prompts.
-    func setNativePushEnabled(_ enabled: Bool) async {
-        guard let client, let activeAccount, !isSavingNotifications else { return }
-
-        let accountId = activeAccount.id
-        let accountRef = activeAccount.accountRef
-        let generation = beginNotificationSettingsOperation()
-
-        setSettingsError(nil, accountId: accountId)
-        isSavingNotifications = true
-        defer { isSavingNotifications = false }
-
-        do {
-            let settings = try await client.setNativePushEnabled(accountRef: accountRef, enabled: enabled)
-            guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
-            notificationSettings = NotificationSettingsSnapshot(settings: settings)
         } catch {
             guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
@@ -374,14 +328,12 @@ extension WorkspaceState {
         defer { isSavingProfile = false }
 
         do {
-            let published = try await client.publishUserProfile(
+            let published = try await client.publishUserProfileUsingAccountRelays(
                 accountRef: activeAccount.accountRef,
-                profile: profileDraft.metadata,
-                defaultRelays: relaySettings.publishRelays,
-                bootstrapRelays: relaySettings.networkBootstrapRelays
+                profile: profileDraft.metadata
             )
             guard activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.displayName)
+            profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.nameForProfileForm)
             let displayName = profileDraft.primaryDisplayName(fallback: activeAccount.displayName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture, confirmed: true)
             // Only a publish that landed moves the baseline, which is what puts Cancel and Save
@@ -428,7 +380,7 @@ extension WorkspaceState {
     /// Whether Settings → Profile's fields accept input.
     ///
     /// Off mid-publish, which is the obvious half — and off while the settings load is in flight,
-    /// which is not. `performSettingsLoad(accountId:generation:)` *replaces* `profileDraft` with
+    /// which is not. `performSettingsLoad(accountId:)` *replaces* `profileDraft` with
     /// what it reads, so anything typed before it lands is discarded without a word. That window
     /// used to be unreachable: the page opened read-only and its Edit button was disabled while
     /// loading. With the fields live from the moment the page appears, the window is exactly when
@@ -478,10 +430,7 @@ extension WorkspaceState {
         }
     }
 
-    func refreshProfileNostrAddressVerification() async {
-        profileNostrAddressCheckGeneration &+= 1
-        let generation = profileNostrAddressCheckGeneration
-
+    private func refreshProfileNostrAddressVerification() async {
         guard let activeAccount else {
             publishedNostrAddressVerification = .none
             return
@@ -518,10 +467,7 @@ extension WorkspaceState {
             // to publish just now.
             verdict = .unverified
         }
-        guard !Task.isCancelled,
-            activeAccountId == accountId,
-            profileNostrAddressCheckGeneration == generation
-        else { return }
+        guard !Task.isCancelled, activeAccountId == accountId else { return }
         publishedNostrAddressVerification = verdict
     }
 
@@ -556,7 +502,6 @@ extension WorkspaceState {
     func resetProfileEditingState() {
         profileNostrAddressCheckTask?.cancel()
         profileNostrAddressCheckTask = nil
-        profileNostrAddressCheckGeneration &+= 1
         publishedNostrAddressVerification = .none
         publishedProfile = nil
     }
@@ -716,7 +661,7 @@ extension WorkspaceState {
     /// app, knows that these bytes are what lives at that URL.
     func primeUploadedProfileImage(url: String, data: Data) {
         guard let sanitized = RemoteImageURLPolicy.sanitizedURL(from: url) else { return }
-        RemoteImageLoader.shared.primeRemoteImage(url: sanitized, data: data)
+        ProfileImageLoader.shared.prime(url: sanitized, data: data)
     }
 
     func loadNotificationSettings() async {

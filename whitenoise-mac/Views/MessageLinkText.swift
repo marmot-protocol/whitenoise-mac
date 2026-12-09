@@ -16,6 +16,20 @@ import Synchronization
 /// split out and marked with this before the text is laid out.
 nonisolated struct MessageLinkRunAttribute: TextAttribute {}
 
+/// Tags the link runs that are mentions, which draw on a rounded pill (iOS
+/// `MarkdownLinkText`): the run's own rect, 2 pt wider on each side, 4 pt radius.
+nonisolated struct MessageMentionRunAttribute: TextAttribute {}
+
+/// The pill behind a mention run, shared by the renderer and the selectable fallback.
+nonisolated enum MessageMentionPill {
+    static let horizontalOutset: CGFloat = 2
+    static let cornerRadius: CGFloat = 4
+
+    static func path(around rect: CGRect) -> Path {
+        Path(roundedRect: rect.insetBy(dx: -horizontalOutset, dy: 0), cornerRadius: cornerRadius, style: .continuous)
+    }
+}
+
 /// Where the link runs of a bubble's texts were last laid out, in each text's own coordinates,
 /// keyed by each text's `layoutID`.
 ///
@@ -50,20 +64,29 @@ nonisolated final class MessageLinkRegions: Sendable {
 extension EnvironmentValues {
     /// Set by `MessageBubble` outside its selection gate; see `MessageLinkRegions`.
     @Entry var messageLinkRegions: MessageLinkRegions? = nil
+    /// Whether the bubble's selection gate is open, so its text is the AppKit selection field
+    /// that skips `TextRenderer`; a matching non-selectable text layout paints its mention pills.
+    @Entry var messageTextSelectable: Bool = false
 }
 
-/// Records each line's link runs as it draws them, unchanged.
+/// Records each line's link runs as it draws them, and draws a pill behind each mention run.
 nonisolated struct MessageLinkRegionRecorder: TextRenderer {
     let layoutID: String
     let regions: MessageLinkRegions
+    var mentionFill: Color = .clear
+    var drawsText = true
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         var rects: [CGRect] = []
         for line in layout {
             for run in line where run[MessageLinkRunAttribute.self] != nil {
-                rects.append(run.typographicBounds.rect)
+                let rect = run.typographicBounds.rect
+                rects.append(rect)
+                if run[MessageMentionRunAttribute.self] != nil {
+                    context.fill(MessageMentionPill.path(around: rect), with: .color(mentionFill))
+                }
             }
-            context.draw(line)
+            if drawsText { context.draw(line) }
         }
         regions.record(rects, layoutID: layoutID)
     }
@@ -96,10 +119,14 @@ extension Text {
     /// stay clickable, and the emoji inside each run still draw as images.
     static func markingLinks(_ text: AttributedString, glyphs: CustomEmojiGlyphs = .none) -> Text {
         var result: Text?
-        for (link, range) in text.runs[\.link] {
+        let segments = text.runs[AttributeScopes.FoundationAttributes.LinkAttribute.self, MarkdownMentionAttribute.self]
+        for (link, isMention, range) in segments {
             var segment = CustomEmojiTextBuilder.text(AttributedString(text[range]), glyphs: glyphs)
             if link != nil {
                 segment = segment.customAttribute(MessageLinkRunAttribute())
+                if isMention == true {
+                    segment = segment.fontWeight(.semibold).customAttribute(MessageMentionRunAttribute())
+                }
             }
             result = result.map { $0 + segment } ?? segment
         }
@@ -121,6 +148,7 @@ struct MessageLinkText: View {
 
     @Environment(\.messageLinkRegions) private var sharedRegions
     @Environment(\.messageBubblePolarity) private var bubblePolarity
+    @Environment(\.messageTextSelectable) private var isSelectable
     @State private var localRegions = MessageLinkRegions()
     @State private var cursor = MessageLinkCursor()
 
@@ -129,8 +157,24 @@ struct MessageLinkText: View {
             let regions = sharedRegions ?? localRegions
             // Color only: the runs, and so the line breaks the row was measured with, are unchanged.
             let styled = MessageLinkStyle.recoloring(text, to: bubblePolarity?.link)
-            appendingTrailing(to: .markingLinks(styled, glyphs: glyphs))
-                .textRenderer(MessageLinkRegionRecorder(layoutID: layoutID, regions: regions))
+            let mentionFill = (bubblePolarity ?? .received).mentionFill
+            let marked = appendingTrailing(to: .markingLinks(styled, glyphs: glyphs))
+            marked
+                .textRenderer(MessageLinkRegionRecorder(layoutID: layoutID, regions: regions, mentionFill: mentionFill))
+                .background {
+                    if isSelectable {
+                        // The native selection field draws the glyphs. A non-selectable layout
+                        // paints only the pills and updates link hit regions as this text reflows.
+                        marked
+                            .textSelection(.disabled)
+                            .textRenderer(
+                                MessageLinkRegionRecorder(
+                                    layoutID: layoutID, regions: regions, mentionFill: mentionFill, drawsText: false)
+                            )
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     cursor.sync(isOverLink: Self.isOverLink(phase, in: regions, layoutID: layoutID))
                 }

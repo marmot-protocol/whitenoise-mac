@@ -53,20 +53,31 @@ final class AgentChatModel {
 
     /// `memberCount` is MDK's count of the chat's member accounts, nil when unknown.
     func actions(
-        memberCount: UInt64?, isDirect: Bool, copyText: @escaping @MainActor (String) -> Void
+        memberCount: UInt64?,
+        isDirect: Bool,
+        localAccountIdHex: String = "",
+        canInterrupt: @escaping @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true },
+        navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
+        insertCommand: @escaping @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in },
+        copyText: @escaping @MainActor (String) -> Void
     ) -> AgentRowActions {
         let groupIdHex = groupIdHex
         let ledger = ledger
         return AgentRowActions(
-            // A secret is answered from the chat only where the person and the agent are alone.
-            canAnswerSecret: memberCount.map { $0 == 2 } ?? isDirect,
+            // A secret is answered from the chat only in a direct chat confirmed to have two
+            // members. Unknown membership (`memberCount == nil`) and 2-member groups fail closed.
+            canAnswerSecret: isDirect && memberCount == 2,
             isDirectChat: isDirect,
+            localAccountIdHex: localAccountIdHex,
+            canInterrupt: canInterrupt,
             send: { request in
                 guard let ledger else { return }
                 Task { await ledger.send(request, groupIdHex: groupIdHex) }
             },
             isSending: { request in ledger?.isInFlight(groupIdHex: groupIdHex, request: request) ?? false },
             openThread: { [weak self] id in self?.openThread(id) },
+            navigateToMessage: navigateToMessage,
+            insertCommand: insertCommand,
             copyText: copyText
         )
     }

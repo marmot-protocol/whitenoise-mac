@@ -21,7 +21,12 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
 
         let session = SessionState()
-        await session.activate(account: account, runtime: state.client, connectivityAvailable: true)
+        await session.activate(
+            account: account,
+            runtime: state.client,
+            connectivityAvailable: true,
+            preferences: state.preferences
+        )
         do {
             let scope = try #require(session.accountScope)
             let model = scope.selectConversation(groupIdHex: chat.id)
@@ -92,17 +97,107 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
         }
     }
 
-    /// A fixture launch is the same app as a normal one, so it shares its preferences. Its bootstrap
-    /// must not replace the account the next normal launch reopens.
-    @Test func heavyChatFixtureLeavesTheSavedAccountAlone() async throws {
-        let key = WorkspaceState.activeAccountKey
-        let saved = UserDefaults.standard.string(forKey: key)
-        defer { UserDefaults.standard.set(saved, forKey: key) }
-        UserDefaults.standard.set("a-real-account", forKey: key)
+    /// A fixture launch gets its own in-memory throwaway preferences across core, feature, and
+    /// account-scope stores: it starts from clean defaults, writes only to its ephemeral domain,
+    /// and never reads or mutates `UserDefaults.standard` (issue #1029).
+    @Test func heavyChatFixtureUsesThrowawayPreferencesAndLeavesStandardDefaultsUntouched() async throws {
+        let standard = UserDefaults.standard
+        let watchedKeys = [
+            WorkspaceState.activeAccountKey,
+            WorkspaceState.appearancePreferenceKey,
+            AppLanguage.storageKey,
+            WorkspaceState.notificationPreviewModeKey,
+            WorkspaceState.developerModeKey,
+            WorkspaceState.streamingDebugModeKey,
+            "whitenoise.mac.restoreLastSelectedChat",
+            "whitenoise.mac.lastSelectedChatByAccountIdHex",
+            UserDefaultsQuickReactionStore.storageKey,
+            "whitenoise.mac.mediaDownloadAlwaysAsksWhereToSave",
+            RemoteGIFLoadingPreference.storageKey,
+            StickerLoadingPreference.storageKey,
+            DictationPreference.storageKey,
+            LinkPreviewPreference.storageKey,
+            ChatEmojiRecents.key,
+        ]
+        let standardBefore: [String: String] = Dictionary(
+            uniqueKeysWithValues: watchedKeys.map { ($0, String(describing: standard.object(forKey: $0))) }
+        )
 
-        try await Self.withHeavyChat { state, _, _ in
+        try await Self.withHeavyChat { state, account, model in
+            let fixtureDefaults = state.preferences.defaults
+            #expect(fixtureDefaults !== standard)
+            #expect(fixtureDefaults is EphemeralUserDefaults)
+
+            // The fixture must start from clean defaults regardless of `UserDefaults.standard`.
             #expect(state.activeAccount != nil)
-            #expect(UserDefaults.standard.string(forKey: key) == "a-real-account")
+            #expect(state.appearancePreference == .system)
+            #expect(state.languagePreference == .system)
+            #expect(state.notificationPreviewMode == .full)
+            #expect(!state.developerMode)
+            #expect(!state.streamingDebugMode)
+            #expect(!state.restoreLastSelectedChat)
+            #expect(state.quickReactions == ChatReactionDefaults.quick)
+            #expect(!state.mediaDownloadDestinationStore.alwaysAsksWhereToSave)
+            #expect(!state.preferences.remoteGIFLoading.automaticallyLoads)
+            #expect(!state.preferences.stickerLoading.automaticallyLoads)
+            #expect(state.preferences.dictation.isEnabled)
+            #expect(!state.preferences.linkPreview.showsPreviews)
+
+            // Mutate every preference and verify all writes land in the fixture's ephemeral domain.
+            state.appearancePreference = .light
+            state.languagePreference = .german
+            state.notificationPreviewMode = .senderOnly
+            state.developerMode = true
+            state.streamingDebugMode = true
+            state.setRestoreLastSelectedChat(true)
+            state.selection = .chat("ui-fixture-chat-1")
+            state.replaceQuickReaction(at: 0, with: "🎯")
+            state.mediaDownloadDestinationStore.alwaysAsksWhereToSave = true
+            state.preferences.remoteGIFLoading.setAutomaticallyLoads(true)
+            state.preferences.stickerLoading.setAutomaticallyLoads(true)
+            state.preferences.dictation.setEnabled(false)
+            state.preferences.linkPreview.setShowsPreviews(true)
+            ChatEmojiRecents.record("🎯", defaults: fixtureDefaults)
+            StickerDefaultPackLedger(defaults: fixtureDefaults).record(
+                ["30078:pubkey:pack"], accountRef: account.accountRef)
+            await model.stickers?.loadInstalledIfNeeded()
+
+            #expect(
+                fixtureDefaults.string(forKey: WorkspaceState.appearancePreferenceKey)
+                    == AppearancePreference.light.rawValue)
+            #expect(fixtureDefaults.string(forKey: AppLanguage.storageKey) == AppLanguage.german.rawValue)
+            #expect(
+                fixtureDefaults.string(forKey: WorkspaceState.notificationPreviewModeKey)
+                    == NotificationPreviewMode.senderOnly.rawValue)
+            #expect(fixtureDefaults.bool(forKey: WorkspaceState.developerModeKey) == true)
+            #expect(fixtureDefaults.bool(forKey: WorkspaceState.streamingDebugModeKey) == true)
+            #expect(fixtureDefaults.bool(forKey: "whitenoise.mac.restoreLastSelectedChat") == true)
+            #expect(fixtureDefaults.stringArray(forKey: UserDefaultsQuickReactionStore.storageKey)?.first == "🎯")
+            #expect(fixtureDefaults.bool(forKey: "whitenoise.mac.mediaDownloadAlwaysAsksWhereToSave") == true)
+            #expect(fixtureDefaults.bool(forKey: RemoteGIFLoadingPreference.storageKey) == true)
+            #expect(fixtureDefaults.bool(forKey: StickerLoadingPreference.storageKey) == true)
+            #expect(fixtureDefaults.object(forKey: DictationPreference.storageKey) as? Bool == false)
+            #expect(fixtureDefaults.bool(forKey: LinkPreviewPreference.storageKey) == true)
+            #expect(fixtureDefaults.stringArray(forKey: ChatEmojiRecents.key)?.first == "🎯")
+            #expect(
+                StickerDefaultPackLedger(defaults: fixtureDefaults).offered(accountRef: account.accountRef)
+                    .contains("30078:pubkey:pack")
+            )
+
+            // Erasing app data on the fixture resets its own domain and still never touches `.standard`.
+            state.resetToNewInstallState(storageRootPath: state.storageRootPath)
+            #expect(!state.preferences.remoteGIFLoading.automaticallyLoads)
+            #expect(!state.preferences.stickerLoading.automaticallyLoads)
+            #expect(state.preferences.dictation.isEnabled)
+            #expect(!state.preferences.linkPreview.showsPreviews)
+            #expect(StickerDefaultPackLedger(defaults: fixtureDefaults).offered(accountRef: account.accountRef).isEmpty)
+
+            for key in watchedKeys {
+                #expect(String(describing: standard.object(forKey: key)) == standardBefore[key])
+            }
+            #expect(
+                standard.object(forKey: StickerDefaultPackLedger.keyPrefix + account.accountRef) == nil
+            )
         }
     }
 }

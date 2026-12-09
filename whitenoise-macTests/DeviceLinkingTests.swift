@@ -2,12 +2,60 @@ import Foundation
 import MarmotKit
 import Observation
 import Testing
+import os
 
 @testable import whitenoise_mac
 
+/// Deterministic `DeviceOwnerAuthenticating` fake so unit tests never trigger macOS Touch ID /
+/// password dialogs and can exercise success, cancellation, and error paths.
+nonisolated final class FakeDeviceOwnerAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock<
+        (result: DeviceOwnerAuthenticationResult, requestedReasons: [String])
+    >(initialState: (.authenticated, []))
+    let gate = AsyncFfiGate()
+
+    init(result: DeviceOwnerAuthenticationResult = .authenticated) {
+        self.result = result
+    }
+
+    var result: DeviceOwnerAuthenticationResult {
+        get { state.withLock(\.result) }
+        set { state.withLock { $0.result = newValue } }
+    }
+
+    var requestedReasons: [String] {
+        state.withLock(\.requestedReasons)
+    }
+
+    func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
+        state.withLock { $0.requestedReasons.append(localizedReason) }
+        await gate.passIfArmed()
+        return state.withLock(\.result)
+    }
+}
+
+/// Deterministic `Sendable` clock for 1-hour repeated-request and 72-hour newly-linked-device tests.
+nonisolated final class MutableTestClock: @unchecked Sendable {
+    private let current: OSAllocatedUnfairLock<Date>
+
+    init(_ initial: Date = Date(timeIntervalSince1970: 1_760_000_000)) {
+        self.current = OSAllocatedUnfairLock(initialState: initial)
+    }
+
+    var now: Date {
+        get { current.withLock { $0 } }
+        set { current.withLock { $0 = newValue } }
+    }
+
+    func advance(by seconds: TimeInterval) {
+        current.withLock { $0 = $0.addingTimeInterval(seconds) }
+    }
+}
+
 /// Device linking over MDK's device groups: the account's model mirrors MDK's reads,
-/// re-reads them on the events MDK names, presents a request that wants an answer, and routes the
-/// user's answers back. Linking is inert unless the runtime opened with device groups.
+/// re-reads them on the events MDK names, surfaces incoming requests without opening sheets on
+/// their own, enforces pre-emoji confirmation + owner authentication + anti-tapjacking delay, and
+/// routes the user's answers back. Linking is inert unless the runtime opened with device groups.
 @MainActor
 struct DeviceLinkingTests: WorkspaceTestSupport {
     private static let account = AccountItem.samples[0]
@@ -19,16 +67,31 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         return runtime
     }
 
-    private func makeModel(_ runtime: FakeMarmotRuntime) -> DeviceLinkingViewModel {
+    private func makeModel(
+        _ runtime: FakeMarmotRuntime,
+        requestLedger: DeviceLinkRequestLedger? = nil,
+        authenticator: any DeviceOwnerAuthenticating = FakeDeviceOwnerAuthenticator(result: .authenticated),
+        clock: MutableTestClock = MutableTestClock(),
+        linkApprovalDelay: @escaping @Sendable () async throws -> Void = {}
+    ) -> DeviceLinkingViewModel {
         DeviceLinkingViewModel(
             accountRef: Self.account.accountRef,
             accountIdHex: Self.account.accountIdHex,
-            runtime: runtime
+            runtime: runtime,
+            requestLedger: requestLedger ?? DeviceLinkRequestLedger(defaults: EphemeralUserDefaults()),
+            ownerAuthenticator: authenticator,
+            now: { clock.now },
+            linkApprovalDelay: linkApprovalDelay
         )
     }
 
-    private static func prompt(_ id: String, _ state: DeviceLinkPromptStateFfi) -> DeviceLinkPromptFfi {
-        DeviceLinkPromptFfi(promptId: id, slotIdHex: nil, requestedAt: 1_700_000_000, state: state)
+    private static func prompt(
+        _ id: String,
+        _ state: DeviceLinkPromptStateFfi,
+        slotIdHex: String? = nil,
+        requestedAt: UInt64 = 1_700_000_000
+    ) -> DeviceLinkPromptFfi {
+        DeviceLinkPromptFfi(promptId: id, slotIdHex: slotIdHex, requestedAt: requestedAt, state: state)
     }
 
     private static func snapshot(prompts: [DeviceLinkPromptFfi] = []) -> DeviceLinkSnapshotFfi {
@@ -181,14 +244,32 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
 
     // MARK: Prompts on a device already signed in
 
-    @Test func aPromptThatNeedsAnAnswerOpensItsSheet() async {
-        let runtime = makeRuntime()
-        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
-        let model = makeModel(runtime)
+    @Test func incomingPromptsNeverAutoOpenSheetForAnyAttentionState() async {
+        let attentionStates: [DeviceLinkPromptStateFfi] = [
+            .preparing,
+            .comparing(code: Self.code),
+            .competingRequests,
+            .rateLimited(retryAt: 1_760_000_600),
+            .cannotLink(missing: ["capability"]),
+            .tooManyDevices,
+        ]
+        for (index, state) in attentionStates.enumerated() {
+            let runtime = makeRuntime()
+            let promptId = "p-\(index)"
+            runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt(promptId, state)])
+            let model = makeModel(runtime)
 
-        await model.refreshAll()
+            await model.refreshAll()
 
-        #expect(model.presentedSheet == .prompt(id: "p1"))
+            #expect(model.presentedSheet == nil)
+            #expect(model.attentionPrompts.map(\.promptId) == [promptId])
+            #expect(model.devicesBadgeCount == 1)
+
+            // Clicking Review explicitly opens the prompt sheet at the pre-emoji confirmation stage.
+            model.showPrompt(promptId)
+            #expect(model.presentedSheet == .prompt(id: promptId))
+            #expect(model.approvalStage(for: promptId) == .confirmInitiator)
+        }
     }
 
     @Test func finishedPromptsDoNotOpenASheet() async {
@@ -204,19 +285,22 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(model.openPrompts.count == 2)
     }
 
-    @Test func aClosedPromptStaysClosedAndTheNextOneOpens() async {
+    @Test func closingAPromptStaysClosedAndDoesNotAutoOpenAnother() async {
         let runtime = makeRuntime()
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
             Self.prompt("p1", .competingRequests), Self.prompt("p2", .preparing),
         ])
         let model = makeModel(runtime)
         await model.refreshAll()
+        #expect(model.presentedSheet == nil)
+
+        model.showPrompt("p1")
         #expect(model.presentedSheet == .prompt(id: "p1"))
 
         model.closeSheet()
         await model.refreshAll()
 
-        #expect(model.presentedSheet == .prompt(id: "p2"))
+        #expect(model.presentedSheet == nil)
         #expect(model.openPrompts.map(\.promptId) == ["p2"])
     }
 
@@ -247,7 +331,10 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(DeviceLinkPresentation.appDescription(platform: "iOS", client: "whitenoise") == "iOS · White Noise")
         #expect(DeviceLinkPresentation.appDescription(platform: "", client: "") == nil)
         // The link suggestion and Settings → Devices share this line, so they cannot disagree.
-        #expect(DeviceLinkPresentation.subtitle(for: Self.earlierSignIn()).hasPrefix("White Noise · "))
+        let claim = DeviceLinkPresentation.clientClaim(for: Self.earlierSignIn())
+        #expect(claim.contains(PeerDisplayText.templateFragment("White Noise")))
+        #expect(DeviceLinkPresentation.subtitle(for: Self.earlierSignIn()).hasPrefix("\(claim) · "))
+        #expect(DeviceLinkPresentation.compromiseNextSteps.count == 3)
     }
 
     @Test func linkingSendsTheTrimmedLabelAndBothChoices() async {
@@ -255,6 +342,10 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
         let model = makeModel(runtime)
         await model.refreshAll()
+        model.showPrompt("p1")
+
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        await Self.waitUntil { model.isLinkEnabled(for: "p1") }
 
         await model.link(promptId: "p1", label: "  iPhone \n", addToAllChats: true, bringHistory: false)
 
@@ -271,6 +362,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
         let model = makeModel(runtime)
         await model.refreshAll()
+        model.showPrompt("p1")
 
         await model.decline(promptId: "p1")
 
@@ -285,11 +377,590 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
             details: "device group refused: too_many_devices")
         let model = makeModel(runtime)
         await model.refreshAll()
+        model.showPrompt("p1")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        await Self.waitUntil { model.isLinkEnabled(for: "p1") }
 
         await model.link(promptId: "p1", label: "iPhone", addToAllChats: true, bringHistory: true)
 
         #expect(model.actionError == DeviceLinkPresentation.refusalMessage("too_many_devices"))
         #expect(!model.isBusy(.link(promptId: "p1")))
+    }
+
+    // MARK: Pre-emoji confirmation, LocalAuthentication, anti-tapjacking delay, and compromise flow (#1090, #1091)
+
+    @Test func linkIsBlockedUntilConfirmedAuthenticatedAndDelayElapsed() async {
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
+        let authenticator = FakeDeviceOwnerAuthenticator(result: .cancelled)
+        let delayGate = AsyncFfiGate()
+        delayGate.isEnabled = true
+        let model = makeModel(
+            runtime,
+            authenticator: authenticator,
+            linkApprovalDelay: { await delayGate.passIfArmed() }
+        )
+        await model.refreshAll()
+        model.showPrompt("p1")
+
+        // Before confirmation: link refuses to run.
+        await model.link(promptId: "p1", label: "iPhone", addToAllChats: true, bringHistory: true)
+        #expect(runtime.deviceLinking.linkCalls.isEmpty)
+        #expect(model.approvalStage(for: "p1") == .confirmInitiator)
+
+        // Cancelled authentication keeps emoji hidden with no error.
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1") == false)
+        #expect(model.approvalStage(for: "p1") == .confirmInitiator)
+        #expect(model.actionError == nil)
+
+        // Failed authentication keeps emoji hidden and surfaces the error.
+        authenticator.result = .failed(message: "Biometrics unavailable")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1") == false)
+        #expect(model.approvalStage(for: "p1") == .confirmInitiator)
+        #expect(model.actionError == "Biometrics unavailable")
+
+        // Successful authentication reveals emoji, but Link Device stays disabled during the 1s delay.
+        authenticator.result = .authenticated
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        #expect(model.approvalStage(for: "p1") == .verified)
+        #expect(model.actionError == nil)
+        await delayGate.waitUntilReached()
+        #expect(!model.isLinkEnabled(for: "p1"))
+        await model.link(promptId: "p1", label: "iPhone", addToAllChats: true, bringHistory: true)
+        #expect(runtime.deviceLinking.linkCalls.isEmpty)
+
+        // Once the 1-second delay finishes, Link Device enables and succeeds.
+        delayGate.release()
+        await Self.waitUntil { model.isLinkEnabled(for: "p1") }
+        await model.link(promptId: "p1", label: "iPhone", addToAllChats: true, bringHistory: true)
+        #expect(runtime.deviceLinking.linkCalls.count == 1)
+        #expect(authenticator.requestedReasons.count == 3)
+    }
+
+    @Test func authenticationWhilePreparingStartsDelayOnlyOnceEmojiAppear() async {
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .preparing)])
+        let delayGate = AsyncFfiGate()
+        delayGate.isEnabled = true
+        let model = makeModel(runtime, linkApprovalDelay: { await delayGate.passIfArmed() })
+        await model.refreshAll()
+        model.showPrompt("p1")
+
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        #expect(model.approvalStage(for: "p1") == .verified)
+        #expect(!model.isLinkEnabled(for: "p1"))
+
+        // Transitioning to `.comparing` arms the 1-second delay.
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
+        await model.refreshAll()
+        await delayGate.waitUntilReached()
+        #expect(!model.isLinkEnabled(for: "p1"))
+
+        delayGate.release()
+        await Self.waitUntil { model.isLinkEnabled(for: "p1") }
+        #expect(model.isLinkEnabled(for: "p1"))
+    }
+
+    @Test func reportingUnrecognizedPromptDeclinesRejectsSignInAndShowsCompromiseWarning() async {
+        let slot = String(repeating: "c", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p1", .comparing(code: Self.code), slotIdHex: slot)
+        ])
+        let model = makeModel(runtime)
+        await model.refreshAll()
+        model.showPrompt("p1")
+
+        await model.reportUnrecognizedLinkRequest(promptId: "p1")
+
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p1"])
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject])
+        #expect(model.presentedSheet == .compromiseWarning)
+    }
+
+    @Test func reportingPreparingPromptWithoutSlotIdUsesSinglePendingSignInFallbackAndAlwaysWarns() async {
+        // Case 1: `.preparing` with nil slotIdHex and one unambiguous pending non-earlier sign-in.
+        do {
+            let slot = String(repeating: "d", count: 64)
+            let runtime = makeRuntime()
+            runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+                Self.prompt("p-prep-1", .preparing, slotIdHex: nil)
+            ])
+            runtime.deviceLinking.signIns = [
+                UnrecognizedSignInFfi(
+                    slotIdHex: slot, client: "other-app", appearedAt: 1_760_000_000,
+                    lastSeenAt: 1_760_000_000, beforeThisDevice: false, signedIn: true,
+                    state: .prompt, linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+            ]
+            let model = makeModel(runtime)
+            await model.refreshAll()
+            model.showPrompt("p-prep-1")
+
+            await model.reportUnrecognizedLinkRequest(promptId: "p-prep-1")
+
+            #expect(runtime.deviceLinking.declinedPromptIds == ["p-prep-1"])
+            #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+            #expect(runtime.deviceLinking.answers.map(\.response) == [.reject])
+            #expect(model.presentedSheet == .compromiseWarning)
+        }
+
+        // Case 2: `.preparing` with nil slotIdHex and a sign-in marked "Mine, don't link":
+        // never rejects an ignored sign-in, and always presents the compromise warning.
+        do {
+            let ignoredSlot = String(repeating: "e", count: 64)
+            let runtime = makeRuntime()
+            runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+                Self.prompt("p-prep-ignored", .preparing, slotIdHex: nil)
+            ])
+            runtime.deviceLinking.signIns = [
+                UnrecognizedSignInFfi(
+                    slotIdHex: ignoredSlot, client: "my-other-app", appearedAt: 1_760_000_000,
+                    lastSeenAt: 1_760_000_000, beforeThisDevice: false, signedIn: true,
+                    state: .prompt, linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+            ]
+            let model = makeModel(runtime)
+            model.setSignInIgnored(true, slotIdHex: ignoredSlot)
+            await model.refreshAll()
+            model.showPrompt("p-prep-ignored")
+
+            await model.reportUnrecognizedLinkRequest(promptId: "p-prep-ignored")
+
+            #expect(runtime.deviceLinking.declinedPromptIds == ["p-prep-ignored"])
+            #expect(runtime.deviceLinking.answers.isEmpty)
+            #expect(model.presentedSheet == .compromiseWarning)
+            #expect(model.compromiseSheetState?.didConfirmDecline == true)
+        }
+
+        // Case 3: When decline fails with a real error (not unknown_prompt), the compromise warning
+        // STILL opens, does NOT falsely claim decline succeeded, surfaces actionError, and allows retry.
+        do {
+            let runtime = makeRuntime()
+            runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+                Self.prompt("p-prep-fail", .preparing, slotIdHex: nil)
+            ])
+            runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
+                details: "device group refused: device_group_busy")
+            let model = makeModel(runtime)
+            await model.refreshAll()
+            model.showPrompt("p-prep-fail")
+
+            await model.reportUnrecognizedLinkRequest(promptId: "p-prep-fail")
+
+            #expect(model.presentedSheet == .compromiseWarning)
+            #expect(model.compromiseSheetState?.didConfirmDecline == false)
+            #expect(model.compromiseSheetState?.canRetry == true)
+            #expect(model.actionError == DeviceLinkPresentation.refusalMessage("device_group_busy"))
+
+            await model.retryCompromiseAction()
+            #expect(runtime.deviceLinking.declinedPromptIds == ["p-prep-fail"])
+            #expect(model.compromiseSheetState?.didConfirmDecline == true)
+            #expect(model.compromiseSheetState?.canRetry == false)
+            #expect(model.actionError == nil)
+        }
+    }
+
+    @Test func oneTimedOutAttemptFollowedByActiveRetryDoesNotTriggerRepeatedRequestAlarm() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let ledger = DeviceLinkRequestLedger(defaults: EphemeralUserDefaults())
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-timeout", .ended(reason: .timedOut), requestedAt: 1_760_000_000),
+            Self.prompt("p-retry", .comparing(code: Self.code), requestedAt: 1_760_000_060),
+        ])
+        let model = makeModel(runtime, requestLedger: ledger, clock: clock)
+
+        await model.refreshAll()
+
+        // Active in-progress retry is not counted as unanswered/declined -> only 1 ended request.
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+        #expect(model.firstAttentionPrompt?.promptId == "p-retry")
+    }
+
+    @Test func repeatedUnansweredOrDeclinedRequestsPersistStayClearedAfterHandlingAndExpireWhenRetained() async {
+        let defaults = EphemeralUserDefaults()
+        let preferences = AppPreferencesStore(defaults: defaults)
+        let ledger = DeviceLinkRequestLedger(defaults: preferences.defaults)
+        let baseTs: UInt64 = 1_760_000_000
+        let clock = MutableTestClock(Date(timeIntervalSince1970: TimeInterval(baseTs)))
+
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p1", .comparing(code: Self.code), requestedAt: baseTs)
+        ])
+        let model = makeModel(runtime, requestLedger: ledger, clock: clock)
+        await model.refreshAll()
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+
+        // Decline first request; MDK removes declined prompts, while the ledger records it. Still only 1 within the hour.
+        await model.decline(promptId: "p1")
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+
+        // Relaunch 15 minutes later (with a retained timed-out prompt still listed by MDK) when a
+        // second request is also declined -> repeated alarm activates.
+        clock.advance(by: 15 * 60)
+        let slot2 = String(repeating: "f", count: 64)
+        let secondTs = baseTs + 15 * 60
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p1", .ended(reason: .timedOut), requestedAt: baseTs),
+            Self.prompt("p2", .comparing(code: Self.code), slotIdHex: slot2, requestedAt: secondTs),
+        ])
+        let relaunched = makeModel(runtime, requestLedger: ledger, clock: clock)
+        await relaunched.refreshAll()
+        #expect(!relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        await relaunched.decline(promptId: "p2")
+        #expect(relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        // A third active request arrives; clicking "I didn't start this" declines it, rejects both
+        // its sign-in and the earlier declined prompt's persisted slot, marks all cohort prompts
+        // handled, and STAYS cleared even on subsequent refreshes with retained ended prompts.
+        let slot3 = String(repeating: "e", count: 64)
+        runtime.deviceLinking.snapshot.prompts.append(
+            Self.prompt("p3", .comparing(code: Self.code), slotIdHex: slot3, requestedAt: secondTs + 60)
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        await relaunched.handleRepeatedLinkRequests()
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p1", "p2", "p3"])
+        #expect(Set(runtime.deviceLinking.answers.map(\.slotIdHex)) == Set([slot2, slot3]))
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject, .reject])
+        #expect(relaunched.presentedSheet == .compromiseWarning)
+        #expect(!relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        // Retained `.ended` prompts in MDK's snapshot must NEVER re-trigger the cleared notice.
+        await relaunched.refreshAll()
+        #expect(!relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        // Retained old ended prompts past the 1-hour window must never get re-stamped as recent.
+        let expired1Ts = UInt64(clock.now.timeIntervalSince1970)
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("old-ended-1", .ended(reason: .timedOut), requestedAt: expired1Ts),
+            Self.prompt("old-ended-2", .ended(reason: .timedOut), requestedAt: 0),
+        ])
+        await relaunched.refreshAll()
+        #expect(relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        clock.advance(by: 3601)
+        await relaunched.refreshAll()
+        #expect(!relaunched.hasRepeatedLinkRequestsWithinHour)
+
+        // Erase App Data resets the ledger cleanly.
+        ledger.record(
+            promptId: "fresh-1", accountIdHex: Self.account.accountIdHex, occurredAt: clock.now, now: clock.now)
+        ledger.record(
+            promptId: "fresh-2", accountIdHex: Self.account.accountIdHex, occurredAt: clock.now, now: clock.now)
+        #expect(relaunched.hasRepeatedLinkRequestsWithinHour)
+        preferences.resetFeaturePreferences()
+        #expect(!relaunched.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func handleRepeatedLinkRequestsDeclinesLocallyClosedUnansweredPromptsToo() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let slot1 = String(repeating: "1", count: 64)
+        let slot2 = String(repeating: "2", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p1", .comparing(code: Self.code), slotIdHex: slot1, requestedAt: 1_760_000_000),
+            Self.prompt("p2", .comparing(code: Self.code), slotIdHex: slot2, requestedAt: 1_760_000_030),
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+
+        // Locally closing both prompt sheets settles them in `settledPromptIds` without declining.
+        model.closePrompt("p1")
+        model.closePrompt("p2")
+        #expect(model.attentionPrompts.isEmpty)
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+
+        // Acting on the repeated-request notice still declines BOTH unresolved prompts and rejects both slots.
+        await model.handleRepeatedLinkRequests()
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p1", "p2"])
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot1, slot2])
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject, .reject])
+        #expect(model.presentedSheet == .compromiseWarning)
+        #expect(model.compromiseSheetState?.didConfirmDecline == true)
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func successfulLinkClearsPriorRepeatedRequestWarning() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-timeout-1", .ended(reason: .timedOut), requestedAt: 1_760_000_000),
+            Self.prompt("p-timeout-2", .ended(reason: .timedOut), requestedAt: 1_760_000_060),
+            Self.prompt("p-success", .comparing(code: Self.code), requestedAt: 1_760_000_120),
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+
+        model.showPrompt("p-success")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p-success"))
+        await Self.waitUntil { model.isLinkEnabled(for: "p-success") }
+        await model.link(promptId: "p-success", label: "iPhone", addToAllChats: true, bringHistory: true)
+
+        #expect(runtime.deviceLinking.linkCalls.count == 1)
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+        // Retained timed-out prompts must not bring the alarm back on subsequent refreshes.
+        await model.refreshAll()
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func dismissRepeatedLinkRequestsClearsWarningWithoutRejectingSignIn() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let mySlot = String(repeating: "7", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-timeout-1", .ended(reason: .timedOut), requestedAt: 1_760_000_000),
+            Self.prompt("p-timeout-2", .ended(reason: .timedOut), requestedAt: 1_760_000_060),
+            Self.prompt("p-mine", .comparing(code: Self.code), slotIdHex: mySlot, requestedAt: 1_760_000_120),
+        ])
+        runtime.deviceLinking.signIns = [Self.signIn(slotIdHex: mySlot)]
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+
+        // Clicking "It was me" acknowledges the earlier timed-out cohort without rejecting any
+        // sign-in or declining the active request.
+        model.dismissRepeatedLinkRequests()
+
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+        #expect(runtime.deviceLinking.answers.isEmpty)
+        #expect(runtime.deviceLinking.declinedPromptIds.isEmpty)
+        #expect(model.firstAttentionPrompt?.promptId == "p-mine")
+        await model.refreshAll()
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func handleRepeatedLinkRequestsAndRetryOnlyAcknowledgeCapturedCohort() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let midAwaitSlot = String(repeating: "9", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-old-1", .ended(reason: .timedOut), requestedAt: 1_760_000_000),
+            Self.prompt("p-old-2", .ended(reason: .timedOut), requestedAt: 1_760_000_030),
+            Self.prompt("p-active", .preparing, requestedAt: 1_760_000_060),
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+
+        // 1. Hold decline mid-flight, inject a brand-new prompt AND its sign-in while awaiting,
+        //    and fail the first decline so we also exercise the Retry path.
+        runtime.deviceLinking.declineGate.isEnabled = true
+        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(details: "relay offline")
+        let handling = Task { await model.handleRepeatedLinkRequests() }
+        await runtime.deviceLinking.declineGate.waitUntilReached()
+
+        runtime.deviceLinking.snapshot.prompts.append(
+            Self.prompt(
+                "p-arrived-mid-await", .comparing(code: Self.code), slotIdHex: midAwaitSlot,
+                requestedAt: 1_760_000_090)
+        )
+        runtime.deviceLinking.signIns.append(Self.signIn(slotIdHex: midAwaitSlot))
+        runtime.deviceLinking.declineGate.release()
+        await handling.value
+
+        #expect(model.compromiseSheetState?.canRetry == true)
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+        // The sign-in that arrived during the decline await must NEVER be rejected by fallback.
+        #expect(runtime.deviceLinking.answers.isEmpty)
+
+        // 2. Inject another brand-new prompt before Retry succeeds.
+        runtime.deviceLinking.snapshot.prompts.append(
+            Self.prompt("p-arrived-before-retry", .comparing(code: Self.code), requestedAt: 1_760_000_120)
+        )
+        await model.retryCompromiseAction()
+
+        #expect(model.compromiseSheetState?.canRetry == false)
+        #expect(model.compromiseSheetState?.didConfirmDecline == true)
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p-active"])
+        #expect(runtime.deviceLinking.answers.isEmpty)
+
+        // Neither newly arrived prompt was acknowledged by the cohort completion: when both later
+        // time out, they properly trigger a fresh repeated-request warning.
+        runtime.deviceLinking.snapshot.prompts = runtime.deviceLinking.snapshot.prompts.map { prompt in
+            if prompt.promptId == "p-arrived-mid-await" || prompt.promptId == "p-arrived-before-retry" {
+                var ended = prompt
+                ended.state = .ended(reason: .timedOut)
+                return ended
+            }
+            return prompt
+        }
+        await model.refreshAll()
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func codesDifferAndVerificationFailedCountTowardRepeatedRequestAlarm() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-codes-differ", .ended(reason: .codesDiffer), requestedAt: 1_760_000_000),
+            Self.prompt("p-verify-fail", .ended(reason: .verificationFailed), requestedAt: 1_760_000_060),
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func decliningAfterPassingTouchIDStillCountsInRepeatedRequestLedger() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p1", .comparing(code: Self.code), requestedAt: 1_760_000_000),
+            Self.prompt("p2", .comparing(code: Self.code), requestedAt: 1_760_000_060),
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+
+        // User passes Touch ID on both prompts, sees mismatched emoji, and declines with Not Now.
+        model.showPrompt("p1")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        await model.decline(promptId: "p1")
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+
+        model.showPrompt("p2")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p2"))
+        await model.decline(promptId: "p2")
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func retryCompromiseActionRejectsSlotDiscoveredAfterInitialFailureAndIgnoresMidAwaitSignIn() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let discoveredSlot = String(repeating: "d", count: 64)
+        let unrelatedMidAwaitSlot = String(repeating: "8", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-prep", .preparing, slotIdHex: nil, requestedAt: 1_760_000_000)
+        ])
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+
+        // Initial report fails to decline while `p-prep` has `slotIdHex == nil`; meanwhile an
+        // unrelated sign-in arrives mid-await and must NOT be rejected by fallback.
+        runtime.deviceLinking.declineGate.isEnabled = true
+        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(details: "relay offline")
+        let reporting = Task { await model.reportUnrecognizedLinkRequest(promptId: "p-prep") }
+        await runtime.deviceLinking.declineGate.waitUntilReached()
+
+        runtime.deviceLinking.signIns.append(Self.signIn(slotIdHex: unrelatedMidAwaitSlot))
+        runtime.deviceLinking.declineGate.release()
+        await reporting.value
+
+        #expect(model.compromiseSheetState?.canRetry == true)
+        #expect(runtime.deviceLinking.answers.isEmpty)
+
+        // Before the user taps Try Again, `p-prep` advances to `.comparing` with its real slot.
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-prep", .comparing(code: Self.code), slotIdHex: discoveredSlot, requestedAt: 1_760_000_000)
+        ])
+        runtime.deviceLinking.signIns.append(Self.signIn(slotIdHex: discoveredSlot))
+        await model.refreshAll()
+
+        await model.retryCompromiseAction()
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p-prep"])
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [discoveredSlot])
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject])
+        #expect(model.compromiseSheetState?.canRetry == false)
+        #expect(model.compromiseSheetState?.didConfirmDecline == true)
+    }
+
+    @Test func handleRepeatedLinkRequestsRejectsKnownSlotsFromEndedPromptsWithoutFalseDeclineClaim() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
+            Self.prompt("p-ended-a", .ended(reason: .timedOut), slotIdHex: slotA, requestedAt: 1_760_000_000),
+            Self.prompt("p-ended-b", .ended(reason: .timedOut), slotIdHex: slotB, requestedAt: 1_760_000_030),
+        ])
+        runtime.deviceLinking.signIns = [
+            Self.signIn(slotIdHex: slotA),
+            Self.signIn(slotIdHex: slotB),
+        ]
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+        #expect(model.hasRepeatedLinkRequestsWithinHour)
+
+        // Even with zero active attention prompts and two reviewable sign-ins (where the single-
+        // candidate fallback wouldn't pick either), both explicitly associated slots are rejected,
+        // and the sheet does NOT claim an active request was declined.
+        await model.handleRepeatedLinkRequests()
+
+        #expect(runtime.deviceLinking.declinedPromptIds.isEmpty)
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slotA, slotB])
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject, .reject])
+        #expect(model.presentedSheet == .compromiseWarning)
+        #expect(model.compromiseSheetState?.didConfirmDecline == false)
+        #expect(model.compromiseSheetState?.canRetry == false)
+        #expect(!model.hasRepeatedLinkRequestsWithinHour)
+    }
+
+    @Test func removeDeviceRequiresOwnerAuthentication() async {
+        let runtime = makeRuntime()
+        let slot = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [Self.device("a", thisDevice: true), Self.device("b")]
+        let authenticator = FakeDeviceOwnerAuthenticator(result: .cancelled)
+        let model = makeModel(runtime, authenticator: authenticator)
+        await model.refreshAll()
+
+        #expect(await model.remove(slotIdHex: slot) == false)
+        #expect(runtime.deviceLinking.removedSlots.isEmpty)
+        #expect(model.actionError == nil)
+
+        authenticator.result = .failed(message: "Password required")
+        #expect(await model.remove(slotIdHex: slot) == false)
+        #expect(runtime.deviceLinking.removedSlots.isEmpty)
+        #expect(model.actionError == "Password required")
+
+        authenticator.result = .authenticated
+        #expect(await model.remove(slotIdHex: slot))
+        #expect(runtime.deviceLinking.removedSlots == [slot])
+        #expect(model.actionError == nil)
+    }
+
+    @Test func recentlyLinkedDevicesShowFor72HoursAndExpireAfterward() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let founderSlot = String(repeating: "a", count: 64)
+        let newSlot = String(repeating: "b", count: 64)
+        let pendingRemovalSlot = String(repeating: "c", count: 64)
+        let runtime = makeRuntime()
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: founderSlot, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 1_759_999_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: newSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: pendingRemovalSlot, isThisDevice: false, label: "Removed iPad", client: "whitenoise",
+                platform: "iOS", linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active,
+                addToAllChats: true, bringHistory: true, keepWhileInactive: false, lastActiveAt: nil,
+                inactive: false, removalPending: true),
+        ]
+        let model = makeModel(runtime, clock: clock)
+        await model.refreshAll()
+
+        #expect(model.recentlyLinkedDevices.map(\.slotIdHex) == [newSlot])
+        #expect(
+            DeviceLinkPresentation.recentlyLinkedDevicesTitle(for: model.recentlyLinkedDevices)
+                == "New device linked: iPhone")
+
+        // Still visible at 71h 59m.
+        clock.advance(by: 72 * 3600 - 60)
+        #expect(model.recentlyLinkedDevices.map(\.slotIdHex) == [newSlot])
+
+        // Expires once past 72 hours.
+        clock.advance(by: 61)
+        #expect(model.recentlyLinkedDevices.isEmpty)
     }
 
     // MARK: This device asks to be linked
@@ -332,6 +1003,14 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     }
 
     // MARK: Suggesting a link after sign-in
+
+    private static func signIn(
+        slotIdHex: String, state: UnrecognizedSignInStateFfi = .prompt
+    ) -> UnrecognizedSignInFfi {
+        UnrecognizedSignInFfi(
+            slotIdHex: slotIdHex, client: "whitenoise", appearedAt: 1_760_000_000, lastSeenAt: 1_760_000_000,
+            beforeThisDevice: false, signedIn: true, state: state, linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+    }
 
     private static func earlierSignIn(_ state: UnrecognizedSignInStateFfi = .prompt) -> UnrecognizedSignInFfi {
         UnrecognizedSignInFfi(
@@ -385,15 +1064,24 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(!model.suggestsLinking)
     }
 
-    /// Only the new device can start a link. The device already set up waits, and the request it was
-    /// waiting for replaces that sheet, as it replaces the which-device-is-new question.
-    @Test func anArrivingRequestReplacesTheWaitingAndSuggestionSheets() async {
+    /// Only the new device can start a link. The user-initiated Add a New Device sheet transitions
+    /// to the arriving prompt (explicit opt-in), whereas the link-suggestion sheet is never hijacked.
+    @Test func anArrivingRequestTransitionsAddNewDeviceSheetButNotLinkSuggestion() async {
         let runtime = makeRuntime()
         runtime.deviceLinking.signIns = [Self.earlierSignIn()]
         let model = makeModel(runtime)
         await model.refreshAll()
 
+        // Arriving prompt does NOT hijack `.linkSuggestion`.
         model.presentLinkSuggestionIfNeeded()
+        #expect(model.presentedSheet == .linkSuggestion)
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p0", .preparing)])
+        await model.refreshAll()
+        #expect(model.presentedSheet == .linkSuggestion)
+
+        // User-initiated Add a New Device sheet DOES transition when a prompt arrives.
+        runtime.deviceLinking.snapshot = Self.snapshot(prompts: [])
+        await model.refreshAll()
         model.showAddNewDevice()
         #expect(model.presentedSheet == .addNewDevice)
 
@@ -401,6 +1089,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         await model.refreshAll()
 
         #expect(model.presentedSheet == .prompt(id: "p1"))
+        #expect(model.approvalStage(for: "p1") == .confirmInitiator)
     }
 
     @Test func thisDevicesOwnLinkIsNotReplacedByARequest() async {
@@ -517,6 +1206,66 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(DeviceLinkPresentation.offersKeepOrRemove(device))
         device.keepWhileInactive = true
         #expect(!DeviceLinkPresentation.offersKeepOrRemove(device))
+    }
+
+    @Test func reviewableSignInsExcludeIgnoredAndBeforeThisDeviceAndPersistAcrossRelaunch() async {
+        let runtime = makeRuntime()
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let model = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore
+        )
+
+        var older = Self.earlierSignIn()
+        older.beforeThisDevice = true
+        var newer = Self.earlierSignIn()
+        newer.slotIdHex = "slot-new"
+        newer.client = "suspicious-client"
+        newer.beforeThisDevice = false
+        runtime.deviceLinking.signIns = [older, newer]
+
+        await model.refreshAll()
+        #expect(model.reviewableSignIns.map(\.slotIdHex) == ["slot-new"])
+        #expect(model.devicesBadgeCount == 1)
+
+        // Marking "Mine, don't link" persists and drops it from reviewableSignIns and the badge.
+        model.setSignInIgnored(true, slotIdHex: "slot-new")
+        #expect(model.isSignInIgnored("slot-new"))
+        #expect(model.reviewableSignIns.isEmpty)
+        #expect(model.devicesBadgeCount == 0)
+
+        let relaunched = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.isSignInIgnored("slot-new"))
+        #expect(relaunched.reviewableSignIns.isEmpty)
+        #expect(relaunched.devicesBadgeCount == 0)
+    }
+
+    @Test func compromiseWarningContributesToDevicesBadgeCount() async {
+        let runtime = makeRuntime()
+        let model = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime
+        )
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn,
+                slotIdHex: "slot-1",
+                keyPackageRefHex: nil,
+                occurredAt: 1_700_000_000
+            )
+        ]
+
+        await model.refreshAll()
+        #expect(model.devicesBadgeCount == 1)
     }
 }
 
@@ -1178,7 +1927,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1224,7 +1972,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let backupItem = try #require(state.accounts.first { $0.id == backup.label })
@@ -1260,7 +2007,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1292,7 +2038,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
                 localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         }
         let runtime = FakeMarmotRuntime(accounts: [desktop] + others)
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1317,7 +2062,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1342,7 +2086,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(!state.activeChats.isEmpty)
@@ -1366,7 +2109,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     private func twoProfiles() async -> (FakeMarmotRuntime, WorkspaceState) {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backupSummary])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktopAccount().label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         return (runtime, state)
@@ -1745,7 +2487,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
         runtime.deviceGroupsEnabled = true
         runtime.notificationSettings = notificationSettings(for: desktop, localEnabled: true)
         let notifications = FakeLocalNotificationCenter(status: .authorized)
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: notifications,
             appActivityProvider: { false },
@@ -1769,8 +2510,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: when another device removes this Mac, its alerts leave Notification Center and
     /// other accounts' stay.
     @Test func liveUnlinkWithdrawsOnlyTheUnlinkedAccountsNotifications() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktopId = desktopAccount().accountIdHex.lowercased()
         let monitor = DeviceUnlinkMonitor()
@@ -1793,8 +2532,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// profile on screen and for a background one, including one an unrelated reload saw first.
     @Test(arguments: [false, true])
     func missedUnlinkIsWithdrawnOnRefresh(ofBackgroundAccount background: Bool) async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let unlinked = background ? Self.backupSummary : desktopAccount()
 
@@ -1837,8 +2574,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: a sign-out that fails after the unlink (an unreadable account list) still
     /// withdraws the account's notifications.
     @Test func unlinkWithdrawsNotificationsEvenWhenTeardownFails() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
 
         runtime.unlinkFromAnotherDevice(accountRef: desktopAccount().label)
@@ -1852,8 +2587,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// deleted, is never posted.
     @Test(arguments: [false, true])
     func notificationInPreparationIsDroppedOnUnlink(thenDeleted: Bool) async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktop = desktopAccount()
         runtime.notificationSettingsGateEnabled = true
@@ -1879,8 +2612,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: an alert whose post was already under way when the unlink landed is withdrawn
     /// by its own identifier once the post returns, delivered or not.
     @Test func notificationPostedDuringUnlinkIsWithdrawnByIdentifier() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktop = desktopAccount()
         notifications.postGateEnabled = true
@@ -1921,8 +2652,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: deleting an unlinked profile before any refresh swept it withdraws its alerts:
     /// once it is gone, no later sweep can find it.
     @Test func deletingAnUnlinkedAccountWithdrawsItsNotifications() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
 
         runtime.unlinkFromAnotherDevice(accountRef: Self.backupSummary.label)
@@ -1992,7 +2721,7 @@ struct ImportedHistoryTests {
 
     private static let context = TranscriptRowContext(
         canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-        referenceDay: 0)
+        referenceDay: 0, isDirect: false)
 
     @Test func theBoundaryMarksTheFirstLiveRowAfterImportedOnes() {
         let phone = MessageImportSource.device(slotIdHex: "a", label: "iPhone")
@@ -2079,9 +2808,19 @@ struct DeviceLinkActionReplyTests {
         runtime.deviceLinking.snapshot.prompts = [
             DeviceLinkPromptFfi(promptId: "p1", slotIdHex: nil, requestedAt: 0, state: .comparing(code: []))
         ]
-        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        let model = DeviceLinkingViewModel(
+            accountRef: "a",
+            accountIdHex: "a",
+            runtime: runtime,
+            requestLedger: DeviceLinkRequestLedger(defaults: EphemeralUserDefaults()),
+            ownerAuthenticator: FakeDeviceOwnerAuthenticator(result: .authenticated),
+            linkApprovalDelay: {}
+        )
         await model.refreshAll()
         #expect(model.prompt(id: "p1") != nil)
+        model.showPrompt("p1")
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        await DeviceLinkingTests.waitUntil { model.isLinkEnabled(for: "p1") }
 
         runtime.deviceLinking.linkReplyGate.isEnabled = true
         let linking = Task {
@@ -2263,8 +3002,8 @@ struct ThisDeviceNameTests {
     }
 }
 
-/// A link request for a profile that isn't active is raised from the shell, never left invisible
-/// until the user happens to switch to that profile.
+/// A link request for a profile that isn't active surfaces as a non-intrusive notice without
+/// raising modal alerts or switching profiles unasked (#1091).
 @MainActor
 struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
     private static let active = AccountItem.samples[0]
@@ -2280,37 +3019,100 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         return runtime
     }
 
-    @Test func anotherProfilesRequestRaisesTheAlertButTheActiveOnesDoesNot() async {
+    @Test func anotherProfilesRequestSurfacesForNoticeWithoutModalAlertAndSurfacesRepeatedRequests() async {
         let runtime = makeRuntime()
+        let ledger = DeviceLinkRequestLedger(defaults: EphemeralUserDefaults())
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
         let monitor = ProfileLinkRequestsMonitor()
         let accounts = [Self.active, Self.other]
-        let observing = Task { await monitor.observe(runtime, accounts: { accounts }) }
+        let observing = Task {
+            await monitor.observe(runtime, accounts: { accounts }, requestLedger: ledger, now: { clock.now })
+        }
         defer { observing.cancel() }
         await Self.waitUntil { monitor.pending.count == 2 }
 
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
+        // In-progress request surfaces as ordinary Review notice, not recorded in repeated-request ledger yet.
+        let initial = monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts)
+        #expect(initial.map(\.accountIdHex) == [Self.other.accountIdHex.lowercased()])
+        #expect(initial.map(\.profileName) == [Self.other.displayName])
+        #expect(initial.map(\.hasRepeatedRequests) == [false])
+        #expect(ledger.recentPromptIds(accountIdHex: Self.other.accountIdHex, now: clock.now).isEmpty)
 
-        #expect(monitor.alert?.accountIdHex == Self.other.accountIdHex.lowercased())
-        #expect(
-            monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts).map(\.accountIdHex)
-                == [Self.other.accountIdHex.lowercased()])
-        #expect(monitor.takeAlert()?.profileName == Self.other.displayName)
+        // Two ended unanswered prompts on the inactive profile surface a repeated-request warning
+        // even when no active prompt remains.
+        runtime.deviceLinking.snapshot.prompts = [
+            DeviceLinkPromptFfi(
+                promptId: "ended-1", slotIdHex: nil, requestedAt: 1_760_000_000, state: .ended(reason: .timedOut)),
+            DeviceLinkPromptFfi(
+                promptId: "ended-2", slotIdHex: nil, requestedAt: 1_760_000_120, state: .ended(reason: .timedOut)),
+        ]
+        runtime.eventHub.emit(.deviceLinkChanged(accountIdHex: Self.other.accountIdHex, accountLabel: "other"))
+        await Self.waitUntil {
+            monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts)
+                .first?.hasRepeatedRequests == true
+        }
+        let repeated = monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts)
+        #expect(repeated.map(\.accountIdHex) == [Self.other.accountIdHex.lowercased()])
+        #expect(repeated.map(\.hasRepeatedRequests) == [true])
     }
 
-    @Test func notNowIsNotRaisedAgainButStaysListed() async {
+    @Test func explicitRepeatedRequestsActionOnInactiveProfileRoutesToCompromiseFlowAfterSwitch() async {
         let runtime = makeRuntime()
-        let monitor = ProfileLinkRequestsMonitor()
-        let accounts = [Self.active, Self.other]
-        let observing = Task { await monitor.observe(runtime, accounts: { accounts }) }
-        defer { observing.cancel() }
-        await Self.waitUntil { monitor.pending.count == 2 }
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
+        let slot = String(repeating: "9", count: 64)
+        runtime.deviceLinking.snapshot.prompts = [
+            DeviceLinkPromptFfi(
+                promptId: "p-active", slotIdHex: slot, requestedAt: 1_760_000_000, state: .preparing)
+        ]
+        let session = SessionState()
+        let preferences = AppPreferencesStore.makeEphemeral()
+        let ledger = DeviceLinkRequestLedger(defaults: preferences.defaults)
+        let now = Date(timeIntervalSince1970: 1_760_000_060)
+        ledger.record(promptId: "e1", accountIdHex: Self.other.accountIdHex, occurredAt: now, now: now)
+        ledger.record(promptId: "e2", accountIdHex: Self.other.accountIdHex, occurredAt: now, now: now)
 
-        monitor.putOffAlert()
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
+        session.requestRepeatedLinkRequestsAction(forAccountIdHex: Self.other.accountIdHex)
+        await session.activate(
+            account: Self.other,
+            runtime: runtime,
+            connectivityAvailable: true,
+            preferences: preferences
+        )
+        defer { Task { await session.deactivate() } }
 
-        #expect(monitor.alert == nil)
-        #expect(monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts).count == 1)
+        await Self.waitUntil { session.accountScope?.deviceLinking.presentedSheet == .compromiseWarning }
+        #expect(runtime.deviceLinking.declinedPromptIds == ["p-active"])
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+        #expect(runtime.deviceLinking.answers.map(\.response) == [.reject])
+    }
+
+    @Test func explicitReviewOfAnotherProfileOpensItsPromptOnceAfterAccountSwitch() async {
+        let runtime = makeRuntime()
+        let session = SessionState()
+        let preferences = AppPreferencesStore.makeEphemeral()
+
+        // Clicking Review on an inactive profile's notice requests a one-shot prompt open.
+        session.requestLinkPromptReview(forAccountIdHex: Self.other.accountIdHex)
+        await session.activate(
+            account: Self.other,
+            runtime: runtime,
+            connectivityAvailable: true,
+            preferences: preferences
+        )
+        defer { Task { await session.deactivate() } }
+
+        await Self.waitUntil { session.accountScope?.deviceLinking.presentedSheet == .prompt(id: "p1") }
+        #expect(session.accountScope?.deviceLinking.presentedSheet == .prompt(id: "p1"))
+        #expect(session.accountScope?.deviceLinking.approvalStage(for: "p1") == .confirmInitiator)
+
+        // Switching to a different account without clicking Review does NOT auto-open any prompt.
+        await session.activate(
+            account: Self.active,
+            runtime: runtime,
+            connectivityAvailable: true,
+            preferences: preferences
+        )
+        await Self.waitUntil { session.accountScope?.deviceLinking.openPrompts.count == 1 }
+        #expect(session.accountScope?.deviceLinking.presentedSheet == nil)
     }
 
     @Test func anAnsweredRequestLeavesOnItsProfilesEvent() async {
@@ -2330,15 +3132,13 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
 
     /// A profile signed in while the app runs may have had its only `DeviceLinkChanged` before it
     /// was listed; the shell restarts the monitor when the signed-in set changes, which reads it.
-    /// A profile signed out meanwhile loses its request and its alert.
+    /// A profile signed out meanwhile loses its pending entry.
     @Test func eachStartReadsEveryProfileAndDropsSignedOutOnes() async {
         let runtime = makeRuntime()
         let monitor = ProfileLinkRequestsMonitor()
         var accounts = [Self.other]
         var observing = Task { await monitor.observe(runtime, accounts: { accounts }) }
         await Self.waitUntil { !monitor.pending.isEmpty }
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
-        #expect(monitor.alert != nil)
         observing.cancel()
 
         let third = AccountItem.samples[2]
@@ -2348,7 +3148,6 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         await Self.waitUntil { monitor.pending[third.accountIdHex.lowercased()] != nil }
 
         #expect(Array(monitor.pending.keys) == [third.accountIdHex.lowercased()])
-        #expect(monitor.alert == nil)
     }
 
     /// A replaced observer's read that finishes late writes nothing over its successor's.
@@ -2373,28 +3172,16 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         #expect(monitor.pending.isEmpty)
     }
 
-    /// Not Now on one profile's alert leaves the next profile's request to be raised.
-    @Test func afterNotNowTheNextProfilesRequestIsRaised() async {
-        let runtime = makeRuntime()
-        let monitor = ProfileLinkRequestsMonitor()
-        let third = AccountItem.samples[2]
-        let accounts = [Self.active, Self.other, third]
-        let observing = Task { await monitor.observe(runtime, accounts: { accounts }) }
-        defer { observing.cancel() }
-        await Self.waitUntil { monitor.pending.count == 3 }
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
-        let first = monitor.alert?.accountIdHex
-
-        runtime.deviceLinking.snapshot.prompts = [
-            DeviceLinkPromptFfi(promptId: "p2", slotIdHex: nil, requestedAt: 0, state: .preparing)
+    @Test func multipleOtherProfilesConsolidateIntoSingleSidebarNoticeMessage() {
+        let requests = [
+            ProfileLinkRequestsMonitor.Request(accountIdHex: "b", profileName: "Work"),
+            ProfileLinkRequestsMonitor.Request(accountIdHex: "c", profileName: "Personal"),
         ]
-        runtime.eventHub.emit(.deviceLinkChanged(accountIdHex: third.accountIdHex, accountLabel: "x"))
-        await Self.waitUntil { monitor.pending[third.accountIdHex.lowercased()] == ["p2"] }
-        monitor.putOffAlert()
-        monitor.presentIfNeeded(activeAccountIdHex: Self.active.accountIdHex, accounts: accounts)
-
-        #expect(first == Self.other.accountIdHex.lowercased())
-        #expect(monitor.alert?.accountIdHex == third.accountIdHex.lowercased())
+        #expect(
+            ProfileLinkRequestsPresentation.consolidatedMessage(for: [requests[0]]) == "A device wants to link Work.")
+        #expect(
+            ProfileLinkRequestsPresentation.consolidatedMessage(for: requests)
+                == "Work and other profiles have device link requests.")
     }
 
     @Test func withoutDeviceGroupsItReadsNothing() async {
@@ -2404,5 +3191,434 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         await monitor.observe(runtime, accounts: { [Self.other] })
 
         #expect(runtime.deviceLinking.snapshotReadCount == 0)
+    }
+
+    @Test func monitorNotifiesForActiveAndInactiveAccountsWithDeduplicationAndRetry() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let monitor = ProfileLinkRequestsMonitor()
+        var shouldSucceed = false
+        var posted: [(String, LocalNotificationRequest)] = []
+
+        let task = Task {
+            await monitor.observe(
+                runtime,
+                accounts: { [Self.active, Self.other] },
+                noticeStore: noticeStore,
+                onSecurityNotification: { account, request in
+                    guard shouldSucceed else { return false }
+                    posted.append((account.accountIdHex, request))
+                    return true
+                }
+            )
+        }
+        defer { task.cancel() }
+
+        // Wait until `observe` has subscribed to `eventHub` and completed its initial pass.
+        await Self.waitUntil { runtime.deviceLinking.snapshotReadCount >= 2 }
+
+        let ignored = UnrecognizedSignInFfi(
+            slotIdHex: "ignored-slot",
+            client: "ignored-client",
+            appearedAt: 1_700_000_000,
+            lastSeenAt: 1_700_000_000,
+            beforeThisDevice: false,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        let earlier = UnrecognizedSignInFfi(
+            slotIdHex: "earlier-slot",
+            client: "old-client",
+            appearedAt: 1_699_000_000,
+            lastSeenAt: 1_699_000_000,
+            beforeThisDevice: true,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        let fresh = UnrecognizedSignInFfi(
+            slotIdHex: "fresh-slot",
+            client: "suspicious-client",
+            appearedAt: 1_700_000_000,
+            lastSeenAt: 1_700_000_000,
+            beforeThisDevice: false,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        noticeStore.setSignInIgnored(true, accountIdHex: Self.active.accountIdHex, slotIdHex: "ignored-slot")
+        runtime.deviceLinking.signIns = [ignored, earlier, fresh]
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn,
+                slotIdHex: "slot-1",
+                keyPackageRefHex: nil,
+                occurredAt: 1_700_000_000
+            )
+        ]
+
+        // Failed / denied post must not mark notified, so a later event still delivers.
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        await Self.waitUntil(timeout: .milliseconds(100)) { false }
+        #expect(posted.isEmpty)
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex).isEmpty)
+
+        // Now delivery succeeds: both active and inactive accounts notify once with neutral lock-screen copy.
+        shouldSucceed = true
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: Self.other.accountIdHex, accountLabel: "Other"))
+        runtime.eventHub.emit(.compromiseWarningChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+
+        await Self.waitUntil { posted.count == 3 }
+        #expect(posted.map(\.0) == [Self.active.accountIdHex, Self.other.accountIdHex, Self.active.accountIdHex])
+        #expect(posted[0].1.userInfo["settingsPage"] == "devices")
+        #expect(!posted[0].1.title.contains("suspicious-client"))
+        #expect(!posted[0].1.body.contains("suspicious-client"))
+        #expect(posted[2].1.title == L10n.string("Security check needed"))
+
+        // Duplicate events do not re-notify.
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        runtime.eventHub.emit(.compromiseWarningChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        await Self.waitUntil(timeout: .milliseconds(100)) { false }
+        #expect(posted.count == 3)
+
+        // Ignoring a slot on one account only filters that account, not another signed-in account.
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex) == ["fresh-slot"])
+        #expect(
+            noticeStore.notifiedSignInSlotIds(accountIdHex: Self.other.accountIdHex)
+                == ["fresh-slot", "ignored-slot"]
+        )
+
+        // Clearing one account's notice store leaves another account's records intact.
+        noticeStore.clear(accountIdHex: Self.active.accountIdHex)
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex).isEmpty)
+        #expect(
+            noticeStore.notifiedSignInSlotIds(accountIdHex: Self.other.accountIdHex)
+                == ["fresh-slot", "ignored-slot"]
+        )
+    }
+
+    /// Regression for PR #1204 review: switching active account from A to B while A's security-state
+    /// read is suspended must not drop A's notification when A's `AccountScope` is torn down.
+    @Test func accountSwitchDuringSuspendedSecurityReadStillDeliversOriginatingAccountNotification() async throws {
+
+        let accountA = AccountSummaryFfi(
+            label: "Account A",
+            accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let accountB = AccountSummaryFfi(
+            label: "Account B",
+            accountIdHex: String(repeating: "b", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+
+        let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
+        runtime.deviceGroupsEnabled = true
+        runtime.installNotificationSettings(
+            accountRef: accountA.label,
+            settings: notificationSettings(for: accountA, localEnabled: true)
+        )
+        runtime.installNotificationSettings(
+            accountRef: accountB.label,
+            settings: notificationSettings(for: accountB, localEnabled: false)
+        )
+        let notifications = FakeLocalNotificationCenter(status: .authorized)
+        let workspace = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        let session = SessionState()
+        let itemA = try #require(workspace.accounts.first { $0.id == accountA.label })
+        let itemB = try #require(workspace.accounts.first { $0.id == accountB.label })
+        await session.activate(account: itemA, runtime: runtime, connectivityAvailable: true)
+
+        let noticeStore = session.linkedDevicesNoticeStore(for: runtime)
+        let task = Task {
+            await session.linkRequests.observe(
+                runtime,
+                accounts: { workspace.signedInAccounts },
+                noticeStore: noticeStore,
+                onSecurityNotification: { account, request in
+                    await session.securityNotifications.post(
+                        request,
+                        for: account,
+                        in: workspace,
+                        client: runtime
+                    )
+                }
+            )
+        }
+        defer { task.cancel() }
+
+        await Self.waitUntil { runtime.deviceLinking.snapshotReadCount >= 2 }
+
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: "mid-switch-slot",
+                client: "other-app",
+                appearedAt: 1_700_000_000,
+                lastSeenAt: 1_700_000_000,
+                beforeThisDevice: false,
+                signedIn: true,
+                state: .prompt,
+                linkedBySlotIdHex: nil,
+                previouslyLinkedHere: false
+            )
+        ]
+        runtime.deviceLinking.signInsReadGate.isEnabled = true
+        runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: accountA.accountIdHex, accountLabel: "A"))
+        await runtime.deviceLinking.signInsReadGate.waitUntilReached()
+
+        // User switches from A to B (tearing down A's `AccountScope`) while A's read is suspended.
+        workspace.switchActiveAccount(itemB, finalSelection: nil)
+        await session.activate(account: itemB, runtime: runtime, connectivityAvailable: true)
+        #expect(workspace.activeAccountId == itemB.id)
+        #expect(session.accountScope?.account.id == itemB.id)
+
+        runtime.deviceLinking.signInsReadGate.release()
+        await Self.waitUntil { notifications.postedRequests.count == 1 }
+
+        #expect(notifications.postedRequests[0].userInfo["accountIdHex"] == accountA.accountIdHex.lowercased())
+        #expect(notifications.postedRequests[0].userInfo["settingsPage"] == "devices")
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex) == ["mid-switch-slot"])
+    }
+}
+
+@MainActor
+struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
+    private static let accountA = AccountSummaryFfi(
+        label: "Account A",
+        accountIdHex: String(repeating: "a", count: 64),
+        localSigning: true,
+        externalSigning: false,
+        signedOut: false,
+        running: true,
+        unlinked: false
+    )
+    private static let accountB = AccountSummaryFfi(
+        label: "Account B",
+        accountIdHex: String(repeating: "b", count: 64),
+        localSigning: true,
+        externalSigning: false,
+        signedOut: false,
+        running: true,
+        unlinked: false
+    )
+
+    private func makeWorkspace(
+        accounts: [AccountSummaryFfi] = [accountA, accountB],
+        status: LocalNotificationAuthorizationStatus = .authorized
+    ) async -> (FakeMarmotRuntime, WorkspaceState, FakeLocalNotificationCenter) {
+        let runtime = FakeMarmotRuntime(accounts: accounts)
+        runtime.deviceGroupsEnabled = true
+        let notifications = FakeLocalNotificationCenter(status: status)
+        let workspace = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        return (runtime, workspace, notifications)
+    }
+
+    private func signInRequest(for account: AccountItem, slot: String = "slot-1") -> LocalNotificationRequest {
+        DeviceSecurityAlertNotifications.signInRequest(
+            accountIdHex: account.accountIdHex,
+            signIns: [
+                UnrecognizedSignInFfi(
+                    slotIdHex: slot,
+                    client: "other-app",
+                    appearedAt: 1_700_000_000,
+                    lastSeenAt: 1_700_000_000,
+                    beforeThisDevice: false,
+                    signedIn: true,
+                    state: .prompt,
+                    linkedBySlotIdHex: nil,
+                    previouslyLinkedHere: false
+                )
+            ]
+        )
+    }
+
+    /// Regression for PR #1204 Codex P1: during an A -> B switch, `workspace.notificationSettings`
+    /// still holds A's snapshot until async reload finishes. Security notifications must always read
+    /// the originating account's authoritative FFI settings instead of `workspace.notificationSettings`.
+    @Test func usesAuthoritativePerAccountNotificationSettingsDuringAccountSwitch() async throws {
+        let (runtime, workspace, notifications) = await makeWorkspace()
+        runtime.installNotificationSettings(
+            accountRef: Self.accountA.label,
+            settings: notificationSettings(for: Self.accountA, localEnabled: true)
+        )
+        runtime.installNotificationSettings(
+            accountRef: Self.accountB.label,
+            settings: notificationSettings(for: Self.accountB, localEnabled: false)
+        )
+        await workspace.loadSettingsData()
+        #expect(workspace.notificationSettings.localNotificationsEnabled)
+
+        let accountB = try #require(workspace.accounts.first { $0.id == Self.accountB.label })
+        workspace.switchActiveAccount(accountB, finalSelection: nil)
+        // `workspace.notificationSettings` still holds A's enabled snapshot before B's settings load.
+        #expect(workspace.activeAccountId == accountB.id)
+        #expect(workspace.notificationSettings.localNotificationsEnabled)
+
+        let delivery = DeviceSecurityNotificationDelivery()
+        let postedWhileBDisabled = await delivery.post(
+            signInRequest(for: accountB, slot: "slot-opt-out"),
+            for: accountB,
+            in: workspace,
+            client: runtime
+        )
+        #expect(!postedWhileBDisabled)
+        #expect(notifications.postedRequests.isEmpty)
+
+        // Now flip: stale `workspace.notificationSettings` is false, while B's authoritative FFI setting is true.
+        workspace.notificationSettings = NotificationSettingsSnapshot(
+            settings: notificationSettings(for: Self.accountA, localEnabled: false)
+        )
+        runtime.installNotificationSettings(
+            accountRef: Self.accountB.label,
+            settings: notificationSettings(for: Self.accountB, localEnabled: true)
+        )
+        let postedWhileBEnabled = await delivery.post(
+            signInRequest(for: accountB, slot: "slot-opt-in"),
+            for: accountB,
+            in: workspace,
+            client: runtime
+        )
+        #expect(postedWhileBEnabled)
+        #expect(notifications.postedRequests.count == 1)
+    }
+
+    @Test func suppressesOrWithdrawsSecurityNotificationOnUnlinkSignOutAndRemovalMidFlight() async throws {
+        // 1. Account unlinked while reading notificationSettings -> never posted.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            runtime.notificationSettingsGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-unlink-pref")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { runtime.didReachNotificationSettingsGate }
+
+            runtime.unlinkFromAnotherDevice(accountRef: Self.accountA.label)
+            await AccountExit.leaveSignedOutAccount(accountIdHex: Self.accountA.accountIdHex, in: workspace)
+            runtime.releaseNotificationSettingsGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.postedRequests.isEmpty)
+        }
+
+        // 2. Account signed out while `localNotificationCenter.post` is in flight -> withdrawn by identifier.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            notifications.postGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-signout-post")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { notifications.didReachPostGate }
+
+            await workspace.signOutAccount(accountA)
+            notifications.releasePostGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.deliveredRequests.isEmpty)
+            #expect(notifications.removedExplicitIdentifiers == [request.identifier])
+        }
+
+        // 3. Account deleted while `localNotificationCenter.post` is in flight -> withdrawn by identifier.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            notifications.postGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-delete-post")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { notifications.didReachPostGate }
+
+            _ = await workspace.removeAccount(accountA, errorTarget: .none, postSettingsHandoff: false)
+            notifications.releasePostGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.deliveredRequests.isEmpty)
+            #expect(notifications.removedExplicitIdentifiers == [request.identifier])
+        }
+    }
+
+    @Test func deduplicatesConcurrentInFlightDeliveryAndSharesNoticeStoreAcrossSession() async throws {
+        let (runtime, workspace, notifications) = await makeWorkspace()
+        runtime.installNotificationSettings(
+            accountRef: Self.accountA.label,
+            settings: notificationSettings(for: Self.accountA, localEnabled: true)
+        )
+        let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+        let session = SessionState()
+
+        // Concurrent calls with the same identifier post only once.
+        notifications.postGateEnabled = true
+        let request = signInRequest(for: accountA, slot: "slot-dup")
+        let first = Task {
+            await session.securityNotifications.post(request, for: accountA, in: workspace, client: runtime)
+        }
+        await Self.waitUntil { notifications.didReachPostGate }
+        let second = await session.securityNotifications.post(request, for: accountA, in: workspace, client: runtime)
+        #expect(!second)
+        notifications.releasePostGate()
+        #expect(await first.value)
+        #expect(notifications.postedRequests.count == 1)
+
+        // `SessionState.linkedDevicesNoticeStore(for:)` returns the exact same instance across callers,
+        // so ignoring a sign-in in one caller and marking notified in another never overwrite each other.
+        let store1 = session.linkedDevicesNoticeStore(for: runtime)
+        let store2 = session.linkedDevicesNoticeStore(for: runtime)
+        #expect(store1 === store2)
+        store1.setSignInIgnored(true, accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored")
+        store2.markSignInSlotsNotified(["slot-dup"], accountIdHex: accountA.accountIdHex)
+        #expect(store1.isSignInIgnored(accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored"))
+        #expect(store1.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex) == ["slot-dup"])
+
+        // Deleting the profile clears the shared store's in-memory cache and on-disk record.
+        let failure = await DeleteProfileRemoval.remover(for: workspace, session: session)(accountA)
+        #expect(failure == nil)
+        #expect(!store1.isSignInIgnored(accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored"))
+        #expect(store1.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex).isEmpty)
     }
 }

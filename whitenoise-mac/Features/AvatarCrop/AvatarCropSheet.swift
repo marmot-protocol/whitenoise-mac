@@ -16,6 +16,9 @@ private struct AvatarCropSheetModifier: ViewModifier {
         content.sheet(item: $model) { model in
             AvatarCropSheet(model: model, onClose: { self.model = nil })
                 .groupChangeAdvisoryAlert(advisory)
+                .onDisappear {
+                    advisory?.close()
+                }
         }
     }
 }
@@ -190,6 +193,7 @@ private struct AvatarCropZoomSlider: View {
                 value: Binding(get: { model.zoom }, set: { model.setZoom($0) }),
                 in: 1...AvatarImageCropper.maximumZoom
             )
+            .wnStateControlTint()
             .accessibilityLabel(L10n.string("Zoom"))
             .disabled(model.isSaving)
 
@@ -206,7 +210,7 @@ private struct AvatarCropFooter: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack {
             Spacer(minLength: 0)
 
             if model.isSaving {
@@ -229,7 +233,8 @@ private struct AvatarCropFooter: View {
             .disabled(!model.canSave)
             .accessibilityIdentifier("avatar-crop.done")
         }
-        .padding(.horizontal, 18)
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 }

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import MarmotKit
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -784,6 +785,7 @@ struct ProjectionMigrationTests {
 
         await model.load()
         #expect(runtime.accountRelayListsCallCount == 1)
+        #expect(runtime.syncCallThreadRecord("accountRelayLists") == [false])
         #expect(model.endpoints.count == 2)
 
         await model.addRelay("wss://both.example/", roles: [.profile, .inbox])
@@ -939,15 +941,59 @@ struct ProjectionMigrationTests {
         #expect(model.error == nil)
     }
 
+    @Test func reopeningQuarantinedGroupsDuringACancelledFirstReadOffersAnExplicitRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let (release, signal) = AsyncStream<Void>.makeStream()
+        let firstRead = Task { for await _ in release { break } }
+        runtime.beforeReadingQuarantinedGroups = { await firstRead.value }
+        runtime.quarantinedGroupRecords = [
+            AppQuarantinedGroupFfi(groupIdHex: "first", reason: .openMlsGroupMissing)
+        ]
+        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
+        let firstVisit = Task { await model.load() }
+        defer { signal.finish() }
+        for _ in 0..<1_000 where !model.isLoading { await Task.yield() }
+        try #require(model.isLoading)
+        firstVisit.cancel()
+
+        typealias EmptyListState = QuarantinedGroupsSettingsView.EmptyListState
+        #expect(EmptyListState(model: model, requested: true) == .loading)
+        Task { signal.finish() }
+        await model.load()
+        await firstVisit.value
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .retry)
+
+        await model.load()
+        #expect(model.groups.map(\.groupIdHex) == ["first"])
+
+        runtime.quarantinedGroupRecords = []
+        await model.load()
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .empty)
+    }
+
     /// MarmotKit 0.16.0: only the next account open can restore a failed rewind, and
     /// `retryHydrateQuarantinedGroup` always answers `false` for it, so no Retry is offered.
-    @Test func aRewindRestoreFailureIsNotOfferedARetry() {
+    /// MarmotKit 0.23.0: an unsupported ciphersuite also cannot be retried in-process, and
+    /// needs distinct recovery guidance instead of the restart-only message.
+    @Test func nonRetryableQuarantineReasonsHaveDistinctGuidance() {
         #expect(!QuarantinedGroupReason.canRetry(.rewindRestoreFailed))
+        #expect(!QuarantinedGroupReason.canRetry(.unsupportedCiphersuite))
         #expect(QuarantinedGroupReason.canRetry(.openMlsGroupMissing))
         #expect(QuarantinedGroupReason.canRetry(.groupRecordLoadFailed))
         #expect(
             QuarantinedGroupReason.title(.rewindRestoreFailed)
                 != QuarantinedGroupReason.title(.groupRecordLoadFailed))
+        #expect(
+            QuarantinedGroupReason.title(.unsupportedCiphersuite)
+                != QuarantinedGroupReason.title(.rewindRestoreFailed))
+        #expect(QuarantinedGroupReason.recoveryGuidance(.openMlsGroupMissing) == nil)
+        #expect(QuarantinedGroupReason.recoveryGuidance(.rewindRestoreFailed) != nil)
+        #expect(QuarantinedGroupReason.recoveryGuidance(.unsupportedCiphersuite) != nil)
+        #expect(
+            QuarantinedGroupReason.recoveryGuidance(.unsupportedCiphersuite)
+                != QuarantinedGroupReason.recoveryGuidance(.rewindRestoreFailed))
     }
 
     @Test func blockedUsersSettingsUsesTheScopeOwnedLiveModel() async {
@@ -1815,6 +1861,838 @@ struct ProjectionMigrationTests {
         model.stop()
     }
 
+    /// An older window snapshot suspended reading avatars must not regress `windowSnapshot` after a
+    /// newer sequence (for example from `pageWindow`) has already been installed.
+    @Test func staleWindowInstallCannotRegressNewerWindowSequence() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        let first = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-first",
+                title: "First",
+                preview: "one",
+                sender: "peer",
+                timelineAt: 3
+            ))
+        var staleWithAvatar = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-stale",
+                title: "Stale",
+                preview: "two",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        staleWithAvatar.avatarAsset = AvatarAssetFfi(
+            target: "window-stale",
+            reference: "stale-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        let paged = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-paged",
+                title: "Paged",
+                preview: "three",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "stale-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [first],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-generation",
+            sequence: 1,
+            view: .chats,
+            rows: [first],
+            hasMoreBefore: false,
+            hasMoreAfter: true,
+            anchor: .top
+        )
+        runtime.chatListWindowUpdates = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-generation",
+                sequence: 2,
+                view: .chats,
+                rows: [staleWithAvatar],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            )
+        ]
+        runtime.chatListWindowPageSnapshots = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-generation",
+                sequence: 3,
+                view: .chats,
+                rows: [paged],
+                hasMoreBefore: true,
+                hasMoreAfter: false,
+                anchor: .recovered(groupIdHex: "window-paged", index: 0)
+            )
+        ]
+        let avatarGate = AsyncFfiGate()
+        avatarGate.isEnabled = true
+        defer { avatarGate.release() }
+        runtime.readAvatarAssetsGate = avatarGate
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && avatarGate.didReach })
+
+        // While sequence 2 is parked reading its avatar, paging installs sequence 3 immediately.
+        await model.pageWindow(.forward)
+        #expect(model.windowSnapshot?.sequence == 3)
+
+        // Releasing sequence 2's avatar read must not roll the window back to sequence 2.
+        // Wait until the window subscription loop advances to its next `next()` call so we
+        // know the stale `installWindow` has actually resumed and finished before asserting.
+        avatarGate.release()
+        #expect(await waitFor { runtime.chatListWindowNextCallCount >= 2 })
+
+        #expect(model.windowSnapshot?.sequence == 3)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["window-paged"])
+        model.stop()
+    }
+
+    /// Stopping and restarting `ChatListViewModel` must not let the cancelled first subscription's
+    /// unwinding task clear the replacement `subscriptionTask` handle and allow duplicate starts.
+    @Test func stopAndRestartDoesNotAllowCancelledSubscriptionDeferToClearReplacement() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let row = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-1",
+                title: "Chat",
+                preview: "hello",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [row],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.openPresentedChatListGate = firstGate
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+
+        model.start()
+        #expect(await waitFor { firstGate.didReach })
+
+        model.stop()
+        runtime.openPresentedChatListGate = secondGate
+        model.start()
+        #expect(await waitFor { secondGate.didReach })
+
+        // Let the cancelled first subscription unwind completely (releasing its subscription handle)
+        // while the replacement is still parked.
+        firstGate.release()
+        #expect(await waitFor { runtime.presentedChatListSubscriptionDeinitCount == 1 })
+
+        // A redundant `start()` must still see the replacement subscription running.
+        model.start()
+        #expect(runtime.chatListSubscriptionCount == 2)
+
+        secondGate.release()
+        #expect(await waitFor { model.presentedRows.count == 1 })
+        #expect(runtime.chatListSubscriptionCount == 2)
+        model.stop()
+    }
+
+    /// Stopping `ChatListViewModel` while an incoming presented snapshot is reading avatars must
+    /// drop the snapshot instead of mutating `presentedRows` or invoking `snapshotObserver`.
+    @Test func stoppedSubscriptionInstallDoesNotPublishAfterAvatarRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        var row = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-stop",
+                title: "Chat",
+                preview: "hello",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        row.avatarAsset = AvatarAssetFfi(
+            target: "chat-stop",
+            reference: "stop-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "stop-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [row],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        // Keep the window subscription empty so only `runSubscription`'s `install` reads `stop-ref`
+        // and parks deterministically on `avatarGate`.
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-stop",
+            sequence: 1,
+            view: .chats,
+            rows: [],
+            hasMoreBefore: false,
+            hasMoreAfter: false,
+            anchor: .top
+        )
+        let avatarGate = AsyncFfiGate()
+        avatarGate.isEnabled = true
+        defer { avatarGate.release() }
+        runtime.readAvatarAssetsGate = avatarGate
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        var observerCalls = 0
+        await model.setSnapshotObserver { _ in observerCalls += 1 }
+        model.start()
+        #expect(await waitFor { avatarGate.didReach })
+
+        model.stop()
+        avatarGate.release()
+        #expect(await waitFor { runtime.presentedChatListSubscriptionDeinitCount == 1 })
+
+        #expect(model.presentedRows.isEmpty)
+        #expect(observerCalls == 0)
+    }
+
+    /// An older complete-list avatar read finishing after a newer window install must neither
+    /// regress a shared reference's `contentRevision` nor drop avatar bytes needed by the window.
+    @Test func staleCompleteListAvatarReadDoesNotRegressNewerWindowAvatarRevisionOrDropWindowAvatars() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let rev1Bytes = Data([0x01])
+        let rev2Bytes = Data([0x02])
+        let windowOnlyBytes = Data([0x03])
+
+        var completeRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-shared",
+                title: "Shared",
+                preview: "hello",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        completeRow.avatarAsset = AvatarAssetFfi(
+            target: "chat-shared",
+            reference: "shared-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(rev1Bytes.count)
+        )
+
+        var newerWindowRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-shared",
+                title: "Shared",
+                preview: "updated",
+                sender: "peer",
+                timelineAt: 3
+            ))
+        newerWindowRow.avatarAsset = AvatarAssetFfi(
+            target: "chat-shared",
+            reference: "shared-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 2,
+            byteCount: UInt64(rev2Bytes.count)
+        )
+
+        var windowOnlyRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-window-only",
+                title: "Window Only",
+                preview: "hi",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        windowOnlyRow.avatarAsset = AvatarAssetFfi(
+            target: "chat-window-only",
+            reference: "window-only-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(windowOnlyBytes.count)
+        )
+
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [completeRow],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-avatar-merge",
+            sequence: 1,
+            view: .chats,
+            rows: [newerWindowRow, windowOnlyRow],
+            hasMoreBefore: false,
+            hasMoreAfter: false,
+            anchor: .top
+        )
+
+        let completeListAvatarGate = AsyncFfiGate()
+        completeListAvatarGate.isEnabled = true
+        let openWindowGate = AsyncFfiGate()
+        openWindowGate.isEnabled = true
+        defer {
+            completeListAvatarGate.release()
+            openWindowGate.release()
+        }
+        runtime.openChatListWindowGate = openWindowGate
+        runtime.readAvatarAssetsHandler = { references in
+            if references == ["shared-ref"] {
+                await completeListAvatarGate.passIfArmed()
+                return [
+                    AvatarBytesFfi(
+                        reference: "shared-ref",
+                        availability: .ready,
+                        contentRevision: 1,
+                        byteCount: UInt64(rev1Bytes.count),
+                        deferred: false,
+                        bytes: rev1Bytes,
+                        mediaType: "image/png",
+                        width: 1,
+                        height: 1
+                    )
+                ]
+            }
+            return [
+                AvatarBytesFfi(
+                    reference: "shared-ref",
+                    availability: .ready,
+                    contentRevision: 2,
+                    byteCount: UInt64(rev2Bytes.count),
+                    deferred: false,
+                    bytes: rev2Bytes,
+                    mediaType: "image/png",
+                    width: 1,
+                    height: 1
+                ),
+                AvatarBytesFfi(
+                    reference: "window-only-ref",
+                    availability: .ready,
+                    contentRevision: 1,
+                    byteCount: UInt64(windowOnlyBytes.count),
+                    deferred: false,
+                    bytes: windowOnlyBytes,
+                    mediaType: "image/png",
+                    width: 1,
+                    height: 1
+                ),
+            ]
+        }
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        // Let the complete-list snapshot start reading rev 1 before the window opens and installs rev 2.
+        #expect(await waitFor { completeListAvatarGate.didReach && openWindowGate.didReach })
+        openWindowGate.release()
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 })
+        #expect(model.avatarBytesByReference["shared-ref"]?.contentRevision == 2)
+        #expect(model.avatarBytesByReference["window-only-ref"]?.bytes == windowOnlyBytes)
+
+        // Release the older complete-list avatar read and wait until `install(_:)` finishes.
+        completeListAvatarGate.release()
+        #expect(await waitFor { model.presentedRows.count == 1 })
+
+        #expect(model.avatarBytesByReference["shared-ref"]?.contentRevision == 2)
+        #expect(model.avatarBytesByReference["shared-ref"]?.bytes == rev2Bytes)
+        #expect(model.avatarBytesByReference["window-only-ref"]?.bytes == windowOnlyBytes)
+        model.stop()
+    }
+
+    /// An equal-sequence window snapshot that started reading stale avatar bytes before a command
+    /// installed that sequence must be rejected instead of overwriting the installed window or cache.
+    @Test func equalSequenceWindowSnapshotCannotOverwriteInstalledWindowOrStaleAvatar() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let staleBytes = Data([0x01])
+        let freshBytes = Data([0x02])
+
+        let first = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-first",
+                title: "First",
+                preview: "one",
+                sender: "peer",
+                timelineAt: 3
+            ))
+        var streamEchoRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-echo",
+                title: "Echo",
+                preview: "stale",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        streamEchoRow.avatarAsset = AvatarAssetFfi(
+            target: "window-echo",
+            reference: "equal-seq-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(staleBytes.count)
+        )
+        var commandRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-command",
+                title: "Command",
+                preview: "fresh",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        commandRow.avatarAsset = AvatarAssetFfi(
+            target: "window-command",
+            reference: "equal-seq-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 2,
+            byteCount: UInt64(freshBytes.count)
+        )
+
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [first],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-equal-seq",
+            sequence: 1,
+            view: .chats,
+            rows: [first],
+            hasMoreBefore: false,
+            hasMoreAfter: true,
+            anchor: .top
+        )
+        runtime.chatListWindowUpdates = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-equal-seq",
+                sequence: 2,
+                view: .chats,
+                rows: [streamEchoRow],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            )
+        ]
+        runtime.chatListWindowPageSnapshots = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-equal-seq",
+                sequence: 2,
+                view: .chats,
+                rows: [commandRow],
+                hasMoreBefore: true,
+                hasMoreAfter: false,
+                anchor: .recovered(groupIdHex: "window-command", index: 0)
+            )
+        ]
+
+        let staleAvatarGate = AsyncFfiGate()
+        staleAvatarGate.isEnabled = true
+        defer { staleAvatarGate.release() }
+        let readCalls = OSAllocatedUnfairLock(initialState: 0)
+        runtime.readAvatarAssetsHandler = { _ in
+            let currentCall = readCalls.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if currentCall == 1 {
+                await staleAvatarGate.passIfArmed()
+                return [
+                    AvatarBytesFfi(
+                        reference: "equal-seq-ref",
+                        availability: .ready,
+                        contentRevision: 1,
+                        byteCount: UInt64(staleBytes.count),
+                        deferred: false,
+                        bytes: staleBytes,
+                        mediaType: "image/png",
+                        width: 1,
+                        height: 1
+                    )
+                ]
+            }
+            return [
+                AvatarBytesFfi(
+                    reference: "equal-seq-ref",
+                    availability: .ready,
+                    contentRevision: 2,
+                    byteCount: UInt64(freshBytes.count),
+                    deferred: false,
+                    bytes: freshBytes,
+                    mediaType: "image/png",
+                    width: 1,
+                    height: 1
+                )
+            ]
+        }
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && staleAvatarGate.didReach })
+
+        await model.pageWindow(.forward)
+        #expect(model.windowSnapshot?.sequence == 2)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["window-command"])
+        #expect(model.avatarBytesByReference["equal-seq-ref"]?.contentRevision == 2)
+
+        staleAvatarGate.release()
+        #expect(await waitFor { runtime.chatListWindowNextCallCount >= 2 })
+
+        #expect(model.windowSnapshot?.sequence == 2)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["window-command"])
+        #expect(model.avatarBytesByReference["equal-seq-ref"]?.contentRevision == 2)
+        #expect(model.avatarBytesByReference["equal-seq-ref"]?.bytes == freshBytes)
+        model.stop()
+    }
+
+    /// Replacing a window subscription generation while a command on the previous subscription is
+    /// suspended reading avatars must drop that command's snapshot even before the replacement
+    /// subscription installs its own initial snapshot.
+    @Test func replacedWindowSubscriptionDropsInFlightCommandDuringSuspendedAvatarRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let streamBytes = Data([0x11])
+        let cmdBytes = Data([0x22])
+
+        let first = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "gen1-initial",
+                title: "Initial",
+                preview: "one",
+                sender: "peer",
+                timelineAt: 3
+            ))
+        var streamRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "gen1-stream",
+                title: "Stream",
+                preview: "two",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        streamRow.avatarAsset = AvatarAssetFfi(
+            target: "gen1-stream",
+            reference: "stream-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(streamBytes.count)
+        )
+        var cmdRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "gen1-command",
+                title: "Stale Command",
+                preview: "three",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        cmdRow.avatarAsset = AvatarAssetFfi(
+            target: "gen1-command",
+            reference: "cmd-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(cmdBytes.count)
+        )
+        let reopenedRow = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "gen2-reopened",
+                title: "Reopened",
+                preview: "four",
+                sender: "peer",
+                timelineAt: 4
+            ))
+
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [first],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        let sub1 = FakeChatListWindowSubscription(
+            initial: ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "gen-1",
+                sequence: 1,
+                view: .chats,
+                rows: [first],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            ),
+            updates: [
+                ChatListWindowSnapshotFfi(
+                    subscriptionGeneration: "gen-1",
+                    sequence: 2,
+                    view: .chats,
+                    rows: [streamRow],
+                    hasMoreBefore: false,
+                    hasMoreAfter: true,
+                    anchor: .top
+                ),
+                // Generation mismatch forces `runWindowSubscription` to tear down `sub1` and reopen.
+                ChatListWindowSnapshotFfi(
+                    subscriptionGeneration: "gen-2",
+                    sequence: 1,
+                    view: .chats,
+                    rows: [reopenedRow],
+                    hasMoreBefore: false,
+                    hasMoreAfter: false,
+                    anchor: .top
+                ),
+            ],
+            pages: [
+                ChatListWindowSnapshotFfi(
+                    subscriptionGeneration: "gen-1",
+                    sequence: 3,
+                    view: .chats,
+                    rows: [cmdRow],
+                    hasMoreBefore: true,
+                    hasMoreAfter: false,
+                    anchor: .recovered(groupIdHex: "gen1-command", index: 0)
+                )
+            ]
+        )
+        let sub2 = FakeChatListWindowSubscription(
+            initial: ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "gen-2",
+                sequence: 1,
+                view: .chats,
+                rows: [reopenedRow],
+                hasMoreBefore: false,
+                hasMoreAfter: false,
+                anchor: .top
+            )
+        )
+        runtime.chatListWindowSubscriptions = [sub1, sub2]
+
+        let streamGate = AsyncFfiGate()
+        streamGate.isEnabled = true
+        let cmdGate = AsyncFfiGate()
+        cmdGate.isEnabled = true
+        let reopenGate = AsyncFfiGate()
+        defer {
+            streamGate.release()
+            cmdGate.release()
+            reopenGate.release()
+        }
+        runtime.readAvatarAssetsHandler = { references in
+            if references == ["stream-ref"] {
+                await streamGate.passIfArmed()
+                return [
+                    AvatarBytesFfi(
+                        reference: "stream-ref",
+                        availability: .ready,
+                        contentRevision: 1,
+                        byteCount: UInt64(streamBytes.count),
+                        deferred: false,
+                        bytes: streamBytes,
+                        mediaType: "image/png",
+                        width: 1,
+                        height: 1
+                    )
+                ]
+            }
+            if references == ["cmd-ref"] {
+                await cmdGate.passIfArmed()
+                return [
+                    AvatarBytesFfi(
+                        reference: "cmd-ref",
+                        availability: .ready,
+                        contentRevision: 1,
+                        byteCount: UInt64(cmdBytes.count),
+                        deferred: false,
+                        bytes: cmdBytes,
+                        mediaType: "image/png",
+                        width: 1,
+                        height: 1
+                    )
+                ]
+            }
+            return []
+        }
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && streamGate.didReach })
+
+        let pageTask = Task {
+            await model.pageWindow(.forward)
+        }
+        #expect(await waitFor { cmdGate.didReach })
+
+        // Hold `sub2`'s reopen so `windowSnapshot` is still on `gen-1` when `sub1` tears down.
+        reopenGate.isEnabled = true
+        runtime.openChatListWindowGate = reopenGate
+        streamGate.release()
+        #expect(await waitFor { reopenGate.didReach })
+
+        // Release `sub1`'s in-flight page command; even though `windowSnapshot` is still `gen-1`
+        // sequence 2, `sub1` is no longer active and its sequence 3 command must be dropped.
+        cmdGate.release()
+        await pageTask.value
+        #expect(model.windowSnapshot?.subscriptionGeneration == "gen-1")
+        #expect(model.windowSnapshot?.sequence == 2)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["gen1-stream"])
+        #expect(model.avatarBytesByReference["cmd-ref"] == nil)
+
+        reopenGate.release()
+        #expect(await waitFor { model.windowSnapshot?.subscriptionGeneration == "gen-2" })
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["gen2-reopened"])
+        model.stop()
+    }
+
+    /// Stopping `ChatListViewModel` cancels every queued window command (not just the last one),
+    /// clears `isPaging`, and allows a restarted subscription to page cleanly without leaking
+    /// errors from the stopped subscription.
+    @Test func stopCancelsAllQueuedWindowCommandsAndResetsPagingStateForRestart() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let first = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-1",
+                title: "First",
+                preview: "one",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        let second = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-2",
+                title: "Second",
+                preview: "two",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [first],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+
+        let anchorGate = AsyncFfiGate()
+        anchorGate.isEnabled = true
+        defer { anchorGate.release() }
+        let anchorCancelled = OSAllocatedUnfairLock(initialState: false)
+
+        let sub1 = FakeChatListWindowSubscription(
+            initial: ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "gen-1",
+                sequence: 1,
+                view: .chats,
+                rows: [first],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            ),
+            pageErrors: [FakeMarmotRuntimeError.unused],
+            advancesSequence: true,
+            anchorGate: anchorGate,
+            onAnchorCancelled: {
+                anchorCancelled.withLock { $0 = true }
+            }
+        )
+        let sub2 = FakeChatListWindowSubscription(
+            initial: ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "gen-2",
+                sequence: 1,
+                view: .chats,
+                rows: [first],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            ),
+            pages: [
+                ChatListWindowSnapshotFfi(
+                    subscriptionGeneration: "gen-2",
+                    sequence: 2,
+                    view: .chats,
+                    rows: [second],
+                    hasMoreBefore: true,
+                    hasMoreAfter: false,
+                    anchor: .recovered(groupIdHex: "chat-2", index: 0)
+                )
+            ]
+        )
+        runtime.chatListWindowSubscriptions = [sub1, sub2]
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.subscriptionGeneration == "gen-1" })
+
+        // Enqueue an anchor command (which parks) followed by a page command queued behind it.
+        model.setVisibleWindowAnchor(groupIdHex: "chat-1")
+        #expect(await waitFor { anchorGate.didReach })
+
+        let stalePageTask = Task {
+            await model.pageWindow(.forward)
+        }
+        #expect(await waitFor { model.isPaging })
+
+        model.stop()
+        #expect(!model.isPaging)
+
+        anchorGate.release()
+        await stalePageTask.value
+        #expect(anchorCancelled.withLock { $0 })
+        #expect(sub1.commands == [.anchor("chat-1", sequence: 1)])
+        #expect(model.error == nil)
+
+        // Restarting must admit fresh subscriptions and allow paging immediately.
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.subscriptionGeneration == "gen-2" })
+        await model.pageWindow(.forward)
+        #expect(model.windowSnapshot?.sequence == 2)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["chat-2"])
+        #expect(!model.isPaging)
+        model.stop()
+    }
+
     @Test func conversationProjectionInstallsOnlyCompleteNewerReplacements() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let initial = Self.conversationSnapshot(sequence: 1, title: "Initial")
@@ -1891,6 +2769,62 @@ struct ProjectionMigrationTests {
         #expect(item.editCount == 3)
         #expect(item.deletionSource == .admin)
         #expect(item.body == L10n.string("This message was deleted by an admin."))
+    }
+
+    @Test func timelineKeepsAvailableEditHistoryWhenOnlyTheVersionCountChanges() throws {
+        func item(versions: UInt64) throws -> MessageItem {
+            var record = timelineMessage(
+                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Same text", recordedAt: 20)
+            record.edit = TimelineEditSummaryFfi(
+                editCount: versions, latestEditMessageIdHex: "latest-edit", editedAt: 20)
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: "self"
+                ).first)
+        }
+        let store = MessageTimelineStore()
+        store.replace(with: [try item(versions: 1)])
+        _ = store.applyProjection(
+            upserts: [try item(versions: 2)], removals: [], anchoredToNewest: true, windowLimit: 10)
+        #expect(store.lookup["edited"]?.editCount == 2)
+
+        let edit = MessageEditOverlay(
+            targetMessageIdHex: "edited", editMessageIdHex: "overlay", sender: "alice",
+            plaintext: "Updated text", timelineAt: 21)
+        _ = store.applyProjection(
+            upserts: [], removals: [], editMutations: [.upsert(edit)], anchoredToNewest: true, windowLimit: 10)
+        #expect(store.lookup["edited"]?.body == "Updated text")
+        #expect(store.lookup["edited"]?.editCount == 2)
+    }
+
+    /// Regression: the Edited label required `editCount > 1`, so a message edited once showed a
+    /// plain label and never opened its history. `editCount` counts edits: one edit is 1.
+    @Test func aMessageEditedOnceOffersItsEditHistory() throws {
+        func item(edit: TimelineEditSummaryFfi?) throws -> MessageItem {
+            var record = timelineMessage(
+                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Text", recordedAt: 20)
+            record.edit = edit
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: "self"
+                ).first)
+        }
+
+        let editedOnce = try item(
+            edit: TimelineEditSummaryFfi(editCount: 1, latestEditMessageIdHex: "edit-1", editedAt: 21))
+        #expect(editedOnce.isEdited)
+        #expect(editedOnce.offersEditHistory)
+
+        let unedited = try item(edit: nil)
+        #expect(!unedited.isEdited)
+        #expect(!unedited.offersEditHistory)
+
+        // An edit applied live keeps the previous count (0 here) and still offers history.
+        let editedLive = unedited.applyingEdit(plaintext: "Edited text")
+        #expect(editedLive.editCount == 0)
+        #expect(editedLive.offersEditHistory)
     }
 
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned
@@ -2065,6 +2999,412 @@ struct ProjectionMigrationTests {
         #expect(message.hasFiniteRetentionExpiry)
         #expect(label?.contains("2023") == true)
         #expect(message.metadataLabel(at: .now, locale: Locale(identifier: "en_US")).contains("2023"))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSurfacesSubscriptionErrorWhenWindowFailsToOpen() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let failing = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "missing",
+            runtime: runtime
+        )
+        failing.start()
+        defer { failing.stop() }
+
+        let didFail = await waitFor(attempts: 200) { failing.error != nil && !failing.isLoading }
+        #expect(didFail)
+        #expect(failing.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSendsTextReadsLocalSendStatusAndReplaysSnapshotToLateObserver() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.conversationWindowInitialSnapshots["group"] = Self.conversationSnapshot(sequence: 1, title: "Group")
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        var replayedSequence: UInt64?
+        await model.setSnapshotObserver { replayed in
+            replayedSequence = replayed.revision.sequence
+        }
+        #expect(replayedSequence == 1)
+        #expect(model.hasPresentedWindow)
+
+        try await model.sendText("Direct send from model")
+        #expect(runtime.publishedTexts.last?.text == "Direct send from model")
+        let token = try #require(runtime.sentTextClientTokens.last)
+        runtime.localSendStatuses[token] = .queued(messageIdHex: "queued-1")
+        let status = try await model.localSendStatus(clientToken: token)
+        #expect(status == .queued(messageIdHex: "queued-1"))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSurfacesStaleWindowErrorWhenPageExhaustsRetries() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        var initial = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: true)
+        initial.hasMoreBefore = true
+        initial.header.capabilities.canCancelLeave = true
+        runtime.conversationWindowInitialSnapshots["group"] = initial
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+        #expect(model.canCancelBlockedLeave)
+
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.stalePagesRemaining = 2
+        await model.page(.older, count: 20)
+        #expect(model.error == .staleWindow)
+        #expect(window.commands.filter { $0 == "page:older" }.count == 2)
+    }
+
+    @MainActor
+    @Test func conversationViewModelSurfacesStaleWindowErrorWhenReturnToLatestExhaustsRetries() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.conversationWindowInitialSnapshots["group"] = Self.conversationSnapshot(
+            sequence: 1, title: "Group", hasMoreAfter: true
+        )
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.staleReturnsRemaining = 2
+        await model.returnToLatest()
+        #expect(model.error == .staleWindow)
+        #expect(window.commands.filter { $0 == "latest" }.count == 2)
+    }
+
+    @MainActor
+    @Test func conversationSnapshotPresenterDropsOlderOverlappingInstallWhenNewerCommitsFirst() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var releaseFirstLoad: CheckedContinuation<Void, Never>?
+        var loadCallCount = 0
+        let presenter = ConversationSnapshotPresenter(
+            account: activeAccount,
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in
+                loadCallCount += 1
+                if loadCallCount == 1 {
+                    await withCheckedContinuation { continuation in
+                        releaseFirstLoad = continuation
+                    }
+                }
+            },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] }
+        )
+
+        var olderSnapshot = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: true)
+        olderSnapshot.hasMoreBefore = false
+        olderSnapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "stale-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "Stale window",
+                    recordedAt: 100
+                )
+            )
+        ]
+
+        var newerSnapshot = Self.conversationSnapshot(sequence: 2, title: "Group", hasMoreAfter: false)
+        newerSnapshot.hasMoreBefore = true
+        newerSnapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "newer-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "Newer window",
+                    recordedAt: 200
+                )
+            )
+        ]
+
+        let olderTask = Task { await presenter.install(olderSnapshot) }
+        let olderSuspended = await waitFor(attempts: 200) { releaseFirstLoad != nil }
+        #expect(olderSuspended)
+
+        // Newer snapshot starts and commits while the older install is still suspended.
+        await presenter.install(newerSnapshot)
+        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
+        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
+        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+
+        // Resuming the older install must not regress messages or paging state.
+        releaseFirstLoad?.resume()
+        await olderTask.value
+        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
+        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
+        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+    }
+
+    @MainActor
+    @Test func conversationProjectionCoordinatorInvalidatesPreviousPresenterAcrossXYXSwitch() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var chatX = messageGroup()
+        chatX.groupIdHex = "group-x"
+        chatX.name = "Chat X"
+        var chatY = messageGroup()
+        chatY.groupIdHex = "group-y"
+        chatY.name = "Chat Y"
+        runtime.installGroups([chatX, chatY])
+
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        let avatarAsset = AvatarAssetFfi(
+            target: "group-x",
+            reference: "avatar-x-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "avatar-x-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+
+        var olderX = Self.conversationSnapshot(sequence: 1, title: "Chat X", hasMoreAfter: true)
+        olderX.hasMoreBefore = false
+        olderX.header.avatarAsset = avatarAsset
+        olderX.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "stale-coord-x",
+                    groupIdHex: "group-x",
+                    sender: account.accountIdHex,
+                    plaintext: "Older X",
+                    recordedAt: 100
+                )
+            )
+        ]
+        var snapshotY = Self.conversationSnapshot(sequence: 1, title: "Chat Y", hasMoreAfter: false)
+        snapshotY.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "msg-y",
+                    groupIdHex: "group-y",
+                    sender: account.accountIdHex,
+                    plaintext: "Chat Y",
+                    recordedAt: 150
+                )
+            )
+        ]
+        var newerX = Self.conversationSnapshot(sequence: 2, title: "Chat X", hasMoreAfter: false)
+        newerX.hasMoreBefore = true
+        newerX.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "fresh-coord-x",
+                    groupIdHex: "group-x",
+                    sender: account.accountIdHex,
+                    plaintext: "Newer X",
+                    recordedAt: 200
+                )
+            )
+        ]
+
+        runtime.conversationWindowInitialSnapshots["group-x"] = olderX
+        runtime.conversationWindowInitialSnapshots["group-y"] = snapshotY
+        runtime.readAvatarAssetsGate.isEnabled = true
+        defer { runtime.readAvatarAssetsGate.release() }
+
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let activeAccount = try #require(workspace.activeAccount)
+        let scope = AccountScope(account: activeAccount, runtime: runtime)
+        scope.start(connectivityAvailable: true)
+
+        let coordinator = ConversationProjectionCoordinator()
+        // Pre-warm X's window snapshot so `firstSync` synchronously enters P1's `install(olderX)`
+        // via `setSnapshotObserver` replay on an uncancelled task, parking P1 in `avatarAssets.load`.
+        let initialModelX = scope.selectConversation(groupIdHex: "group-x")
+        let initialSnapshotReady = await waitFor(attempts: 200) { initialModelX.snapshot != nil }
+        #expect(initialSnapshotReady)
+
+        workspace.selection = .chat("group-x")
+        let firstSync = Task { await coordinator.synchronize(scope: scope, workspace: workspace) }
+
+        let avatarReadSuspended = await waitFor(attempts: 200) {
+            runtime.readAvatarReferenceBatches.contains(["avatar-x-ref"])
+        }
+        #expect(avatarReadSuspended)
+
+        // Switch X -> Y -> X while P1 is still parked in `avatarAssets.load` for X.
+        workspace.selection = .chat("group-y")
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        let yLoaded = await waitFor(attempts: 200) {
+            workspace.selectedMessages.map(\.id) == ["msg-y"]
+        }
+        #expect(yLoaded)
+
+        runtime.conversationWindowInitialSnapshots["group-x"] = newerX
+        workspace.selection = .chat("group-x")
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        let freshXLoaded = await waitFor(attempts: 200) {
+            workspace.selectedMessages.map(\.id) == ["fresh-coord-x"]
+        }
+        #expect(freshXLoaded)
+
+        // Release P1's parked avatar read; the invalidated P1 must not overwrite P2's newer X window.
+        runtime.readAvatarAssetsGate.release()
+        await firstSync.value
+        let avatarLoadCompleted = await waitFor(attempts: 200) {
+            scope.avatarAssets.bytesByReference["avatar-x-ref"] != nil
+        }
+        #expect(avatarLoadCompleted)
+        #expect(workspace.selectedMessages.map(\.id) == ["fresh-coord-x"])
+        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreBefore == true)
+        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreAfter == false)
+
+        // Clearing selection releases the selected conversation and invalidates the active presenter.
+        workspace.selection = nil
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        #expect(scope.selectedConversationModel == nil)
+        await scope.cancelAll()
+    }
+
+    @MainActor
+    @Test func conversationSnapshotPresenterStillCommitsAfterNonPresentingAnchorRevisionBump() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var initial = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: false)
+        initial.hasMoreBefore = true
+        initial.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "incoming-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "New arrival",
+                    recordedAt: 200
+                )
+            )
+        ]
+        runtime.conversationWindowInitialSnapshots["group"] = initial
+        let model = ConversationViewModel(account: activeAccount, groupIdHex: "group", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        var releaseLoad: CheckedContinuation<Void, Never>?
+        let presenter = ConversationSnapshotPresenter(
+            account: activeAccount,
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in
+                await withCheckedContinuation { continuation in
+                    releaseLoad = continuation
+                }
+            },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] }
+        )
+
+        let installTask = Task { await presenter.install(initial) }
+        let suspended = await waitFor(attempts: 200) { releaseLoad != nil }
+        #expect(suspended)
+
+        // Simulate `setVisibleAnchor` bumping `model.snapshot.revision` with `presents: false`
+        // followed by a failing `page` (no new presenting snapshot ever arrives).
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.stalePagesRemaining = 2
+        await model.page(.older, count: 20, visibleAnchorMessageIdHex: "incoming-msg")
+
+        releaseLoad?.resume()
+        await installTask.value
+        #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+    }
+
+    @MainActor
+    @Test func chatListViewModelObserverReplayAndSubscriptionRecovery() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        runtime.openPresentedChatListErrors = [FakeMarmotRuntimeError.unused]
+        runtime.openPresentedChatListGate.isEnabled = true
+        runtime.openChatListWindowErrors = [FakeMarmotRuntimeError.unused]
+        defer { runtime.openPresentedChatListGate.release() }
+
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        // The second open is held behind the gate, so the initial failure state cannot race away.
+        let sawError = await waitFor(attempts: 200) { model.error != nil }
+        #expect(sawError)
+        #expect(model.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+
+        runtime.openPresentedChatListGate.release()
+        let recovered = await waitFor(attempts: 400) {
+            model.error == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
+        }
+        #expect(recovered)
+
+        // Setting a snapshot observer after a snapshot is installed replays it immediately.
+        var replayedCount: Int?
+        await model.setSnapshotObserver { snapshot in
+            replayedCount = snapshot.rows.count
+        }
+        #expect(replayedCount == model.presentedRows.count)
     }
 
     static func conversationSnapshot(

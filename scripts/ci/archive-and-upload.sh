@@ -141,8 +141,16 @@ fi
 echo "✓ Verified com.apple.security.app-sandbox entitlement on $(basename "$EXPORTED_APP")"
 
 echo "==> Uploading verified PKG to TestFlight"
-xcrun altool --upload-app \
-  -f "$PKG_PATH" \
-  -t macos \
-  --apiKey "$ASC_API_KEY_ID" \
+ALTOOL_ARGS=(
+  --upload-app
+  -f "$PKG_PATH"
+  -t macos
+  --apiKey "$ASC_API_KEY_ID"
   --apiIssuer "$ASC_API_ISSUER_ID"
+)
+# Passing --apple-id skips altool's list-apps lookup, which intermittently fails with HTTP 500 on macOS.
+if [[ -n "${ASC_APP_ID:-}" ]]; then
+  ALTOOL_ARGS+=(--apple-id "$ASC_APP_ID")
+fi
+
+xcrun altool "${ALTOOL_ARGS[@]}"

@@ -26,6 +26,9 @@ final class DiagnosticsSettingsViewModel {
     private(set) var isDeletingAuditLogs = false
     private(set) var isUploadingAuditLogs = false
     private(set) var auditUploadStatus: String?
+    /// Whether the last read of the audit log files succeeded, so an empty `auditLogFiles` can be
+    /// told apart from one a failed read emptied. Presentation only.
+    private(set) var hasLoadedAuditLogs = false
     private(set) var error: DiagnosticsSettingsError?
     /// How long and how much audit logging keeps (MarmotKit 0.16.0).
     let retention: AuditLogRetentionViewModel
@@ -203,11 +206,13 @@ final class DiagnosticsSettingsViewModel {
             let files = try await FFIExecutor.run { [runtime] in try runtime.auditLogFiles() }
             try Task.checkCancellation()
             auditLogFiles = Self.sortedAuditLogFiles(files)
+            hasLoadedAuditLogs = true
             error = nil
         } catch is CancellationError {
             return
         } catch {
             auditLogFiles = []
+            hasLoadedAuditLogs = false
             self.error = .unavailable(UserFacingError.message(for: error))
         }
     }
@@ -276,7 +281,9 @@ final class DiagnosticsSettingsViewModel {
     }
 
     static func preview() -> DiagnosticsSettingsViewModel {
-        DiagnosticsSettingsViewModel(runtime: nil)
+        let model = DiagnosticsSettingsViewModel(runtime: nil)
+        model.hasLoadedAuditLogs = true
+        return model
     }
 
     private func configureProductAnalytics(for settings: UsageDiagnosticsSettingsFfi) {

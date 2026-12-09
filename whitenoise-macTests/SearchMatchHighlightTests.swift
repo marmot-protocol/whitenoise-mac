@@ -81,7 +81,7 @@ struct SearchMatchHighlightTests {
             searchHighlight: highlight,
             context: TranscriptRowContext(
                 canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-                referenceDay: 0)
+                referenceDay: 0, isDirect: false)
         )
         let highlights = rows.compactMap { row -> MessageSearchHighlight?? in
             guard case .message(_, _, let searchHighlight, _, _, _, _) = row else { return nil }
@@ -96,7 +96,7 @@ struct SearchMatchHighlightTests {
             dayLabel: nil)
         let context = TranscriptRowContext(
             canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-            referenceDay: 0)
+            referenceDay: 0, isDirect: false)
         let lunch = TranscriptRow.message(
             item, showsUnreadDivider: false, searchHighlight: MessageSearchHighlight(query: "lunch"),
             context: context)

@@ -1304,7 +1304,7 @@ extension WorkspaceState {
     func inFlightMediaReferenceIndexTask(for message: MessageItem) -> Task<MediaReferenceIndex, Error>? {
         guard let accountId = activeAccountId else { return nil }
         let cacheKey = MediaReferenceCacheKey(accountId: accountId, groupIdHex: message.groupIdHex)
-        return mediaReferenceIndexTasks[cacheKey]?.task
+        return mediaReferenceIndexTasks[cacheKey]
     }
 
     private func finishMediaAttachmentDownloadTask(cacheID: String, token: UInt64) {
@@ -1351,24 +1351,20 @@ extension WorkspaceState {
         groupIdHex: String,
         client: any MarmotRuntime
     ) async throws -> MediaReferenceIndex {
-        let resolution: MediaReferenceIndexTask
+        let task: Task<MediaReferenceIndex, Error>
         if let existing = mediaReferenceIndexTasks[cacheKey] {
-            resolution = existing
+            task = existing
         } else {
-            mediaReferenceIndexGeneration &+= 1
-            let generation = mediaReferenceIndexGeneration
-            let task = Task.detached(priority: .userInitiated) { [client, accountRef, groupIdHex] in
+            let created = Task.detached(priority: .userInitiated) { [client, accountRef, groupIdHex] in
                 let records = try await FFIExecutor.run {
                     try client.listMedia(accountRef: accountRef, groupIdHex: groupIdHex, limit: nil)
                 }
                 return MediaReferenceIndex(records: records)
             }
-            resolution = MediaReferenceIndexTask(generation: generation, task: task)
-            mediaReferenceIndexTasks[cacheKey] = resolution
+            task = created
+            mediaReferenceIndexTasks[cacheKey] = created
         }
 
-        let generation = resolution.generation
-        let task = resolution.task
         do {
             // Only the detached FFI task is shared and retained. Each caller can stop waiting
             // without capturing WorkspaceState until the synchronous `listMedia` call returns.
@@ -1379,13 +1375,13 @@ extension WorkspaceState {
                     throw MediaReferenceIndexTaskFailure(underlying: error)
                 }
             }
-            if mediaReferenceIndexTasks[cacheKey]?.generation == generation {
+            if mediaReferenceIndexTasks[cacheKey] == task {
                 mediaReferenceIndexTasks[cacheKey] = nil
                 mediaReferenceIndexes[cacheKey] = index
             }
             return index
         } catch let failure as MediaReferenceIndexTaskFailure {
-            if mediaReferenceIndexTasks[cacheKey]?.generation == generation {
+            if mediaReferenceIndexTasks[cacheKey] == task {
                 mediaReferenceIndexTasks[cacheKey] = nil
             }
             throw failure.underlying
@@ -1396,7 +1392,7 @@ extension WorkspaceState {
             // The synchronous FFI may still complete; preserve it for the same bounded retry path.
             throw error
         } catch {
-            if mediaReferenceIndexTasks[cacheKey]?.generation == generation {
+            if mediaReferenceIndexTasks[cacheKey] == task {
                 mediaReferenceIndexTasks[cacheKey] = nil
             }
             throw error
@@ -1404,8 +1400,7 @@ extension WorkspaceState {
     }
 
     func clearMediaReferenceResolutionCache() {
-        let tasks = mediaReferenceIndexTasks.values.map(\.task)
-        mediaReferenceIndexGeneration &+= 1
+        let tasks = Array(mediaReferenceIndexTasks.values)
         mediaReferenceIndexes.removeAll()
         mediaReferenceIndexTasks.removeAll()
         tasks.forEach { $0.cancel() }
@@ -1416,8 +1411,7 @@ extension WorkspaceState {
             .union(mediaReferenceIndexTasks.keys.filter { $0.accountId == accountId })
         guard !keys.isEmpty else { return }
 
-        let tasks = keys.compactMap { mediaReferenceIndexTasks[$0]?.task }
-        mediaReferenceIndexGeneration &+= 1
+        let tasks = keys.compactMap { mediaReferenceIndexTasks[$0] }
         for key in keys {
             mediaReferenceIndexes[key] = nil
             mediaReferenceIndexTasks[key] = nil
@@ -1429,8 +1423,7 @@ extension WorkspaceState {
         let key = MediaReferenceCacheKey(accountId: accountId, groupIdHex: groupIdHex)
         guard mediaReferenceIndexes[key] != nil || mediaReferenceIndexTasks[key] != nil else { return }
 
-        let task = mediaReferenceIndexTasks[key]?.task
-        mediaReferenceIndexGeneration &+= 1
+        let task = mediaReferenceIndexTasks[key]
         mediaReferenceIndexes[key] = nil
         mediaReferenceIndexTasks[key] = nil
         task?.cancel()

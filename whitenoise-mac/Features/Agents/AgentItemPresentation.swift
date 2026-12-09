@@ -40,7 +40,12 @@ nonisolated enum AgentItemPresentation {
         case .question: return "questionmark.bubble"
         case .plan: return "checklist"
         case .task: return "person.2"
-        case .notice(let notice): return notice.kind == "refused" ? "hand.raised.slash" : "info.circle"
+        case .notice(let notice):
+            switch notice.kind {
+            case "refused": return "hand.raised.slash"
+            case "status": return "waveform.path.ecg"
+            default: return "info.circle"
+            }
         case .error: return "exclamationmark.triangle"
         case .session: return "slider.horizontal.3"
         case .unknown: return "waveform.path"
@@ -181,5 +186,156 @@ nonisolated enum AgentItemPresentation {
         if let hint = command.hint, !hint.isEmpty { line += " \(hint)" }
         if let description = command.description, !description.isEmpty { line += "  — \(description)" }
         return line
+    }
+
+    static func contextPercentageText(_ context: AgentSessionContext) -> String? {
+        guard let percent = context.fillPercent else { return nil }
+        return String(format: L10n.string("Context: %@%%"), String(percent))
+    }
+
+    static func contextTokenDetail(_ context: AgentSessionContext) -> String? {
+        guard context.size > 0 else { return nil }
+        return String(
+            format: L10n.string("%@ / %@ tokens"),
+            compactNumber(context.used),
+            compactNumber(context.size)
+        )
+    }
+
+    static func livenessLabel(for liveness: AgentLiveness, at now: Date = .now) -> String {
+        switch liveness.effectiveState(at: now) {
+        case .running: return L10n.string("Online")
+        case .stopped: return L10n.string("Offline")
+        case .stale: return L10n.string("Not responding")
+        }
+    }
+
+    static func livenessDetail(for liveness: AgentLiveness, at now: Date = .now) -> String {
+        let elapsed = max(0, now.timeIntervalSince(liveness.updatedAtDate))
+        let formatted = elapsedText(seconds: elapsed)
+        return String(format: L10n.string("Last seen %@"), formatted)
+    }
+
+    static func elapsedText(seconds: TimeInterval) -> String {
+        let clamped = max(0, Int64(seconds.rounded()))
+        if clamped < 60 {
+            return Duration.seconds(clamped).formatted(.units(allowed: [.seconds], width: .narrow))
+        }
+        if clamped < 3_600 {
+            return Duration.seconds(clamped).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+        }
+        return Duration.seconds(clamped).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
+    }
+
+    static func midTurnRunningHint(_ midTurn: String?) -> String? {
+        switch midTurn {
+        case "restart": return L10n.string("Sending a message restarts this turn")
+        case "queue": return L10n.string("Messages wait until this turn finishes")
+        default: return nil
+        }
+    }
+
+    static func midTurnShortLabel(_ midTurn: String?) -> String? {
+        switch midTurn {
+        case "fold": return L10n.string("Folds into turn")
+        case "restart": return L10n.string("Restarts turn")
+        case "queue": return L10n.string("Queues until done")
+        default: return nil
+        }
+    }
+
+    static func filesInLabel(_ filesIn: String?) -> String? {
+        switch filesIn {
+        case "none": return L10n.string("Text only")
+        case "images": return L10n.string("Images only")
+        case "any": return L10n.string("Any file")
+        default: return nil
+        }
+    }
+
+    /// Builds the `kind 1202` `set` control for `setting`: always sends `rawValue` on the wire
+    /// while rendering the human-readable display title in the plain-text fallback `content`.
+    static func setSettingRequest(item: AgentItem, setting: AgentSetting, rawValue: String) -> AgentRequest {
+        let display = settingOptionDisplay(setting: setting, value: rawValue)
+        return AgentRequest(
+            agentAccountIdHex: item.agentAccountIdHex,
+            targetEventIdHex: nil,
+            action: .set(setting: setting.id, value: rawValue),
+            content: "\(setting.label): \(display.title)"
+        )
+    }
+
+    /// Human-readable display title and optional parameter subtitle for a setting option value
+    /// (`D-201`); wire value stays unchanged when sending `kind 1202` `set` requests.
+    static func settingOptionDisplay(setting: AgentSetting, value: String) -> AgentSettingOptionDisplay {
+        if let mapped = setting.option_labels[value]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !mapped.isEmpty
+        {
+            return setting.optionDisplay(for: value)
+        }
+        if AgentSessionBody.permissionSettingIds.contains(setting.id) {
+            return AgentSettingOptionDisplay(
+                title: settingOptionLabel(settingId: setting.id, value: value),
+                parameterSubtitle: nil
+            )
+        }
+        return setting.optionDisplay(for: value)
+    }
+
+    /// Human-readable display label for a setting option value (wire value stays unchanged).
+    static func settingOptionLabel(settingId: String, value: String) -> String {
+        guard AgentSessionBody.permissionSettingIds.contains(settingId) else { return value }
+        switch value {
+        case "default": return L10n.string("Default")
+        case "owner": return L10n.string("Owner")
+        case "everyone": return L10n.string("Everyone")
+        default: return value
+        }
+    }
+
+    static func rightsSummaryLines(
+        _ rights: AgentRights,
+        ownerAccountIdHex: String?,
+        localAccountIdHex: String
+    ) -> [String] {
+        var lines: [String] = []
+        if let prompt = rights.prompt,
+            let text = holdersLabel(prompt, ownerAccountIdHex: ownerAccountIdHex, localAccountIdHex: localAccountIdHex)
+        {
+            lines.append(String(format: L10n.string("Prompt: %@"), text))
+        }
+        if let approve = rights.approve,
+            let text = holdersLabel(approve, ownerAccountIdHex: ownerAccountIdHex, localAccountIdHex: localAccountIdHex)
+        {
+            lines.append(String(format: L10n.string("Approve: %@"), text))
+        }
+        return lines
+    }
+
+    private static func holdersLabel(
+        _ holders: AgentRightHolders,
+        ownerAccountIdHex: String?,
+        localAccountIdHex: String
+    ) -> String? {
+        switch holders {
+        case .everyone:
+            return L10n.string("Everyone")
+        case .members(let ids):
+            if ids.isEmpty { return nil }
+            let localKey = localAccountIdHex.lowercased()
+            let ownerKey = ownerAccountIdHex?.lowercased()
+            let labels = ids.map { id -> String in
+                if id == localKey { return L10n.string("You") }
+                if let ownerKey, id == ownerKey { return L10n.string("Owner") }
+                return DisplayText.short(id)
+            }
+            return ListFormatter.localizedString(byJoining: labels)
+        case .unknown:
+            return nil
+        }
+    }
+
+    static func subagentsRunningLabel(count: Int) -> String {
+        L10n.plural("%lld subagents running", Int64(count))
     }
 }

@@ -12,7 +12,8 @@ import Foundation
 /// `MarmotKitError.errorDescription` is `String(reflecting:)`, so a raw core error reaching
 /// `lastError` printed `MarmotKit.MarmotKitError.Runtime(details: "invalid nsec or secret key")`
 /// under the key field — in English, whatever the app's language. The core's errors are for
-/// diagnostics, never copy, so every one of them reads as the same "Couldn't sign in".
+/// diagnostics, never copy, so every one of them reads as the same "Couldn't sign in", followed by
+/// the one thing to do next: `login()` clears the field on failure, so the key has to go in again.
 ///
 /// One message rather than a mapping on purpose. Telling failures apart meant matching the core's
 /// free-text details, and those overlap: "secret key" also appears in a *storage* fault ("stored
@@ -21,6 +22,6 @@ import Foundation
 /// already tell is wrong is refused before it gets here, with its own message.
 nonisolated enum SignInFailure {
     static var message: String {
-        L10n.string("Couldn't sign in")
+        L10n.string("Couldn’t sign in. Paste your private key to try again.")
     }
 }

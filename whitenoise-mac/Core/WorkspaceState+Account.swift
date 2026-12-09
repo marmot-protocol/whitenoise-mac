@@ -176,9 +176,6 @@ extension WorkspaceState {
                 await selectInitialChatIfNeeded()
                 return
             }
-            if let selectedChat {
-                await loadMessages(groupIdHex: selectedChat.id)
-            }
         }
     }
 
@@ -191,15 +188,13 @@ extension WorkspaceState {
     ) {
         invalidateSidebarMessageSearch(clearQuery: true)
         leaveActiveConversation()
-        stopTimelineListener()
-        cancelTimelineLoad()
         cancelChatListReload()
-        stopChatListListener()
+        cancelChatListEnrichment()
         closeGroupDetails()
         clearEnteredLoginIdentity()
         activeAccountId = account.id
         invalidateNotificationSettingsOperations()
-        UserDefaults.standard.set(account.id, forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = account.id
         chatListFilter = .active
         archivingChatId = nil
         // Destructive-action dialogs name a group id, which is only meaningful for the account that
@@ -277,7 +272,11 @@ extension WorkspaceState {
         let prunedGroupIds = Set(pruned.map(\.groupIdHex))
         for groupIdHex in prunedGroupIds {
             clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
-            messageTimelineStores[groupIdHex]?.clear()
+            // Leave the open chat's timeline store alone: its active ConversationViewModel owns
+            // its window replacement and may already have applied the post-sweep snapshot.
+            if selectedChat?.id != groupIdHex {
+                messageTimelineStores[groupIdHex]?.clear()
+            }
         }
 
         // The host cache is keyed by attachment references rather than MDK's returned
@@ -289,9 +288,6 @@ extension WorkspaceState {
         }
 
         await reloadChats(forceFreshSnapshot: true)
-        if let selectedChat, prunedGroupIds.contains(selectedChat.id) {
-            await loadMessages(groupIdHex: selectedChat.id)
-        }
     }
 
     func showLogin() {
@@ -415,8 +411,9 @@ extension WorkspaceState {
     /// Signs in with the entered private key. Returns the profile on this Mac that key belongs to
     /// when another of its devices unlinked this Mac (`AccountUnlinked`): it can't sign in as it is,
     /// so the shell offers to delete it, after which signing in links this Mac anew.
+    /// An Add Profile sheet can follow the new checkpoint once this sign-in has installed it.
     @discardableResult
-    func login() async -> AccountItem? {
+    func login(onSetupStarted: ((String) -> Void)? = nil) async -> AccountItem? {
         guard !isAuthenticating else { return nil }
         let identity = loginIdentity.trimmingCharacters(in: .whitespacesAndNewlines)
         // Private keys only, whoever calls: the pane already disables Sign In for anything else,
@@ -476,6 +473,7 @@ extension WorkspaceState {
                 // command. Keeping the app in onboarding makes termination/relaunch resume
                 // the same checkpoint instead of opening a partially prepared account.
                 phase = .onboarding
+                onSetupStarted?(snapshot.accountIdHex)
                 return nil
             }
             // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
@@ -691,10 +689,8 @@ extension WorkspaceState {
         var alreadyGone = false
         do {
             if wasActive {
-                stopTimelineListener()
-                cancelTimelineLoad()
                 cancelChatListReload()
-                stopChatListListener()
+                cancelChatListEnrichment()
             }
             // An account another device unlinked is signed out too, but MDK asks for its wipe: for an
             // unlinked device it skips the relay stages and clears what's left here, reporting what
@@ -749,7 +745,7 @@ extension WorkspaceState {
                 // `picture` URLs. The decoded-image cache is process-lifetime and global rather than
                 // account-partitioned, so evict it after every successful background-account removal.
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
-                RemoteImageLoader.shared.clearCache()
+                RemoteImageCaches.clearAll()
             }
             // The GIF cache remembers media URLs from the removed account's chats; clear it on
             // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
@@ -761,7 +757,7 @@ extension WorkspaceState {
             if signedInAccounts.isEmpty {
                 activeAccountId = nil
                 invalidateNotificationSettingsOperations()
-                UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                preferences.savedActiveAccountId = nil
                 selection = nil
                 authenticationMode = .landing
                 clearEnteredLoginIdentity()
@@ -794,7 +790,7 @@ extension WorkspaceState {
                 }
                 activeAccountId = nil
                 invalidateNotificationSettingsOperations()
-                UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                preferences.savedActiveAccountId = nil
                 notificationSettings = .defaults
                 selection = nil
                 if postSettingsHandoff {
@@ -822,7 +818,7 @@ extension WorkspaceState {
                     // main window without popping Settings open, and clear any stale active id.
                     activeAccountId = nil
                     invalidateNotificationSettingsOperations()
-                    UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                    preferences.savedActiveAccountId = nil
                     notificationSettings = .defaults
                     selection = nil
                 }
@@ -849,10 +845,8 @@ extension WorkspaceState {
     /// timelines, caches, drafts, settings snapshots). Shared by account removal and sign-out.
     func resetActiveAccountUIState() {
         leaveActiveConversation()
-        stopTimelineListener()
-        cancelTimelineLoad()
         cancelChatListReload()
-        stopChatListListener()
+        cancelChatListEnrichment()
         cachedMessageChatIds.removeAll()
         for store in messageTimelineStores.values {
             store.clear()
@@ -866,7 +860,7 @@ extension WorkspaceState {
         groupImagePayloadCache.removeAll()
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
-        RemoteImageLoader.shared.clearCache()
+        RemoteImageCaches.clearAll()
         timelinePagingByChat.removeAll()
         clearConversationMetadata()
         // Read markers are keyed by groupIdHex; leaving them behind both retains a
@@ -921,10 +915,8 @@ extension WorkspaceState {
         do {
             await flushComposerDraftPersistence(forAccountId: account.id)
             if wasActive {
-                stopTimelineListener()
-                cancelTimelineLoad()
                 cancelChatListReload()
-                stopChatListListener()
+                cancelChatListEnrichment()
             }
             // Another device's unlink signs the account out in MDK before the app hears of it, so a
             // Sign Out racing that event has only the app's side left (`AccountExit`). MDK's own
@@ -999,8 +991,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        stopChatListListener()
-        stopTimelineListener()
+        cancelChatListEnrichment()
 
         // Marmot only owns its storage root; plaintext media scratch directories live
         // outside it, so purge those before the potentially throwing Marmot deletion.
@@ -1044,9 +1035,6 @@ extension WorkspaceState {
 
         startNotificationListener()
         await reloadChats(forceFreshSnapshot: true)
-        if let selectedGroupId, selectedChat?.id == selectedGroupId {
-            await loadMessages(groupIdHex: selectedGroupId)
-        }
     }
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
@@ -1100,11 +1088,7 @@ extension WorkspaceState {
         }
         activeAccountId = accounts.first(where: { !$0.signedOut })?.id
         invalidateNotificationSettingsOperations()
-        if let activeAccountId {
-            UserDefaults.standard.set(activeAccountId, forKey: Self.activeAccountKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
-        }
+        preferences.savedActiveAccountId = activeAccountId
     }
 
     /// Refresh public profile metadata after the local account snapshot is usable.
@@ -1163,7 +1147,7 @@ extension WorkspaceState {
             peerProfileFFICache.removeAll()
             clearPeerProfileRefreshState()
         }
-        UserDefaults.standard.set(preferredAccount.id, forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = preferredAccount.id
         invalidateSidebarMessageSearch(clearQuery: true)
         clearAllComposerDrafts()
         selection = nil
@@ -1181,9 +1165,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        stopChatListListener()
-        stopTimelineListener()
-        cancelTimelineLoad()
+        cancelChatListEnrichment()
         accountRoster.clear()
         resetChats()
         clearPendingChatDestructiveActions()
@@ -1206,25 +1188,19 @@ extension WorkspaceState {
         // "Delete All Local Data" must also evict decoded peer/group avatars held in the
         // process-lifetime decoded-image cache; those images derive from attacker-controlled
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
-        RemoteImageLoader.shared.clearCache()
+        RemoteImageCaches.clearAll()
         GiphyPlaybackCache.shared.removeAll()
-        RemoteGIFLoadingPreference.shared.reset()
-        StickerLoadingPreference.shared.reset()
-        DictationPreference.shared.reset()
-        StickerDefaultPackLedger().reset()
-        LinkPreviewPreference.shared.reset()
+        preferences.resetFeaturePreferences()
         LinkPreviewLoader.shared.clearCache()
         settingsLoadTask?.cancel()
         settingsLoadTask = nil
         settingsLoadAccountId = nil
-        settingsLoadGeneration &+= 1
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         activeAccountId = nil
         invalidateNotificationSettingsOperations()
         selection = nil
         invalidateSidebarMessageSearch(clearQuery: true)
-        isChatListVisible = true
         clearAllComposerDrafts()
         clearAllHiddenMessages()
         clearAllPinnedChats()
@@ -1232,9 +1208,9 @@ extension WorkspaceState {
         clearAllRememberedDirectPeers()
         clearChatRestorationTargets()
         dismissImprovementsPrompt()
-        // The per-identity "offered" list shipped through v2026.11.16 and is no longer read; MarmotKit's
-        // receipt replaced it. An erased Mac keeps none of it.
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.improvementsPromptOfferedAccountIdHexes")
+        // Keys shipped releases wrote and nothing reads any more (the per-identity improvements
+        // "offered" list, the pre-redesign sidebar width). An erased Mac keeps none of them.
+        preferences.removeRetiredPreferences()
         isRefreshing = false
         isSending = false
         authenticationMode = .landing
@@ -1242,7 +1218,6 @@ extension WorkspaceState {
         authenticationActivity = nil
         profileDraft = ProfileDraft()
         resetProfileEditingState()
-        relaySettings = .defaults
         notificationSettings = .defaults
         notificationAuthorizationStatus = .notDetermined
         isLoadingSettings = false
@@ -1257,7 +1232,7 @@ extension WorkspaceState {
         lastConfirmedReadMarkers = [:]
         deliveredNotificationKeys = []
         deliveredNotificationKeyOrder = []
-        UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = nil
         phase = .onboarding
     }
 
@@ -1280,12 +1255,19 @@ extension WorkspaceState {
         resolved: ResolvedAccountFFI?
     ) -> AccountItem {
         let base = AccountItem(summary: summary)
+        // Never the account's raw key: an unnamed account's label (and the directory name MDK
+        // falls back to it) is its hex id, which shows as a shortened npub instead.
         let displayName =
-            firstNonBlank([
-                resolved?.profileDisplayName,
-                resolved?.profileName,
-                resolved?.directoryDisplayName,
-            ]) ?? base.displayName
+            AccountDisplayName.resolve(
+                candidates: [
+                    resolved?.profileDisplayName,
+                    resolved?.profileName,
+                    resolved?.directoryDisplayName,
+                    summary.label,
+                ],
+                accountIdHex: summary.accountIdHex,
+                npub: resolved?.npub
+            )
 
         return AccountItem(
             id: base.id,

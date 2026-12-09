@@ -26,6 +26,52 @@ struct DictationValueTests {
         #expect(DictationTextMerge.merged(draft: "你好", transcript: "world") == "你好 world")
     }
 
+    @Test func dictatedWordsGoInAtTheCaretWithTheSpacesAround() {
+        // "the |entrance": the words go between, spaced on both sides.
+        #expect(
+            DictationTextMerge.insertion(of: "north", into: "the entrance", replacing: NSRange(location: 4, length: 0))
+                == "north ")
+        // "the| entrance": a space before, none needed after.
+        #expect(
+            DictationTextMerge.insertion(of: "north", into: "the entrance", replacing: NSRange(location: 3, length: 0))
+                == " north")
+        // Before punctuation no trailing space; a selection is replaced.
+        #expect(
+            DictationTextMerge.insertion(of: "gate", into: "Open the door.", replacing: NSRange(location: 9, length: 4))
+                == "gate")
+        // Unspaced scripts join directly; nothing heard or a stale range inserts nothing.
+        #expect(DictationTextMerge.insertion(of: "世界", into: "你好吗", replacing: NSRange(location: 2, length: 0)) == "世界")
+        #expect(DictationTextMerge.insertion(of: "  ", into: "Hi", replacing: NSRange(location: 2, length: 0)) == nil)
+        #expect(
+            DictationTextMerge.insertion(of: "there", into: "Hi", replacing: NSRange(location: 5, length: 0)) == nil)
+    }
+
+    @Test func replacingTheRestOfAnElidedWordKeepsItsApostrophe() {
+        for draft in ["l’ancienne", "l'ancienne"] {
+            let range = NSRange(location: 2, length: 8)
+            #expect(DictationTextMerge.insertion(of: "école", into: draft, replacing: range) == "école")
+        }
+    }
+
+    @Test func dictatedWordsRespectOpeningAndClosingPunctuationAtTheCaret() {
+        for (draft, caret, dictated, expected) in [
+            ("Meet ()", 6, "Alice", "Meet (Alice)"),
+            ("Meet (near the gate)", 5, "outside", "Meet outside (near the gate)"),
+            ("Meet “”", 6, "Alice", "Meet “Alice”"),
+            ("Meet “later”", 5, "again", "Meet again “later”"),
+            ("„Hallo“", 7, "Welt", "„Hallo“ Welt"),
+            ("„Hallo “", 7, "Welt", "„Hallo Welt“"),
+            ("‚Ahoj‘", 6, "světe", "‚Ahoj‘ světe"),
+            ("‚Wie geht’s‘", 12, "Welt", "‚Wie geht’s‘ Welt"),
+            ("‚James’ Buch‘", 13, "lesen", "‚James’ Buch‘ lesen"),
+            ("‚James’ Buch ‘", 13, "lesen", "‚James’ Buch lesen‘"),
+        ] {
+            let range = NSRange(location: caret, length: 0)
+            let inserted = DictationTextMerge.insertion(of: dictated, into: draft, replacing: range)
+            #expect(inserted.map { (draft as NSString).replacingCharacters(in: range, with: $0) } == expected)
+        }
+    }
+
     @Test func preferredLanguagesComeBeforeKeyboardsAndRepeatsAreDropped() {
         let candidates = DictationLocalePolicy.candidateIdentifiers(
             preferredLanguages: ["es-CL", "en-US"],

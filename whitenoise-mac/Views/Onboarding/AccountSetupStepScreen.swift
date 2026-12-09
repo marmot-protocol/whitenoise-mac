@@ -5,10 +5,15 @@ import SwiftUI
 ///
 /// `whitenoise-ios` opens these as sheets over the sign-in list, because on a phone a sheet is a
 /// screen. On the Mac a sheet is a modal dialog hovering over a pane that cannot be used while it
-/// is up, so the step takes the pane instead, the way Sign In and Sign Up do: the same header row,
+/// is up, so the step takes the card instead, the way Sign In and Sign Up do: the same header Back,
 /// the same centred column, the same capsule actions. What the sheet gave for free — the checklist
-/// still visible behind it — is kept in the header row: a back control named for the setup it
-/// returns to, and which step of the setup this is. See `AccountSetupStepProgress`.
+/// still visible behind it — is kept by a Back to Setup named for the checklist it returns to, and
+/// by which step of the setup this is, over the step's heading. See `AccountSetupStepProgress`.
+///
+/// Each screen's one primary action answers Return, and a Cancel that closes an editor inside the
+/// screen answers Escape before the screen's own way back does. See `AccountSetupStepButton`. The
+/// profile and relay screens draw their own way back, since they hold edits it would drop; see
+/// `AccountSetupStepBackControl`.
 ///
 /// The coordinator returns to the checklist once the step passes or is skipped; see
 /// `OnboardingCoordinator.reviewingStep`. Until then every step screen draws
@@ -18,17 +23,18 @@ struct AccountSetupStepScreen: View {
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
 
-    var body: some View {
-        VStack(spacing: 0) {
-            OnboardingHeaderRow(exit: .backToSetup { model.endReview() }, isExitEnabled: !model.isBusy) {
-                AccountSetupStepProgress(
-                    guide: AccountSetupGuide(
-                        snapshot: model.settledSnapshot, recoveryRequired: model.recoveryRequired
-                    ),
-                    step: step
-                )
-            }
+    /// The steps the checklist behind this screen shows, counted the same way: on a device-group
+    /// build "Chats on this Mac" has no row there, so it is not counted here either.
+    private var guide: AccountSetupGuide {
+        AccountSetupGuide(
+            snapshot: model.settledSnapshot,
+            recoveryRequired: model.recoveryRequired,
+            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
+        )
+    }
 
+    var body: some View {
+        Group {
             switch step {
             case .profile:
                 AccountSetupProfileStep(model: model)
@@ -36,28 +42,55 @@ struct AccountSetupStepScreen: View {
                 AccountSetupRelayStep(model: model, step: step)
             case .singleDevice:
                 AccountSetupDeviceStep(model: model)
+                    .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .keyPackage:
                 AccountSetupSecureMessagingStep(model: model)
+                    .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             case .follows:
                 AccountSetupFollowsStep(model: model)
+                    .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
-        .onExitCommand(perform: model.isBusy ? nil : { model.endReview() })
+        .environment(\.accountSetupStepProgress, AccountSetupStepProgressContext(guide: guide, step: step))
         .accessibilityIdentifier("onboarding.account-setup.step")
     }
 }
 
-/// Where the open step stands in the setup, as one line in the header row: "Step 2 of 6".
+/// A step screen's way back: the card header's ‹, ⌘[ and Escape, all running the one action, and
+/// all off while MarmotKit works. A screen holding edits passes an action that asks before
+/// dropping them, so no key leaves by a route the header control would have stopped.
+///
+/// It also gives the step its biggest capsule controls, on the step's content under the header,
+/// so the header's ‹ keeps its own size (see `onboardingPaneControls()`).
+struct AccountSetupStepBackControl: ViewModifier {
+    let exit: OnboardingExitControl
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            OnboardingCardHeader(exit: exit, isExitEnabled: isEnabled)
+                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            content
+                .onboardingPaneControls()
+        }
+        .padding(.top, OnboardingLayout.cardEdgeInset)
+        .onExitCommand(perform: isEnabled ? exit.action : nil)
+    }
+}
+
+extension View {
+    func accountSetupStepBack(_ exit: OnboardingExitControl, isEnabled: Bool) -> some View {
+        modifier(AccountSetupStepBackControl(exit: exit, isEnabled: isEnabled))
+    }
+}
+
+/// Where the open step stands in the setup, as one line over the step's heading: "Step 2 of 6".
 ///
 /// The checklist this screen returns to runs top to bottom, so the screen does not redraw the
 /// setup as a row of segments — a horizontal stepper over a vertical one reads as two different
 /// lists. Which steps are finished is the checklist's job, one back control away; the screen only
-/// has to say which stop on it this is. The outlined capsule gives the line the weight of a
-/// control-row element, level with the back button beside it.
+/// has to say which stop on it this is. Plain secondary text: it is a fact about the screen, not a
+/// control, so it draws nothing that could be taken for one.
 struct AccountSetupStepProgress: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
@@ -73,30 +106,40 @@ struct AccountSetupStepProgress: View {
                     Int64(position.count)
                 )
             )
-            .font(.subheadline)
+            .font(.subheadline.monospacedDigit())
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .monospacedDigit()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
             .accessibilityIdentifier("onboarding.account-setup.progress")
         }
     }
 
-    /// The step's one-based place among the checkpoint's steps, or nil when it is not among them.
+    /// The step's one-based place among the checklist's steps, or nil when it is not among them.
     static func position(of step: OnboardingStepFfi, in guide: AccountSetupGuide) -> (number: Int, count: Int)? {
         guard let index = guide.steps.firstIndex(where: { $0.step == step }) else { return nil }
         return (index + 1, guide.steps.count)
     }
 }
 
+/// The step and the guide `AccountSetupStepProgress` counts it in, handed from the step screen to
+/// the column that draws the progress over the step's heading.
+struct AccountSetupStepProgressContext: Equatable {
+    let guide: AccountSetupGuide
+    let step: OnboardingStepFfi
+}
+
+extension EnvironmentValues {
+    /// Set by `AccountSetupStepScreen`; nil for a column drawn on its own, as in a preview.
+    @Entry var accountSetupStepProgress: AccountSetupStepProgressContext?
+}
+
 /// The title a step screen stands under, where Sign In has the mark and Sign Up the avatar.
 struct AccountSetupStepTitle: View {
     @Environment(\.locale) private var locale
     let step: OnboardingStepFfi
+    /// A heading other than the step's name, as the profile form's "Add Your Profile".
+    var headingKey: String?
 
     var body: some View {
-        Text(L10n.string(AccountSetupGuide.titleKey(step), locale: locale))
+        Text(L10n.string(headingKey ?? AccountSetupGuide.headingKey(step), locale: locale))
             .font(.title3.weight(.semibold))
             .foregroundStyle(Color(nsColor: .labelColor))
             .multilineTextAlignment(.center)
@@ -109,33 +152,28 @@ enum AccountSetupStepLayoutMetrics {
     /// Between the hero and the column under it — Sign Up's gap, since the profile screen's hero
     /// is Sign Up's avatar.
     static let heroToContentSpacing: CGFloat = 20
+    /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
+    static let progressToHeroSpacing: CGFloat = 4
     static let sectionSpacing: CGFloat = 16
-    /// The floor above the hero and under the actions — Sign Up's, so the profile screen, which
-    /// is Sign Up's pane plus Not Now, still fits the smallest window. A taller column scrolls.
-    static let edgePadding: CGFloat = OnboardingLayout.signUpEdgePadding
     /// The smallest window (`ContentView`'s minimum), which every step screen's `#Preview` draws in.
     static let previewSize = CGSize(width: 940, height: 620)
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// centred in the pane — Sign Up's layout. A step that needs more height than the window has
-/// (a relay step can stack four buttons under its list) scrolls instead of pushing its actions
-/// off the bottom edge.
+/// in the card — Sign Up's layout. The column sits in the middle of the fixed-size card; a column
+/// taller than the card scrolls inside it instead of pushing its actions off the bottom edge.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        ScrollView {
+        OnboardingCardScroll {
             AccountSetupStepColumn(hero: { hero }, content: { content }, actions: { actions })
-                .padding(.vertical, AccountSetupStepLayoutMetrics.edgePadding)
+                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
+                .padding(.bottom, OnboardingLayout.cardBottomInset)
                 .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        // A column shorter than the pane sits in its middle, as Sign Up's does, rather than at
-        // the top of the scroll view.
-        .defaultScrollAnchor(.center, for: .alignment)
     }
 }
 
@@ -152,12 +190,18 @@ extension AccountSetupStepLayout where Hero == AccountSetupStepTitle {
 
 /// The column itself, unscrolled, so a test can measure what a step asks of the window.
 struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
+    @Environment(\.accountSetupStepProgress) private var progress
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
         VStack(spacing: 0) {
+            if let progress {
+                AccountSetupStepProgress(guide: progress.guide, step: progress.step)
+                    .padding(.bottom, AccountSetupStepLayoutMetrics.progressToHeroSpacing)
+            }
+
             hero
                 .padding(.bottom, AccountSetupStepLayoutMetrics.heroToContentSpacing)
 
@@ -174,7 +218,8 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
     }
 }
 
-/// A step screen's actions, stacked under its content as Sign Up stacks its one.
+/// A step screen's actions, stacked under its content as Sign Up stacks its one, at the same
+/// width.
 struct AccountSetupActionColumn<Actions: View>: View {
     @ViewBuilder var actions: Actions
 
@@ -182,13 +227,19 @@ struct AccountSetupActionColumn<Actions: View>: View {
         VStack(spacing: OnboardingLayout.actionSpacing) {
             actions
         }
+        // The column's width (M-108): every field, container and button shares it.
+        .frame(width: OnboardingLayout.actionWidth)
     }
 }
 
 /// The status box at the top of a step screen — iOS's `AccountSetupRecoveryCallout`: a symbol, a
 /// title saying where the step stands, and the lines explaining it.
+///
+/// Drawn as `WNCallout` draws a notice — a fill with no outline, neutral unless the step failed —
+/// so it reads as a note about the screen, apart from the outlined lists the user acts on.
 struct AccountSetupCallout<Lines: View>: View {
     @Environment(\.locale) private var locale
+    @Environment(\.wnNoteFill) private var noteFill
     let titleKey: String
     let symbol: String
     var isError = false
@@ -224,7 +275,14 @@ struct AccountSetupCallout<Lines: View>: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .modifier(AccountSetupCardChrome())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // A note box on the card takes the card's note fill (M-108); an error keeps its own.
+        .background(
+            isError ? WNCalloutIntent.error.background : noteFill,
+            in: .rect(cornerRadius: 10, style: .continuous)
+        )
         .accessibilityElement(children: .combine)
     }
 }
@@ -333,6 +391,11 @@ struct AccountSetupNoActionLines: View {
 
 /// One of a step screen's actions. Spins while its own action runs, and every action on the
 /// screen is disabled while any MarmotKit call is in flight.
+///
+/// `isDefault` gives the screen's single primary action Return; `isCancel` gives a Cancel that
+/// closes an editor inside the screen Escape, which then never reaches the screen's own way back.
+/// Neither holds a key while the button is disabled, so a disabled action cannot run from the
+/// keyboard.
 struct AccountSetupStepButton: View {
     @Environment(\.locale) private var locale
     let titleKey: String
@@ -340,7 +403,20 @@ struct AccountSetupStepButton: View {
     let model: OnboardingCoordinator
     @Binding var active: String?
     var isEnabled = true
+    var isDefault = false
+    var isCancel = false
     let action: () async -> Void
+
+    private var canRun: Bool {
+        isEnabled && !model.isBusy && active == nil
+    }
+
+    private var shortcut: KeyboardShortcut? {
+        guard canRun else { return nil }
+        if isDefault { return .defaultAction }
+        if isCancel { return .cancelAction }
+        return nil
+    }
 
     var body: some View {
         OnboardingActionButton(
@@ -353,7 +429,8 @@ struct AccountSetupStepButton: View {
                 active = nil
             }
         }
-        .disabled(!isEnabled || model.isBusy || active != nil)
+        .disabled(!canRun)
+        .keyboardShortcut(shortcut)
     }
 }
 
@@ -381,7 +458,7 @@ struct AccountSetupDeviceStep: View {
 
         AccountSetupStepLayout(step: .singleDevice) {
             AccountSetupCallout(
-                titleKey: hasFailure ? "Couldn’t check for other devices" : "Chats on this device",
+                titleKey: hasFailure ? "Couldn’t Check for Other Devices" : AccountSetupGuide.headingKey(.singleDevice),
                 symbol: "laptopcomputer",
                 isError: hasFailure,
                 isLoading: model.isBusy && active == nil
@@ -411,7 +488,7 @@ struct AccountSetupDeviceStep: View {
                         active: $active
                     ) { await model.acknowledgeSingleDevice() }
                 } else if step.actions.contains(.retry) {
-                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active) {
+                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                         await model.retry(.singleDevice)
                     }
                 }
@@ -437,7 +514,8 @@ struct AccountSetupSecureMessagingStep: View {
 
         AccountSetupStepLayout(step: .keyPackage) {
             AccountSetupCallout(
-                titleKey: failed && !model.isBusy ? "Couldn’t prepare secure messaging" : "Secure messaging",
+                titleKey: failed && !model.isBusy
+                    ? "Couldn’t Prepare Secure Messaging" : AccountSetupGuide.headingKey(.keyPackage),
                 symbol: "lock.shield",
                 isError: failed && !model.isBusy,
                 isLoading: model.isBusy
@@ -454,7 +532,7 @@ struct AccountSetupSecureMessagingStep: View {
             AccountSetupErrorLine(message: model.error)
         } actions: {
             if step?.actions.contains(.retry) == true {
-                AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active) {
+                AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                     await model.retry(.keyPackage)
                 }
             }
@@ -478,7 +556,7 @@ struct AccountSetupFollowsStep: View {
     var body: some View {
         AccountSetupStepLayout(step: .follows) {
             AccountSetupCallout(
-                titleKey: AccountSetupGuide.titleKey(.follows),
+                titleKey: AccountSetupGuide.headingKey(.follows),
                 symbol: "person.2",
                 isLoading: model.isBusy
             ) {
@@ -490,7 +568,7 @@ struct AccountSetupFollowsStep: View {
         } actions: {
             if let step {
                 if step.actions.contains(.retry) {
-                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active) {
+                    AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                         await model.retry(.follows)
                     }
                 }
@@ -499,7 +577,8 @@ struct AccountSetupFollowsStep: View {
                         titleKey: "Continue",
                         tier: step.actions.contains(.retry) ? .secondary : .primary,
                         model: model,
-                        active: $active
+                        active: $active,
+                        isDefault: !step.actions.contains(.retry)
                     ) { await model.skip(.follows) }
                 }
                 if step.actions.contains(.cancelRepair) {

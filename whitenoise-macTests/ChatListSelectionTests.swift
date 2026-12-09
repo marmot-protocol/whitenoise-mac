@@ -6,13 +6,15 @@
 //  whitenoise-ios and Android) and the account-scoped model that runs the bulk actions.
 //
 
+import AppKit
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
 
-struct ChatListSelectionTests {
+struct ChatListSelectionTests: WorkspaceTestSupport {
     // MARK: - Rules
 
     @Test func archiveTogglesToUnarchiveOnlyWhenEverySelectedChatIsArchived() {
@@ -26,15 +28,6 @@ struct ChatListSelectionTests {
         #expect(ChatListSelection.bulkMuteMutes(mutedFlags: []))
         #expect(ChatListSelection.bulkMuteMutes(mutedFlags: [true, false]))
         #expect(!ChatListSelection.bulkMuteMutes(mutedFlags: [true, true]))
-    }
-
-    @Test func toggleAllSelectsEveryVisibleChatThenClears() {
-        let visible: Set<String> = ["a", "b", "c"]
-        let all = ChatListSelection.togglingAll(["a"], visibleIds: visible)
-        #expect(all == visible)
-        #expect(ChatListSelection.allSelected(all, visibleIds: visible))
-        #expect(ChatListSelection.togglingAll(all, visibleIds: visible).isEmpty)
-        #expect(!ChatListSelection.allSelected([], visibleIds: []))
     }
 
     @Test func reconcileDropsChatsThatLeftTheVisibleList() {
@@ -115,7 +108,7 @@ struct ChatListSelectionTests {
     @Test func muteDurationsMatchTheRowMenu() {
         #expect(
             ChatMuteDuration.allCases.map(\.titleKey) == [
-                "For 1 Hour", "For 8 Hours", "For 1 Week", "Until I Turn It Back On",
+                "For 1 Hour", "For 8 Hours", "For 1 Day", "For 1 Week", "Always",
             ])
         let now = Date(timeIntervalSince1970: 1_000)
         #expect(ChatMuteDuration.oneHour.mutedUntilMs(from: now) == 4_600_000)
@@ -123,6 +116,96 @@ struct ChatListSelectionTests {
     }
 
     // MARK: - Model
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func selectedChatRowsOfferOneConfirmationForThePickedGroups(alreadyLeft: Bool) async throws {
+        let ids = ["first", "second", "open"]
+        let runtime = selectionRuntime(groupIds: ids, selfMembership: alreadyLeft ? .left : .member)
+        runtime.chatListIdsByView[alreadyLeft ? .left : .chats] = ids
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        workspace.activeAccountId = "account"
+        let chats = ids.map { selectionChat($0, selfMembership: alreadyLeft ? .left : .member) }
+        if alreadyLeft {
+            workspace.archivedChatsByAccount["account"] = chats
+            workspace.chatListFilter = .left
+        } else {
+            workspace.chatsByAccount["account"] = chats
+        }
+        workspace.selection = .chat("open")
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        let english = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            ChatListDrawerView(selection: model).environment(workspace).environment(\.locale, english),
+            size: CGSize(width: 320, height: 500))
+        defer { host.close() }
+
+        func rowMenu(_ id: String, in root: NSView?) -> NSMenu? {
+            guard let root else { return nil }
+            if let row = root as? ChatRowMenuView, row.chatID == id, let menu = row.makeMenu?() {
+                menu.update()
+                return menu
+            }
+            for child in root.subviews {
+                if let menu = rowMenu(id, in: child) { return menu }
+            }
+            return nil
+        }
+
+        func menu(for id: String, withEnabledItem title: String) async throws -> NSMenu {
+            var result: NSMenu?
+            try #require(
+                await host.settle {
+                    guard let menu = rowMenu(id, in: host.window.contentView),
+                        menu.item(withTitle: title)?.isEnabled == true
+                    else { return false }
+                    result = menu
+                    return true
+                })
+            return try #require(result)
+        }
+
+        // An unpicked row keeps its own menu. Select adds it without opening its chat.
+        let select = L10n.string("Select", locale: english)
+        for id in ids.prefix(2) {
+            let menu = try await menu(for: id, withEnabledItem: select)
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: select))
+        }
+        #expect(model.selectedIds == ["first", "second"])
+        #expect(workspace.selection == .chat("open"))
+
+        let action = L10n.string(alreadyLeft ? "Delete…" : "Leave…", locale: english)
+        let menu = try await menu(for: "first", withEnabledItem: action)
+        #expect(menu.item(withTitle: L10n.plural("%lld selected", Int64(2), locale: english)) != nil)
+        #expect(menu.item(withTitle: L10n.string(alreadyLeft ? "Unarchive" : "Archive"))?.isEnabled == true)
+        #expect(menu.item(withTitle: select) == nil)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: action))
+        await model.task?.value
+        #expect((alreadyLeft ? model.pendingDelete?.groupIds : model.pendingLeave?.groupIds) == ["first", "second"])
+        #expect(runtime.leaveGroupCallCount == 0 && runtime.deleteGroupLocalCallCount == 0)
+    }
+
+    @MainActor
+    @Test func changingToAWindowedQueryWaitsBeforeOfferingDeleteForTheMatchingChats() async throws {
+        let ids = ["first", "second"]
+        let runtime = selectionRuntime(groupIds: ids, selfMembership: .left)
+        let chats = ids.map { selectionChat($0, selfMembership: .left) }
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(ids)
+        selection.begin(with: ids[0])
+        selection.toggle(ids[1])
+        let query = try #require(ChatListSearchQuery.matches(text: "first", view: .left))
+        runtime.chatListQueryIdsByQuery[query] = [ids[0]]
+        selection.updateVisibleChats([ids[0]], query: query, isWindowed: true)
+
+        // A menu opened on the previous view can still deliver its action.
+        #expect(!selection.requestDelete(chats))
+        #expect(selection.pendingDelete == nil)
+        await selection.viewIdsTask?.value
+        #expect(selection.requestDelete([chats[0]]))
+        #expect(selection.pendingDelete?.groupIds == [ids[0]])
+        #expect(runtime.deleteGroupLocalCallCount == 0)
+    }
 
     @MainActor
     @Test func clickingThroughASelectionTogglesAndEndsCleanly() {
@@ -140,48 +223,8 @@ struct ChatListSelectionTests {
         // The range runs from the last clicked row ("a"), as in Finder.
         model.extend(to: "c")
         #expect(model.selectedIds == ["a", "b", "c"])
-        #expect(model.allSelected)
-
-        model.toggleAll()
-        #expect(model.selectedIds.isEmpty)
-        model.toggleAll()
-        #expect(model.allSelected)
-
         model.end()
         #expect(!model.isActive)
-    }
-
-    @MainActor
-    @Test func selectAllRowReportsItsStateAndSelectsOrClearsOutright() {
-        let model = ChatListSelectionViewModel(accountRef: "account", runtime: nil)
-        model.updateVisibleChats(["a", "b", "c"])
-
-        model.begin(with: "a")
-        #expect(model.selectAllState == .partial)
-
-        model.selectAll()
-        #expect(model.selectedIds == ["a", "b", "c"])
-        #expect(model.selectAllState == .all)
-
-        // Deselect All clears the selection but keeps selection mode, so the next click picks.
-        model.deselectAll()
-        #expect(model.selectedIds.isEmpty)
-        #expect(model.isActive)
-        #expect(model.selectAllState == .empty)
-
-        // The checkbox goes from empty or partial to all, and from all back to empty.
-        model.toggleAll()
-        #expect(model.selectAllState == .all)
-        model.toggle("b")
-        model.toggleAll()
-        #expect(model.selectAllState == .all)
-        model.toggleAll()
-        #expect(model.selectAllState == .empty)
-
-        // Outside selection mode neither does anything.
-        model.end()
-        model.selectAll()
-        #expect(model.selectedIds.isEmpty)
     }
 
     @MainActor
@@ -205,6 +248,22 @@ struct ChatListSelectionTests {
         model.updateVisibleChats(["b", "c"])
 
         #expect(model.selectedIds == ["b"])
+    }
+
+    /// With no selection mode to stay in, an empty multi-selection would leave the open chat
+    /// without its fill and turn the next click into a pick; it ends instead.
+    @MainActor
+    @Test func aMultiSelectionThatEmptiesEnds() {
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: nil)
+        model.updateVisibleChats(["a", "b"])
+
+        model.begin(with: "a")
+        model.toggle("a")
+        #expect(!model.isActive)
+
+        model.begin(with: "a")
+        model.updateVisibleChats(["c"])
+        #expect(!model.isActive)
     }
 
     @MainActor
@@ -468,9 +527,8 @@ struct ChatListSelectionTests {
         await model.viewIdsTask?.value
 
         #expect(model.viewIds == ["a", "b", "c", "d"])
-        model.toggleAll()
+        model.selectAll()
         #expect(model.selectedIds == ["a", "b", "c", "d"])
-        #expect(model.allSelected)
         #expect(model.orderedSelection == ["a", "b", "c", "d"])
 
         // Paging the window does not shed chats that scrolled out of it.
@@ -487,7 +545,7 @@ struct ChatListSelectionTests {
         model.updateVisibleChats(["a"], query: ChatListSearchQuery.unfiltered(.chats), isWindowed: true)
 
         model.begin(with: "a")
-        model.toggleAll()
+        model.selectAll()
         #expect(model.selectedIds == ["a"])
 
         await model.viewIdsTask?.value
@@ -585,6 +643,27 @@ struct ChatListSelectionTests {
         #expect(model.selectedIds == ["a"])
     }
 
+    @MainActor
+    @Test func archivedSearchSelectionIncludesOffPageChatsAndUsesTheDisplayedRowsFlag() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let ids = ["visible", "off-page"]
+        runtime.installGroups(
+            ids.map { id in
+                var group = messageGroup(selfMembership: .left)
+                group.groupIdHex = id
+                group.archived = true
+                return group
+            })
+        let list = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        list.start()
+        defer { list.stop() }
+        await Self.waitUntil { list.presentedRows.count == 2 }
+        var page = try #require(list.presentedRow(groupIdHex: "visible"))
+        #expect(list.archivedGroupIds(in: [page], selectedIds: Set(ids)) == Set(ids))
+        page.row.archived = false
+        #expect(list.archivedGroupIds(in: [page], selectedIds: Set(ids)) == ["off-page"])
+    }
+
     /// MDK files a chat that is both archived and left under Left only. Were the Archived tab to
     /// draw it, a click would select it and the view-id read would drop it again a moment later.
     /// Every row the tab draws must still be selected once MDK's view has answered.
@@ -619,7 +698,7 @@ struct ChatListSelectionTests {
         await selection.viewIdsTask?.value
 
         #expect(selection.selectedIds == Set(drawn))
-        #expect(selection.allSelected)
+        #expect(selection.selectableIds == drawn)
     }
 
     @MainActor
@@ -772,7 +851,7 @@ extension ChatListSelectionTests {
         let chats = ["a", "b", "c"].map { selectionChat($0, selfMembership: .left) }
         model.updateVisibleChats(chats.map(\.id), query: ChatListSearchQuery.unfiltered(.left))
         model.begin(with: "a")
-        model.toggleAll()
+        model.selectAll()
         #expect(model.requestDelete(chats))
         let confirmation = try #require(model.pendingDelete)
 
@@ -846,6 +925,87 @@ extension ChatListSelectionTests {
 
         #expect(model.pendingDelete == nil)
         #expect(runtime.deleteGroupLocalCallCount == 0)
+    }
+
+    @MainActor
+    @Test func bulkSelectionReportsSelectedStateAndSurfacesMuteLeaveAndDeleteErrors() async throws {
+        let runtime = selectionRuntime(groupIds: ["a", "b"])
+        // Mark "b" as leave-unavailable (neither leavable nor last admin).
+        var unavailableGroup = messageGroup()
+        unavailableGroup.groupIdHex = "b"
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: unavailableGroup, members: []),
+            managementState: GroupManagementStateFfi(
+                myAccountIdHex: desktopAccount().accountIdHex,
+                isSelfAdmin: false,
+                isLastAdmin: false,
+                canInvite: false,
+                canLeave: false,
+                requiresSelfDemoteBeforeLeave: false,
+                memberActions: []
+            )
+        )
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        model.updateVisibleChats(["a", "b"], query: ChatListSearchQuery.unfiltered(.chats))
+        model.begin(with: "a")
+        #expect(model.isSelected("a"))
+        #expect(!model.isSelected("b"))
+
+        // Mute error surfaces notification failure alert.
+        runtime.setChatMutedError = ChatListSelectionTestError()
+        await model.setMuted(.indefinitely, groupIds: ["a"])?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't update notifications"),
+                    message: L10n.plural("%lld chats remain. Try again.", Int64(1))
+                )
+        )
+        model.alert = nil
+        runtime.setChatMutedError = nil
+
+        // requestLeave revalidation error surfaces the generic leave-failed alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.requestLeave([selectionChat("a")])?.value
+        #expect(model.alert == ChatActionAlert.leaveFailed())
+        model.alert = nil
+
+        // requestLeave unavailable blocker names the blocked chat and explains why it cannot leave.
+        model.toggle("b")
+        await model.requestLeave([selectionChat("a"), selectionChat("b")])?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: String(
+                        format: L10n.string("Couldn't leave “%@”"), PeerDisplayText.templateFragment("Chat b")),
+                    message: ChatDestructiveActions.LeaveBlocker.unavailable.message
+                )
+        )
+        #expect(model.pendingLeave == nil)
+        model.alert = nil
+
+        // confirmLeave revalidation error surfaces the bulk leave failure alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.confirmLeave(ChatListSelectionViewModel.LeaveConfirmation(groupIds: ["a"]))?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't leave chat"),
+                    message: L10n.plural("Couldn't leave %lld chats. Try again.", Int64(1))
+                )
+        )
+        model.alert = nil
+
+        // confirmDelete revalidation error surfaces the bulk delete failure alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.confirmDelete(ChatListSelectionViewModel.DeleteConfirmation(groupIds: ["a"]))?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't delete chat"),
+                    message: L10n.plural("%lld chats remain. Try again.", Int64(1))
+                )
+        )
     }
 }
 

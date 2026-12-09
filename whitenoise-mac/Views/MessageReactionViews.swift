@@ -29,18 +29,12 @@ struct MessageReactionChips: View {
                 MessageReactionChipPill(isSelected: reaction.isOwn) {
                     onOpenViewer(reaction.emoji)
                 } label: {
-                    ReactionEmojiGlyph(emoji: reaction.emoji, image: emojiImages[reaction.emoji])
+                    ReactionEmojiGlyph(
+                        emoji: reaction.emoji, image: emojiImages[reaction.emoji], size: Self.customEmojiSize)
                     if reaction.count > 1 {
                         Text(verbatim: MessageReactionChipRow.countLabel(for: reaction.count))
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            // Paired with the pill's own fill: the resting pill is a `background*`
-                            // surface, the selected one a `fill*`. The two tokens resolve alike
-                            // today, which is exactly why naming the right one matters — see the
-                            // pairing rule in `WNNSColor`.
-                            .foregroundStyle(
-                                reaction.isOwn
-                                    ? WNColor.fillContentSecondary
-                                    : WNColor.textPrimary)
+                            .font(Self.countFont)
+                            .foregroundStyle(WNColor.textPrimary)
                     }
                 }
             }
@@ -49,7 +43,7 @@ struct MessageReactionChips: View {
                     onOpenViewer(nil)
                 } label: {
                     Text(verbatim: "+\(row.hiddenGroupCount)")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .font(Self.countFont)
                         .foregroundStyle(WNColor.textPrimary)
                 }
                 // "+2" alone says nothing out loud, and the pill's job is to open the full list.
@@ -64,14 +58,16 @@ struct MessageReactionChips: View {
 }
 
 extension MessageReactionChips {
-    /// The visible pill, sized as the prototype sizes it. The chip overlaps the bubble's bottom
-    /// edge by `bubbleOverlap`, so these two together are what the caller's negative top padding
-    /// is computed from.
+    /// The visible pill, sized as iOS sizes it.
     static let pillHeight: CGFloat = 22
+    /// A lone emoji's pill stays round-ended rather than shrinking to a circle (iOS: 34).
+    static let pillMinWidth: CGFloat = 34
     static let horizontalInset: CGFloat = 7
-    /// How far the pill rides up onto the bubble — about a third of it, enough to read as bound to
-    /// the message rather than floating under it.
-    static let bubbleOverlap: CGFloat = 7
+    /// The guide specifies 14 pt emoji and bold monospaced counts (T06).
+    static let emojiSize: CGFloat = 14
+    static let countFont = Font.caption.bold().monospacedDigit()
+    /// A custom emoji's image, a little larger than the text emoji, as iOS caps it (20).
+    static let customEmojiSize: CGFloat = 18
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
@@ -92,21 +88,23 @@ private struct MessageReactionChipPill<Label: View>: View {
             HStack(spacing: 2) {
                 label
             }
-            .font(.caption)
+            .font(.system(size: MessageReactionChips.emojiSize))
             .padding(.horizontal, MessageReactionChips.horizontalInset)
-            .frame(height: MessageReactionChips.pillHeight)
+            .frame(
+                minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
+                maxHeight: MessageReactionChips.pillHeight
+            )
             .background {
+                // iOS's pill: your own reaction is the deeper fill, both keep the system hairline.
                 GlassCapsuleBackground(
-                    fill: isSelected ? WNColor.fillSecondaryActive : WNColor.backgroundPrimary,
-                    // The selection signal. A fill step alone is too quiet here — one neutral rung
-                    // off the surface is roughly 1.2:1 — so the state is carried by the palette's
-                    // selected outline, which is what `borderPrimary` is for.
-                    borderColor: isSelected ? WNColor.borderPrimary : WNColor.borderTertiary
+                    fill: isSelected ? WNColor.reactionChipOwnFill : WNColor.reactionChipFill,
+                    borderColor: WNColor.reactionChipBorder
                 )
             }
         }
         .buttonStyle(.plain)
         .contentShape(Capsule(style: .continuous))
+        .pointerStyle(.link)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -148,41 +146,246 @@ nonisolated struct MessageReactionChipRow: Equatable {
     }
 }
 
-/// What the reaction pill hangs on in a message row.
+/// The stacked parts of a message row (sender name, media, bubble, reactions, footer), each pinned
+/// to the message's own side, laid out as iOS lays out a message (M-195):
 ///
-/// The pill is bubble-bound: it rides `MessageReactionChips.bubbleOverlap` up onto the bottom edge
-/// of the thing above it. That thing is the caption bubble when the message has one and the media
-/// card when it does not — never the compact timestamp, which is a bare line of text with no edge
-/// to ride onto. Pulling the pill up over *that* is what drew the reactions on top of the time on
-/// an image sent without a caption: the row ended with the timestamp, so the overlap meant for a
-/// bubble's padding bit into the metadata instead. The row now emits the chips before the
-/// standalone timestamp, and this decides whether they overlap at all.
-enum MessageReactionChipPlacement: Equatable {
-    /// Overlapping the bottom edge of the bubble or media card above it.
-    case ridingSurfaceEdge
-    /// Its own row at the stack's normal spacing, because nothing above it has an edge to take the
-    /// pill: a sticker is drawn with no surface behind it, and a row that is only a timestamp has
-    /// nothing to hang on.
-    case ownRow
+/// - The reaction pills hang from the message's bottom edge, `reactionOverlap` over it, on the side
+///   facing the middle of the transcript, `sideInset` in from the message's edge: under an outgoing
+///   bubble from its leading edge, under an incoming one to its trailing edge.
+/// - The footer (status, time, Edited) sits under the message on its outer side, `sideInset` in. It
+///   shares the pills' line when the two keep `footerClearance` apart and drops under the pills
+///   when they don't.
+///
+/// A `VStack` can only align every part to one edge, and the pills' edge depends on the content's
+/// width, which a sibling cannot read. One deterministic pass with no measured state keeps the
+/// transcript's row measurement stable (whitenoise-mac#205): `sizeThatFits` and `placeSubviews`
+/// share `frames`, so the measured row height is exactly what is drawn.
+///
+/// A part marked with `MessageRowMaxWidthKey` is offered no more than that width here rather than
+/// capping itself with a flexible frame: a `frame(maxWidth:)` reports the whole width it is
+/// offered, so a bubble behind one measured as wide as its cap and the pills under a sent bubble
+/// started left of it.
+///
+/// `VerticalAlignment.messageRowContentBottom` is the bottom of the message itself, above the pills
+/// and the footer, so the sender's avatar lines up with the message and not with what hangs under it.
+struct MessageRowContentStack: Layout {
+    let isOutgoing: Bool
+    let spacing: CGFloat
+    var hasSurfaceForReactions = true
 
-    static func value(usesSurface: Bool, usesStickerStyle: Bool) -> Self {
-        usesSurface && !usesStickerStyle ? .ridingSurfaceEdge : .ownRow
+    /// How far the pills reach up over the message's bottom edge (iOS: 7 of the 22 pt pill).
+    static let reactionOverlap: CGFloat = 7
+    /// The pills' and the footer's inset from the message's edge (iOS's bubble side inset).
+    static let sideInset: CGFloat = 12
+    /// The footer's gap under the message.
+    static let footerGap: CGFloat = 3
+    /// The least room between the pills and a footer sharing their line.
+    static let footerClearance: CGFloat = 8
+    /// The footer's gap under the pills when it drops to its own line.
+    static let footerWrapGap: CGFloat = 2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = Self.sizes(of: subviews, width: proposal.width)
+        let roles = subviews.map(Self.role(of:))
+        let natural = Self.naturalWidth(sizes: sizes, roles: roles)
+        let width = proposal.width.map { min($0, natural) } ?? natural
+        let layout = Self.frames(
+            sizes: sizes, roles: roles, in: CGRect(x: 0, y: 0, width: width, height: 0),
+            isOutgoing: isOutgoing, spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
+        return CGSize(width: width, height: layout.height)
     }
 
-    /// Top padding for the pill inside a stack of `contentSpacing`. The overlap has to cancel that
-    /// spacing before it can bite into the surface, so the two are one number here rather than a
-    /// subtraction repeated at the call site.
-    func topPadding(
-        contentSpacing: CGFloat,
-        overlap: CGFloat = MessageReactionChips.bubbleOverlap
-    ) -> CGFloat {
-        switch self {
-        case .ownRow:
-            return 0
-        case .ridingSurfaceEdge:
-            return -(contentSpacing + overlap)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = Self.sizes(of: subviews, width: bounds.width)
+        let layout = Self.frames(
+            sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
+        for (subview, frame) in zip(subviews, layout.frames) {
+            subview.place(
+                at: frame.origin, anchor: .topLeading,
+                proposal: Self.proposal(for: subview, width: bounds.width))
         }
     }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGFloat? {
+        guard guide == .messageRowBodyCenter || guide == .messageRowContentBottom else { return nil }
+        let sizes = Self.sizes(of: subviews, width: bounds.width)
+        let layout = Self.frames(
+            sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
+        if guide == .messageRowContentBottom {
+            return layout.bodyBottom
+        }
+        // The middle of the parts marked `MessageRowBodyKey`, from the top of the first to the
+        // bottom of the last; nil, the row's own middle, when none is marked.
+        let body = zip(subviews, layout.frames).filter { $0.0[MessageRowBodyKey.self] }.map(\.1)
+        guard let top = body.map(\.minY).min(), let bottom = body.map(\.maxY).max() else { return nil }
+        return (top + bottom) / 2
+    }
+
+    enum Role: Equatable {
+        case content
+        case reactions
+        case footer
+    }
+
+    struct Frames: Equatable {
+        var frames: [CGRect]
+        /// The bottom of the message itself, before the pills and the footer.
+        var bodyBottom: CGFloat?
+        var height: CGFloat
+    }
+
+    /// Every part's frame. Pure, so the row's geometry is testable without rendering.
+    nonisolated static func frames(
+        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat,
+        hasSurfaceForReactions: Bool = true
+    ) -> Frames {
+        // The pills and the footer hang off the message body (the last part before them), not
+        // the widest part: a sender name wider than a short bubble must not pull them past it.
+        let firstHanging: Int = roles.firstIndex { $0 != .content } ?? roles.count
+        let contentWidth: CGFloat = firstHanging > 0 ? sizes[firstHanging - 1].width : 0
+        let contentMinX = isOutgoing ? bounds.maxX - contentWidth : bounds.minX
+        let contentMaxX = contentMinX + contentWidth
+        var frames: [CGRect] = []
+        var bottom = bounds.minY
+        var placedContent = false
+        var placedHanging = false
+        var bodyBottom: CGFloat?
+        var reactionsFrame: CGRect?
+        for (size, role) in zip(sizes, roles) {
+            var frame: CGRect
+            switch role {
+            case .content:
+                let y = frames.isEmpty ? bounds.minY : bottom + spacing
+                let x = isOutgoing ? bounds.maxX - size.width : bounds.minX
+                frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+                placedContent = true
+                if !placedHanging {
+                    bodyBottom = frame.maxY
+                }
+            case .reactions:
+                let anchor = bodyBottom ?? bottom
+                let x = reactionsMinX(
+                    in: bounds.minX...bounds.maxX, contentWidth: contentWidth, reactionsWidth: size.width,
+                    isOutgoing: isOutgoing, inset: sideInset)
+                frame = CGRect(
+                    origin: CGPoint(
+                        x: x, y: anchor + (placedContent ? (hasSurfaceForReactions ? -reactionOverlap : spacing) : 0)),
+                    size: size)
+                reactionsFrame = frame
+                placedHanging = true
+            case .footer:
+                let anchor = bodyBottom ?? bottom
+                let x =
+                    isOutgoing
+                    ? max(bounds.minX, contentMaxX - sideInset - size.width)
+                    : max(bounds.minX, min(bounds.maxX - size.width, contentMinX + sideInset))
+                frame = CGRect(origin: CGPoint(x: x, y: anchor + footerGap), size: size)
+                if let reactions = reactionsFrame {
+                    let gap = isOutgoing ? frame.minX - reactions.maxX : reactions.minX - frame.maxX
+                    if gap < footerClearance {
+                        frame.origin.y = reactions.maxY + footerWrapGap
+                    }
+                }
+                placedHanging = true
+            }
+            frames.append(frame)
+            bottom = max(bottom, frame.maxY)
+        }
+        return Frames(frames: frames, bodyBottom: bodyBottom, height: bottom - bounds.minY)
+    }
+
+    /// Where the pills start: `inset` in from the content's inner edge (the side facing the middle
+    /// of the transcript), and kept inside the row when they are wider than the content.
+    nonisolated static func reactionsMinX(
+        in horizontal: ClosedRange<CGFloat>,
+        contentWidth: CGFloat,
+        reactionsWidth: CGFloat,
+        isOutgoing: Bool,
+        inset: CGFloat = 0
+    ) -> CGFloat {
+        if isOutgoing {
+            return max(
+                horizontal.lowerBound,
+                min(horizontal.upperBound - contentWidth + inset, horizontal.upperBound - reactionsWidth))
+        }
+        let contentMaxX = horizontal.lowerBound + contentWidth - inset
+        return min(horizontal.upperBound, max(contentMaxX, horizontal.lowerBound + reactionsWidth)) - reactionsWidth
+    }
+
+    /// The row's width before any cap: the widest part, with the pills and the footer counted at
+    /// their insets.
+    private static func naturalWidth(sizes: [CGSize], roles: [Role]) -> CGFloat {
+        zip(sizes, roles).map { size, role in
+            switch role {
+            case .content: size.width
+            case .reactions, .footer: size.width + sideInset
+            }
+        }.max() ?? 0
+    }
+
+    private static func role(of subview: LayoutSubview) -> Role {
+        if subview[MessageRowReactionsKey.self] { return .reactions }
+        if subview[MessageRowFooterKey.self] { return .footer }
+        return .content
+    }
+
+    private static func proposal(for subview: LayoutSubview, width: CGFloat?) -> ProposedViewSize {
+        guard let maxWidth = subview[MessageRowMaxWidthKey.self] else {
+            return ProposedViewSize(width: width, height: nil)
+        }
+        return ProposedViewSize(width: width.map { min($0, maxWidth) } ?? maxWidth, height: nil)
+    }
+
+    private static func sizes(of subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(proposal(for: $0, width: width)) }
+    }
+}
+
+/// Marks the footer (status, time, Edited) inside a `MessageRowContentStack`.
+nonisolated struct MessageRowFooterKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// Marks the reaction pills inside a `MessageRowContentStack`.
+nonisolated struct MessageRowReactionsKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// Marks the message itself inside a `MessageRowContentStack` (its bubble, media, sticker or
+/// attachments), as opposed to the sender's name above it and the reactions and status under it.
+nonisolated struct MessageRowBodyKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// The widest a part of a `MessageRowContentStack` is offered; nil offers it the row's width.
+nonisolated struct MessageRowMaxWidthKey: LayoutValueKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension VerticalAlignment {
+    private enum MessageRowContentBottom: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context[.bottom]
+        }
+    }
+
+    /// The bottom of a message row's content above its reactions; see `MessageRowContentStack`.
+    static let messageRowContentBottom = VerticalAlignment(MessageRowContentBottom.self)
+
+    private enum MessageRowBodyCenter: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context.height / 2
+        }
+    }
+
+    /// The middle of the message itself, leaving out its sender's name and its reactions; see
+    /// `MessageRowBodyKey`.
+    static let messageRowBodyCenter = VerticalAlignment(MessageRowBodyCenter.self)
 }
 
 /// Whether a bubble's hover strip is drawn, and which of its popovers is open for which message.
@@ -202,7 +405,15 @@ enum MessageReactionChipPlacement: Equatable {
 nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     enum Popover: Equatable, Sendable {
         case reactionPicker
-        case overflow
+        /// The full emoji picker, opened straight from the message menu's last palette slot and
+        /// anchored on the row's content, which stays mounted while the hover strip comes and goes.
+        case fullEmojiPicker
+        /// The quick-reaction bar a press and hold on the bubble shows above it (M-29).
+        case reactionBar
+
+        /// Whether the popover opens from the hover strip, which then stays up as its anchor. The
+        /// full emoji picker and the press-and-hold bar open from the message itself.
+        var isAnchoredOnStrip: Bool { self == .reactionPicker }
     }
 
     /// What the row currently allows. The strip's popovers close when it stops allowing them.
@@ -211,7 +422,13 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
         let supportsChatActions: Bool
         let canReact: Bool
         let isSelectionMode: Bool
+
+        func permitsPicker(for id: String) -> Bool {
+            messageID == id && supportsChatActions && !isSelectionMode && canReact
+        }
     }
+
+    private var eligibility: Eligibility?
 
     private(set) var popover: Popover?
     private(set) var messageID: String?
@@ -228,6 +445,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     /// that message, so SwiftUI resetting one binding cannot close the other popover.
     mutating func setPresented(_ isPresented: Bool, _ popover: Popover, for messageID: String) {
         if isPresented {
+            guard eligibility?.permitsPicker(for: messageID) != false else { return }
             self.popover = popover
             self.messageID = messageID
         } else if self.isPresented(popover, for: messageID) {
@@ -236,29 +454,30 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     }
 
     /// The strip shows while the pointer is over the row or the strip, and for as long as one of
-    /// its popovers is open, except during multi-message selection mode where per-message hover
+    /// its own popovers is open, except during multi-message selection mode where per-message hover
     /// actions are suppressed. Leaving the row on the way into the picker does not remove the
-    /// picker's anchor.
+    /// picker's anchor. A popover anchored on the message does not hold the strip up.
     func showsStrip(supportsChatActions: Bool, isSelectionMode: Bool) -> Bool {
-        supportsChatActions && !isSelectionMode && (isHoveringRow || isHoveringStrip || popover != nil)
+        supportsChatActions && !isSelectionMode
+            && (isHoveringRow || isHoveringStrip || popover?.isAnchoredOnStrip == true)
     }
 
     /// Whether a pick from the open picker may be sent to `messageID`.
     func acceptsReactionPick(for messageID: String) -> Bool {
-        isPresented(.reactionPicker, for: messageID)
+        isPresented(.reactionPicker, for: messageID) || isPresented(.fullEmojiPicker, for: messageID)
+    }
+
+    /// Whether any of the strip's popovers, or the press-and-hold bar, is open on `messageID`, so
+    /// the row keeps the target highlight the message menu gives it.
+    func isPresentingAny(for messageID: String) -> Bool {
+        popover != nil && self.messageID == messageID
     }
 
     /// Closes an open popover that the row no longer offers: another message, a row that has lost
-    /// its chat actions, selection mode, or a picker on a message that can no longer take
-    /// reactions. The overflow menu stays open when only reacting stops.
+    /// its chat actions, selection mode, or a message that can no longer take reactions.
     mutating func reconcile(with eligibility: Eligibility) {
-        guard let popover else { return }
-        let isStillOffered =
-            messageID == eligibility.messageID
-            && eligibility.supportsChatActions
-            && !eligibility.isSelectionMode
-            && (popover != .reactionPicker || eligibility.canReact)
-        if !isStillOffered { dismiss() }
+        self.eligibility = eligibility
+        if let messageID, !eligibility.permitsPicker(for: messageID) { dismiss() }
     }
 
     private mutating func dismiss() {
@@ -268,7 +487,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
 }
 
 /// What the reaction viewer needs from outside its own model: how to name a reactor, draw and load
-/// a custom emoji, and add or remove the viewer's reaction. Closures rather than the workspace, so
+/// a custom emoji, and remove the viewer's own reaction. Closures rather than the workspace, so
 /// the popover can be previewed and tested with plain values.
 struct MessageReactionDetailsDependencies {
     var reactor: (String) -> ReactionReactorDisplay
@@ -277,23 +496,11 @@ struct MessageReactionDetailsDependencies {
     /// Reactors the complete read named, so ones outside the window's identity preview get a name
     /// from the profile directory instead of a short key.
     var requestProfiles: (Set<String>) -> Void = { _ in }
-    /// Takes back the viewer's reaction from their own reactor row, confirming as the React
-    /// control does when that retracts their other reactions too. Nil where the viewer cannot act
-    /// on the message.
+    /// Takes back the viewer's reaction from their own row, confirming if this also retracts others.
     var removeOwnReaction: ((MessageReaction) -> Void)?
-    /// The configured quick reactions, offered by the viewer's React control.
-    var quickReactions: [String] = []
-    /// The chat's custom emoji, offered in the React control's full picker. Nil offers Unicode only.
-    var customEmoji: CustomEmojiPickerContent?
-    /// Sends a React-control pick, already resolved against the complete list the popover shows:
-    /// an emoji the viewer holds is a removal. Nil where the viewer cannot react, which hides the
-    /// React control. The picker's selection marks come from the same list, never from the caller.
-    var react: ((MessageReactionPick) -> Void)?
 }
 
-/// Reaction viewer: a horizontal "All / per-emoji" filter row over a list of reactors (avatar +
-/// name + their emoji). Your own row can be clicked to remove your reaction, and the React control
-/// beside the filters adds one without leaving the popover.
+/// A filter row above the people who reacted. Clicking your own row can remove your reaction.
 ///
 /// It lists MDK's complete `messageReactions` read, not only the conversation window's bounded
 /// preview. A preview that is already complete shows at once, so a small tally opens with no wait;
@@ -326,23 +533,12 @@ struct MessageReactionDetailsView: View {
             case .details(let details, let refreshFailed):
                 let selection = MessageReactionDetailsPresentation.selection(
                     selectedEmoji, availableEmojis: details.reactions.map(\.emoji))
-                HStack(spacing: 0) {
-                    MessageReactionFilterRow(
-                        details: details,
-                        selectedEmoji: selection,
-                        emojiImage: dependencies.emojiImage
-                    ) { selectedEmoji = $0 }
-                    if let react = dependencies.react {
-                        MessageReactionAddButton(
-                            quickReactions: dependencies.quickReactions,
-                            selectedEmojis: details.selectedEmojis,
-                            customEmoji: dependencies.customEmoji
-                        ) { emoji in
-                            react(details.pick(emoji))
-                        }
-                        .padding(.trailing, 14)
-                    }
-                }
+                // Filters only: reacting is the hover strip's and the menu's job, not the list's.
+                MessageReactionFilterRow(
+                    details: details,
+                    selectedEmoji: selection,
+                    emojiImage: dependencies.emojiImage
+                ) { selectedEmoji = $0 }
                 Divider()
                 if refreshFailed {
                     MessageReactionRefreshFailedRow { model.retry() }
@@ -354,12 +550,12 @@ struct MessageReactionDetailsView: View {
                         || details.unreactMayRemoveSeveralReactions,
                     dependencies: dependencies
                 )
-                .frame(maxHeight: .infinity)
                 .task(id: details.reactions) {
                     dependencies.loadEmojiImages(details.reactions)
                 }
             case .loading:
                 MessageReactionDetailsLoadingView(showsIndicator: model.showsLoadingIndicator)
+                    .frame(height: MessageReactionDetailsLayout.stateHeight)
             case .failed:
                 ContentUnavailableView {
                     Label(L10n.string("Couldn’t load reactions"), systemImage: "exclamationmark.triangle")
@@ -367,21 +563,35 @@ struct MessageReactionDetailsView: View {
                     Button(L10n.string("Retry")) { model.retry() }
                         .wnSecondaryButtonStyle()
                 }
+                .frame(height: MessageReactionDetailsLayout.stateHeight)
             case .empty:
                 ContentUnavailableView {
                     Label(L10n.string("No reactions"), systemImage: "face.smiling")
                 } description: {
                     Text(L10n.string("This message has no reactions, or it’s no longer available."))
                 }
+                .frame(height: MessageReactionDetailsLayout.stateHeight)
             }
         }
-        // A definite height so the reactor list fills the popover and shows several rows at once,
-        // rather than collapsing to a single intrinsic row.
-        .frame(width: 320, height: 420, alignment: .top)
+        // As tall as what it lists, up to a cap past which the reactor list scrolls
+        // (`MessageReactionReactorList`), so one reaction does not open a mostly empty page.
+        .frame(width: MessageReactionDetailsLayout.width, alignment: .top)
         .task(id: model.reactorAccountIds) {
             dependencies.requestProfiles(model.reactorAccountIds)
         }
     }
+}
+
+private enum MessageReactionDetailsLayout {
+    static let width: CGFloat = 320
+    /// The most the popover grows to.
+    static let maxHeight: CGFloat = 420
+    /// The filters and the divider above the reactor list.
+    static let headerHeight: CGFloat = 51
+    /// The loading, failed and empty states, which have no list to size to.
+    static let stateHeight: CGFloat = 220
+    /// The most the reactor list takes before it scrolls.
+    static var maxListHeight: CGFloat { maxHeight - headerHeight }
 }
 
 private struct MessageReactionDetailsLoadingView: View {
@@ -444,44 +654,6 @@ private struct MessageReactionFilterRow: View {
     }
 }
 
-/// Opens the same quick-reaction picker as the hover React control. It sits outside the filters'
-/// scroll view so it stays reachable however many emoji kinds the message carries.
-private struct MessageReactionAddButton: View {
-    @State private var isPickerPresented = false
-    @State private var isHovering = false
-    let quickReactions: [String]
-    let selectedEmojis: Set<String>
-    let customEmoji: CustomEmojiPickerContent?
-    let onPick: (String) -> Void
-
-    var body: some View {
-        Button {
-            isPickerPresented = true
-        } label: {
-            Image(systemName: "face.smiling")
-                .font(.caption.weight(.semibold))
-                // A filter pill at rest: a button on a `background*` surface takes the
-                // fill/fill-content pair.
-                .foregroundStyle(WNColor.fillContentSecondary)
-                .frame(width: 30, height: 30)
-                .background(isHovering ? WNColor.fillSecondaryHover : WNColor.fillSecondary, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .accessibilityLabel(L10n.string("React"))
-        .help(L10n.string("React"))
-        .popover(isPresented: $isPickerPresented, arrowEdge: .bottom) {
-            QuickReactionPicker(
-                emojis: quickReactions, selectedEmojis: selectedEmojis, customEmoji: customEmoji
-            ) { emoji in
-                isPickerPresented = false
-                onPick(emoji)
-            }
-        }
-    }
-}
-
 private struct MessageReactionFilterPill<Label: View>: View {
     @State private var isHovering = false
     let isSelected: Bool
@@ -527,6 +699,9 @@ private struct MessageReactionReactorList: View {
         var id: String { "\(reactor.accountIdHex)|\(reaction.emoji)" }
     }
 
+    /// The full height of the rows, measured, so the list is only as tall as what it holds.
+    @State private var contentHeight: CGFloat = 0
+
     var body: some View {
         let rows = rows
         ScrollView {
@@ -545,7 +720,18 @@ private struct MessageReactionReactorList: View {
                 }
             }
             .padding(.vertical, 4)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                contentHeight = height
+            }
         }
+        // Until the rows are measured the list takes its cap, as the popover used to throughout.
+        .frame(
+            height: contentHeight > 0
+                ? min(contentHeight, MessageReactionDetailsLayout.maxListHeight)
+                : MessageReactionDetailsLayout.maxListHeight
+        )
     }
 
     private var rows: [Row] {
@@ -591,7 +777,7 @@ private struct MessageReactionReactorRow: View {
 
     private var removeHint: String {
         removesSeveralReactions
-            ? L10n.string("Tap to remove all your reactions") : L10n.string("Tap to remove")
+            ? L10n.string("Click to remove all your reactions") : L10n.string("Click to remove")
     }
 }
 
@@ -687,9 +873,7 @@ private struct MessageReactionReactorRowContent: View {
                     accountIdHex: id, name: names[id] ?? DisplayText.short(id), sanitizedPictureURL: nil,
                     isSelf: id == me)
             },
-            removeOwnReaction: { _ in },
-            quickReactions: ChatReactionDefaults.quick,
-            react: { _ in }
+            removeOwnReaction: { _ in }
         )
     }
 

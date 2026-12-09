@@ -6,9 +6,15 @@ struct AgentRowActions {
     var canAnswerSecret: Bool
     /// A direct chat, where the agent hears every message; in a group it hears one that mentions it.
     var isDirectChat: Bool
+    /// The signed-in user's account id, used only for display-only rights/owner hints (`D-182`).
+    var localAccountIdHex: String = ""
+    /// Whether the named agent advertises interrupt support (`D-196`).
+    var canInterrupt: @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true }
     var send: @MainActor (AgentRequest) -> Void
     var isSending: @MainActor (AgentRequest) -> Bool
     var openThread: @MainActor (_ taskFirstEventIdHex: String) -> Void
+    var navigateToMessage: @MainActor (_ messageIdHex: String) -> Void = { _ in }
+    var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
     /// Copies an item's text the way the app copies any message: concealed from clipboard history.
     var copyText: @MainActor (String) -> Void
 
@@ -33,11 +39,22 @@ struct AgentItemRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
+                if !actions.isDirectChat || item.firstEventMissing, !isNested, !message.senderName.isEmpty {
+                    Text(verbatim: message.senderName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                }
                 if item.firstEventMissing {
                     AgentCaption(text: L10n.string("Earlier activity"), systemImage: "clock.arrow.circlepath")
                 }
                 if agent.isOutsideItsThread {
                     AgentCaption(text: L10n.string("In a subagent’s thread"), systemImage: "arrow.turn.down.right")
+                }
+                if let startedBy = agent.startedByPreview {
+                    AgentStartedByQuote(preview: startedBy) {
+                        actions.navigateToMessage(startedBy.targetMessageId)
+                    }
                 }
                 AgentItemHeader(item: item, timeLabel: timeLabel)
                 AgentItemBodyView(message: message, item: item, actions: actions)
@@ -63,7 +80,38 @@ struct AgentItemRow: View {
             }
             Spacer(minLength: isNested ? 0 : 24)
         }
-        .padding(.horizontal, isNested ? 0 : 16)
+    }
+}
+
+private struct AgentStartedByQuote: View {
+    let preview: MessageReplyContext
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(WNColor.borderPrimary)
+                    .frame(width: 2.5)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: preview.senderName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                    if !preview.body.isEmpty {
+                        Text(verbatim: AgentItemPresentation.oneLine(preview.body))
+                            .font(.caption)
+                            .foregroundStyle(WNColor.backgroundContentTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(WNColor.fillQuaternary))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -93,7 +141,11 @@ private struct AgentItemHeader: View {
                 .foregroundStyle(WNColor.backgroundContentPrimary)
                 .lineLimit(2)
             Spacer(minLength: 8)
-            AgentStateBadge(state: item.state)
+            if case .session = item.body {
+                // Sessions remain `running` across turns until closed, so skip the turn-like spinner badge.
+            } else {
+                AgentStateBadge(state: item.state)
+            }
             Text(verbatim: timeLabel)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(WNColor.backgroundContentTertiary)
@@ -137,7 +189,7 @@ struct AgentStateBadge: View {
 }
 
 /// This account's presses on the item, pending until a version settles them, and who answered.
-private struct AgentRequestStatusList: View {
+struct AgentRequestStatusList: View {
     let requests: [AgentRequestStatus]
     let answeredBy: String?
 
@@ -177,7 +229,7 @@ private struct AgentItemBodyView: View {
     var body: some View {
         switch item.body {
         case .turn(let turn):
-            AgentTurnBodyView(item: item, turn: turn, actions: actions)
+            AgentTurnBodyView(message: message, item: item, turn: turn, actions: actions)
         case .message:
             AgentPlainText(text: item.text)
         case .reasoning:
@@ -324,6 +376,7 @@ private struct AgentDetailLine: View {
 }
 
 private struct AgentTurnBodyView: View {
+    let message: MessageItem
     let item: AgentItem
     let turn: AgentTurnBody
     let actions: AgentRowActions
@@ -334,7 +387,7 @@ private struct AgentTurnBodyView: View {
                 AgentDetailLine(text: summary)
             }
             AgentPlainText(text: item.text, lineLimit: 4)
-            if item.state == .running {
+            if item.state == .running, actions.canInterrupt(item.agentAccountIdHex) {
                 AgentStopButton(item: item, actions: actions)
             }
         }
@@ -344,6 +397,7 @@ private struct AgentTurnBodyView: View {
 struct AgentStopButton: View {
     let item: AgentItem
     let actions: AgentRowActions
+    var isPending = false
 
     private var request: AgentRequest {
         AgentRequest(
@@ -354,15 +408,24 @@ struct AgentStopButton: View {
         )
     }
 
+    private var isDisabled: Bool {
+        isPending || actions.isSending(request)
+    }
+
     var body: some View {
-        Button(role: .destructive) {
+        Button {
             actions.send(request)
         } label: {
-            Label(L10n.string("Stop"), systemImage: "stop.fill")
+            Image(systemName: "stop.circle.fill")
+                .font(.title3)
+                .foregroundStyle(isDisabled ? WNColor.backgroundContentTertiary : WNColor.backgroundContentPrimary)
+                .contentShape(Circle())
         }
-        .controlSize(.small)
-        .disabled(actions.isSending(request))
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
         .help(L10n.string("Stop the agent’s turn"))
+        .accessibilityLabel(L10n.string("Stop"))
+        .accessibilityIdentifier("agent.stopButton")
     }
 }
 
@@ -436,6 +499,9 @@ private struct AgentApprovalBodyView: View {
         VStack(alignment: .leading, spacing: 8) {
             if item.state == .waiting {
                 AgentMonospacedLine(text: AgentItemPresentation.bounded(item.text), lineLimit: 8)
+                if let waitingFor = message.agent?.waitingForText {
+                    AgentCaption(text: waitingFor, systemImage: "person.2")
+                }
                 AgentChoiceButtons(
                     item: item, choices: approval.choices, actions: actions, isDisabled: hasPending)
             } else {
@@ -467,7 +533,7 @@ private struct AgentChoiceButtons: View {
                     Text(verbatim: choice.label)
                         .lineLimit(2)
                 }
-                .buttonStyle(.bordered)
+                .wnSecondaryButtonStyle()
                 .controlSize(.regular)
                 .disabled(isDisabled || actions.isSending(request))
             }
@@ -507,12 +573,17 @@ private struct AgentQuestionBodyView: View {
                     .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
             } else {
-                AgentQuestionForm(
-                    item: item,
-                    question: question,
-                    actions: actions,
-                    isDisabled: message.agent?.requests.contains { !$0.isSettled } ?? false
-                )
+                VStack(alignment: .leading, spacing: 6) {
+                    if let waitingFor = message.agent?.waitingForText {
+                        AgentCaption(text: waitingFor, systemImage: "person.2")
+                    }
+                    AgentQuestionForm(
+                        item: item,
+                        question: question,
+                        actions: actions,
+                        isDisabled: message.agent?.requests.contains { !$0.isSettled } ?? false
+                    )
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -589,6 +660,7 @@ private struct AgentQuestionForm: View {
                                 }
                                 .toggleStyle(.button)
                                 .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
                                 .help(option.description ?? "")
                                 .accessibilityValue(isOn ? L10n.string("Selected") : "")
                             }
@@ -598,9 +670,11 @@ private struct AgentQuestionForm: View {
                         Group {
                             if asked.isSecret {
                                 SecureField(L10n.string("Answer"), text: textBinding(asked.id))
+                                    .wnRoundedField()
                             } else {
                                 TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
+                                    .wnRoundedField()
                             }
                         }
                         .textFieldStyle(.roundedBorder)
@@ -610,7 +684,7 @@ private struct AgentQuestionForm: View {
             Button(L10n.string("Send Answer")) {
                 actions.send(request)
             }
-            .buttonStyle(.borderedProminent)
+            .wnPrimaryButtonStyle()
             .disabled(isDisabled || replies.isEmpty || actions.isSending(request))
         }
     }
@@ -631,7 +705,8 @@ private struct AgentQuestionForm: View {
             targetEventIdHex: item.firstEventIdHex,
             action: .questions(replies),
             // Never the answer itself: a secret one would reach every member.
-            content: L10n.string("Answered")
+            content: L10n.string("Answered"),
+            containsSecret: question.asksSecret
         )
     }
 
@@ -654,28 +729,59 @@ private struct AgentQuestionForm: View {
 private struct AgentPlanBodyView: View {
     let item: AgentItem
     let plan: AgentPlanBody
+    @State private var isExpanded = false
+
+    private static let inlineLimit = 5
+    private static let collapsedPreviewCount = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let entries = plan.entries, !entries.isEmpty {
-                ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: AgentItemPresentation.planSymbol(entry.state))
-                            .foregroundStyle(WNColor.backgroundContentSecondary)
-                        Text(verbatim: entry.text)
-                            .font(.callout)
-                            .strikethrough(entry.state == "done", color: WNColor.backgroundContentTertiary)
-                            .foregroundStyle(
-                                entry.state == "done"
-                                    ? WNColor.backgroundContentTertiary : WNColor.backgroundContentPrimary)
+                if entries.count <= Self.inlineLimit {
+                    ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                        AgentPlanEntryRow(entry: entry)
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityValue(AgentItemPresentation.planStateLabel(entry.state))
+                } else {
+                    ForEach(Array(entries.prefix(Self.collapsedPreviewCount).enumerated()), id: \.offset) { _, entry in
+                        AgentPlanEntryRow(entry: entry)
+                    }
+                    let remaining = Array(entries.dropFirst(Self.collapsedPreviewCount))
+                    DisclosureGroup(isExpanded: $isExpanded) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(remaining.enumerated()), id: \.offset) { _, entry in
+                                AgentPlanEntryRow(entry: entry)
+                            }
+                        }
+                        .padding(.top, 4)
+                    } label: {
+                        Text(String(format: L10n.string("Show %@ steps"), String(remaining.count)))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                    }
                 }
             } else {
                 AgentPlainText(text: plan.text ?? item.text)
             }
         }
+    }
+}
+
+private struct AgentPlanEntryRow: View {
+    let entry: AgentPlanEntry
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: AgentItemPresentation.planSymbol(entry.state))
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+            Text(verbatim: entry.text)
+                .font(.callout)
+                .strikethrough(entry.state == "done", color: WNColor.backgroundContentTertiary)
+                .foregroundStyle(
+                    entry.state == "done"
+                        ? WNColor.backgroundContentTertiary : WNColor.backgroundContentPrimary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(AgentItemPresentation.planStateLabel(entry.state))
     }
 }
 
@@ -688,6 +794,17 @@ private struct AgentTaskBodyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             AgentPlainText(text: task.description ?? item.text, lineLimit: 4)
+            if item.state.isOpen {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    let elapsed = max(0, context.date.timeIntervalSince(message.sentAt))
+                    if elapsed >= 5 {
+                        AgentDetailLine(
+                            text: String(
+                                format: L10n.string("Running for %@"),
+                                AgentItemPresentation.elapsedText(seconds: elapsed)))
+                    }
+                }
+            }
             if let usage = task.usage, let line = AgentItemPresentation.usageLine(usage) {
                 AgentDetailLine(text: line)
             }
@@ -705,7 +822,7 @@ private struct AgentTaskBodyView: View {
                         )
                     }
                     .controlSize(.small)
-                    if item.state == .running {
+                    if item.state == .running, actions.canInterrupt(item.agentAccountIdHex) {
                         AgentStopButton(item: item, actions: actions)
                     }
                 }
@@ -748,6 +865,8 @@ private struct AgentNoticeBodyView: View {
             .font(.callout)
             .foregroundStyle(WNColor.backgroundContentPrimary)
             .lineLimit(3)
+        } else if notice.kind == "status", let liveness = notice.liveness {
+            AgentLivenessBadge(liveness: liveness, showsDetail: true)
         } else {
             Text(verbatim: AgentItemPresentation.oneLine(item.text))
                 .font(.callout)
@@ -775,8 +894,119 @@ private struct AgentErrorBodyView: View {
     }
 }
 
-/// The session's settings, actions and slash commands, kept compact: each setting is a menu of
-/// the values it accepts, each action a button, the commands a collapsed list.
+/// Live liveness indicator computed from a core `status` notice (`D-199`).
+struct AgentLivenessBadge: View {
+    let liveness: AgentLiveness
+    var showsDetail = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let state = liveness.effectiveState(at: context.date)
+            let label = AgentItemPresentation.livenessLabel(for: liveness, at: context.date)
+            let detail = AgentItemPresentation.livenessDetail(for: liveness, at: context.date)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dotColor(for: state))
+                    .frame(width: 7, height: 7)
+                Text(verbatim: label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(textColor(for: state))
+                    .lineLimit(1)
+                if showsDetail {
+                    Text(verbatim: "· \(detail)")
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .help(detail)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(label), \(detail)")
+        }
+    }
+
+    private func dotColor(for state: AgentLiveness.EffectiveState) -> Color {
+        switch state {
+        case .running: WNColor.intentionSuccessContent
+        case .stale: WNColor.intentionWarningContent
+        case .stopped: WNColor.backgroundContentTertiary
+        }
+    }
+
+    private func textColor(for state: AgentLiveness.EffectiveState) -> Color {
+        switch state {
+        case .running: WNColor.backgroundContentSecondary
+        case .stale: WNColor.intentionWarningContent
+        case .stopped: WNColor.backgroundContentTertiary
+        }
+    }
+}
+
+/// Compact or detailed context-window meter (`D-198`).
+struct AgentContextMeterView: View {
+    let context: AgentSessionContext
+    var compact = true
+
+    var body: some View {
+        if let fraction = context.fillFraction,
+            let percent = context.fillPercent,
+            let detail = AgentItemPresentation.contextTokenDetail(context)
+        {
+            let fillColor: Color =
+                percent >= 85 ? WNColor.intentionWarningContent : WNColor.backgroundContentSecondary
+            if compact {
+                HStack(spacing: 5) {
+                    AgentProgressBar(fraction: fraction, fillColor: fillColor, minFillWidth: 3)
+                        .frame(width: 28, height: 5)
+                    Text(verbatim: "\(percent)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(fillColor)
+                        .lineLimit(1)
+                }
+                .help(detail)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(AgentItemPresentation.contextPercentageText(context) ?? "\(percent)%")
+                .accessibilityValue(detail)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: AgentItemPresentation.contextPercentageText(context) ?? "\(percent)%")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(fillColor)
+                        Spacer(minLength: 4)
+                        Text(verbatim: detail)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(WNColor.backgroundContentTertiary)
+                    }
+                    AgentProgressBar(fraction: fraction, fillColor: fillColor, minFillWidth: 4)
+                        .frame(height: 5)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(AgentItemPresentation.contextPercentageText(context) ?? "\(percent)%")
+                .accessibilityValue(detail)
+            }
+        }
+    }
+}
+
+private struct AgentProgressBar: View {
+    let fraction: Double
+    let fillColor: Color
+    let minFillWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.14))
+                Capsule()
+                    .fill(fillColor)
+                    .frame(width: max(minFillWidth, proxy.size.width * fraction))
+            }
+        }
+    }
+}
+
+/// The session's settings, permissions, capabilities, actions and slash commands, kept compact.
 private struct AgentSessionBodyView: View {
     let item: AgentItem
     let session: AgentSessionBody
@@ -786,53 +1016,188 @@ private struct AgentSessionBodyView: View {
         VStack(alignment: .leading, spacing: 8) {
             AgentSessionControls(item: item, session: session, actions: actions)
             if let commands = session.commands, !commands.isEmpty {
-                AgentCollapsedText(
-                    label: String(format: L10n.string("Slash commands: %@"), String(commands.count)),
-                    text: commands.map(AgentItemPresentation.commandLine).joined(separator: "\n"),
-                    onCopy: actions.copyText
-                )
+                AgentSlashCommandsView(
+                    commands: commands, agentAccountIdHex: item.agentAccountIdHex, actions: actions)
             }
         }
     }
 }
 
-/// The session's settings and actions, and New Session. Shared by the session row and the bar
-/// above the composer.
+/// Interactive collapsible list of harness slash commands: clicking one inserts it into the
+/// composer draft, while Copy still copies the full list.
+struct AgentSlashCommandsView: View {
+    let commands: [AgentCommand]
+    let agentAccountIdHex: String
+    let actions: AgentRowActions
+    var onCommandSelected: (() -> Void)?
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 4) {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
+                            Button {
+                                actions.insertCommand(command.name, agentAccountIdHex)
+                                onCommandSelected?()
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(verbatim: "/\(command.name)")
+                                        .font(.system(.caption, design: .monospaced).weight(.medium))
+                                        .foregroundStyle(WNColor.backgroundContentPrimary)
+                                    if let hint = command.hint, !hint.isEmpty {
+                                        Text(verbatim: hint)
+                                            .font(.system(.caption, design: .monospaced))
+                                            .foregroundStyle(WNColor.backgroundContentTertiary)
+                                            .lineLimit(1)
+                                    }
+                                    if let description = command.description, !description.isEmpty {
+                                        Text(verbatim: description)
+                                            .font(.caption)
+                                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(String(format: L10n.string("Insert %@"), "/\(command.name)"))
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(maxHeight: 200)
+                .background(RoundedRectangle(cornerRadius: 6).fill(WNColor.fillQuaternary))
+            }
+            .padding(.top, 4)
+        } label: {
+            Text(String(format: L10n.string("Slash commands: %@"), String(commands.count)))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// The session's metadata, context meter, settings, permissions (`D-200`), capabilities (`D-196`),
+/// actions and New Session. Shared by the session row and the bottom bar's Session popover.
 struct AgentSessionControls: View {
     let item: AgentItem
     let session: AgentSessionBody
     let actions: AgentRowActions
 
+    private var metadataLine: String? {
+        var parts: [String] = []
+        if let title = session.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            parts.append(title)
+        }
+        if let label = session.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            parts.append(label)
+        }
+        let harnessText: String = {
+            if let version = session.harness_version, !version.isEmpty {
+                return "\(item.harness) \(version)"
+            }
+            return item.harness
+        }()
+        if !harnessText.isEmpty { parts.append(harnessText) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var capabilitiesLine: String? {
+        guard let caps = session.capabilities else { return nil }
+        var parts: [String] = []
+        if let midTurn = AgentItemPresentation.midTurnShortLabel(caps.mid_turn) {
+            parts.append(String(format: L10n.string("Mid-turn: %@"), midTurn))
+        }
+        if let filesIn = AgentItemPresentation.filesInLabel(caps.files_in) {
+            parts.append(String(format: L10n.string("Attachments: %@"), filesIn))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var isViewerNonOwner: Bool {
+        guard let owner = session.owner?.lowercased(), !owner.isEmpty,
+            !actions.localAccountIdHex.isEmpty
+        else { return false }
+        return owner != actions.localAccountIdHex.lowercased()
+    }
+
     var body: some View {
-        AgentFlowLayout(spacing: 6) {
-            ForEach(session.settings ?? []) { setting in
-                AgentSettingMenu(item: item, setting: setting, actions: actions)
+        VStack(alignment: .leading, spacing: 8) {
+            if let metadataLine {
+                AgentDetailLine(text: metadataLine)
             }
-            ForEach(session.actions ?? []) { action in
-                Button(action.label) {
-                    actions.send(
-                        AgentRequest(
-                            agentAccountIdHex: item.agentAccountIdHex,
-                            targetEventIdHex: nil,
-                            action: .own(action.id),
-                            content: action.label
-                        ))
+            if let context = session.context, context.size > 0 {
+                AgentContextMeterView(context: context, compact: false)
+            }
+            let standardSettings = session.standardSettings
+            let harnessActions = session.actions ?? []
+            AgentFlowLayout(spacing: 6) {
+                ForEach(standardSettings) { setting in
+                    AgentSettingMenu(item: item, setting: setting, actions: actions)
                 }
-                .help(action.description ?? "")
-                .controlSize(.small)
-            }
-            Button {
-                actions.send(
-                    AgentRequest(
+                ForEach(harnessActions) { action in
+                    let request = AgentRequest(
                         agentAccountIdHex: item.agentAccountIdHex,
                         targetEventIdHex: nil,
-                        action: .newSession,
-                        content: L10n.string("New session")
-                    ))
-            } label: {
-                Label(L10n.string("New Session"), systemImage: "arrow.counterclockwise")
+                        action: .own(action.id),
+                        content: action.label
+                    )
+                    Button(action.label) {
+                        actions.send(request)
+                    }
+                    .disabled(actions.isSending(request))
+                    .help(action.description ?? "")
+                    .controlSize(.small)
+                }
+                let newSessionRequest = AgentRequest(
+                    agentAccountIdHex: item.agentAccountIdHex,
+                    targetEventIdHex: nil,
+                    action: .newSession,
+                    content: L10n.string("New session")
+                )
+                Button {
+                    actions.send(newSessionRequest)
+                } label: {
+                    Label(L10n.string("New Session"), systemImage: "arrow.counterclockwise")
+                }
+                .disabled(actions.isSending(newSessionRequest))
+                .controlSize(.small)
             }
-            .controlSize(.small)
+            let permissionSettings = session.permissionSettings
+            let rightsLines =
+                session.rights.map {
+                    AgentItemPresentation.rightsSummaryLines(
+                        $0, ownerAccountIdHex: session.owner, localAccountIdHex: actions.localAccountIdHex)
+                } ?? []
+            if !permissionSettings.isEmpty || !rightsLines.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.string("Permissions"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                    if !permissionSettings.isEmpty {
+                        AgentFlowLayout(spacing: 6) {
+                            ForEach(permissionSettings) { setting in
+                                AgentSettingMenu(item: item, setting: setting, actions: actions)
+                            }
+                        }
+                    }
+                    if !rightsLines.isEmpty {
+                        AgentDetailLine(text: rightsLines.joined(separator: " · "))
+                    }
+                    if !permissionSettings.isEmpty, isViewerNonOwner {
+                        AgentDetailLine(text: L10n.string("Only the owner can change chat permissions."))
+                    }
+                }
+            }
+            if let capabilitiesLine {
+                AgentDetailLine(text: capabilitiesLine)
+            }
         }
     }
 }
@@ -844,54 +1209,83 @@ private struct AgentSettingMenu: View {
     @State private var isEditing = false
     @State private var draft = ""
 
+    private var activeDisplay: AgentSettingOptionDisplay? {
+        setting.value.map { AgentItemPresentation.settingOptionDisplay(setting: setting, value: $0) }
+    }
+
+    private var helpText: String {
+        var parts: [String] = []
+        if let subtitle = activeDisplay?.parameterSubtitle {
+            parts.append(subtitle)
+        }
+        if setting.approve == true {
+            parts.append(L10n.string("Changing this needs the right to approve"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
-        let title = "\(setting.label): \(setting.value ?? "—")"
-        Group {
-            if let options = setting.options, !options.isEmpty {
-                Menu {
-                    ForEach(options, id: \.self) { option in
-                        Button {
-                            send(option)
-                        } label: {
-                            if option == setting.value {
-                                Label(option, systemImage: "checkmark")
-                            } else {
-                                Text(verbatim: option)
+        let title = "\(setting.label): \(activeDisplay?.title ?? "—")"
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if let options = setting.options, !options.isEmpty {
+                    Menu {
+                        ForEach(options, id: \.self) { option in
+                            let display = AgentItemPresentation.settingOptionDisplay(setting: setting, value: option)
+                            Toggle(
+                                isOn: Binding(
+                                    get: { option == setting.value },
+                                    set: { _ in send(option) }
+                                )
+                            ) {
+                                Text(verbatim: display.title)
+                                if let subtitle = display.parameterSubtitle {
+                                    Text(verbatim: subtitle)
+                                }
                             }
                         }
+                    } label: {
+                        Text(verbatim: title)
                     }
-                } label: {
-                    Text(verbatim: title)
-                }
-                .menuStyle(.button)
-            } else {
-                Button {
-                    draft = setting.value ?? ""
-                    isEditing = true
-                } label: {
-                    Text(verbatim: title)
-                }
-                .popover(isPresented: $isEditing) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: setting.label).font(.headline)
-                        TextField(setting.label, text: $draft)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(minWidth: 220)
-                            .onSubmit(submitDraft)
-                        HStack {
-                            Spacer()
-                            Button(L10n.string("Cancel")) { isEditing = false }
-                            Button(L10n.string("Set"), action: submitDraft)
-                                .keyboardShortcut(.defaultAction)
-                                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .menuStyle(.button)
+                } else {
+                    Button {
+                        draft = setting.value ?? ""
+                        isEditing = true
+                    } label: {
+                        Text(verbatim: title)
+                    }
+                    .popover(isPresented: $isEditing) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(verbatim: setting.label).font(.headline)
+                            TextField(setting.label, text: $draft)
+                                .wnRoundedField()
+                                .frame(minWidth: 220)
+                                .onSubmit(submitDraft)
+                            HStack {
+                                Spacer()
+                                Button(L10n.string("Cancel")) { isEditing = false }
+                                Button(L10n.string("Set"), action: submitDraft)
+                                    .keyboardShortcut(.defaultAction)
+                                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
                         }
+                        .padding(12)
                     }
-                    .padding(12)
                 }
             }
+            .controlSize(.small)
+            .help(helpText)
+
+            if let subtitle = activeDisplay?.parameterSubtitle {
+                Text(verbatim: subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(WNColor.backgroundContentTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, 2)
+            }
         }
-        .controlSize(.small)
-        .help(setting.approve == true ? L10n.string("Changing this needs the right to approve") : "")
     }
 
     private func submitDraft() {
@@ -902,13 +1296,7 @@ private struct AgentSettingMenu: View {
     }
 
     private func send(_ value: String) {
-        actions.send(
-            AgentRequest(
-                agentAccountIdHex: item.agentAccountIdHex,
-                targetEventIdHex: nil,
-                action: .set(setting: setting.id, value: value),
-                content: "\(setting.label): \(value)"
-            ))
+        actions.send(AgentItemPresentation.setSettingRequest(item: item, setting: setting, rawValue: value))
     }
 }
 
@@ -972,8 +1360,30 @@ struct AgentFlowLayout: Layout {
                     }
                 }
             }
-            .padding(.vertical, 16)
+            .padding(16)
         }
         .frame(width: 720, height: 900)
+    }
+
+    #Preview("Agent status badges and commands") {
+        VStack(alignment: .leading, spacing: 12) {
+            AgentLivenessBadge(
+                liveness: AgentLiveness(
+                    status: "running", updated_at: UInt64(Date.now.timeIntervalSince1970), heartbeat_secs: 60),
+                showsDetail: true
+            )
+            AgentContextMeterView(context: AgentSessionContext(used: 120_000, size: 200_000), compact: true)
+            AgentContextMeterView(context: AgentSessionContext(used: 180_000, size: 200_000), compact: false)
+            AgentSlashCommandsView(
+                commands: [
+                    AgentCommand(name: "review", description: "Review local changes", hint: "[path]"),
+                    AgentCommand(name: "compact", description: "Compact conversation", hint: ""),
+                ],
+                agentAccountIdHex: AgentPreviewFixtures.agent,
+                actions: .inert
+            )
+        }
+        .padding(16)
+        .frame(width: 360)
     }
 #endif

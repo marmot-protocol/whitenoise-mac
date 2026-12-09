@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import MarmotKit
+import OSLog
 import Security
 
 nonisolated struct MessageMediaDiskCacheKey: Hashable, Sendable {
@@ -221,14 +222,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         /// payload used to leave an encrypted record in the installed app's cache —
         /// where a later run would read it back and pass, or fail, for reasons that had
         /// nothing to do with the test.
-        static let shared = isRunningUnderTest ? testProcessScoped() : MessageMediaDiskCache()
-
-        /// XCTest is only linked into the host process when the host is running tests,
-        /// so its presence is the signal. Swift Testing runs inside that same host here.
-        private static var isRunningUnderTest: Bool {
-            NSClassFromString("XCTestCase") != nil
-                || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        }
+        static let shared = AppLaunchConfiguration.isRunningUnderTest ? testProcessScoped() : MessageMediaDiskCache()
 
         /// A cache scoped to this test process: a fresh temporary directory that no
         /// later run can name, and a fixed in-memory key so nothing prompts for
@@ -258,6 +252,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     /// given (for example, that `shared` is not the real Application Support directory).
     var resolvedDirectoryURL: URL? { try? directoryResolver() }
 
+    private static let log = Logger(subsystem: "com.whitenoise.media", category: "MessageMediaDiskCache")
     private static let directoryName = "WhiteNoiseMediaCache"
     private static let versionDirectoryName = "v1"
     private static let metadataFileName = "metadata.bin"
@@ -349,12 +344,18 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         do {
             root = try directoryResolver()
         } catch {
+            Self.log.error(
+                "Failed to resolve media cache directory for read: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return nil
         }
         sweepStaleStagingDirectoriesIfNeeded(root: root)
         do {
             symmetricKey = try encryptionKey()
         } catch {
+            Self.log.error(
+                "Failed to obtain media cache encryption key for read: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return nil
         }
 
@@ -380,6 +381,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         do {
             root = try directoryResolver()
         } catch {
+            Self.log.error(
+                "Failed to resolve media cache directory for write: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return
         }
         sweepStaleStagingDirectoriesIfNeeded(root: root)
@@ -393,6 +397,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             do {
                 symmetricKey = try encryptionKey()
             } catch {
+                Self.log.error(
+                    "Failed to obtain media cache encryption key for write: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
                 return
             }
             guard !Task.isCancelled, isCurrent(start) else { return }
@@ -417,13 +424,24 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     }
 
     func purgeAll(removeEncryptionKey: Bool = false) async {
-        let root = try? directoryResolver()
+        let root: URL?
+        do {
+            root = try directoryResolver()
+        } catch {
+            Self.log.error(
+                "Failed to resolve media cache directory for purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            root = nil
+        }
         let task = beginPurge(scope: .all) { [self] in
             var removalSucceeded = root != nil
             if let root, FileManager.default.fileExists(atPath: root.path) {
                 do {
                     try FileManager.default.removeItem(at: root)
                 } catch {
+                    Self.log.error(
+                        "Failed to remove media cache directory during purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                    )
                     removalSucceeded = false
                 }
             }
@@ -450,6 +468,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             do {
                 root = try directoryResolver()
             } catch {
+                Self.log.error(
+                    "Failed to resolve media cache directory for footprint: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
                 return .zero
             }
             return fileMutationLock.withLock {
@@ -473,12 +494,18 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         do {
             root = try directoryResolver()
         } catch {
+            Self.log.error(
+                "Failed to resolve media cache directory for account purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return
         }
         sweepStaleStagingDirectoriesIfNeeded(root: root)
         do {
             symmetricKey = try encryptionKey()
         } catch {
+            Self.log.error(
+                "Failed to obtain media cache encryption key for account purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return
         }
 
@@ -509,6 +536,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             root = try directoryResolver()
             symmetricKey = try encryptionKey()
         } catch {
+            Self.log.error(
+                "Failed to prepare media cache entry purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             return
         }
         let accountDigest = MessageMediaDiskCacheKey.accountDigest(for: accountId)
@@ -703,14 +733,29 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             )
             enforceEvictionPolicy(root: prepared.root)
         } catch {
+            Self.log.error(
+                "Failed to commit staged media cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             Self.discardPreparedEntry(prepared)
             if let replacementBackup,
                 FileManager.default.fileExists(atPath: replacementBackup.path)
             {
                 if FileManager.default.fileExists(atPath: prepared.finalDirectory.path) {
-                    try? FileManager.default.removeItem(at: replacementBackup)
+                    do {
+                        try FileManager.default.removeItem(at: replacementBackup)
+                    } catch {
+                        Self.log.error(
+                            "Failed to remove media cache replacement backup: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                        )
+                    }
                 } else {
-                    try? FileManager.default.moveItem(at: replacementBackup, to: prepared.finalDirectory)
+                    do {
+                        try FileManager.default.moveItem(at: replacementBackup, to: prepared.finalDirectory)
+                    } catch {
+                        Self.log.error(
+                            "Failed to restore media cache replacement backup: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                        )
+                    }
                 }
                 Self.removeEmptyDirectory(replacementBackup.deletingLastPathComponent())
             }
@@ -804,6 +849,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         } catch {
             // A raw filesystem read failure may be transient; preserve the entry
             // just like the purge path's `.unavailable` metadata status.
+            if !StorageErrorDiagnostics.isNotFound(error) {
+                Self.log.error(
+                    "Failed to read media cache metadata: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
             return nil
         }
 
@@ -816,6 +866,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             )
             metadata = try JSONDecoder().decode(Metadata.self, from: metadataPlaintext)
         } catch {
+            Self.log.error(
+                "Failed to decrypt or decode media cache metadata; reclaiming entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             removeEntryAfterFailedRead(entryDirectory: entryDirectory, root: root, start: start)
             return nil
         }
@@ -834,6 +887,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         } catch {
             // A raw payload filesystem read failure may be transient; keep the entry
             // until decrypt/auth failure proves the payload is corrupt.
+            if !StorageErrorDiagnostics.isNotFound(error) {
+                Self.log.error(
+                    "Failed to read media cache payload: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
             return nil
         }
 
@@ -857,6 +915,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 sizeBytes: metadata.sizeBytes
             )
         } catch {
+            Self.log.error(
+                "Failed to decrypt media cache payload; reclaiming entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             removeEntryAfterFailedRead(entryDirectory: entryDirectory, root: root, start: start)
             return nil
         }
@@ -879,6 +940,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             Self.removeEmptyDirectory(entryDirectory.deletingLastPathComponent())
             Self.removeEmptyDirectory(root)
         } catch {
+            if !StorageErrorDiagnostics.isNotFound(error) {
+                Self.log.error(
+                    "Failed to remove corrupt media cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
             return
         }
     }
@@ -941,6 +1007,9 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             )
             return PreparedEntry(root: root, stagingDirectory: stagingDirectory, finalDirectory: finalDirectory)
         } catch {
+            log.error(
+                "Failed to stage encrypted media cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
             discardStagingDirectory(stagingDirectory, root: root)
             return nil
         }
@@ -951,7 +1020,13 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     }
 
     private static func discardStagingDirectory(_ stagingDirectory: URL, root: URL) {
-        try? FileManager.default.removeItem(at: stagingDirectory)
+        do {
+            try FileManager.default.removeItem(at: stagingDirectory)
+        } catch  where !StorageErrorDiagnostics.isNotFound(error) {
+            log.error(
+                "Failed to discard media cache staging directory: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        } catch {}
         removeEmptyDirectory(stagingDirectory.deletingLastPathComponent())
         removeEmptyDirectory(root)
     }
@@ -970,7 +1045,13 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             guard isDirectory(stagingDirectory),
                 isStaleStagingDirectory(stagingDirectory, olderThanUnixSeconds: cutoff)
             else { continue }
-            try? FileManager.default.removeItem(at: stagingDirectory)
+            do {
+                try FileManager.default.removeItem(at: stagingDirectory)
+            } catch  where !StorageErrorDiagnostics.isNotFound(error) {
+                log.error(
+                    "Failed to remove stale media cache staging directory: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            } catch {}
         }
         removeEmptyDirectory(stagingRoot)
         removeEmptyDirectory(root)
@@ -1040,7 +1121,13 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                     continue
                 }
                 if shouldRemove(metadata) {
-                    try? FileManager.default.removeItem(at: entryDirectory)
+                    do {
+                        try FileManager.default.removeItem(at: entryDirectory)
+                    } catch  where !StorageErrorDiagnostics.isNotFound(error) {
+                        log.error(
+                            "Failed to remove media cache entry during purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                        )
+                    } catch {}
                     removeEmptyDirectory(shardDirectory)
                 }
             }
@@ -1069,7 +1156,13 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 guard case .corrupt = metadataStatus(in: entryDirectory, symmetricKey: symmetricKey) else {
                     continue
                 }
-                try? FileManager.default.removeItem(at: entryDirectory)
+                do {
+                    try FileManager.default.removeItem(at: entryDirectory)
+                } catch  where !StorageErrorDiagnostics.isNotFound(error) {
+                    log.error(
+                        "Failed to remove unreadable media cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                    )
+                } catch {}
                 removeEmptyDirectory(shardDirectory)
             }
         }
@@ -1172,6 +1265,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 totalBytes = totalBytes > entry.byteCount ? totalBytes - entry.byteCount : 0
                 Self.removeEmptyDirectory(entry.directory.deletingLastPathComponent())
             } catch {
+                if !StorageErrorDiagnostics.isNotFound(error) {
+                    Self.log.error(
+                        "Failed to evict media cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                    )
+                }
                 continue
             }
         }

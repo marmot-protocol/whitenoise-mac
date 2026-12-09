@@ -25,6 +25,7 @@ final class StickerLibrary {
     @ObservationIgnored private var loadingInstalled: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Error>?
     @ObservationIgnored private var hasSynced = false
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private let defaultPackLedger: StickerDefaultPackLedger
     @ObservationIgnored private var installingDefaults: Task<Void, Never>?
 
@@ -55,10 +56,7 @@ final class StickerLibrary {
     func loadInstalledIfNeeded() async {
         if hasLoadedInstalled { return }
         if let loadingInstalled { return await loadingInstalled.value }
-        let task = Task { await reloadInstalled() }
-        loadingInstalled = task
-        await task.value
-        loadingInstalled = nil
+        await reconcileInstalled()
     }
 
     func reloadInstalled() async {
@@ -66,6 +64,21 @@ final class StickerLibrary {
         installed = packs
         installedCoordinates = Set(packs.map(\.coordinate))
         hasLoadedInstalled = true
+    }
+
+    /// Re-reads the installed list on a library-owned task that survives view-navigation
+    /// cancellation and is cancelled only when `stop()` tears down the account scope.
+    private func reconcileInstalled() async {
+        guard !isStopped else { return }
+        loadingInstalled?.cancel()
+        let task = Task<Void, Never> { [weak self] in
+            await self?.reloadInstalled()
+        }
+        loadingInstalled = task
+        await task.value
+        if loadingInstalled == task {
+            loadingInstalled = nil
+        }
     }
 
     /// Refreshes discovery and the installed list from relays: once per account unless `force`.
@@ -146,7 +159,7 @@ final class StickerLibrary {
 
     func install(_ pack: StickerPackFfi) async throws {
         _ = try await requireRuntime().installStickerPack(accountRef: accountRef, input: pack.coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     func uninstall(_ pack: StickerPackFfi) async throws {
@@ -155,7 +168,7 @@ final class StickerLibrary {
         if StickerDefaultPacks.coordinates.contains(pack.coordinate) {
             defaultPackLedger.record([pack.coordinate], accountRef: accountRef)
         }
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     /// Sends `sticker` to the group as its own kind-9 message.
@@ -186,6 +199,7 @@ final class StickerLibrary {
     }
 
     func stop() {
+        isStopped = true
         loadingInstalled?.cancel()
         loadingInstalled = nil
         syncing?.cancel()
@@ -236,7 +250,14 @@ final class StickerAssetStore {
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var order: [StickerKey] = []
-    @ObservationIgnored private var tasks: [StickerKey: Task<Void, Never>] = [:]
+    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` is asynchronous:
+    /// `cancelAll()` clears `tasks` and `loading` immediately so a fresh `load(_:)` can register a
+    /// replacement before the cancelled task unwinds its `defer` block or resumes past an `await`.
+    /// Cancellation alone cannot prevent the unwinding task from removing the replacement's entry
+    /// and `loading` indicator; each fetch checks its token before decoding, mutating, or cleaning
+    /// up.
+    @ObservationIgnored private var nextTaskToken: UInt64 = 0
+    @ObservationIgnored private var tasks: [StickerKey: (token: UInt64, task: Task<Void, Never>)] = [:]
 
     init(accountRef: String, runtime: (any MarmotRuntime)?) {
         self.accountRef = accountRef
@@ -261,9 +282,14 @@ final class StickerAssetStore {
             return
         }
         loading.insert(sticker)
-        tasks[sticker] = Task { [weak self] in
-            await self?.fetch(sticker)
-        }
+        nextTaskToken &+= 1
+        let token = nextTaskToken
+        tasks[sticker] = (
+            token: token,
+            task: Task { [weak self] in
+                await self?.fetch(sticker, token: token)
+            }
+        )
     }
 
     /// Clears an earlier failure and downloads again, for an explicit click.
@@ -273,27 +299,31 @@ final class StickerAssetStore {
     }
 
     func cancelAll() {
-        for task in tasks.values { task.cancel() }
+        for entry in tasks.values { entry.task.cancel() }
         tasks.removeAll()
         loading.removeAll()
     }
 
-    private func fetch(_ sticker: StickerKey) async {
+    private func fetch(_ sticker: StickerKey, token: UInt64) async {
         defer {
-            tasks[sticker] = nil
-            loading.remove(sticker)
+            if tasks[sticker]?.token == token {
+                tasks[sticker] = nil
+                loading.remove(sticker)
+            }
         }
         let loaded: Loaded?
         do {
             guard let runtime else { throw CancellationError() }
             let asset = try await runtime.fetchStickerAsset(accountRef: accountRef, stickerRef: sticker.ref)
+            try Task.checkCancellation()
+            guard tasks[sticker]?.token == token else { return }
             let payload = DownloadedMediaPayload(id: "sticker-\(UUID().uuidString)", data: asset.bytes)
             loaded = await RemoteImageLoader.shared.image(for: payload, maxPixelSize: Self.pixelSize)
                 .map { Loaded(image: $0.nsImage, sticker: asset.sticker) }
         } catch {
             loaded = nil
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, tasks[sticker]?.token == token else { return }
         guard let loaded else {
             failures.insert(sticker)
             return

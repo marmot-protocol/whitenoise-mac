@@ -15,6 +15,7 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -30,7 +31,8 @@ struct GiphyTests: WorkspaceTestSupport {
 
     @Test func attachmentMenuStringsResolveThroughTheCatalog() {
         let spanish = Locale(identifier: "es")
-        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos")
+        // "…": the + menu's Files entry opens a panel.
+        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos…")
         #expect(L10n.string(ComposerAttachmentOption.gifs.titleKey, locale: spanish) == "GIFs")
         #expect(L10n.string("Add attachment", locale: spanish) == "Añadir adjunto")
         #expect(L10n.string("Add attachment", locale: Locale(identifier: "de")) == "Anhang hinzufügen")
@@ -45,6 +47,7 @@ struct GiphyTests: WorkspaceTestSupport {
     @MainActor
     @Test func bubbleLoadsAnEligibleGIFExactlyOnce() async throws {
         let calls = PrepareCallCounter()
+        let cache = GiphyPlaybackCache()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
         let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
         let view = ScrollView {
@@ -52,9 +55,12 @@ struct GiphyTests: WorkspaceTestSupport {
                 media: media,
                 mayLoadAutomatically: true,
                 loadingPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!),
-                cache: GiphyPlaybackCache(),
+                cache: cache,
                 prepare: { _ in
                     await calls.increment()
+                    // Keep `prepare` suspended across the SwiftUI re-render that `state = .loading`
+                    // triggers: if the task ID ever keys on `state`, SwiftUI cancels this sleep
+                    // before playback can cache, catching the reload loop deterministically.
                     try await Task.sleep(for: .milliseconds(20))
                     return playback
                 }
@@ -72,31 +78,128 @@ struct GiphyTests: WorkspaceTestSupport {
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 
-        let deadline = ContinuousClock.now + .seconds(1)
-        while ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        #expect(await Self.waitUntil { cache.playback(for: media.url) != nil })
+        // Give the view one more render pass after transitioning to `.playing` to confirm no
+        // follow-up reload task fires.
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
 
         let prepareCount = await calls.count
         #expect(prepareCount == 1, "prepare ran \(prepareCount) times")
     }
 
-    /// A cancelled download does not return the instant it is cancelled, so the task that the next
-    /// visibility change starts can run while the previous one still says `.loading`. Visibility
-    /// flickers like that whenever a row is appended or a GIF resizes its row. That task must start
-    /// its own download, not leave the bubble on "Load GIF" until someone clicks it.
+    /// An initial `.task(id:)` queued while `isEligible == false` must never start a download if
+    /// live visibility or load eligibility flips to `true` before that task runs, and a cancelled
+    /// task must never touch state or start `prepare`.
+    @Test func playbackTaskActionRejectsStaleIneligibleAndCancelledTasks() {
+        let ineligible = RemoteGiphyMediaView.PlaybackTaskID(
+            url: Self.gifURL, isEligible: false, retryRequests: 0
+        )
+        let eligible = RemoteGiphyMediaView.PlaybackTaskID(
+            url: Self.gifURL, isEligible: true, retryRequests: 0
+        )
+
+        // Initial `isEligible == false` task waking up after live `isVisible` flipped `true`:
+        // must ignore rather than racing the upcoming `isEligible == true` task into `prepare`.
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: ineligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .idle
+            ) == .ignore
+        )
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: ineligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .loading
+            ) == .ignore
+        )
+
+        // Cancelled tasks must never load or reset a replacement load's spinner.
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: eligible,
+                isTaskCancelled: true,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .idle
+            ) == .ignore
+        )
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: ineligible,
+                isTaskCancelled: true,
+                isCurrentlyVisible: false,
+                shouldLoad: true,
+                state: .loading
+            ) == .ignore
+        )
+
+        // Genuinely scrolling off screen while loading still resets `.loading` to `.idle`.
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: ineligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: false,
+                shouldLoad: true,
+                state: .loading
+            ) == .resetLoadingToIdle
+        )
+
+        // Genuinely eligible tasks load from `.idle` or `.loading` (unwinding cancelled load),
+        // and stay idle for terminal/playing states.
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: eligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .idle
+            ) == .load
+        )
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: eligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .loading
+            ) == .load
+        )
+        #expect(
+            RemoteGiphyMediaView.playbackTaskAction(
+                taskID: eligible,
+                isTaskCancelled: false,
+                isCurrentlyVisible: true,
+                shouldLoad: true,
+                state: .unsupported
+            ) == .ignore
+        )
+    }
+
+    /// Mounting a visible GIF bubble and flipping eligibility across the initial layout pass must
+    /// invoke `prepare` once and render the playing GIF cleanly once the gate opens.
     @MainActor
-    @Test func bubbleReloadsWhenVisibilityReturnsBeforeACancelledLoadUnwinds() async throws {
+    @Test func visibleBubblePreparesOnceWhenEligibilityBecomesTrueDuringInitialMount() async throws {
         let calls = PrepareCallCounter()
         let gate = PrepareGate()
-        let visibility = TranscriptCellVisibility()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
-        let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
+        let playback = GiphyRemoteMediaLoader.PreparedPlayback(
+            data: try Self.animatedGIF(width: 4, height: 2), aspectRatio: 2)
+        let visibility = TranscriptCellVisibility()
+        visibility.isVisible = true
+        let preference = RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+
         let window = Self.hostingWindow(
             RemoteGiphyMediaView(
                 media: media,
-                mayLoadAutomatically: true,
-                loadingPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+                mayLoadAutomatically: false,
+                loadingPreference: preference,
                 cache: GiphyPlaybackCache(),
                 prepare: { _ in
                     await calls.increment()
@@ -108,12 +211,61 @@ struct GiphyTests: WorkspaceTestSupport {
             .environment(\.transcriptCellVisibility, visibility)
         )
         defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        preference.recordLoadRequest(for: media.url)
+
+        #expect(await Self.waitForPrepareCount(1, in: calls))
+        await gate.open()
+        #expect(await Self.waitUntil { Self.animatedViews(in: window).first?.isAnimating == true })
+        #expect(await calls.count == 1)
+    }
+
+    /// A cancelled download does not return the instant it is cancelled, so the task that the next
+    /// visibility change starts can run while the previous one still says `.loading`. Visibility
+    /// flickers like that whenever a row is appended or a GIF resizes its row. That task must start
+    /// its own download, not leave the bubble on "Load GIF" until someone clicks it.
+    @MainActor
+    @Test func bubbleReloadsWhenVisibilityReturnsBeforeACancelledLoadUnwinds() async throws {
+        let calls = PrepareCallCounter()
+        let gate = PrepareGate()
+        let firstCancelled = OSAllocatedUnfairLock(initialState: false)
+        let visibility = TranscriptCellVisibility()
+        let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
+        let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
+        let window = Self.hostingWindow(
+            RemoteGiphyMediaView(
+                media: media,
+                mayLoadAutomatically: true,
+                loadingPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!),
+                cache: GiphyPlaybackCache(),
+                prepare: { _ in
+                    let attempt = await calls.increment()
+                    await withTaskCancellationHandler {
+                        await gate.wait()
+                    } onCancel: {
+                        if attempt == 1 {
+                            firstCancelled.withLock { $0 = true }
+                        }
+                    }
+                    try Task.checkCancellation()
+                    return playback
+                }
+            )
+            .environment(\.transcriptCellVisibility, visibility)
+        )
+        defer {
+            Task { await gate.open() }
+            window.orderOut(nil)
+        }
 
         visibility.isVisible = true
         #expect(await Self.waitForPrepareCount(1, in: calls))
 
         visibility.isVisible = false
-        try await Task.sleep(for: .milliseconds(100))
+        try #require(
+            await Self.waitUntil { firstCancelled.withLock { $0 } },
+            "hiding the bubble should cancel the in-flight prepare task"
+        )
         visibility.isVisible = true
 
         let reloaded = await Self.waitForPrepareCount(2, in: calls)
@@ -703,28 +855,6 @@ struct GiphyTests: WorkspaceTestSupport {
         #expect(!chat.preview.contains("giphy.com"))
     }
 
-    @MainActor
-    @Test func notificationBodyNamesTheGIFInsteadOfItsURL() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let media = RemoteGiphyMedia(url: Self.gifURL, width: 2, height: 1, attribution: "Creator")
-
-        let request = state.localNotificationRequest(
-            for: notificationUpdate(
-                account: account,
-                notificationKey: "gif-notice",
-                senderName: "Alice",
-                previewText: media.wireText
-            ))
-
-        #expect(!request.body.contains("giphy.com"))
-        if state.notificationPreviewMode == .full {
-            #expect(request.body == L10n.string("GIF via GIPHY"))
-        }
-    }
-
     // MARK: Build configuration
 
     @Test func buildConfigTreatsMissingBlankAndUnresolvedKeysAsUnavailable() {
@@ -964,6 +1094,32 @@ struct GiphyTests: WorkspaceTestSupport {
         model.query = " "
         await model.searchAfterDebounce()
         #expect(model.results.isEmpty)
+    }
+
+    @MainActor
+    @Test func cancelledTileCannotEraseTheReplacementTilesUnsupportedResult() async {
+        let calls = PrepareCallCounter()
+        let gate = PrepareGate()
+        let result = Self.result(id: "reused")
+        let model = GiphySearchViewModel(
+            search: { _ in [] }, send: { _ in },
+            prepare: { _ in
+                if await calls.increment() == 1 {
+                    await gate.wait()
+                    throw CancellationError()
+                }
+                throw GiphySearchError.unsupportedMedia
+            },
+            cache: GiphyPlaybackCache(), debounce: .zero)
+
+        let firstTile = Task { await model.loadPreview(for: result) }
+        #expect(await Self.waitForPrepareCount(1, in: calls))
+        firstTile.cancel()
+        await model.loadPreview(for: result)
+        #expect(model.preview(for: result) == .unsupported)
+        await gate.open()
+        await firstTile.value
+        #expect(model.preview(for: result) == .unsupported)
     }
 
     /// Erase App Data clears the shared GIF cache while a picker preview may still be downloading.
@@ -1257,7 +1413,11 @@ struct GiphyTests: WorkspaceTestSupport {
 
 private actor PrepareCallCounter {
     private(set) var count = 0
-    func increment() { count += 1 }
+    @discardableResult
+    func increment() -> Int {
+        count += 1
+        return count
+    }
 }
 
 /// A download that ignores cancellation until it is let through, the way a network fetch keeps

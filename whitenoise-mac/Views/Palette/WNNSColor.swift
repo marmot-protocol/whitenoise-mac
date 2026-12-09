@@ -78,6 +78,18 @@ nonisolated enum WNNSColor {
     static let messageSentLink = NSColor.wnDynamic(
         "wn.messageSentLink", light: WNColorRamp.blue200, dark: WNColorRamp.blue600)
 
+    // MARK: - Reaction pills
+    //
+    // The pills sit in their own row under the bubble, on the transcript, in iOS's colors: a
+    // light pill at rest (`secondarySystemBackground`), a deeper one for your own reaction
+    // (`systemGray4`), and the system separator around both. Content is `textPrimary`.
+
+    static let reactionChipFill = NSColor.wnDynamic(
+        "wn.reactionChipFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral850)
+    static let reactionChipOwnFill = NSColor.wnDynamic(
+        "wn.reactionChipOwnFill", light: WNColorRamp.neutral300, dark: WNColorRamp.neutral700)
+    static let reactionChipBorder = NSColor.separatorColor
+
     // MARK: - Legacy shared-palette backgrounds (retained for unmigrated callers)
 
     /// The app's base surface: the transcript, the chat list, a settings pane.

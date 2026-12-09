@@ -9,6 +9,10 @@ struct MessengerCommandContext {
     let accountID: String
     var selectedConversation: () -> ConversationViewModel? = { nil }
     var onSearchAllMessages: () -> Void = {}
+    /// Whether the sidebar search (`⇧⌘F`) is in front of an open New Chat / New Group draft.
+    var isComposerCovered: () -> Bool = { false }
+    /// Puts that covering search away so the draft is in view again.
+    var onUncoverComposer: () -> Void = {}
 
     let isMessengerWindowTarget: () -> Bool
 
@@ -34,8 +38,31 @@ struct MessengerCommandContext {
         return chat
     }
 
+    var isInspectorOpen: Bool {
+        workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
+    }
+
+    /// Menu commands request the destination explicitly. The native inspector binding also
+    /// receives automatic split-view reveals caused by resizing, which must leave Chat Info closed.
+    func toggleInspector(for chatID: String) {
+        guard activeChat(matching: chatID) != nil, !workspace.isTimelineSelectionMode else { return }
+        if isInspectorOpen {
+            InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
+        } else {
+            Task {
+                guard let chat = activeChat(matching: chatID), !workspace.isTimelineSelectionMode else { return }
+                await workspace.showGroupDetails(for: chat)
+            }
+        }
+    }
+
     func newChat() {
-        guard isAvailable, !workspace.isNewChatComposerVisible else { return }
+        guard isAvailable else { return }
+        guard !workspace.isNewChatComposerVisible else {
+            // A draft is already open, perhaps behind the sidebar search: show it, never reset it.
+            if isComposerCovered() { onUncoverComposer() }
+            return
+        }
         workspace.showNewChat()
     }
 
@@ -62,6 +89,15 @@ enum ConversationFindCommandPolicy {
         return messenger.activeChat(matching: conversation.chatID) != nil
     }
 
+    /// Find in Conversation opens the Find bar only where the header's Find button is enabled: an
+    /// empty chat has nothing to search.
+    static func canOpenFind(
+        messenger: MessengerCommandContext?,
+        conversation: ConversationSearchCommand?
+    ) -> Bool {
+        canUseConversation(messenger: messenger, conversation: conversation) && conversation?.hasMessages == true
+    }
+
     static func canFindNext(
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
@@ -82,7 +118,7 @@ enum ConversationFindCommandPolicy {
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
     ) -> String? {
-        guard canUseConversation(messenger: messenger, conversation: conversation), let conversation else {
+        guard canOpenFind(messenger: messenger, conversation: conversation), let conversation else {
             return nil
         }
         return conversation.selectedTextForFind()
@@ -108,9 +144,7 @@ enum ConversationFindCommandPolicy {
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
     ) {
-        guard canUseConversation(messenger: messenger, conversation: conversation),
-            let conversation,
-            let query = conversation.selectedTextForFind()
+        guard let conversation, let query = selectedQueryForFind(messenger: messenger, conversation: conversation)
         else { return }
         conversation.useSelectionForFind(query)
     }
@@ -133,8 +167,8 @@ struct MessengerCommands: Commands {
     let endingGroupIDs: Set<String>
 
     private var canUseMessenger: Bool { messenger?.isAvailable == true }
-    private var canUseConversation: Bool {
-        ConversationFindCommandPolicy.canUseConversation(messenger: messenger, conversation: conversation)
+    private var canOpenFind: Bool {
+        ConversationFindCommandPolicy.canOpenFind(messenger: messenger, conversation: conversation)
     }
     private var canFindNext: Bool {
         ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: conversation)
@@ -152,16 +186,20 @@ struct MessengerCommands: Commands {
                 messenger?.newChat()
             }
             .keyboardShortcut("n", modifiers: .command)
-            .disabled(!canUseMessenger || messenger?.workspace.isNewChatComposerVisible == true)
+            .disabled(
+                !canUseMessenger
+                    || (messenger?.workspace.isNewChatComposerVisible == true
+                        && messenger?.isComposerCovered() != true)
+            )
         }
         CommandGroup(after: .textEditing) {
             Menu(L10n.string("Find", locale: locale)) {
                 Button(L10n.string("Find in Conversation…", locale: locale)) {
-                    guard canUseConversation else { return }
+                    guard canOpenFind else { return }
                     conversation?.open()
                 }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(!canUseConversation)
+                .disabled(!canOpenFind)
 
                 Button(L10n.string("Find Next", locale: locale)) {
                     ConversationFindCommandPolicy.findNext(messenger: messenger, conversation: conversation)
@@ -193,16 +231,25 @@ struct MessengerCommands: Commands {
                 .disabled(!canUseMessenger)
 
                 Button(L10n.string("Focus Sidebar Search", locale: locale)) {
-                    guard canUseMessenger, messenger?.workspace.isChatListVisible == true else { return }
+                    guard canUseMessenger else { return }
                     sidebarSearchFocus?.request()
                 }
                 .keyboardShortcut("f", modifiers: [.command, .option])
-                .disabled(
-                    !canUseMessenger || messenger?.workspace.isChatListVisible != true || sidebarSearchFocus == nil)
+                .disabled(!canUseMessenger || sidebarSearchFocus == nil)
             }
         }
-        SidebarCommands()
-        InspectorCommands()
+        // No SidebarCommands: the chat list can't be hidden for now (M-19), so View › Hide Sidebar
+        // would be a command with nothing to do.
+        CommandGroup(after: .sidebar) {
+            let chatID = messenger?.workspace.selectedChat?.id
+            Button(
+                L10n.string(messenger?.isInspectorOpen == true ? "Hide Inspector" : "Show Inspector", locale: locale)
+            ) {
+                if let chatID { messenger?.toggleInspector(for: chatID) }
+            }
+            .keyboardShortcut("i", modifiers: [.control, .command])
+            .disabled(!canUseMessenger || chatID == nil || messenger?.workspace.isTimelineSelectionMode == true)
+        }
         CommandMenu(L10n.string("Conversation", locale: locale)) {
             if let messenger, let conversation, conversation.accountID == messenger.accountID,
                 let chat = messenger.activeChat(matching: conversation.chatID)
@@ -215,9 +262,9 @@ struct MessengerCommands: Commands {
                     endingGroupIDs: endingGroupIDs
                 )
             } else {
+                Button(L10n.string("Mark as Unread", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Mute", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Archive", locale: locale)) {}.disabled(true)
-                Button(L10n.string("Mark as Unread", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Show Chat Info", locale: locale)) {}.disabled(true)
             }
         }
@@ -299,16 +346,6 @@ struct ConversationMenuItems: View {
             Divider()
         }
 
-        ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
-
-        Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
-            Task {
-                guard isCurrent() else { return }
-                await actions.setArchived(!isArchived)
-            }
-        }
-        .disabled(!actions.canArchive)
-
         Button(L10n.string(unreadAction.titleKey, locale: locale)) {
             Task {
                 guard isCurrent() else { return }
@@ -331,16 +368,18 @@ struct ConversationMenuItems: View {
             )
         )
 
-        let isInspectorOpen = workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
-        Button(L10n.string(isInspectorOpen ? "Hide Info" : "Info", locale: locale)) {
-            if isInspectorOpen {
-                workspace.closeGroupDetails()
-            } else {
-                Task {
-                    guard isCurrent() else { return }
-                    await workspace.showGroupDetails(for: chat)
-                }
+        ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
+
+        Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
+            Task {
+                guard isCurrent() else { return }
+                await actions.setArchived(!isArchived)
             }
+        }
+        .disabled(!actions.canArchive)
+
+        Button(L10n.string(messenger.isInspectorOpen ? "Hide Chat Info" : "Show Chat Info", locale: locale)) {
+            messenger.toggleInspector(for: chat.id)
         }
         .disabled(workspace.isTimelineSelectionMode)
 

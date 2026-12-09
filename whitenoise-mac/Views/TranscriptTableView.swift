@@ -8,11 +8,61 @@ import SwiftUI
 @Observable
 final class TranscriptCellVisibility {
     var isVisible = false
+    /// Whether the row's middle, where its hover actions float, sits in a band the transcript
+    /// fades out: under the toolbar at the top, or above the composer at the bottom. Hover actions
+    /// are not offered there, so none floats half-faded beside the chrome.
+    var isObscured = false
+    /// Where the control floating over the transcript's corner (`TranscriptFloatingControl`)
+    /// covers this cell, in the cell's `coordinateSpace`; nil while it covers none of it. Hover
+    /// actions beneath it are withheld (`transcriptFloatingControlClearance`), while the rest of
+    /// the row keeps them.
+    var floatingControlFrame: CGRect?
+
+    /// The cell's own coordinate space, its top-left corner at the origin.
+    nonisolated static let coordinateSpace = "transcript.cell"
 }
 
 extension EnvironmentValues {
     /// The hosting table cell's visibility, when the view is inside one.
     @Entry var transcriptCellVisibility: TranscriptCellVisibility? = nil
+}
+
+/// A control floating over the transcript's bottom trailing corner: its size and its frame's
+/// distance from the table's trailing and bottom edges.
+struct TranscriptFloatingControl: Equatable {
+    var size: CGSize
+    var trailingInset: CGFloat
+    var bottomInset: CGFloat
+}
+
+/// Hides a hover control while the transcript's floating control (the jump to the latest
+/// message) covers it, so the two never stack. Only that control's own frame counts: a row beside
+/// it keeps its hover actions. `isExempt` keeps a control whose popover is open in place.
+struct TranscriptFloatingControlClearance: ViewModifier {
+    @Environment(\.transcriptCellVisibility) private var cellVisibility
+    let isExempt: Bool
+    @State private var frame: CGRect = .null
+
+    func body(content: Content) -> some View {
+        let isCovered =
+            !isExempt && (cellVisibility?.floatingControlFrame.map { $0.intersects(frame) } ?? false)
+        content
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(TranscriptCellVisibility.coordinateSpace))
+            } action: { frame in
+                self.frame = frame
+            }
+            .opacity(isCovered ? 0 : 1)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+    }
+}
+
+extension View {
+    /// `TranscriptFloatingControlClearance`.
+    func transcriptFloatingControlClearance(isExempt: Bool = false) -> some View {
+        modifier(TranscriptFloatingControlClearance(isExempt: isExempt))
+    }
 }
 
 /// `onScrollVisibilityChange` for views that may be hosted in a transcript table cell: inside a
@@ -65,7 +115,21 @@ nonisolated struct TranscriptViewport: Equatable {
 ///   the foot instead.
 /// - **Only visible rows are hosted.** Cells are reused, and while the window is being resized only
 ///   visible rows are re-measured; the rest catch up when the resize ends, under the same anchor.
-struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewRepresentable
+///
+/// On macOS 26 and later the conversation footer (composer and notices) can ride along as
+/// `bottomBar`: it is hosted in a bottom split-item accessory, so AppKit draws its native scroll
+/// edge effect where messages pass behind it (M-3, M-17). The table keeps reserving the footer's
+/// height itself, through its foot row, exactly as with the floating overlay used before 26.
+///
+/// The table can also run under the window's toolbar (`topObscuredHeight`, macOS 26 and later), so
+/// messages scroll beneath the toolbar's glass (M-20, M-38). The band under the toolbar is not part
+/// of the viewport the table reports: a row there is not visible for read marking or paging, and
+/// every landing puts its row below the band. On macOS 26 and later rows are hidden under the
+/// toolbar, fade in over a short ramp below it, and fade out above the floating composer
+/// (`TranscriptEdgeFadeContainer`), so a message never meets the title or the composer at full
+/// contrast. The fade holds still while the reader scrolls: the pinned date floats over rows in
+/// its own glass rather than pushing the fade further down.
+struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewControllerRepresentable
 where Row.ID == String {
     let rows: [Row]
     /// Applied once per request `id`, after the rows of the same update.
@@ -75,11 +139,48 @@ where Row.ID == String {
     let followsBottom: Bool
     let onViewportChanged: (TranscriptViewport) -> Void
     let onLiveScrollChanged: (Bool) -> Void
+    /// The reader moved the viewport themselves (any scroll the table did not make, mouse wheel
+    /// included, which posts no live-scroll notifications), for chrome shown only while scrolling.
+    var onReaderScrolled: (() -> Void)? = nil
     let onScrollRequestApplied: (UUID) -> Void
+    /// The conversation footer, hosted below the rows in a split-item accessory on macOS 26 and
+    /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
+    /// keeps the footer as an overlay.
+    var bottomBar: AnyView? = nil
+    /// How far chrome reaches over the top of the table at rest: the window's toolbar when the
+    /// table runs under it, plus `topFadeRampHeight`. The table keeps that much room above its
+    /// first row, lands every target below it, leaves rows under it out of the reported viewport,
+    /// and (macOS 26 and later) fades rows out across it. Zero before macOS 26.
+    var topObscuredHeight: CGFloat = 0
+    /// The lower part of `topObscuredHeight` over which rows fade in (macOS 26 and later); rows
+    /// above it are hidden.
+    var topFadeRampHeight: CGFloat = 0
+    /// How far the floating composer reaches up from the bottom of the table (macOS 26 and later):
+    /// rows are gone by its top edge. Zero fades only the last few points above the window's edge.
+    var bottomObscuredHeight: CGFloat = 0
+    /// A control floating over the transcript's bottom trailing corner (the jump to the latest
+    /// message) while it shows, nil otherwise. Rows pass under it with the ordinary bottom fade,
+    /// as under the composer; only a row's hover actions that would sit beneath it are withheld.
+    var floatingControl: TranscriptFloatingControl? = nil
+    /// Opens the conversation's Find for ⌘F pressed while the transcript (the table, or text
+    /// selected in a message) has focus, returning whether it did. Those responders carry AppKit's
+    /// own text Find, which would otherwise take the shortcut and do nothing.
+    var onFind: (() -> Bool)? = nil
+    /// The width a trailing pane (Chat Info) takes from the table while it shows. A change lays the
+    /// rows out once, at the width they will have when the pane has finished sliding, and holds
+    /// them there while it slides: the bubbles re-wrap a single time instead of on every step of
+    /// the slide (M-148).
+    var trailingPaneWidth: CGFloat = 0
+    /// What the rows belong to (the chat). A new value starts the table over, as a fresh mount
+    /// would, while the table, its scroll view and the footer host stay in place.
+    var contentID: String? = nil
     /// Whether a row may anchor the reader's position. Chrome that does not travel with the
     /// messages (loading indicators, the foot) must not: an older page lands below a loading row,
     /// so holding that row still would move every message under it.
     var anchorsPosition: (Row) -> Bool = { _ in true }
+    /// The row under the top edge of the viewport, and whether its top has scrolled above that
+    /// edge. Reported only when either changes, for the floating date at the top of the transcript.
+    var onTopRowChanged: ((Row?, Bool) -> Void)?
     /// Whether a row that changes from the first value to the second keeps its top where it is
     /// while it re-heights, even at the foot: it grows downward rather than pushing what is above it
     /// up. True for a message the reader opens with "Read more", so they continue reading from
@@ -87,14 +188,110 @@ where Row.ID == String {
     var holdsTop: (_ old: Row, _ new: Row) -> Bool = { _, _ in false }
     @ViewBuilder let cell: (Row) -> Cell
 
-    func makeCoordinator() -> TranscriptTableCoordinator<Row, Cell> {
-        TranscriptTableCoordinator()
+    func makeCoordinator() -> TranscriptTableHost<Row, Cell> {
+        TranscriptTableHost()
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let coordinator = context.coordinator
+    func makeNSViewController(context: Context) -> NSViewController {
+        let host = context.coordinator
+        host.contentID = contentID
+        host.scrollerTopInset = topObscuredHeight
+        host.scrollerBottomFallback = bottomObscuredHeight
+        let scrollView = makeTable(for: host.table)
+        host.scrollView = scrollView
+        let tableController = NSViewController()
+        if #available(macOS 26, *), let bottomBar {
+            // The scroll view sits in a container so each chat can get its own while the
+            // accessory, and the composer in it, stays (`updateNSViewController`).
+            let container = TranscriptEdgeFadeContainer()
+            tableController.view = container
+            host.container = container
+            applyFade(to: container, host: host)
+            Self.install(scrollView, in: container)
+            let controller = TranscriptSplitViewController()
+            let item = NSSplitViewItem(viewController: tableController)
+            controller.addSplitViewItem(item)
+            // AppKit draws the bottom scroll edge effect under a split item's accessories, sized to
+            // them as they grow and shrink (a reply, attachments, an edit), so the footer goes in
+            // one rather than floating over the scroll view.
+            let accessory = NSSplitViewItemAccessoryViewController()
+            // The footer lays out its own margins.
+            accessory.automaticallyAppliesContentInsets = false
+            let footerHost = NSHostingView(rootView: Self.footer(bottomBar, environment: context.environment))
+            footerHost.sizingOptions = [.intrinsicContentSize]
+            accessory.view = footerHost
+            if #available(macOS 26.1, *) {
+                accessory.preferredScrollEdgeEffectStyle = .soft
+            }
+            host.bottomBarHost = footerHost
+            // The scroll knob ends above the footer, which grows and shrinks with it.
+            footerHost.postsFrameChangedNotifications = true
+            host.footerFrameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: footerHost, queue: .main
+            ) { [weak host] _ in
+                MainActor.assumeIsolated { host?.updateScrollerBand() }
+            }
+            item.addBottomAlignedAccessoryViewController(accessory)
+            host.updateScrollerBand()
+            return controller
+        }
+        tableController.view = scrollView
+        host.updateScrollerBand()
+        return tableController
+    }
+
+    func updateNSViewController(_ controller: NSViewController, context: Context) {
+        let host = context.coordinator
+        if let bottomBar, let footerHost = host.bottomBarHost {
+            footerHost.rootView = Self.footer(bottomBar, environment: context.environment)
+        }
+        if let container = host.container as? TranscriptEdgeFadeContainer {
+            applyFade(to: container, host: host)
+        }
+        host.scrollerTopInset = topObscuredHeight
+        host.scrollerBottomFallback = bottomObscuredHeight
+        // Where the table also hosts the footer it outlives a chat, and stands behind an empty
+        // one. The transcript inside it still lives as it did when it was mounted per chat and
+        // only with rows: another chat, or the last row going, replaces the scroll view, table
+        // and coordinator with fresh ones (no position, request, heights or gesture carried
+        // over), while the footer accessory stays.
+        if let container = host.container,
+            contentID != host.contentID || (rows.isEmpty && host.table.hasRows)
+        {
+            host.table.detach()
+            host.contentID = contentID
+            host.table = TranscriptTableCoordinator()
+            let scrollView = makeTable(for: host.table)
+            host.scrollView = scrollView
+            container.subviews.forEach { $0.removeFromSuperview() }
+            Self.install(scrollView, in: container)
+            host.updateScrollerBand()
+            return
+        }
+        host.updateScrollerBand()
+        host.table.configuration = self
+        host.table.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
+    }
+
+    static func dismantleNSViewController(_ controller: NSViewController, coordinator: TranscriptTableHost<Row, Cell>) {
+        coordinator.stopObservingFooter()
+        coordinator.table.detach()
+    }
+
+    private func applyFade(to container: TranscriptEdgeFadeContainer, host: TranscriptTableHost<Row, Cell>) {
+        let ramp = min(max(0, topFadeRampHeight), max(0, topObscuredHeight))
+        container.topHiddenHeight = max(0, topObscuredHeight) - ramp
+        container.topRampHeight = ramp
+        container.bottomFadeEnd = max(0, bottomObscuredHeight)
+    }
+
+    /// A fresh scroll view and table driven by `coordinator`, with this update's rows applied.
+    private func makeTable(for coordinator: TranscriptTableCoordinator<Row, Cell>) -> TranscriptScrollView {
         coordinator.configuration = self
         let tableView = TranscriptNSTableView()
+        // The table is not the representable's own view once it sits in a split item, so it
+        // carries the identifier UI tests find it by (`app.tables["conversation.transcript"]`).
+        tableView.setAccessibilityIdentifier("conversation.transcript")
         tableView.headerView = nil
         tableView.style = .plain
         tableView.backgroundColor = .clear
@@ -112,8 +309,10 @@ where Row.ID == String {
         tableView.dataSource = coordinator
         tableView.delegate = coordinator
         tableView.onLiveResizeEnded = { [weak coordinator] in coordinator?.liveResizeEnded() }
+        tableView.onFind = { [weak coordinator] in coordinator?.configuration?.onFind?() ?? false }
 
-        let scrollView = NSScrollView()
+        // Always the thin overlay knob, kept between the toolbar and the footer (`TranscriptScroller`).
+        let scrollView = TranscriptScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -125,14 +324,265 @@ where Row.ID == String {
         return scrollView
     }
 
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.configuration = self
-        coordinator.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
+    /// Fills `container` with `scrollView`. The table places every row against the clip view's
+    /// bounds with no insets, and its foot row already reserves the footer's height, so AppKit
+    /// must not add an inset for the accessory on top of that.
+    private static func install(_ scrollView: TranscriptScrollView, in container: NSView) {
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsetsZero
+        scrollView.frame = container.bounds
+        scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
     }
 
-    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TranscriptTableCoordinator<Row, Cell>) {
-        coordinator.detach()
+    /// Transparent room above the footer's content for the composer's glass shadow. AppKit clips
+    /// an accessory to its bounds, so with the field's top on the accessory's top edge the shadow
+    /// was cut flat there, and the glass showed the cut as a dark band inside the field's top edge.
+    static var footerShadowAllowance: CGFloat { 12 }
+
+    /// The footer hosted in its own `NSHostingView` sees none of the conversation's environment
+    /// unless it is handed over: the workspace, session, locale and the rest come from here.
+    private static func footer(_ footer: AnyView, environment: EnvironmentValues) -> AnyView {
+        AnyView(footer.padding(.top, footerShadowAllowance).environment(\.self, environment))
+    }
+}
+
+/// Holds the transcript's scroll view on macOS 26 and later and fades rows out at both edges.
+///
+/// The toolbar's title has no glass behind it (M-20), so without a fade a message scrolled under
+/// the toolbar reads straight through the chat's name; at the bottom, rows show through the
+/// floating composer's glass and in the margin below it. The fade is a mask on this container, so
+/// it moves with nothing: rows are hidden under the toolbar and fade in over a short ramp below it,
+/// and fade out in the gap above the composer, gone by its top edge. While the pinned date shows,
+/// its strip is added below the toolbar and rows are hidden under it; at rest the strip
+/// is not reserved. A row at rest below the band, or the last row above the foot, is never faded
+/// (M-51).
+final class TranscriptEdgeFadeContainer: NSView {
+    /// The gap the foot row keeps between the newest message and the composer's top edge; rows
+    /// fade out across it, so the newest message at rest stays at full contrast. Long enough that
+    /// a message passing under the composer fades with the lines above it rather than being cut
+    /// with its sender's name still readable over it.
+    static let composerClearance: CGFloat = 20
+    /// How far above the window's bottom edge rows start to fade when no composer floats there.
+    static let bottomFadeLength: CGFloat = 26
+
+    /// Where rows are hidden, measured from the top: the toolbar's overlap, under which nothing
+    /// shows.
+    var topHiddenHeight: CGFloat = 0 {
+        didSet {
+            if topHiddenHeight != oldValue { needsLayout = true }
+        }
+    }
+
+    /// The band below `topHiddenHeight` that landings keep rows out of at rest; rows reach full
+    /// opacity across all of it, so a landed row and its sender name are never faded. Zero starts
+    /// rows at full opacity right at that line.
+    var topRampHeight: CGFloat = 0 {
+        didSet {
+            if topRampHeight != oldValue { needsLayout = true }
+        }
+    }
+
+    /// How far the composer reaches up from the bottom: rows reach zero opacity at that line.
+    /// Zero fades across `bottomFadeLength` at the window's edge instead.
+    var bottomFadeEnd: CGFloat = 0 {
+        didSet {
+            if bottomFadeEnd != oldValue { needsLayout = true }
+        }
+    }
+
+    /// The mask: one vertical fade across the full width.
+    private let maskRoot = CALayer()
+    private let fade = CAGradientLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        maskRoot.addSublayer(fade)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        updateFade()
+    }
+
+    private func updateFade() {
+        guard let layer, bounds.height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if layer.mask !== maskRoot { layer.mask = maskRoot }
+        maskRoot.frame = layer.bounds
+        fade.frame = maskRoot.bounds
+        let height = bounds.height
+        let topStart = min(max(0, topHiddenHeight), height)
+        let topEnd = min(topStart + max(0, topRampHeight), height)
+        let bottomReach = max(0, bottomFadeEnd)
+        let bottomEnd = bottomReach > 0 ? max(topEnd, height - bottomReach) : height
+        let bottomStart = max(
+            topEnd, bottomEnd - (bottomReach > 0 ? Self.composerClearance : Self.bottomFadeLength))
+        // (distance from the top, opacity)
+        let stops: [(CGFloat, CGFloat)] = [
+            (topStart, 0),
+            (topStart + (topEnd - topStart) * 0.5, 0.35),
+            (topEnd, 1),
+            (bottomStart, 1),
+            (bottomStart + (bottomEnd - bottomStart) * 0.5, 0.35),
+            (bottomEnd, 0),
+            (height, 0),
+        ]
+        fade.colors = stops.map { NSColor.black.withAlphaComponent($0.1).cgColor }
+        fade.locations = stops.map { NSNumber(value: Double($0.0 / height)) }
+
+        // The mask's unit space follows the layer tree's orientation, which AppKit may or may not
+        // flip; run the gradients from whichever end is the top on screen.
+        let topIsZero = layer.contentsAreFlipped()
+        fade.startPoint = CGPoint(x: 0.5, y: topIsZero ? 0 : 1)
+        fade.endPoint = CGPoint(x: 0.5, y: topIsZero ? 1 : 0)
+    }
+}
+
+/// Reports how far the window's toolbar (title bar included) reaches down over the view it is
+/// placed behind, in points: zero when the view starts below it.
+///
+/// Measured against the window's `contentLayoutRect` rather than a safe-area inset, which a view
+/// that ignores the top safe area does not report in full.
+struct WindowToolbarOverlapReader: NSViewRepresentable {
+    @Binding var overlap: CGFloat?
+
+    func makeNSView(context: Context) -> WindowToolbarOverlapProbe {
+        let probe = WindowToolbarOverlapProbe()
+        probe.onChange = { overlap = $0 }
+        return probe
+    }
+
+    func updateNSView(_ probe: WindowToolbarOverlapProbe, context: Context) {
+        probe.onChange = { overlap = $0 }
+    }
+}
+
+/// The view behind `WindowToolbarOverlapReader`: re-measures when it moves or resizes, or when
+/// the window's content layout area changes (the toolbar showing, hiding or resizing, full screen).
+final class WindowToolbarOverlapProbe: NSView {
+    var onChange: ((CGFloat) -> Void)?
+    private var reported: CGFloat?
+    private var layoutObservation: NSKeyValueObservation?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        layoutObservation?.invalidate()
+        layoutObservation = window?.observe(\.contentLayoutRect) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.measure() }
+        }
+        measure()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        measure()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        measure()
+    }
+
+    override func layout() {
+        super.layout()
+        measure()
+    }
+
+    private func measure() {
+        guard let window else { return }
+        // Window coordinates run up from the bottom, so the larger y is the higher edge.
+        let top = convert(bounds, to: nil).maxY
+        let overlap = max(0, (top - window.contentLayoutRect.maxY).rounded())
+        guard overlap != reported else { return }
+        reported = overlap
+        // Delivered on the next turn: the measurement can land during a SwiftUI update.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.reported == overlap else { return }
+            self.onChange?(overlap)
+        }
+    }
+}
+
+#if DEBUG
+    #Preview("Toolbar overlap reader") {
+        @Previewable @State var overlap: CGFloat?
+        Text(overlap.map { "\($0)" } ?? "–")
+            .frame(width: 200, height: 120)
+            .background { WindowToolbarOverlapReader(overlap: $overlap) }
+    }
+#endif
+
+/// What `TranscriptTableView` keeps for its whole life: the coordinator of the table currently
+/// shown, and, on macOS 26 and later, the container it sits in and the footer's host.
+@MainActor
+final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where Row.ID == String {
+    var table = TranscriptTableCoordinator<Row, Cell>()
+    /// The chat the current table belongs to; see `TranscriptTableView.contentID`.
+    var contentID: String?
+    weak var container: NSView?
+    weak var bottomBarHost: NSHostingView<AnyView>?
+    /// The current table's scroll view, whose knob keeps to the readable band.
+    weak var scrollView: TranscriptScrollView?
+    /// The band at the top the knob keeps out of: the toolbar's overlap (`topObscuredHeight`).
+    var scrollerTopInset: CGFloat = 0
+    /// Before macOS 26 the composer floats over the table rather than in a footer it hosts, so the
+    /// knob keeps above the height it covers (`bottomObscuredHeight`) instead.
+    var scrollerBottomFallback: CGFloat = 0
+    var footerFrameObserver: NSObjectProtocol?
+
+    /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
+    /// rows pass under them.
+    func updateScrollerBand() {
+        let footerHeight =
+            bottomBarHost.map {
+                max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
+            } ?? 0
+        scrollView?.setKnobBand(
+            top: scrollerTopInset,
+            bottom: footerHeight > 0
+                ? footerHeight + TranscriptScroller.footerClearance
+                : max(0, scrollerBottomFallback)
+        )
+    }
+
+    func stopObservingFooter() {
+        if let footerFrameObserver {
+            NotificationCenter.default.removeObserver(footerFrameObserver)
+        }
+        footerFrameObserver = nil
+    }
+}
+
+/// The one-pane split that hosts the footer accessory on macOS 26 and later.
+///
+/// `NSSplitViewController` implements `toggleSidebar(_:)` and `toggleInspector(_:)`. With the
+/// caret in the composer this controller is the first split controller on the responder chain,
+/// so native sidebar and inspector actions would reach this one-pane split and do nothing.
+/// Declining both selectors lets AppKit pass them up to the split that owns those columns.
+private final class TranscriptSplitViewController: NSSplitViewController {
+    override func responds(to selector: Selector!) -> Bool {
+        if selector == #selector(toggleSidebar(_:)) || selector == #selector(toggleInspector(_:)) {
+            return false
+        }
+        return super.responds(to: selector)
     }
 }
 
@@ -140,6 +590,23 @@ where Row.ID == String {
 /// every frame of the drag.
 final class TranscriptNSTableView: NSTableView {
     var onLiveResizeEnded: (() -> Void)?
+    /// `TranscriptTableView.onFind`.
+    var onFind: (() -> Bool)?
+
+    // The window offers key equivalents to its views before the menu, so ⌘F reaches the
+    // conversation's Find here while the table or a message's selectable text is first responder,
+    // ahead of the text Find those responders would otherwise answer.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+            event.charactersIgnoringModifiers?.lowercased() == "f",
+            let responder = window?.firstResponder as? NSView,
+            responder === self || responder.isDescendant(of: self),
+            onFind?() == true
+        {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
@@ -154,22 +621,23 @@ final class TranscriptNSTableView: NSTableView {
 
 /// A reusable cell hosting one SwiftUI row.
 final class TranscriptHostingCell: NSTableCellView {
-    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    let host = NSHostingController(rootView: AnyView(EmptyView()))
     let visibility = TranscriptCellVisibility()
     /// The row this cell currently hosts.
     var rowId: String?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        host.translatesAutoresizingMaskIntoConstraints = false
+        let content = host.view
+        content.translatesAutoresizingMaskIntoConstraints = false
         // The table owns row heights; the hosted view fills whatever the row is given.
         host.sizingOptions = []
-        addSubview(host)
+        addSubview(content)
         NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: trailingAnchor),
-            host.topAnchor.constraint(equalTo: topAnchor),
-            host.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -188,7 +656,11 @@ where Row.ID == String {
         NSUserInterfaceItemIdentifier("transcript-cell")
     }
 
-    var configuration: TranscriptTableView<Row, Cell>?
+    var configuration: TranscriptTableView<Row, Cell>? {
+        didSet {
+            if configuration?.floatingControl != oldValue?.floatingControl { floatingControlChanged() }
+        }
+    }
     private weak var scrollView: NSScrollView?
     private weak var tableView: NSTableView?
     private var rows: [Row] = []
@@ -198,7 +670,7 @@ where Row.ID == String {
     private var heights: [String: CachedHeight] = [:]
     /// Rows that currently have a cell in the table, kept from the table's add/remove callbacks:
     /// AppKit forbids asking the table for a row's view from inside `heightOfRow`.
-    private var liveCellIds: Set<String> = []
+    private var liveCells: [String: TranscriptHostingCell] = [:]
     private let sizingHost = NSHostingView(rootView: AnyView(EmptyView()))
     private var appliedRequestId: UUID?
     /// The last requested position, re-applied after every change to the rows or their heights
@@ -230,7 +702,23 @@ where Row.ID == String {
     private var followsBottom = false
     private var isAtBottom = false
     private var lastViewport: TranscriptViewport?
+    private var lastTopRow: TopRow?
+    /// The applied `topObscuredHeight`: the band at the top of the clip view under the toolbar.
+    private var topInset: CGFloat = 0
     private var measuredWidth: CGFloat = 0
+    /// The width is changing outside a live resize (Chat Info sliding in or out): off-screen rows
+    /// keep their heights until it stops, as in a live resize, so each frame re-measures only what
+    /// is on screen (M-148).
+    private var isSettlingWidth = false
+    private var widthSettle: DispatchWorkItem?
+    /// The applied `trailingPaneWidth`.
+    private var paneWidth: CGFloat = 0
+    /// While a trailing pane slides, the column's width: the one the table will have once it ends.
+    private var heldColumnWidth: CGFloat?
+    private var heldColumnRelease: DispatchWorkItem?
+    /// A pane width change waiting for the slide's first step, so the rows re-wrap as the pane
+    /// starts to move, not while its content is still being built.
+    private var pendingPaneChange: CGFloat?
     private var observers: [NSObjectProtocol] = []
 
     private struct CachedHeight {
@@ -239,10 +727,20 @@ where Row.ID == String {
         let height: CGFloat
     }
 
+    private struct TopRow: Equatable {
+        let row: Row?
+        let startsAbove: Bool
+    }
+
+    /// Rows whose live cells reported a new height, re-heighted together on the next turn.
+    private var pendingReheightIds: Set<String> = []
+
     private struct Anchor {
         let id: String
         let offset: CGFloat
     }
+
+    var hasRows: Bool { !rows.isEmpty }
 
     func attach(scrollView: NSScrollView, tableView: NSTableView) {
         self.scrollView = scrollView
@@ -284,8 +782,13 @@ where Row.ID == String {
     }
 
     func detach() {
+        lastTopRow = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        widthSettle?.cancel()
+        widthSettle = nil
+        heldColumnRelease?.cancel()
+        heldColumnRelease = nil
     }
 
     // MARK: Data
@@ -293,6 +796,15 @@ where Row.ID == String {
     func apply(rows newRows: [Row], followsBottom: Bool, scrollRequest: TranscriptScrollRequest?) {
         self.followsBottom = followsBottom
         guard let tableView else { return }
+        paneWidthChanged(to: max(0, configuration?.trailingPaneWidth ?? 0))
+        let newTopInset = max(0, configuration?.topObscuredHeight ?? 0)
+        if newTopInset != topInset {
+            // The filler row carries the room above the first row; the reader stays where they were.
+            relayout {
+                topInset = newTopInset
+                tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integer: Self.fillerRow))
+            }
+        }
         if newRows != rows {
             let sameIds = newRows.count == rows.count && zip(newRows, rows).allSatisfy { $0.id == $1.id }
             // A held foot covers rows settling, not rows arriving: holding it through a newer page
@@ -349,6 +861,18 @@ where Row.ID == String {
         let topHold = topHeldRowId.flatMap(anchor(forRowId:))
         let pinnedToBottom = topHold == nil && isAtBottom && followsBottom
         let anchor = topHold ?? (pinnedToBottom ? nil : currentAnchor())
+        // Rows and the scroll origin move together, never animated: a resize that AppKit animates
+        // (Chat Info sliding in) would otherwise animate the rows' frames behind the scroll origin,
+        // clipping bubbles and moving the transcript up and down (M-148).
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer {
+            CATransaction.commit()
+            NSAnimationContext.endGrouping()
+        }
         moveProgrammatically {
             change()
             tableView.layoutSubtreeIfNeeded()
@@ -387,7 +911,7 @@ where Row.ID == String {
     }
 
     private func confirmRequestIfLaidOut() {
-        guard !unconfirmedRequestIds.isEmpty, let clip = scrollView?.contentView,
+        guard !rows.isEmpty, !unconfirmedRequestIds.isEmpty, let clip = scrollView?.contentView,
             clip.bounds.width > 0, clip.bounds.height > 0
         else { return }
         let ids = unconfirmedRequestIds
@@ -407,6 +931,9 @@ where Row.ID == String {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
                 heldTarget = nil
                 topHeldRowId = nil
+                if configuration?.onReaderScrolled != nil {
+                    report { $0.onReaderScrolled?() }
+                }
             }
             lastClipBounds = bounds
         }
@@ -422,7 +949,8 @@ where Row.ID == String {
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         if row == Self.fillerRow {
             let content = rows.reduce(CGFloat(0)) { $0 + height(of: $1) }
-            return max(1, (scrollView?.contentView.bounds.height ?? 0) - content)
+            // At least the band under the toolbar, so the first row can be scrolled clear of it.
+            return max(1, topInset, (scrollView?.contentView.bounds.height ?? 0) - content)
         }
         return height(of: rows[row - 1])
     }
@@ -459,9 +987,9 @@ where Row.ID == String {
     private func configure(_ cell: TranscriptHostingCell, row: Row) {
         guard let configuration else { return }
         let id = row.id
-        if let previous = cell.rowId, previous != id, cell.superview != nil {
-            liveCellIds.remove(previous)
-            liveCellIds.insert(id)
+        if let previous = cell.rowId, previous != id, liveCells[previous] === cell {
+            liveCells.removeValue(forKey: previous)
+            liveCells[id] = cell
         }
         cell.rowId = id
         cell.host.rootView = AnyView(
@@ -473,6 +1001,7 @@ where Row.ID == String {
                     self?.cellReported(height: height, for: id)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+                .coordinateSpace(.named(TranscriptCellVisibility.coordinateSpace))
                 .id(id)
                 .environment(\.transcriptCellVisibility, cell.visibility)
         )
@@ -492,22 +1021,33 @@ where Row.ID == String {
         }
         heights[id] = CachedHeight(row: cached.row, width: width, height: height)
         // Next run-loop turn: outside the geometry callback that reported it, so the table does not
-        // re-tile in the middle of SwiftUI's update.
+        // re-tile in the middle of SwiftUI's update. Every cell that reports in this turn is
+        // re-heighted in that one pass, so a resize settles in one step rather than one row at a
+        // time across frames.
         // Deliberately not `DispatchQueue.main.async`: a run-loop block also runs inside a nested
         // run loop, which a main-queue block does not while another main-queue job is running.
+        let isFirstPending = pendingReheightIds.isEmpty
+        pendingReheightIds.insert(id)
+        guard isFirstPending else { return }
         RunLoop.main.perform { [weak self] in
-            MainActor.assumeIsolated { self?.reheightRow(id: id) }
+            MainActor.assumeIsolated { self?.reheightPendingRows() }
         }
     }
 
-    private func reheightRow(id: String) {
-        guard let tableView, let index = rows.firstIndex(where: { $0.id == id }) else { return }
+    private func reheightPendingRows() {
+        let ids = pendingReheightIds
+        pendingReheightIds = []
+        guard let tableView, !ids.isEmpty else { return }
+        var indexes = IndexSet(integer: Self.fillerRow)
+        for (index, row) in rows.enumerated() where ids.contains(row.id) {
+            indexes.insert(index + 1)
+        }
         relayout {
-            tableView.noteHeightOfRows(withIndexesChanged: IndexSet([Self.fillerRow, index + 1]))
+            tableView.noteHeightOfRows(withIndexesChanged: indexes)
         }
         // The held row has grown to its new height; from here the transcript behaves as usual,
         // and reaching the foot again pins it.
-        if id == topHeldRowId { topHeldRowId = nil }
+        if let heldID = topHeldRowId, ids.contains(heldID) { topHeldRowId = nil }
     }
 
     // MARK: Heights
@@ -516,17 +1056,21 @@ where Row.ID == String {
         tableView?.tableColumns.first?.width ?? scrollView?.contentView.bounds.width ?? 0
     }
 
-    /// The row's height at the current column width, measured once and cached. A row with a live
-    /// cell keeps its height after a width change or a change to its value, until that cell reports
-    /// its natural height (`cellReported`): the cell knows state the off-screen sizing host does
-    /// not, such as a GIF's decoded aspect ratio, which a fresh measurement would reset. A value
-    /// change that does resize the row (an edit, a reaction) changes the live cell's natural
-    /// height, which it reports. During a live resize, off-screen rows keep their last height
-    /// until the resize ends.
+    /// A live row measures its own content at the new column width, so wrapping and a loaded
+    /// preview both survive a resize. For a change to the row's value, its live cell reports the
+    /// new height if the content actually resizes. Rows without a cell use the off-screen host.
     private func height(of row: Row) -> CGFloat {
         let width = columnWidth
         if let cached = heights[row.id] {
-            if liveCellIds.contains(row.id) {
+            if let cell = liveCells[row.id], cached.row == row, cached.width != width, width > 0 {
+                // Propose the new width directly to the live content, including any loaded preview.
+                // A zero proposed height takes its natural fixed vertical size, without the row's filler.
+                let size = cell.host.sizeThatFits(in: CGSize(width: width, height: 0))
+                let height = max(1, ceil(size.height))
+                heights[row.id] = CachedHeight(row: row, width: width, height: height)
+                return height
+            }
+            if liveCells[row.id] != nil {
                 if cached.row != row {
                     heights[row.id] = CachedHeight(row: row, width: cached.width, height: cached.height)
                 }
@@ -534,7 +1078,7 @@ where Row.ID == String {
             }
             if cached.row == row {
                 if cached.width == width { return cached.height }
-                if tableView?.inLiveResize == true, !isVisible(row.id) { return cached.height }
+                if tableView?.inLiveResize == true || isSettlingWidth, !isVisible(row.id) { return cached.height }
             }
         }
         let measured = measure(row, width: width)
@@ -555,9 +1099,20 @@ where Row.ID == String {
 
     private func containerResized() {
         guard let tableView else { return }
+        if let change = pendingPaneChange, let clip = scrollView?.contentView.bounds.width,
+            abs(clip - measuredWidth) >= 0.5
+        {
+            pendingPaneChange = nil
+            holdColumn(changingBy: change)
+        }
+        if let held = heldColumnWidth, let clip = scrollView?.contentView.bounds.width, abs(clip - held) < 0.5 {
+            // The slide has arrived: the column follows the table again, outside this notification.
+            DispatchQueue.main.async { [weak self] in self?.releaseHeldColumn() }
+        }
         let width = columnWidth
         relayout {
             if width != measuredWidth {
+                if measuredWidth > 0, !tableView.inLiveResize { settleWidthLater() }
                 measuredWidth = width
                 tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tableView.numberOfRows))
             } else {
@@ -567,6 +1122,91 @@ where Row.ID == String {
         if let bounds = scrollView?.contentView.bounds { lastClipBounds = bounds }
         confirmRequestIfLaidOut()
         viewportMoved()
+    }
+
+    /// Re-measures the off-screen rows once the width has held still for a moment, under the same
+    /// anchor or foot pin; the rows on screen already follow it frame by frame.
+    private func settleWidthLater() {
+        isSettlingWidth = true
+        widthSettle?.cancel()
+        let settle = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isSettlingWidth = false
+                self.liveResizeEnded()
+            }
+        }
+        widthSettle = settle
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
+    }
+
+    /// On opening, narrow the rows once and hold them there while the pane slides in.
+    /// On closing, the inspector collapses immediately and the column follows the clip view.
+    /// Only the rows on screen are measured now; the rest follow once the slide is over, under the
+    /// same anchor or foot pin.
+    private func paneWidthChanged(to newWidth: CGFloat) {
+        guard newWidth != paneWidth else { return }
+        let change = newWidth - paneWidth
+        paneWidth = newWidth
+        if newWidth == 0 {
+            // The native split may already have widened. A later window resize must not add the
+            // space for the dismissed inspector a second time.
+            pendingPaneChange = nil
+            heldColumnRelease?.cancel()
+            releaseHeldColumn()
+            return
+        }
+        guard measuredWidth > 0 else { return }
+        // A change before the last one's slide began cancels or adds to it.
+        let pending = (pendingPaneChange ?? 0) + change
+        pendingPaneChange = pending == 0 ? nil : pending
+        // If the width never moves (no slide), nothing is held.
+        heldColumnRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingPaneChange = nil
+                self?.releaseHeldColumn()
+            }
+        }
+        heldColumnRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: release)
+    }
+
+    private func holdColumn(changingBy change: CGFloat) {
+        guard let tableView, let column = tableView.tableColumns.first else { return }
+        let target = max(1, (heldColumnWidth ?? measuredWidth) - change)
+        heldColumnWidth = target
+        widthSettle?.cancel()
+        isSettlingWidth = true
+        tableView.columnAutoresizingStyle = .noColumnAutoresizing
+        relayout {
+            measuredWidth = target
+            column.width = target
+            tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tableView.numberOfRows))
+        }
+        viewportMoved()
+        // In case the slide never reaches the target (the window resized under it).
+        heldColumnRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.releaseHeldColumn() }
+        }
+        heldColumnRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: release)
+    }
+
+    /// The column follows the table's width again, and the rows off screen catch up.
+    private func releaseHeldColumn() {
+        guard heldColumnWidth != nil, let tableView else { return }
+        heldColumnWidth = nil
+        heldColumnRelease?.cancel()
+        heldColumnRelease = nil
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        if let column = tableView.tableColumns.first, let clip = scrollView?.contentView.bounds.width, clip > 0 {
+            column.width = clip
+        }
+        isSettlingWidth = false
+        containerResized()
+        liveResizeEnded()
     }
 
     func liveResizeEnded() {
@@ -580,7 +1220,8 @@ where Row.ID == String {
 
     private func currentAnchor() -> Anchor? {
         guard let tableView, let scrollView, !rows.isEmpty else { return nil }
-        let visible = scrollView.contentView.bounds
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
         let range = tableView.rows(in: visible)
         guard range.length > 0 else { return nil }
         let anchorsPosition = configuration?.anchorsPosition ?? { _ in true }
@@ -599,12 +1240,15 @@ where Row.ID == String {
     /// The row's top, relative to the viewport's, while it has a place in the table.
     private func anchor(forRowId id: String) -> Anchor? {
         guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        return Anchor(id: id, offset: tableView.rect(ofRow: index + 1).minY - scrollView.contentView.bounds.minY)
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
+        return Anchor(id: id, offset: tableView.rect(ofRow: index + 1).minY - visible.minY)
     }
 
     private func restore(_ anchor: Anchor) {
-        guard let tableView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
-        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset)
+        guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
+        let inset = min(topInset, scrollView.contentView.bounds.height)
+        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset - inset)
     }
 
     /// Scrolls to `target`. Returns false when its row is not in the transcript.
@@ -616,11 +1260,15 @@ where Row.ID == String {
             scrollToBottom()
         case .top(let id, let inset):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
-            scroll(toY: tableView.rect(ofRow: index + 1).minY - inset)
+            scroll(toY: tableView.rect(ofRow: index + 1).minY - inset - topInset)
         case .center(let id):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
             let rect = tableView.rect(ofRow: index + 1)
-            scroll(toY: rect.midY - scrollView.contentView.bounds.height / 2)
+            // Center a row that fits. A taller row starts immediately below the toolbar.
+            let bottomInset = max(0, configuration?.bottomObscuredHeight ?? 0)
+            let readableHeight = scrollView.contentView.bounds.height - topInset - bottomInset
+            let spaceAboveRow = max(0, (readableHeight - rect.height) / 2)
+            scroll(toY: rect.minY - topInset - spaceAboveRow)
         }
         return true
     }
@@ -641,30 +1289,69 @@ where Row.ID == String {
     }
 
     private func viewportMoved() {
-        guard let tableView, let scrollView else { return }
+        // An empty table has no viewport to speak of; it keeps a fresh table's state (not at the
+        // foot) until rows arrive.
+        guard !rows.isEmpty, let tableView, let scrollView else { return }
         let visible = scrollView.contentView.bounds
         let range = tableView.rows(in: visible)
+        // Only rows above the composer's top and below the toolbar can contribute to read marking.
+        var readable = Self.readableRect(of: visible, topInset: topInset)
+        readable.size.height = max(0, readable.height - max(0, configuration?.bottomObscuredHeight ?? 0))
+        let readableRange = readable.isEmpty ? NSRange() : tableView.rows(in: readable)
         var ids: [String] = []
-        if range.length > 0 {
-            for tableRow in range.location..<(range.location + range.length) where tableRow != Self.fillerRow {
+        if readableRange.length > 0 {
+            for tableRow in readableRange.location..<(readableRange.location + readableRange.length)
+            where tableRow != Self.fillerRow {
                 guard tableRow - 1 < rows.count else { continue }
                 ids.append(rows[tableRow - 1].id)
             }
         }
         isAtBottom = tableView.bounds.height - visible.maxY <= 2
         updateCellVisibility(visibleRange: range)
+        reportTopRow(in: visible, of: tableView, insetBy: scrollView.contentInsets.top + topInset)
         let viewport = TranscriptViewport(visibleRowIds: ids, isAtBottom: isAtBottom)
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         report { $0.onViewportChanged(viewport) }
     }
 
+    /// The row under the viewport's top edge, below any content inset, for the floating date.
+    ///
+    /// The row counts as starting above once its top has passed the line where the resting fade
+    /// reaches zero, not the band's lower edge: until then its day header still shows, faded, in
+    /// the ramp, and the floating date would repeat it.
+    private func reportTopRow(in visible: NSRect, of tableView: NSTableView, insetBy topInset: CGFloat) {
+        guard configuration?.onTopRowChanged != nil else { return }
+        let topY = visible.minY + topInset
+        let headerLine = topY - min(max(0, topInset), max(0, configuration?.topFadeRampHeight ?? 0))
+        let tableRow = tableView.row(at: NSPoint(x: tableView.bounds.midX, y: topY))
+        let row = tableRow > Self.fillerRow && tableRow - 1 < rows.count ? rows[tableRow - 1] : nil
+        let startsAbove = row != nil && tableView.rect(ofRow: tableRow).minY < headerLine - 0.5
+        let topRow = TopRow(row: row, startsAbove: startsAbove)
+        guard topRow != lastTopRow else { return }
+        lastTopRow = topRow
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastTopRow == topRow else { return }
+            self.configuration?.onTopRowChanged?(topRow.row, topRow.startsAbove)
+        }
+    }
+
+    /// The part of the clip view's bounds below the band the toolbar covers.
+    static func readableRect(of visible: NSRect, topInset: CGFloat) -> NSRect {
+        let inset = min(max(0, topInset), visible.height)
+        return NSRect(x: visible.minX, y: visible.minY + inset, width: visible.width, height: visible.height - inset)
+    }
+
     /// Hands a report to the SwiftUI side on the next main-queue turn. Reports raised while the
     /// table applies an update (including the bounds change its own scroll causes) would
     /// otherwise write SwiftUI state during a view update; the main queue keeps them in order.
+    ///
+    /// An empty table reports nothing: it only stands behind the caller's placeholder (and hosts
+    /// its footer), and must not steer the conversation.
     private func report(_ send: @escaping (TranscriptTableView<Row, Cell>) -> Void) {
+        guard !rows.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let configuration = self?.configuration else { return }
+            guard let self, !self.rows.isEmpty, let configuration = self.configuration else { return }
             send(configuration)
         }
     }
@@ -676,27 +1363,80 @@ where Row.ID == String {
     /// Marks each hosted cell visible or not, writing only on change so a cell's media views are
     /// told once when it enters or leaves the viewport.
     private func updateCellVisibility(visibleRange: NSRange) {
-        tableView?.enumerateAvailableRowViews { rowView, tableRow in
+        guard let tableView else { return }
+        tableView.enumerateAvailableRowViews { rowView, tableRow in
             guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell else { return }
             let isVisible = NSLocationInRange(tableRow, visibleRange)
             if cell.visibility.isVisible != isVisible { cell.visibility.isVisible = isVisible }
+            let isObscured = isInObscuredBand(tableView.rect(ofRow: tableRow))
+            if cell.visibility.isObscured != isObscured { cell.visibility.isObscured = isObscured }
+            updateFloatingControlFrame(of: cell)
         }
+    }
+
+    /// The floating control's frame in the table's coordinates, nil while none shows.
+    private var floatingControlRect: NSRect? {
+        guard let control = configuration?.floatingControl, let scrollView, let tableView else { return nil }
+        let visible = scrollView.contentView.bounds
+        let x =
+            tableView.userInterfaceLayoutDirection == .leftToRight
+            ? visible.maxX - control.trailingInset - control.size.width
+            : visible.minX + control.trailingInset
+        return NSRect(
+            x: x, y: visible.maxY - control.bottomInset - control.size.height,
+            width: control.size.width, height: control.size.height)
+    }
+
+    /// Tells a cell where the floating control covers it, writing only on change and only for the
+    /// few cells it reaches, so scrolling does not touch every cell.
+    private func updateFloatingControlFrame(of cell: TranscriptHostingCell) {
+        var frame: CGRect?
+        if let rect = floatingControlRect, let tableView {
+            let local = cell.host.view.convert(rect, from: tableView)
+            if local.intersects(cell.host.view.bounds) { frame = local }
+        }
+        if cell.visibility.floatingControlFrame != frame { cell.visibility.floatingControlFrame = frame }
+    }
+
+    /// Re-reports each cell's hover clearance after the floating control appears, goes or moves
+    /// without the viewport moving.
+    private func floatingControlChanged() {
+        guard let tableView, let scrollView, !rows.isEmpty else { return }
+        updateCellVisibility(visibleRange: tableView.rows(in: scrollView.contentView.bounds))
+    }
+
+    /// Half the height of a row's hover actions, which float centred on the row.
+    private static var hoverActionHalfHeight: CGFloat { MessageInlineActionIcon.size / 2 }
+
+    /// Whether any of the hover actions centred on a row at `rect` would sit in the faded band
+    /// under the toolbar or above the composer.
+    private func isInObscuredBand(_ rect: NSRect) -> Bool {
+        guard let scrollView, let configuration else { return false }
+        let visible = scrollView.contentView.bounds
+        let topLine = visible.minY + topInset
+        let bottomReach = max(0, configuration.bottomObscuredHeight)
+        let bottomLine = visible.maxY - bottomReach
+        return rect.midY - Self.hoverActionHalfHeight < topLine
+            || (bottomReach > 0 && rect.midY + Self.hoverActionHalfHeight > bottomLine)
     }
 
     func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
         guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell, let id = cell.rowId else { return }
-        liveCellIds.insert(id)
+        liveCells[id] = cell
         // The table can add a row view after the last viewport report (it tiles during layout,
         // after the bounds change that reported), so the cell learns its visibility here too.
         if let clip = scrollView?.contentView {
             let isVisible = NSLocationInRange(row, tableView.rows(in: clip.bounds))
             if cell.visibility.isVisible != isVisible { cell.visibility.isVisible = isVisible }
         }
+        let isObscured = isInObscuredBand(tableView.rect(ofRow: row))
+        if cell.visibility.isObscured != isObscured { cell.visibility.isObscured = isObscured }
+        updateFloatingControlFrame(of: cell)
     }
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
         guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell else { return }
-        if let id = cell.rowId { liveCellIds.remove(id) }
+        if let id = cell.rowId, liveCells[id] === cell { liveCells.removeValue(forKey: id) }
         if cell.visibility.isVisible { cell.visibility.isVisible = false }
     }
 }

@@ -26,6 +26,15 @@ nonisolated enum EmojiSetPresentation {
         return L10n.string("Emoji Set")
     }
 
+    /// The Remove confirmation's title names the set (M-31); the generic question when it has
+    /// neither a title nor an identifier to show.
+    static func removalTitle(_ set: EmojiSetFfi) -> String {
+        guard PeerDisplayText.sanitize(set.title) != nil || PeerDisplayText.sanitize(set.identifier) != nil else {
+            return L10n.string("Remove this emoji set?")
+        }
+        return String(format: L10n.string("Remove the emoji set “%@”?"), PeerDisplayText.templateFragment(title(set)))
+    }
+
     static func description(_ set: EmojiSetFfi) -> String? {
         PeerDisplayText.sanitize(set.description).map { String($0.prefix(500)) }
     }
@@ -150,6 +159,7 @@ final class EmojiSetLibrary {
     @ObservationIgnored private var loadingInstalled: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Error>?
     @ObservationIgnored private var hasSynced = false
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var controls: [String: EmojiSetInstallControlFfi] = [:]
 
     init(accountRef: String, runtime: (any MarmotRuntime)?, progressInterval: Duration = .milliseconds(200)) {
@@ -174,10 +184,7 @@ final class EmojiSetLibrary {
     func loadInstalledIfNeeded() async {
         if hasLoadedInstalled { return }
         if let loadingInstalled { return await loadingInstalled.value }
-        let task = Task { await reloadInstalled() }
-        loadingInstalled = task
-        await task.value
-        loadingInstalled = nil
+        await reconcileInstalled()
     }
 
     /// Re-reads installed sets and emoji. Local only. A failed read keeps what is on screen.
@@ -193,6 +200,21 @@ final class EmojiSetLibrary {
             hasLoadedInstalled = true
         } catch {
             return
+        }
+    }
+
+    /// Re-reads the installed list on a library-owned task that survives view-navigation
+    /// cancellation and is cancelled only when `stop()` tears down the account scope.
+    private func reconcileInstalled() async {
+        guard !isStopped else { return }
+        loadingInstalled?.cancel()
+        let task = Task<Void, Never> { [weak self] in
+            await self?.reloadInstalled()
+        }
+        loadingInstalled = task
+        await task.value
+        if loadingInstalled == task {
+            loadingInstalled = nil
         }
     }
 
@@ -278,7 +300,7 @@ final class EmojiSetLibrary {
         let result = try await runtime.installEmojiSet(
             accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: set.eventIdHex, control: control)
         images.forget(setCoordinate: coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
         return result
     }
 
@@ -289,7 +311,7 @@ final class EmojiSetLibrary {
     func uninstall(_ coordinate: String) async throws {
         _ = try await requireRuntime().uninstallEmojiSet(accountRef: accountRef, coordinate: coordinate)
         images.forget(setCoordinate: coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     /// The set author as an abbreviated `npub`, or the abbreviated hex when it has none.
@@ -298,6 +320,7 @@ final class EmojiSetLibrary {
     }
 
     func stop() {
+        isStopped = true
         loadingInstalled?.cancel()
         loadingInstalled = nil
         syncing?.cancel()
@@ -346,7 +369,14 @@ final class EmojiSetImageStore {
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var order: [Source] = []
-    @ObservationIgnored private var tasks: [Source: Task<Void, Never>] = [:]
+    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` or
+    /// `forget(setCoordinate:)` is asynchronous: the store drops the entry from `tasks`
+    /// immediately so a fresh `load(_:)` can register a replacement before the cancelled task
+    /// unwinds or resumes past an `await`. Cancellation alone cannot prevent a stale task from
+    /// evicting the replacement's entry or writing stale pixels; each load checks its token before
+    /// decoding, mutating, or cleaning up.
+    @ObservationIgnored private var nextTaskToken: UInt64 = 0
+    @ObservationIgnored private var tasks: [Source: (token: UInt64, task: Task<Void, Never>)] = [:]
 
     init(accountRef: String, runtime: (any MarmotRuntime)?) {
         self.accountRef = accountRef
@@ -363,34 +393,48 @@ final class EmojiSetImageStore {
 
     /// Loads the image unless it is loaded, loading, or already failed.
     func load(_ source: Source) {
-        guard let runtime, images[source] == nil, !failures.contains(source), tasks[source] == nil else { return }
-        let accountRef = accountRef
-        tasks[source] = Task { [weak self] in
-            let data: Data?
-            do {
-                switch source {
-                case .installed(let coordinate, let shortcode, _):
-                    data = try await runtime.readInstalledCustomEmoji(
-                        accountRef: accountRef, coordinate: coordinate, shortcode: shortcode
-                    ).bytes
-                case .preview(let coordinate, let eventIdHex, let shortcode):
-                    data = try await runtime.fetchEmojiSetAsset(
-                        accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: eventIdHex,
-                        shortcode: shortcode
-                    ).bytes
-                }
-            } catch {
-                data = nil
+        guard runtime != nil, images[source] == nil, !failures.contains(source), tasks[source] == nil else { return }
+        nextTaskToken &+= 1
+        let token = nextTaskToken
+        tasks[source] = (
+            token: token,
+            task: Task { [weak self] in
+                await self?.fetch(source, token: token)
             }
-            let image: NSImage? =
-                if let data {
-                    await RemoteImageLoader.shared.image(
-                        for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data),
-                        maxPixelSize: Self.pixelSize
-                    )?.nsImage
-                } else { nil }
-            self?.finish(source, image: image)
+        )
+    }
+
+    private func fetch(_ source: Source, token: UInt64) async {
+        defer {
+            if tasks[source]?.token == token { tasks[source] = nil }
         }
+        guard let runtime, !Task.isCancelled, tasks[source]?.token == token else { return }
+        let accountRef = accountRef
+        let data: Data?
+        do {
+            switch source {
+            case .installed(let coordinate, let shortcode, _):
+                data = try await runtime.readInstalledCustomEmoji(
+                    accountRef: accountRef, coordinate: coordinate, shortcode: shortcode
+                ).bytes
+            case .preview(let coordinate, let eventIdHex, let shortcode):
+                data = try await runtime.fetchEmojiSetAsset(
+                    accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: eventIdHex,
+                    shortcode: shortcode
+                ).bytes
+            }
+        } catch {
+            data = nil
+        }
+        guard !Task.isCancelled, tasks[source]?.token == token else { return }
+        let image: NSImage? =
+            if let data {
+                await RemoteImageLoader.shared.image(
+                    for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data),
+                    maxPixelSize: Self.pixelSize
+                )?.nsImage
+            } else { nil }
+        finish(source, token: token, image: image)
     }
 
     /// Clears an earlier failure and loads again, for an explicit click.
@@ -399,20 +443,26 @@ final class EmojiSetImageStore {
         load(source)
     }
 
-    /// Drops a set's images so a reinstall or update reads fresh bytes.
+    /// Drops a set's images and cancels its in-flight loads so a reinstall or update reads fresh
+    /// bytes without an earlier load writing stale pixels back.
     func forget(setCoordinate: String) {
+        for (source, entry) in tasks where source.coordinate == setCoordinate {
+            entry.task.cancel()
+            tasks[source] = nil
+        }
         images = images.filter { $0.key.coordinate != setCoordinate }
         order.removeAll { $0.coordinate == setCoordinate }
         failures = failures.filter { $0.coordinate != setCoordinate }
     }
 
     func cancelAll() {
-        for task in tasks.values { task.cancel() }
+        for entry in tasks.values { entry.task.cancel() }
         tasks.removeAll()
     }
 
-    private func finish(_ source: Source, image: NSImage?) {
-        guard tasks.removeValue(forKey: source) != nil, !Task.isCancelled else { return }
+    private func finish(_ source: Source, token: UInt64, image: NSImage?) {
+        guard !Task.isCancelled, tasks[source]?.token == token else { return }
+        tasks[source] = nil
         guard let image else {
             failures.insert(source)
             return

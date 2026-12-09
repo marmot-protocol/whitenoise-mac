@@ -35,9 +35,18 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
             ) == .extendSelection(defaultAnchor: "open-chat")
         )
 
+        // A plain click inside a selection opens that chat; only ⌘ adds to or removes from it.
         #expect(
             ChatListRowClickPolicy.action(
                 modifiers: [],
+                isBatchSelectionActive: true,
+                openChatId: "open-chat"
+            ) == .openChat
+        )
+
+        #expect(
+            ChatListRowClickPolicy.action(
+                modifiers: [.command],
                 isBatchSelectionActive: true,
                 openChatId: "open-chat"
             ) == .toggleSelection
@@ -240,6 +249,13 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
         #expect(!ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: sidebarTable))
         #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: transcriptTable))
         #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: nil))
+
+        // Typing in a search or picker field: a chat opening behind it must not take the caret.
+        let fieldEditor = NSTextView()
+        fieldEditor.isFieldEditor = true
+        #expect(!ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: fieldEditor))
+        // The composer's own text view is not a field editor; it keeps focusing as before.
+        #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: NSTextView()))
     }
 
     // MARK: - #1112: Persistent notices, security warnings, and empty states
@@ -267,6 +283,29 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
         )
         #expect(overdue.hasWarnings)
         #expect(overdue.isKeyPackageRefreshOverdue)
+
+        let signIns = AccountDeviceWarningSummary.from(
+            compromiseItems: [],
+            deviceGroupStalled: false,
+            keyPackageRefreshOverdue: false,
+            reviewableSignInCount: 2
+        )
+        #expect(signIns.hasWarnings)
+        #expect(signIns.reviewableSignInCount == 2)
+    }
+
+    @MainActor
+    @Test func sidebarBannerDrawsNeutralNoticeForReviewableSignIns() {
+        let banner = AccountDeviceWarningsBannerContent(
+            summary: AccountDeviceWarningSummary(
+                compromiseMessages: [],
+                isDeviceGroupStalled: false,
+                isKeyPackageRefreshOverdue: false,
+                reviewableSignInCount: 1
+            ),
+            onReview: {}
+        )
+        assertNonZeroLayout(banner, width: 300)
     }
 
     @MainActor

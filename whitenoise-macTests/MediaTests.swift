@@ -3043,70 +3043,81 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(message.mediaAttachments.first?.reference.fileName == reference.fileName)
     }
 
-    @Test func mediaGridRowCountsMatchFlutterLayout() {
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 1) == [1])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 2) == [2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 3) == [3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 4) == [2, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 5) == [3, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 6) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 20) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: -1) == [])
+    /// iOS's `MessageMediaGridPresentation.layout` reference frames at its 256 pt width, 2 pt seams.
+    private static let iOSAlbumFrames: [Int: [CGRect]] = [
+        2: [CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127)],
+        3: [
+            CGRect(x: 0, y: 0, width: 170, height: 170), CGRect(x: 172, y: 0, width: 84, height: 84),
+            CGRect(x: 172, y: 86, width: 84, height: 84),
+        ],
+        4: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 127, height: 127), CGRect(x: 129, y: 129, width: 127, height: 127),
+        ],
+        5: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 84, height: 84), CGRect(x: 86, y: 129, width: 84, height: 84),
+            CGRect(x: 172, y: 129, width: 84, height: 84),
+        ],
+    ]
+
+    @Test func mediaGridReproducesTheIOSAlbumFramesAtItsReferenceWidth() {
+        // At iOS's own width and seam the album is iOS's, tile for tile: a regression in any shape
+        // (a lost seam, a swapped row) moves a frame here.
+        for (count, frames) in Self.iOSAlbumFrames {
+            let layout = MessageMediaGridPresentation.layout(totalCount: count, width: 256)
+            #expect(layout.frames == frames, "album of \(count)")
+            #expect(layout.size.width == 256)
+            #expect(layout.size.height == frames.map(\.maxY).max())
+            #expect(layout.overflowCount == 0)
+        }
     }
 
-    @Test func mediaGridOverflowBadgeStartsAtSeven() {
-        #expect(MessageMediaGridPresentation.visibleCount(totalCount: 6) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 6) == 0)
+    @Test func mediaGridGoesOnToThreeOverThreeWithTheRestCountedOnTheSixthTile() {
+        // Past iOS's five: six is two rows of three, and seven or more stay six tiles, with "+N".
+        let topRow = [0, 86, 172].map { CGRect(x: $0, y: 0, width: 84, height: 84) }
+        let bottomRow = [0, 86, 172].map { CGRect(x: $0, y: 86, width: 84, height: 84) }
+        let threeOverThree = topRow + bottomRow
+        #expect(MessageMediaGridPresentation.layout(totalCount: 6, width: 256).frames == threeOverThree)
+        let nine = MessageMediaGridPresentation.layout(totalCount: 9, width: 256)
+        #expect(nine.frames == threeOverThree)
+        #expect(nine.overflowCount == 3)
+        #expect(MessageMediaGridPresentation.layout(totalCount: 7, width: 256).overflowCount == 1)
         #expect(MessageMediaGridPresentation.visibleCount(totalCount: 7) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 7) == 1)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 0) == 0)
-        // rowCounts always sums to visibleCount — no short rows, ever.
-        for total in 0...12 {
-            #expect(
-                MessageMediaGridPresentation.rowCounts(totalCount: total).reduce(0, +)
-                    == MessageMediaGridPresentation.visibleCount(totalCount: total)
-            )
-        }
+        #expect(MessageMediaGridPresentation.layout(totalCount: 0, width: 256).frames.isEmpty)
+        #expect(MessageMediaGridPresentation.layout(totalCount: -1, width: 256).size == .zero)
     }
 
-    @Test func mediaGridRowRangesPartitionTheVisibleAttachments() {
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 1) == [0..<1])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 2) == [0..<2])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 3) == [0..<3])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 4) == [0..<2, 2..<4])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 5) == [0..<3, 3..<5])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 6) == [0..<3, 3..<6])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 9) == [0..<3, 3..<6])
-
-        // Contiguous from 0 and covering exactly the visible prefix: every visible tile is
-        // placed once, and no range can ever run past `visibleAttachments`.
-        for total in 0...12 {
-            let ranges = MessageMediaGridPresentation.rowRanges(totalCount: total)
-            let visible = MessageMediaGridPresentation.visibleCount(totalCount: total)
-            #expect((ranges.first?.lowerBound ?? 0) == 0)
-            #expect((ranges.last?.upperBound ?? 0) == visible)
-            #expect(ranges.allSatisfy { !$0.isEmpty })
-            for (previous, next) in zip(ranges, ranges.dropFirst()) {
-                #expect(previous.upperBound == next.lowerBound)
-            }
-        }
+    @Test func mediaGridKeepsTwoPointSeamsAtTheMacWidth() {
+        // At 360 pt the seams stay 2 pt rather than scaling with the width, and the tiles take the
+        // rest: two 179 pt squares, or a full-width two by two.
+        let pair = MessageMediaGridPresentation.layout(totalCount: 2, width: 360)
+        #expect(
+            pair.frames == [
+                CGRect(x: 0, y: 0, width: 179, height: 179), CGRect(x: 181, y: 0, width: 179, height: 179),
+            ])
+        #expect(MessageMediaGridPresentation.layout(totalCount: 4, width: 360).size == CGSize(width: 360, height: 360))
     }
 
-    @Test func mediaGridTileSidesAreSquareAndFillTheWidth() {
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 0, maxWidth: 360, spacing: 3) == 1)
+    @Test func aLoneImageKeepsItsProportionsWithinTheIOSClamps() {
+        let width: CGFloat = 360
+        func size(_ dim: String?) -> CGSize { MessageMediaGridPresentation.singleItemSize(width: width, dim: dim) }
 
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 0, maxWidth: 360, spacing: 3) == 0)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 4, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 5, maxWidth: 360, spacing: 3) == 299.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 6, maxWidth: 360, spacing: 3) == 239)
+        #expect(size("2000x1000") == CGSize(width: 360, height: 180))
+        // A tall portrait is no narrower than the 192 pt floor.
+        #expect(size("1000x2000") == CGSize(width: 192, height: 360))
+        // The aspect is clamped at 0.35, so a sliver still reads as an image.
+        #expect(size("100x2000") == CGSize(width: 192, height: 360))
+        // A small source is not blown up past the floor.
+        #expect(size("100x100") == CGSize(width: 192, height: 192))
+        // No usable dimensions: a square.
+        #expect(size(nil) == CGSize(width: 360, height: 360))
+        #expect(size("wide") == CGSize(width: 360, height: 360))
+        #expect(size("0x100") == CGSize(width: 360, height: 360))
+        // The album's single frame is the same size.
+        #expect(
+            MessageMediaGridPresentation.layout(totalCount: 1, width: width, singleItemDim: "2000x1000").size
+                == CGSize(width: 360, height: 180))
     }
 
     @MainActor
@@ -3550,7 +3561,7 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsTheCount() async throws {
+    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsSuccess() async throws {
         let folder = try uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let destination = FakeMediaDownloadDestination(storedURL: folder)
@@ -3564,13 +3575,13 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 2)
-        #expect(feedback.failedCount == 0)
-        #expect(!feedback.hasFailures)
+        // The files it wrote, for the toast's Show in Finder to reveal.
+        let result = try #require(saved)
+        #expect(!result.hasFailures)
+        #expect(result.savedFileURLs.map(\.lastPathComponent) == ["photo.jpg", "notes.pdf"])
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == firstData)
         #expect(try Data(contentsOf: folder.appending(path: "notes.pdf")) == secondData)
         // An existing grant is used as-is: no panel, and nothing re-stored.
@@ -3578,8 +3589,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.storeCallCount == 0)
         // The gesture releases its per-message lock, so the button re-enables.
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
-        fixture.state.dismissMediaDownloadFeedback()
-        #expect(fixture.state.mediaDownloadFeedback == nil)
     }
 
     @MainActor
@@ -3625,12 +3634,12 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
+        #expect(saved?.savedCount == 1)
+        #expect(saved?.hasFailures == false)
     }
 
     @MainActor
@@ -3642,13 +3651,13 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
         #expect(destination.storeCallCount == 0)
         // A cancelled panel is not a failure: no toast at all, not a "couldn't download" one.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3671,7 +3680,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
@@ -3681,10 +3690,8 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: remembered).isEmpty)
         #expect(destination.storeCallCount == 0)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.savedFileURLs == [chosen])
-        fixture.state.dismissMediaDownloadFeedback()
+        // Show in Finder reveals the file where the panel put it, under the name the user gave it.
+        #expect(saved?.savedFileURLs == [chosen])
     }
 
     @MainActor
@@ -3709,7 +3716,6 @@ struct MediaTests: WorkspaceTestSupport {
         await fixture.state.downloadMediaAttachments([attachment], for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["notes.pdf"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3733,11 +3739,10 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: folder) == ["photo.jpg"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
-    @Test func cancellingTheSavePanelWritesNothingAndShowsNoToast() async throws {
+    @Test func cancellingTheSavePanelWritesNothingAndReturnsNoResult() async throws {
         let destination = FakeMediaDownloadDestination(alwaysAsks: true)
         destination.pickedFileURL = nil
         let fixture = await mediaDownloadFixture(
@@ -3745,11 +3750,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3771,7 +3776,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
@@ -3780,15 +3785,12 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.suggestedFileNames.isEmpty)
         #expect(destination.storeCallCount == 0)
         #expect(try folderContents(of: folder).sorted() == ["notes.pdf", "photo.jpg"])
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(
-            feedback.savedFileURLs.map(\.lastPathComponent).sorted() == ["notes.pdf", "photo.jpg"])
+        #expect(saved?.savedFileURLs.map(\.lastPathComponent).sorted() == ["notes.pdf", "photo.jpg"])
 
         await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 2)
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3889,15 +3891,137 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
-            fixture.message.mediaAttachments, for: fixture.message)
-
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+        // The right-click menu's path: fire and forget, so the toast is the only feedback.
+        action.perform()
+        #expect(await waitFor { notices.notice != nil })
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 1)
+        #expect(notice.failedCount == 1)
+        #expect(notice.savedFileURLs == [folder.appending(path: "photo.jpg")])
+        #expect(notice.failedChat == .namedGroup("Test Group"))
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == available)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "gone.jpg").path))
+
+        // The hover strip awaits the same gesture for its cross, and the toast reports it too.
+        notices.dismissNotice(notice.id)
+        let hoverResult = await action.run()
+        #expect(hoverResult == false)
+        #expect(notices.notice?.failedCount == 1)
+    }
+
+    @MainActor
+    @Test func downloadFailureIsReportedAfterTheUserMovesToAnotherChat() async throws {
+        // A large download can outlast the chat it started in. The failure still reports, and
+        // names the chat, rather than being dropped because another chat is selected now.
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = FakeMediaDownloadDestination(storedURL: folder)
+        let fixture = await mediaDownloadFixture(
+            attachments: [(fileName: "gone.jpg", mediaType: "image/jpeg", data: Data([0x33]), isAvailable: false)],
+            destination: destination
+        )
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+        fixture.state.selection = .chat("another-chat")
+
+        let saved = await action.run()
+
+        #expect(saved == false)
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 0)
+        #expect(notice.failedCount == 1)
+        #expect(notice.failedChat == .namedGroup("Test Group"))
+        #expect(
+            notice.failedChat?.downloadFailureLocation(locale: Locale(identifier: "en"))?.contains("Test Group") == true
+        )
+        // Nothing reports through the chat's alert any more.
+        #expect(fixture.state.chatActionAlert == nil)
+    }
+
+    @MainActor
+    @Test func cancelledDownloadLeavesNoNotice() async throws {
+        // A closed panel is a cancelled gesture, not a failure: no toast at all.
+        let destination = FakeMediaDownloadDestination(alwaysAsks: true)
+        destination.pickedFileURL = nil
+        let fixture = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: destination
+        )
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+
+        let saved = await action.run()
+
+        #expect(saved == nil)
+        #expect(notices.notice == nil)
+    }
+
+    @MainActor
+    @Test func downloadNoticeAddsUpGesturesThatFinishWhileTheToastIsStillUp() throws {
+        // The per-message lock does not stop two messages downloading at once, so a second gesture
+        // can finish while the first one's toast is still on screen. Replacing the count there
+        // would report one file when two were saved.
+        let notices = MediaDownloadNoticesViewModel()
+        let first = URL(filePath: "/tmp/first.jpg")
+        let second = URL(filePath: "/tmp/second.jpg")
+        let third = URL(filePath: "/tmp/third.jpg")
+
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [first], failedCount: 0), chatId: "a", chat: .namedGroup("A"))
+        let firstID = try #require(notices.notice?.id)
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [second, third], failedCount: 1), chatId: "b",
+            chat: .directChat(peerName: "Bob"))
+
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 3)
+        #expect(notice.failedCount == 1)
+        // Show in Finder reveals every file the toast is counting, not just the latest gesture's.
+        #expect(notice.savedFileURLs == [first, second, third])
+        // Only the chat that failed is named, and the folded notice restarts the toast's timer.
+        #expect(notice.failedChat == .directChat(peerName: "Bob"))
+        #expect(notice.id != firstID)
+
+        // Failures from a second chat leave the toast unable to name one, so it names none.
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [], failedCount: 1), chatId: "c", chat: .namedGroup("C"))
+        #expect(notices.notice?.failedCount == 2)
+        #expect(notices.notice?.failedChat == nil)
+
+        // A stale timer cannot dismiss a newer notice.
+        notices.dismissNotice(firstID)
+        #expect(notices.notice != nil)
+
+        // Once the toast is gone the next gesture starts a tally of its own, rather than inheriting
+        // counts for files the user has already been told about.
+        notices.dismissNotice(try #require(notices.notice?.id))
+        notices.report(MediaDownloadResult(savedFileURLs: [first], failedCount: 0), chatId: "a", chat: nil)
+        #expect(notices.notice?.savedFileURLs == [first])
+        #expect(notices.notice?.failedCount == 0)
+        #expect(notices.notice?.failedChat == nil)
+
+        // A gesture that saved and failed nothing has nothing to say.
+        let quiet = MediaDownloadNoticesViewModel()
+        quiet.report(MediaDownloadResult(savedFileURLs: [], failedCount: 0), chatId: "a", chat: nil)
+        #expect(quiet.notice == nil)
+    }
+
+    @Test func downloadFailureLocationNamesTheChatOrDropsTheLine() {
+        let english = Locale(identifier: "en")
+        #expect(
+            ChatConfirmationSubject.namedGroup("Weekend").downloadFailureLocation(locale: english)?
+                .contains("Weekend") == true)
+        #expect(
+            ChatConfirmationSubject.directChat(peerName: "Alice").downloadFailureLocation(locale: english)?
+                .contains("Alice") == true)
+        // A stand-in title reads as noise in a sentence, so an unnamed chat gets no line at all.
+        #expect(ChatConfirmationSubject.unnamedGroup.downloadFailureLocation(locale: english) == nil)
+        #expect(ChatConfirmationSubject.unnamedChat.downloadFailureLocation(locale: english) == nil)
     }
 
     @MainActor
@@ -3913,12 +4037,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved?.savedCount == 0)
+        #expect(saved?.failedCount == 1)
     }
 
     @MainActor
@@ -3971,38 +4094,6 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func downloadFeedbackAddsUpGesturesThatFinishWhileTheToastIsStillUp() async throws {
-        // The per-message lock does not stop two messages downloading at once, so a second gesture
-        // can finish while the first one's toast is still on screen. Replacing the count there
-        // would report one file when two were saved.
-        let destination = FakeMediaDownloadDestination()
-        let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
-
-        let first = URL(filePath: "/tmp/first.jpg")
-        let second = URL(filePath: "/tmp/second.jpg")
-        let third = URL(filePath: "/tmp/third.jpg")
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [second, third], failedCount: 1)
-
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 3)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
-        // Show in Finder reveals every file the toast is counting, not just the latest gesture's.
-        #expect(feedback.savedFileURLs == [first, second, third])
-
-        // Once the toast is gone the next gesture starts a tally of its own, rather than inheriting
-        // counts for files the user has already been told about.
-        fixture.state.dismissMediaDownloadFeedback()
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-
-        let afterDismissal = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(afterDismissal.savedFileURLs == [first])
-        #expect(afterDismissal.failedCount == 0)
-        fixture.state.dismissMediaDownloadFeedback()
-    }
-
-    @MainActor
     @Test func mediaDownloadActionIsTheOneGestureEveryEntryPointBuilds() async throws {
         // The hover bar's download button only exists while the pointer is on the row, and a
         // document or an audio attachment has no viewer to save from either, so the right-click
@@ -4021,14 +4112,16 @@ struct MediaTests: WorkspaceTestSupport {
         )
         let message = fixture.message
 
-        let everything = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state))
+        let everything = try #require(
+            MessageMediaDownloadAction(message: message, workspace: fixture.state, notices: nil))
         #expect(everything.title == L10n.string("Download attachments"))
         #expect(!everything.isInFlight)
 
         // The gallery's variant names the photo on screen, not the message's two files.
         let onScreen = try #require(message.mediaAttachments.first)
         let single = try #require(
-            MessageMediaDownloadAction(message: message, attachments: [onScreen], workspace: fixture.state))
+            MessageMediaDownloadAction(
+                message: message, attachments: [onScreen], workspace: fixture.state, notices: nil))
         #expect(single.title == L10n.string("Download"))
 
         // A message with nothing to download offers no action at all, so there is no control for
@@ -4041,13 +4134,15 @@ struct MediaTests: WorkspaceTestSupport {
             sentAt: Date(timeIntervalSince1970: 1_700_000_000),
             isOutgoing: false
         )
-        #expect(MessageMediaDownloadAction(message: textOnly, workspace: fixture.state) == nil)
-        #expect(MessageMediaDownloadAction(message: message, attachments: [], workspace: fixture.state) == nil)
+        #expect(MessageMediaDownloadAction(message: textOnly, workspace: fixture.state, notices: nil) == nil)
+        #expect(
+            MessageMediaDownloadAction(message: message, attachments: [], workspace: fixture.state, notices: nil)
+                == nil)
 
         // And the in-flight flag every entry point disables against is the per-message lock the
         // running gesture holds.
         fixture.state.mediaDownloadingMessageIds.insert(message.id)
-        let running = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state))
+        let running = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state, notices: nil))
         #expect(running.isInFlight)
         fixture.state.mediaDownloadingMessageIds.remove(message.id)
     }
@@ -4100,24 +4195,20 @@ struct MediaTests: WorkspaceTestSupport {
             runtime.mediaDownloadGateEnabled = false
             automaticLoad.cancel()
         }
-        for _ in 0..<200 where !runtime.didReachMediaDownloadGate {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard runtime.didReachMediaDownloadGate else {
-            Issue.record("Expected the automatic attachment load to reach the fake download gate")
-            return
-        }
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected the automatic attachment load to reach the fake download gate"
+        )
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
-        await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+        let saved = await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
             await fixture.state.downloadMediaAttachments(
                 fixture.message.mediaAttachments, for: fixture.message)
         }
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved?.savedCount == 0)
+        #expect(saved?.failedCount == 1)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -4128,11 +4219,11 @@ struct MediaTests: WorkspaceTestSupport {
         let destination = FakeMediaDownloadDestination(storedURL: folder)
         let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
 
-        await fixture.state.downloadMediaAttachments([], for: fixture.message)
+        let saved = await fixture.state.downloadMediaAttachments([], for: fixture.message)
 
         // No attachments means no gesture at all — an empty toast would be noise, and the folder
         // panel must not open either.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(destination.pickCallCount == 0)
         #expect(!fixture.message.canDownloadMediaAttachments)
     }
@@ -4347,24 +4438,20 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(stillCachedMiss.sourceEpoch == 0)
         #expect(runtime.listMediaCallCount == 1)
 
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJson(for: timelineReference)
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJson(for: timelineReference)
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4423,27 +4510,23 @@ struct MediaTests: WorkspaceTestSupport {
             plaintextSha256: String(repeating: "f", count: 64)
         )
 
-        // Seed the store with the media message. This first projection is a genuine new-media
+        // Seed the store with the media message. This first window is a genuine new-media
         // event, so it is *expected* to invalidate the (empty) cache.
         let mediaJsonPayload = mediaJson(for: timelineReference)
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJsonPayload
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJsonPayload
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4492,24 +4575,20 @@ struct MediaTests: WorkspaceTestSupport {
 
         // A pure delivery-state tick for the same message re-carries the identical media
         // fields, so the mapped `mediaAttachments` are unchanged and the cache must be kept.
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .deliveryOrSendStateChanged,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJsonPayload
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJsonPayload
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4528,9 +4607,9 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineMediaProjectionDefersMediaReferenceCacheInvalidationUntilRetained() async throws {
-        // Regression for whitenoise-mac#631: inbound media newer than a detached window head is
-        // suppressed without invalidating the cache, then invalidates once the row is retained.
+    @Test func timelineWindowInvalidatesMediaReferenceMissCacheOnlyOnceMediaArrives() async throws {
+        // Regression for whitenoise-mac#631: replacing a window without the new media row keeps
+        // the cached miss, then invalidates it once a window retains the newer media row.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -4621,24 +4700,19 @@ struct MediaTests: WorkspaceTestSupport {
                 sizeBytes: 4
             )
         )
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_100,
-                            mediaJson: mediaJson(for: inboundReference)
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "historical-text-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "historical",
+                        recordedAt: 1_700_000_000
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: true,
+                hasMoreAfter: true
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4674,20 +4748,15 @@ struct MediaTests: WorkspaceTestSupport {
                 mediaJson: mediaJson(for: inboundReference)
             ),
         ]
-        let subscription = FakeTimelineMessagesSubscription(
-            messages: acceptedRecords,
-            limit: acceptedRecords.count,
-            windowCap: acceptedRecords.count
-        )
-        state.activeTimelineSubscription = subscription
-        state.activeTimelineGroupId = "group"
-        let acceptedPage = try #require(subscription.snapshot())
         await state.applyTimelineWindow(
-            acceptedPage,
+            TimelinePageFfi(
+                messages: acceptedRecords,
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
             groupIdHex: "group",
             account: accountItem,
-            client: runtime,
-            owner: .subscription(subscription)
+            client: runtime
         )
         #expect(
             state.messagesByChat["group"]?.map(\.id) == [
@@ -5007,9 +5076,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func workspaceDisplaysLateMediaDownloadAfterFailedDeleteAllData() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5120,9 +5186,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadCoalescesAcrossChatSwitchBeforeFirstFetchCompletes() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5279,9 +5342,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadFinishingAfterDeleteAllDataDoesNotRecreateDiskCache() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5417,22 +5477,40 @@ struct MediaTests: WorkspaceTestSupport {
 
     @Test func messageAudioMetadataCacheCoalescesAndCachesPayloadAnalysis() async throws {
         let analysisCount = AtomicCounter()
+        let secondAndThirdStarted = AtomicCounter()
+        let gate = BlockingFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
         let expected = MediaWaveformAnalyzer.Metadata(
             durationSeconds: 12.5,
             samples: Array(repeating: 0.42, count: MediaWaveformAnalyzer.sampleCount)
         )
         let cache = MessageAudioMetadataCache(entryLimit: 4) { _, _ in
             analysisCount.increment()
-            Thread.sleep(forTimeInterval: 0.02)
+            gate.passIfArmed()
             return expected
         }
         let payload = DownloadedMediaPayload(id: "audio-payload", data: Data(repeating: 0x7f, count: 1024))
 
-        async let first = cache.metadata(for: payload, mediaType: "audio/mp4")
-        async let second = cache.metadata(for: payload, mediaType: "audio/mp4")
-        async let third = cache.metadata(for: payload, mediaType: "audio/mp4")
+        let first = Task { await cache.metadata(for: payload, mediaType: "audio/mp4") }
+        try #require(await waitFor(attempts: 200) { gate.didReach })
+        let second = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        let third = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        // Let both overlapping callers enter `cache.metadata` (its lock-protected lookup runs
+        // synchronously before the first suspension point) while `first` is still parked on `gate`.
+        try #require(await waitFor(attempts: 200) { secondAndThirdStarted.value == 2 })
+        await Task.yield()
+        await Task.yield()
+        #expect(analysisCount.value == 1)
+        gate.release()
 
-        let values = await [first, second, third]
+        let values = await [first.value, second.value, third.value]
 
         #expect(values == [expected, expected, expected])
         #expect(analysisCount.value == 1)
@@ -5440,7 +5518,9 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(analysisCount.value == 1)
     }
 
-    @Test func messageMediaDownloadDetailTextPerformanceGuard() {
+    /// The size label an attachment's detail line shows is formatted once, when the download is
+    /// made, not on every redraw of the card.
+    @Test func messageMediaDownloadSizeLabelPerformanceGuard() {
         let download = MessageMediaDownload(
             data: Data(repeating: 0x52, count: 8 * 1024 * 1024),
             fileName: "image.png",
@@ -5502,6 +5582,14 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func visualMediaTileTapActionRetriesFailedVideoBeforeGallery() {
+        // When hidden photos are reachable, the count opens the gallery even if its
+        // cover tile failed. Ordinary failed images and videos still retry.
+        for kind: MessageMediaKind in [.image, .video] {
+            #expect(
+                MessageVisualMediaTileInteraction.tapAction(
+                    downloadState: .failed("network"), attachmentKind: kind, hasOverflowImage: true
+                ) == .openImageGallery)
+        }
         #expect(
             MessageVisualMediaTileInteraction.tapAction(
                 downloadState: .failed("network"),
@@ -5551,6 +5639,11 @@ struct MediaTests: WorkspaceTestSupport {
                 == L10n.string("Open image")
         )
         #expect(MessageVisualMediaTileInteraction.accessibilityLabel(for: .none) == nil)
+        // A GIF tile says what it opens rather than reading as one more photo.
+        #expect(
+            MessageVisualMediaTileInteraction.accessibilityLabel(for: .openImageGallery, isGIF: true)
+                == L10n.string("Open GIF")
+        )
     }
 
     @MainActor
@@ -5590,7 +5683,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedTileSource.contains(".buttonStyle(.plain)"))
         #expect(
             normalizedTileSource.contains(
-                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction)"
+                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction,"
             )
         )
         #expect(!tileSource.contains(".onTapGesture"))
@@ -5754,24 +5847,33 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedBody.contains(".alignmentGuide(.audioRowWaveformCenter){_inSelf.waveformHeight/2}"))
     }
 
-    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() throws {
-        // Same geometry contract as the test above, across the other axis: a voice note is one row
-        // from the moment Send is pressed to the moment it is playable, so the wait belongs in the
-        // well the play button lands in. Rendering it through the shared placeholder is what makes
-        // that a guarantee instead of two hand-matched layouts — and the message-wide dimmer has to
-        // stand down for it, or the send announces itself twice and the inline spinner fades along
-        // with the row it sits in.
-        let source = try SourceContract.source(of: .pendingOutgoingMessage)
+    @MainActor
+    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() async throws {
+        let audio = PendingMediaAttachment(fileName: "voice.m4a", mediaType: "audio/mp4", data: Data(), dim: nil)
+        let message = PendingOutgoingMediaMessage(id: UUID(), attachments: [audio], caption: "")
+        let host = HostedViewWindow(
+            VStack(alignment: .trailing, spacing: 24) {
+                PendingOutgoingMessageBubble(
+                    message: message, timestampReferenceDate: message.createdAt, timestampLocale: .current)
+                // The delivered row reserves its play-button well while waiting for playable bytes.
+                MessageAudioAttachmentPlaceholder(isOutgoing: true, accessibilityLabel: "Reference")
+                    .frame(width: MessageAudioRow<EmptyView, EmptyView>.shellContentWidth)
+                    .padding(MessageReplyMediaLayout.outerInset)
+            }
+            .environment(WorkspaceState.preview()),
+            size: CGSize(width: 600, height: 260))
+        defer { host.close() }
 
-        #expect(
-            source.contains("MessageAudioAttachmentPlaceholder("),
-            "a pending audio row must render through the shared audio placeholder"
-        )
-        let normalizedSource = source.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(
-            normalizedSource.contains("message.state.isInFlight&&message.inlineLoadingAudioAttachment==nil"),
-            "the centered overlay must stand down for a row that carries its own spinner"
-        )
+        let content = try #require(host.window.contentView)
+        func indicators(in view: NSView) -> [NSProgressIndicator] {
+            if let spinner = view as? NSProgressIndicator, !spinner.isHiddenOrHasHiddenAncestor { return [spinner] }
+            return view.subviews.flatMap { indicators(in: $0) }
+        }
+        try #require(await host.settle { indicators(in: content).count == 2 })
+        let centers = indicators(in: content).map { $0.convert($0.bounds, to: content).midX }
+        // Allow for the pending bubble's padding. A message-wide overlay lands halfway across
+        // the waveform, well outside the width of the reference row's leading control.
+        #expect(abs(centers[0] - centers[1]) < 24)
     }
 
     @Test func audioPlayerArmsRateControlBeforePreparingAndReappliesItAroundPlay() throws {
@@ -6004,9 +6106,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaReferenceResolutionDoesNotConsumeDownloadLimiterSlot() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6110,9 +6209,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func cancelledMediaReferenceResolutionAllowsAttachmentRetry() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6270,9 +6366,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     private func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6386,26 +6479,20 @@ struct MediaTests: WorkspaceTestSupport {
 
         runtime.mediaDownloadGateEnabled = true
         let stalledLoad = Task { await state.loadMediaAttachment(stalledAttachment, for: stalledMessage) }
-        for _ in 0..<100 {
-            if runtime.didReachMediaDownloadGate {
-                break
-            }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard runtime.didReachMediaDownloadGate else {
+        defer {
             stalledLoad.cancel()
             runtime.releaseMediaDownloadGate()
-            Issue.record("Expected stalled attachment download to reach the fake download gate")
-            return
+            runtime.mediaDownloadGateEnabled = false
         }
-        for _ in 0..<40 {
-            if case .failed = stalledStore.state {
-                break
-            }
-            try await Task.sleep(nanoseconds: 25_000_000)
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected stalled attachment download to reach the fake download gate"
+        )
+        let didFail = await waitFor(attempts: 200) {
+            if case .failed = stalledStore.state { return true }
+            return false
         }
-
-        guard case .failed(let stalledFailure) = stalledStore.state else {
+        guard didFail, case .failed(let stalledFailure) = stalledStore.state else {
             stalledLoad.cancel()
             runtime.releaseMediaDownloadGate()
             Issue.record("Expected stalled attachment download to fail after timeout")
@@ -6467,9 +6554,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadStateStoresDoNotInvalidateWorkspaceObservationForUnrelatedDownloads() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -7089,33 +7173,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(harness.network.connections.count == 1)
     }
 
-    /// The reason the fix exists. Bytes the app already holds for a URL are decoded from memory,
-    /// so the avatar that has just been pointed at a freshly uploaded picture draws it instead of
-    /// spending a round trip on initials. Primed with a 200x120 image while the network serves a
-    /// 1x1, so the decoded size says *which* bytes were used rather than only that nothing was
-    /// fetched.
-    @Test func remoteImageLoaderServesPrimedSourceBytesWithoutFetching() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 200, height: 120)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-
-        let small = try #require(await loader.image(for: url, maxPixelSize: 64))
-        let smallSize = try #require(Self.pixelSize(of: small.nsImage))
-        #expect(smallSize.width == 64)
-        #expect(harness.network.connections.isEmpty)
-
-        // A second size is a second decode of the same primed bytes, not a download: the rail,
-        // the form, and the switcher all draw this URL at different sizes.
-        let large = try #require(await loader.image(for: url, maxPixelSize: 128))
-        let largeSize = try #require(Self.pixelSize(of: large.nsImage))
-        #expect(largeSize.width == 128)
-        #expect(harness.network.connections.isEmpty)
-        #expect(harness.network.resolveCalls.isEmpty)
-    }
-
     /// A decode that is already in the cache is readable synchronously, which is what lets a view
     /// draw it on its first frame instead of flashing initials for one pass of the async load.
     /// Keyed by size like the async path, so a warm 64px entry does not answer for a 128px view.
@@ -7132,100 +7189,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(peeked.nsImage === loaded.nsImage)
         #expect(loader.decodedImage(for: url, maxPixelSize: 64) == nil)
         #expect(harness.network.connections.count == 1)
-    }
-
-    /// A disallowed URL cannot be primed into being loadable. Priming is a shortcut past the
-    /// *network*, never past `RemoteImageURLPolicy`.
-    @Test func remoteImageLoaderRefusesToPrimeADisallowedURL() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://192.168.1.10/avatar.png"))
-        let uploaded = try Self.testPNGData(width: 64, height: 64)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-        #expect(await loader.image(for: url, maxPixelSize: 32) == nil)
-        #expect(harness.network.connections.isEmpty)
-    }
-
-    /// Empty and oversized bodies are rejected, so `primedSourceLimit` bounds bytes held and not
-    /// merely a count.
-    @Test func remoteImageLoaderRejectsEmptyAndOversizedPrimedBytes() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-
-        loader.primeRemoteImage(url: url, data: Data())
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-
-        let oversized = Data(count: Int(RemoteImageURLPolicy.maxResponseBytes) + 1)
-        loader.primeRemoteImage(url: url, data: oversized)
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-
-        let allowed = try Self.testPNGData(width: 32, height: 32)
-        loader.primeRemoteImage(url: url, data: allowed)
-        #expect(loader.primedSourceByteCount(for: url) == allowed.count)
-    }
-
-    /// Oldest primed entry out first past the limit, and a re-prime of the same URL replaces its
-    /// bytes rather than adding a second copy.
-    @Test func remoteImageLoaderEvictsThePrimedSourceItHeldLongest() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let uploaded = try Self.testPNGData(width: 40, height: 40)
-        let urls = try (0...RemoteImageLoader.primedSourceLimit).map { index in
-            try #require(URL(string: "https://blossom.example/upload-\(index).png"))
-        }
-
-        for url in urls {
-            loader.primeRemoteImage(url: url, data: uploaded)
-        }
-
-        #expect(loader.primedSourceByteCount(for: urls[0]) == nil)
-        #expect(urls.dropFirst().allSatisfy { loader.primedSourceByteCount(for: $0) == uploaded.count })
-
-        let replacement = try Self.testPNGData(width: 48, height: 48)
-        let newest = try #require(urls.last)
-        loader.primeRemoteImage(url: newest, data: replacement)
-
-        #expect(loader.primedSourceByteCount(for: newest) == replacement.count)
-        // The re-prime must not have pushed a still-wanted entry out by occupying a second slot.
-        #expect(loader.primedSourceByteCount(for: urls[1]) == uploaded.count)
-    }
-
-    /// The privacy wipes drop primed bytes too. They are the viewer's own picture, and a primed
-    /// URL that outlived its account would keep serving bytes no fetch could have produced.
-    @Test func remoteImageLoaderClearCacheDropsPrimedSourceBytes() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 200, height: 120)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-        _ = try #require(await loader.image(for: url, maxPixelSize: 64))
-        #expect(harness.network.connections.isEmpty)
-
-        loader.clearCache()
-
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-        let afterClear = try #require(await loader.image(for: url, maxPixelSize: 64))
-        let afterClearSize = try #require(Self.pixelSize(of: afterClear.nsImage))
-        // Served from the network now, which is the 1x1 the fake answers with rather than the
-        // 200-wide upload that decoded to a full 64px above.
-        #expect(afterClearSize.width < 64)
-        #expect(harness.network.connections.count == 1)
-    }
-
-    /// `clearLocalCache()` is the media wipe, and it deliberately leaves remote avatars warm — so
-    /// it must not throw away the bytes that keep the account's own picture drawing either.
-    @Test func remoteImageLoaderClearLocalCachePreservesPrimedSourceBytes() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 64, height: 64)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-        loader.clearLocalCache()
-
-        #expect(loader.primedSourceByteCount(for: url) == uploaded.count)
     }
 
     /// A fake pinned network that answers every connection with `singlePixelPNG` (optionally

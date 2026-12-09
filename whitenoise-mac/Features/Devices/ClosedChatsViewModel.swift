@@ -46,6 +46,9 @@ final class ClosedChatsViewModel {
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let onDidEnable: (@MainActor (String) async -> Void)?
+    /// Task cancellation cannot replace `loadGeneration`: `load()` is also called directly by
+    /// external tasks, and `enable(groupIdHex:advisory:)` must invalidate any in-flight scan
+    /// without owning or cancelling the caller's task.
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var reloadRequested = false

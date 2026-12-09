@@ -14,306 +14,11 @@ import Observation
 import SwiftUI
 import UserNotifications
 
-/// Ownership token for subscription, initial-load, or post-send timeline applies.
-/// Re-checked after every suspension in window and projection paths so a superseded
-/// listener or query cannot overwrite a replacement for the same account/chat.
-enum TimelineWindowOwner {
-    case subscription(TimelineMessagesSubscription)
-    case loadGeneration(UInt64)
-    case postSendRefresh(generation: UInt64, subscription: TimelineMessagesSubscription?)
-}
-
 @MainActor
 extension WorkspaceState {
-    func loadMessages(groupIdHex: String) async {
-        let draftAccountId = activeAccountId
-        if let draftAccountId {
-            await restoreComposerDraftIfNeeded(accountId: draftAccountId, groupIdHex: groupIdHex)
-        }
-        // The conversation projection owns this chat (`timelineTaskGroupId` without a legacy
-        // listener task). A legacy load would replace its window with the latest page and mark
-        // that read, clearing the unread run before the divider could show; the projection's own
-        // snapshot clears the initial-load spinner, so it is left running here.
-        if timelineTaskGroupId == groupIdHex, timelineTask == nil {
-            if let draftAccountId, activeAccountId == draftAccountId {
-                hydrateRestoredReplyContext(accountId: draftAccountId, groupIdHex: groupIdHex)
-            }
-            return
-        }
-        if timelineTaskGroupId == groupIdHex, ensureMessageTimelineStore(for: groupIdHex).isLoaded {
-            if let draftAccountId, activeAccountId == draftAccountId {
-                hydrateRestoredReplyContext(accountId: draftAccountId, groupIdHex: groupIdHex)
-            }
-            finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            return
-        }
-
-        guard client != nil, let activeAccount else {
-            cancelTimelineLoad()
-            finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            return
-        }
-        let accountId = activeAccount.id
-
-        if let existing = timelineLoadTask,
-            timelineLoadGroupId == groupIdHex,
-            timelineLoadAccountId == accountId
-        {
-            // Same-account duplicate loads join the owner task; its defer clears the spinner.
-            await existing.value
-            if let draftAccountId, activeAccountId == draftAccountId {
-                hydrateRestoredReplyContext(accountId: draftAccountId, groupIdHex: groupIdHex)
-            }
-            return
-        }
-
-        timelineLoadTask?.cancel()
-        timelineLoadGeneration &+= 1
-        let generation = timelineLoadGeneration
-        let task = Task<Void, Never> { [weak self] in
-            await self?.performTimelineLoad(
-                groupIdHex: groupIdHex,
-                accountId: accountId,
-                generation: generation
-            )
-        }
-        timelineLoadTask = task
-        timelineLoadGroupId = groupIdHex
-        timelineLoadAccountId = accountId
-
-        await task.value
-        if let draftAccountId, activeAccountId == draftAccountId {
-            hydrateRestoredReplyContext(accountId: draftAccountId, groupIdHex: groupIdHex)
-        }
-
-        if timelineLoadTask == task {
-            timelineLoadTask = nil
-            timelineLoadGroupId = nil
-            timelineLoadAccountId = nil
-        }
-    }
-
-    func performTimelineLoad(groupIdHex: String, accountId: String, generation: UInt64) async {
-        guard let client, let activeAccount, activeAccount.id == accountId else {
-            if ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex) {
-                finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            }
-            return
-        }
-        guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex) else {
-            return
-        }
-        // The projection host may have claimed the chat while this load waited to start.
-        if timelineTaskGroupId == groupIdHex, timelineTask == nil {
-            return
-        }
-        if timelineTaskGroupId == groupIdHex, ensureMessageTimelineStore(for: groupIdHex).isLoaded {
-            // `loadMessages` checks this before spawning, but the store may become loaded while
-            // this task waits for the main actor; keep the defensive in-task short-circuit.
-            finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            return
-        }
-        stopTimelineListener()
-        guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex),
-            selectedChat?.id == groupIdHex
-        else {
-            if ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex) {
-                finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            }
-            return
-        }
-        beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-        defer {
-            if ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex) {
-                finishTimelineInitialLoad(groupIdHex: groupIdHex)
-            }
-        }
-        do {
-            let accountRef = activeAccount.accountRef
-            if let row = try await FFIExecutor.run({
-                try client.initializeChatReadState(accountRef: accountRef, groupIdHex: groupIdHex)
-            }) {
-                guard
-                    canContinueTimelineLoad(
-                        generation: generation,
-                        accountId: accountId,
-                        groupIdHex: groupIdHex
-                    )
-                else { return }
-                // `initializeChatReadState` may race a live chat-list delta. Do not let an
-                // older read-state row roll back a newer preview/timestamp already applied
-                // by the subscription listener while the FFI call was in flight.
-                await applyChatRow(
-                    row,
-                    account: activeAccount,
-                    skippingStaleRow: true,
-                    shouldEnrich: false
-                )
-            }
-
-            let subscription = try await client.subscribeTimelineMessages(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex,
-                limit: Self.timelinePageLimit
-            )
-            guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex),
-                selectedChat?.id == groupIdHex
-            else { return }
-
-            let snapshot = try await FFIExecutor.run { subscription.snapshot() }
-            guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex),
-                selectedChat?.id == groupIdHex
-            else { return }
-            let page =
-                snapshot
-                ?? TimelinePageFfi(
-                    messages: [],
-                    hasMoreBefore: false,
-                    hasMoreAfter: false
-                )
-            await applyTimelineWindow(
-                page,
-                groupIdHex: groupIdHex,
-                account: activeAccount,
-                client: client,
-                owner: .loadGeneration(generation)
-            )
-            guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex),
-                selectedChat?.id == groupIdHex
-            else { return }
-            // Start the listener first (it tears down any prior listener, which would clear
-            // these), then record the subscription so scroll-back pagination can reach it.
-            // `startTimelineListener` can bail without starting a task (e.g. selection changed
-            // while we awaited above); only record the subscription when it actually started,
-            // otherwise we leak a live handle with no `next()` loop draining it.
-            startTimelineListener(groupIdHex: groupIdHex, account: activeAccount, subscription: subscription)
-            guard canContinueTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex),
-                timelineTaskGroupId == groupIdHex
-            else { return }
-            activeTimelineSubscription = subscription
-            activeTimelineGroupId = groupIdHex
-        } catch is CancellationError {
-            return
-        } catch {
-            guard ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex) else { return }
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
-    func ownsTimelineLoad(generation: UInt64, accountId: String, groupIdHex: String) -> Bool {
-        timelineLoadGeneration == generation
-            && timelineLoadAccountId == accountId
-            && timelineLoadGroupId == groupIdHex
-            && activeAccountId == accountId
-    }
-
-    func canContinueTimelineLoad(generation: UInt64, accountId: String, groupIdHex: String) -> Bool {
-        ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex)
-            && !Task.isCancelled
-    }
-
-    func cancelTimelineLoad() {
-        timelineLoadTask?.cancel()
-        timelineLoadTask = nil
-        timelineLoadGroupId = nil
-        timelineLoadAccountId = nil
-        timelineLoadGeneration &+= 1
-    }
-
-    func loadOlderMessages(groupIdHex: String) async {
-        guard let client, let activeAccount else { return }
-        guard selectedChat?.id == groupIdHex, activeTimelineGroupId == groupIdHex else { return }
-        guard let subscription = activeTimelineSubscription else { return }
-        guard var paging = timelinePagingByChat[groupIdHex],
-            paging.hasMoreBefore,
-            !paging.isLoadingBefore
-        else { return }
-
-        paging.isLoadingBefore = true
-        timelinePagingByChat[groupIdHex] = paging
-        defer {
-            if var currentPaging = timelinePagingByChat[groupIdHex] {
-                currentPaging.isLoadingBefore = false
-                timelinePagingByChat[groupIdHex] = currentPaging
-            }
-        }
-
-        do {
-            // The subscription owns the materialized window; `paginateBackwards` extends it
-            // toward older history off the main thread and returns the new authoritative
-            // window (already sorted, deduped, capped, with correct has-more flags).
-            let page = try await TimelineSignpost.pagination.asyncInterval("paginateBackwards") {
-                try await subscription.paginateBackwards(count: Self.timelinePageLimit)
-            }
-            guard activeAccountId == activeAccount.id,
-                selectedChat?.id == groupIdHex,
-                activeTimelineGroupId == groupIdHex,
-                activeTimelineSubscription === subscription
-            else { return }
-            await applyTimelineWindow(
-                page,
-                groupIdHex: groupIdHex,
-                account: activeAccount,
-                client: client,
-                owner: .subscription(subscription)
-            )
-        } catch {
-            guard activeAccountId == activeAccount.id,
-                selectedChat?.id == groupIdHex,
-                activeTimelineGroupId == groupIdHex,
-                activeTimelineSubscription === subscription
-            else { return }
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
-    func loadNewerMessages(groupIdHex: String) async {
-        guard let client, let activeAccount else { return }
-        guard selectedChat?.id == groupIdHex, activeTimelineGroupId == groupIdHex else { return }
-        guard let subscription = activeTimelineSubscription else { return }
-        guard var paging = timelinePagingByChat[groupIdHex],
-            paging.hasMoreAfter,
-            !paging.isLoadingAfter
-        else { return }
-
-        paging.isLoadingAfter = true
-        timelinePagingByChat[groupIdHex] = paging
-        defer {
-            if var currentPaging = timelinePagingByChat[groupIdHex] {
-                currentPaging.isLoadingAfter = false
-                timelinePagingByChat[groupIdHex] = currentPaging
-            }
-        }
-
-        do {
-            let page = try await TimelineSignpost.pagination.asyncInterval("paginateForwards") {
-                try await subscription.paginateForwards(count: Self.timelinePageLimit)
-            }
-            guard activeAccountId == activeAccount.id,
-                selectedChat?.id == groupIdHex,
-                activeTimelineGroupId == groupIdHex,
-                activeTimelineSubscription === subscription
-            else { return }
-            await applyTimelineWindow(
-                page,
-                groupIdHex: groupIdHex,
-                account: activeAccount,
-                client: client,
-                owner: .subscription(subscription)
-            )
-        } catch {
-            guard activeAccountId == activeAccount.id,
-                selectedChat?.id == groupIdHex,
-                activeTimelineGroupId == groupIdHex,
-                activeTimelineSubscription === subscription
-            else { return }
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
-    /// Render an authoritative timeline window from the subscription (initial snapshot,
-    /// pagination result, or live update). The window is already ordered/deduped/capped by
-    /// the runtime, so we map + resolve senders and replace the transcript wholesale.
+    /// Render an authoritative timeline window from the conversation projection. The window is
+    /// already ordered/deduped/capped by the runtime, so we map and replace the transcript
+    /// wholesale.
     ///
     /// `marksLatestRowRead` is false for the conversation projection: its transcript marks read
     /// from the messages actually on screen, and a window opened at the first unread row must not
@@ -323,60 +28,20 @@ extension WorkspaceState {
         groupIdHex: String,
         account: AccountItem,
         client: any MarmotRuntime,
-        owner: TimelineWindowOwner?,
-        preparedSenderProfiles: [String: ChatPeerProfile]? = nil,
+        preparedSenderProfiles: [String: ChatPeerProfile] = [:],
         preparedMentionNames: MarkdownMentionNames? = nil,
         preparedReactions: [String: PreparedMessageReactions]? = nil,
-        marksLatestRowRead: Bool = true
+        marksLatestRowRead: Bool = true,
+        shouldCommit: @MainActor () -> Bool = { true }
     ) async {
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-        let senderProfiles: [String: ChatPeerProfile]
-        if let preparedSenderProfiles {
-            senderProfiles = preparedSenderProfiles
-        } else {
-            senderProfiles = await TimelineSignpost.mapping.asyncInterval(
-                "resolveSenders.window", count: page.messages.count
-            ) {
-                await messageSenderProfiles(
-                    from: page.messages,
-                    groupIdHex: groupIdHex,
-                    activeAccount: account,
-                    client: client
-                )
-            }
-        }
+        guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
         let mentionNames = preparedMentionNames ?? cachedMentionNames(groupIdHex: groupIdHex)
-        // A prepared window skips `messageSenderProfiles`, which is what requests reactor
-        // profiles on the legacy path, and `reactionReactorDisplay` reads only the profile cache.
-        // Queue the previewed reactors here so the viewer can name someone who never sent a
-        // message; ids already resolved are dropped inside the request.
+        // `reactionReactorDisplay` reads only the profile cache. Queue the previewed reactors here
+        // so the viewer can name someone who never sent a message; ids already resolved are
+        // dropped inside the request.
         if let preparedReactions {
             requestPeerProfileRefresh(preparedReactions.values.lazy.flatMap(\.reactions).flatMap(\.senders))
         }
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-
-        #if DEBUG
-            await passTimelineApplyMapGateIfArmed()
-            guard
-                canApplyTimelineWindow(
-                    groupIdHex: groupIdHex,
-                    accountId: account.id,
-                    owner: owner
-                )
-            else { return }
-        #endif
 
         // Maps every record in the window and builds each bubble's Markdown display model
         // (attributed strings + block ids) eagerly — historically the dominant scroll-back
@@ -391,18 +56,12 @@ extension WorkspaceState {
             await Self.mapTimelineOffMain(
                 page: page,
                 activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles,
+                senderProfiles: preparedSenderProfiles,
                 mentionNames: mentionNames,
                 preparedReactions: preparedReactions
             )
         }
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
+        guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
         let editMutations = MessageEditOverlay.mutations(from: page.messages)
         let currentPaging = timelinePagingByChat[groupIdHex]
@@ -426,6 +85,7 @@ extension WorkspaceState {
         if didChangeMediaAttachments {
             clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
         }
+        hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
         reconcilePendingOutgoingMessages(
             from: page.messages,
             visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
@@ -494,229 +154,6 @@ extension WorkspaceState {
         }
     }
 
-    private func canApplyTimelineWindow(
-        groupIdHex: String,
-        accountId: String,
-        owner: TimelineWindowOwner?
-    ) -> Bool {
-        guard activeAccountId == accountId, selectedChat?.id == groupIdHex else { return false }
-        guard let owner else { return true }
-        switch owner {
-        case .subscription(let expectedSubscription):
-            guard activeTimelineGroupId == groupIdHex,
-                activeTimelineSubscription === expectedSubscription
-            else { return false }
-        case .loadGeneration(let generation):
-            guard ownsTimelineLoad(generation: generation, accountId: accountId, groupIdHex: groupIdHex)
-            else { return false }
-        case .postSendRefresh(let generation, let expectedSubscription):
-            guard timelinePostSendRefreshGeneration == generation else { return false }
-            if let expectedSubscription {
-                guard activeTimelineGroupId == groupIdHex,
-                    activeTimelineSubscription === expectedSubscription
-                else { return false }
-            } else {
-                guard activeTimelineSubscription == nil, activeTimelineGroupId == nil else { return false }
-            }
-        }
-        return true
-    }
-
-    /// Route a live timeline subscription update to the right apply path.
-    ///
-    /// `.projection` is the steady-state hot path: a single send emits a burst of these
-    /// (the new row, then each delivery-state transition, the relay echo, per-relay
-    /// acks). Each carries only the changed rows, so we apply it incrementally rather
-    /// than re-mapping every `MessageItem` (and its Markdown AST) in the window and
-    /// replacing the whole transcript per delivery. `.page` is the runtime's
-    /// authoritative re-window, emitted only when the event stream lags and the window
-    /// must be re-materialized; it is applied wholesale.
-    func applyTimelineSubscriptionUpdate(
-        _ update: TimelineSubscriptionUpdateFfi,
-        groupIdHex: String,
-        account: AccountItem,
-        client: any MarmotRuntime,
-        subscription: TimelineMessagesSubscription
-    ) async {
-        switch update {
-        case .page(let page):
-            await applyTimelineWindow(
-                page,
-                groupIdHex: groupIdHex,
-                account: account,
-                client: client,
-                owner: .subscription(subscription)
-            )
-        case .projection(let runtimeUpdate):
-            await applyTimelineProjection(
-                runtimeUpdate.update,
-                groupIdHex: groupIdHex,
-                account: account,
-                client: client,
-                owner: .subscription(subscription)
-            )
-        }
-    }
-
-    /// Apply a projection delta to the selected rendered window. Only changed records are
-    /// mapped to `MessageItem`s, then `MessageTimelineStore` mutates the affected rows in
-    /// place using its id/index caches. That avoids the old live-update shape of copying,
-    /// searching, sorting, and replacing the whole transcript for every delivery tick.
-    func applyTimelineProjection(
-        _ update: TimelineProjectionUpdateFfi,
-        groupIdHex: String,
-        account: AccountItem,
-        client: any MarmotRuntime,
-        owner: TimelineWindowOwner? = nil
-    ) async {
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-        guard update.groupIdHex == groupIdHex else { return }
-
-        // Partition the delta into upserts (need mapping) and removals. An empty
-        // `changes` list means the runtime sent the resolved rows directly in
-        // `messages`, all of which are upserts (matching the core's own fall-through).
-        var upsertRecords: [TimelineMessageRecordFfi] = []
-        var removalIds: Set<String> = []
-        if update.changes.isEmpty {
-            upsertRecords = update.messages
-        } else {
-            for change in update.changes {
-                switch change {
-                case .upsert(_, let message):
-                    upsertRecords.append(message)
-                case .remove(let messageIdHex, _):
-                    removalIds.insert(messageIdHex)
-                }
-            }
-        }
-        let editMutations = MessageEditOverlay.mutations(from: upsertRecords)
-        guard !upsertRecords.isEmpty || !removalIds.isEmpty || !editMutations.isEmpty else { return }
-
-        // Resolve senders for just the changed records (the common case is an all-cached
-        // lookup) and map only those records — not the entire window.
-        let senderProfiles = await TimelineSignpost.mapping.asyncInterval(
-            "resolveSenders.projection", count: upsertRecords.count
-        ) {
-            await messageSenderProfiles(
-                from: upsertRecords,
-                groupIdHex: groupIdHex,
-                activeAccount: account,
-                client: client
-            )
-        }
-        let mentionNames = cachedMentionNames(groupIdHex: groupIdHex)
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-
-        #if DEBUG
-            await passTimelineApplyMapGateIfArmed()
-            guard
-                canApplyTimelineWindow(
-                    groupIdHex: groupIdHex,
-                    accountId: account.id,
-                    owner: owner
-                )
-            else { return }
-        #endif
-        // Map only the changed records off the main actor (same pure transformation as the
-        // window path), then re-check the selection guard after the await before mutating
-        // the store (whitenoise-mac#285). Capture the plain `accountIdHex` before hopping
-        // off-main to avoid capturing actor state.
-        let activeAccountIdHex = account.accountIdHex
-        let upsertPage = TimelinePageFfi(messages: upsertRecords, hasMoreBefore: false, hasMoreAfter: false)
-        let mappedUpserts = await TimelineSignpost.mapping.asyncInterval(
-            "mapProjection", count: upsertRecords.count
-        ) {
-            await Self.mapTimelineOffMain(
-                page: upsertPage,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles,
-                mentionNames: mentionNames
-            )
-        }
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-
-        let paging = timelinePagingByChat[groupIdHex] ?? .empty
-        // The window is "anchored" to the live head while there is no newer history to
-        // page toward. A detached (scrolled-back) window must not grow a new head row —
-        // the user re-anchors via forward pagination — so a brand-new message that sorts
-        // strictly after the window's newest row is suppressed, exactly as the runtime
-        // does. Existing rows still update in place (edits, reactions, delivery state).
-        let anchored = !paging.hasMoreAfter
-        let timelineStore = ensureMessageTimelineStore(for: groupIdHex)
-
-        guard
-            canApplyTimelineWindow(
-                groupIdHex: groupIdHex,
-                accountId: account.id,
-                owner: owner
-            )
-        else { return }
-
-        // Keep "Delete for me" messages out of the window across every reprojection.
-        let (visibleUpserts, visibleRemovals) = partitionHiddenMessages(
-            upserts: mappedUpserts, removals: removalIds, groupIdHex: groupIdHex)
-        let result = TimelineSignpost.store.interval(
-            "applyProjection", count: visibleUpserts.count + visibleRemovals.count
-        ) {
-            timelineStore.applyProjection(
-                upserts: visibleUpserts,
-                removals: visibleRemovals,
-                editMutations: editMutations,
-                anchoredToNewest: anchored,
-                windowLimit: Self.timelineWindowLimit
-            )
-        }
-        if result.didChange {
-            if result.didChangeMediaAttachments {
-                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
-            }
-
-            finalizeTimelineStoreMutation(
-                groupIdHex: groupIdHex,
-                paging: TimelinePagingState(
-                    hasMoreBefore: paging.hasMoreBefore || result.didTrimOlderMessages,
-                    hasMoreAfter: paging.hasMoreAfter,
-                    isLoadingBefore: paging.isLoadingBefore,
-                    isLoadingAfter: paging.isLoadingAfter
-                ),
-                pruneMediaDownloads: result.didRemoveMessages
-                    || result.didTrimOlderMessages
-                    || result.didChangeMediaAttachments
-            )
-        }
-        // Reconcile pending bubbles for any upserted row currently in the rendered window, even
-        // when the projection did not mutate `timelineStore` (e.g. a re-upsert of an already
-        // present row). Filtering by `timelineStore.lookup` ensures a detached-window suppressed
-        // message does not retire its placeholder prematurely.
-        let presentRecords = upsertRecords.filter { timelineStore.lookup[$0.messageIdHex] != nil }
-        reconcilePendingOutgoingMessages(
-            from: presentRecords,
-            visibleMessagesById: timelineStore.lookup,
-            accountId: account.id,
-            groupIdHex: groupIdHex
-        )
-        guard result.didChange else { return }
-        await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
-    }
-
     func startReply(to message: MessageItem) {
         guard message.supportsChatActions else { return }
         // Staged attachments stay: since MarmotKit 0.16.0 a media send carries its reply target.
@@ -739,7 +176,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalBody: message.body,
+            originalWireBody: message.wireBody,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -818,11 +255,6 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 groupIdHex: selectedChat.id
             )
-            await refreshSelectedTimelineAfterSend(
-                groupIdHex: selectedChat.id,
-                account: activeAccount,
-                client: client
-            )
         } catch {
             lastError = UserFacingError.message(for: error)
         }
@@ -864,9 +296,9 @@ extension WorkspaceState {
     }
 
     func startForwarding(_ messages: [MessageItem]) {
-        let ids = messages.filter(\.canForward).map(\.id)
-        guard !ids.isEmpty else { return }
-        forwardingMessageIds = ids
+        guard messages.contains(where: \.canForward) else { return }
+        // Keep the requested IDs so the picker can identify any message that can no longer be forwarded.
+        forwardingMessageIds = messages.map(\.id)
         isForwardPickerPresented = true
     }
 
@@ -959,15 +391,6 @@ extension WorkspaceState {
     /// to the user's other devices.
     func copyText(_ text: String, concealed: Bool = true) {
         copyTextHandler(text, concealed)
-    }
-
-    /// Ordered edit history (oldest first) for `message` in the selected conversation, or empty
-    /// when it was never edited. Derived from the timeline store's retained edit overlays.
-    func editHistory(for message: MessageItem) -> [MessageEditVersion] {
-        guard case .chat(let groupIdHex) = selection,
-            let store = messageTimelineStores[groupIdHex]
-        else { return [] }
-        return store.editHistory(forTarget: message.id)
     }
 
     func react(to message: MessageItem, emoji: String) async {
@@ -1130,7 +553,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = editContext.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 editContext.preservedMediaAttachments.isEmpty ? nil : editContext.preservedMediaAttachments
-            await refreshSelectedTimelineAfterSend(groupIdHex: selectedChat.id, account: activeAccount, client: client)
         } catch {
             lastError = UserFacingError.message(for: error)
         }
@@ -1315,134 +737,6 @@ extension WorkspaceState {
         }
     }
 
-    func startTimelineListener(
-        groupIdHex: String,
-        account: AccountItem,
-        subscription: TimelineMessagesSubscription? = nil
-    ) {
-        guard client != nil else { return }
-        stopTimelineListener()
-        guard activeAccountId == account.id, selectedChat?.id == groupIdHex else { return }
-        timelineTaskGroupId = groupIdHex
-        timelineTask = Task { [weak self] in
-            await self?.runTimelineListener(
-                groupIdHex: groupIdHex,
-                account: account,
-                existingSubscription: subscription
-            )
-        }
-    }
-
-    func stopTimelineListener() {
-        timelineTask?.cancel()
-        timelineTask = nil
-        timelineTaskGroupId = nil
-        activeTimelineSubscription = nil
-        activeTimelineGroupId = nil
-        timelinePostSendRefreshGeneration &+= 1
-    }
-
-    func runTimelineListener(
-        groupIdHex: String,
-        account: AccountItem,
-        existingSubscription: TimelineMessagesSubscription? = nil
-    ) async {
-        guard let client else { return }
-        var reconnectAttempt = 0
-        var pendingSubscription = existingSubscription
-
-        while !Task.isCancelled,
-            activeAccountId == account.id,
-            selectedChat?.id == groupIdHex
-        {
-            do {
-                let subscription: TimelineMessagesSubscription
-                if let existing = pendingSubscription {
-                    subscription = existing
-                    pendingSubscription = nil
-                } else {
-                    subscription = try await client.subscribeTimelineMessages(
-                        accountRef: account.accountRef,
-                        groupIdHex: groupIdHex,
-                        limit: Self.timelinePageLimit
-                    )
-                    guard activeAccountId == account.id,
-                        selectedChat?.id == groupIdHex,
-                        !Task.isCancelled
-                    else { break }
-                    let page = try await FFIExecutor.run { subscription.snapshot() }
-                    guard activeAccountId == account.id,
-                        selectedChat?.id == groupIdHex,
-                        !Task.isCancelled
-                    else { break }
-                    // Pagination should only see this subscription after the initial
-                    // snapshot has been materialized off-main and is ready to apply.
-                    activeTimelineSubscription = subscription
-                    activeTimelineGroupId = groupIdHex
-                    if let page {
-                        await applyTimelineWindow(
-                            page,
-                            groupIdHex: groupIdHex,
-                            account: account,
-                            client: client,
-                            owner: .subscription(subscription)
-                        )
-                    }
-                }
-                // `nextUpdate()` blocks for the next live change and returns the raw
-                // delta. A `.projection` carries only the changed rows, so we apply it
-                // incrementally against the current window instead of re-materializing
-                // and re-rendering the whole transcript on every delivery-state tick a
-                // send emits; a `.page` is an authoritative re-window (broadcast lag),
-                // applied wholesale.
-                while !Task.isCancelled,
-                    activeAccountId == account.id,
-                    selectedChat?.id == groupIdHex
-                {
-                    guard let update = await subscription.nextUpdate() else { break }
-                    guard !Task.isCancelled,
-                        activeAccountId == account.id,
-                        selectedChat?.id == groupIdHex
-                    else { break }
-                    reconnectAttempt = 0
-                    await applyTimelineSubscriptionUpdate(
-                        update,
-                        groupIdHex: groupIdHex,
-                        account: account,
-                        client: client,
-                        subscription: subscription
-                    )
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                if activeAccountId == account.id, selectedChat?.id == groupIdHex {
-                    setBackgroundStatus(UserFacingError.message(for: error))
-                }
-            }
-
-            guard !Task.isCancelled,
-                activeAccountId == account.id,
-                selectedChat?.id == groupIdHex
-            else { break }
-            do {
-                try await waitBeforeListenerReconnect(attempt: reconnectAttempt)
-            } catch is CancellationError {
-                return
-            } catch {
-                if activeAccountId == account.id, selectedChat?.id == groupIdHex {
-                    setBackgroundStatus(UserFacingError.message(for: error))
-                }
-            }
-            reconnectAttempt += 1
-        }
-
-        if timelineTaskGroupId == groupIdHex && !Task.isCancelled {
-            timelineTask = nil
-            timelineTaskGroupId = nil
-        }
-    }
-
     @discardableResult
     func replaceMessages(
         _ messages: [MessageItem],
@@ -1476,75 +770,6 @@ extension WorkspaceState {
         finishTimelineInitialLoad(groupIdHex: groupIdHex)
         pruneMediaDownloadCache(keeping: groupIdHex)
         return didChangeMediaAttachments
-    }
-
-    func finalizeTimelineStoreMutation(
-        groupIdHex: String,
-        paging: TimelinePagingState,
-        pruneMediaDownloads: Bool
-    ) {
-        let timelineStore = ensureMessageTimelineStore(for: groupIdHex)
-        for (storeGroupId, store) in messageTimelineStores where storeGroupId != groupIdHex {
-            store.clear()
-        }
-        cachedMessageChatIds = [groupIdHex]
-        messageTimelineStores = [groupIdHex: timelineStore]
-        timelinePagingByChat = [groupIdHex: paging]
-        finishTimelineInitialLoad(groupIdHex: groupIdHex)
-        if pruneMediaDownloads {
-            pruneMediaDownloadCache(keeping: groupIdHex)
-        }
-    }
-
-    func refreshSelectedTimelineAfterSend(
-        groupIdHex: String,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) async {
-        guard activeAccountId == account.id, selectedChat?.id == groupIdHex else { return }
-        // A projection-owned chat gets the edit or retry from its own snapshot. This refresh
-        // would replace the reader's window with the latest page and mark it read.
-        guard !(timelineTaskGroupId == groupIdHex && timelineTask == nil) else { return }
-        timelinePostSendRefreshGeneration &+= 1
-        let refreshGeneration = timelinePostSendRefreshGeneration
-        let subscription = activeTimelineGroupId == groupIdHex ? activeTimelineSubscription : nil
-        let owner = TimelineWindowOwner.postSendRefresh(
-            generation: refreshGeneration,
-            subscription: subscription
-        )
-        let pageLimit = Self.timelinePageLimit
-        do {
-            let page = try await FFIExecutor.run {
-                try client.timelineMessages(
-                    accountRef: account.accountRef,
-                    query: TimelineMessageQueryFfi(
-                        groupIdHex: groupIdHex,
-                        search: nil,
-                        sender: nil,
-                        since: nil,
-                        until: nil,
-                        cursorGroupId: nil,
-                        before: nil,
-                        beforeMessageId: nil,
-                        after: nil,
-                        afterMessageId: nil,
-                        limit: pageLimit
-                    )
-                )
-            }
-            await applyTimelineWindow(
-                page,
-                groupIdHex: groupIdHex,
-                account: account,
-                client: client,
-                owner: owner
-            )
-        } catch {
-            guard
-                canApplyTimelineWindow(groupIdHex: groupIdHex, accountId: account.id, owner: owner)
-            else { return }
-            setBackgroundStatus(UserFacingError.message(for: error))
-        }
     }
 
     func pruneMessageCache(keeping groupIdHex: String?) {

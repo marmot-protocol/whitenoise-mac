@@ -190,4 +190,98 @@ struct EmojiSetTests {
         store.retry(source)
         #expect(await waitFor { store.image(for: source) != nil })
     }
+
+    /// Forgetting a set must cancel and disown in-flight loads for that coordinate so stale bytes
+    /// cannot write back into the cache after `forget(setCoordinate:)`.
+    @MainActor
+    @Test func forgetCancelsInFlightLoadAndPreventsStaleImageWrite() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.emojiSetStore = [Self.set()]
+        runtime.emojiSetAssetBytes["blob"] = try Self.png()
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
+        runtime.fetchEmojiSetAssetGate = gate
+        let store = EmojiSetImageStore(accountRef: "account", runtime: runtime)
+        let source = EmojiSetImageStore.Source.preview(
+            coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
+
+        store.load(source)
+        #expect(await waitFor { gate.didReach })
+
+        store.forget(setCoordinate: Self.coordinate)
+        gate.release()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(store.image(for: source) == nil)
+        #expect(!store.hasFailed(source))
+    }
+
+    /// A cancelled load unwinding after `cancelAll()` and a replacement `load` must not remove
+    /// the replacement task from tracking before the replacement finishes.
+    @MainActor
+    @Test func cancelledLoadDoesNotEvictReplacementTask() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.emojiSetStore = [Self.set()]
+        runtime.emojiSetAssetBytes["blob"] = try Self.png()
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.fetchEmojiSetAssetGate = firstGate
+        let store = EmojiSetImageStore(accountRef: "account", runtime: runtime)
+        let source = EmojiSetImageStore.Source.preview(
+            coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
+
+        store.load(source)
+        #expect(await waitFor { firstGate.didReach })
+
+        store.cancelAll()
+        runtime.fetchEmojiSetAssetGate = secondGate
+        store.load(source)
+        #expect(await waitFor { secondGate.didReach })
+
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        // A redundant `load` must still see the replacement in flight (no 3rd fetch).
+        store.load(source)
+        #expect(runtime.fetchEmojiSetAssetRequests.count == 2)
+
+        secondGate.release()
+        #expect(await waitFor { store.image(for: source) != nil })
+        #expect(!store.hasFailed(source))
+        #expect(runtime.fetchEmojiSetAssetRequests.count == 2)
+    }
+
+    /// Leaving `EmojiSetDetailPage` cancels its `actionTask`, which must not strand
+    /// `EmojiSetLibrary.installedSets` after the core install commits.
+    @MainActor
+    @Test func cancelledCallerTaskAfterInstallCommitStillReconcilesInstalledSets() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let set = Self.set(installed: false)
+        runtime.emojiSetStore = [set]
+        let library = EmojiSetLibrary(accountRef: "account", runtime: runtime)
+        await library.loadInstalledIfNeeded()
+        #expect(library.hasLoadedInstalled)
+        #expect(!library.isInstalled(set.coordinate))
+
+        runtime.installEmojiSetGate.isEnabled = true
+        defer { runtime.installEmojiSetGate.release() }
+
+        let callerTask = Task { _ = try? await library.install(set) }
+        #expect(await waitFor { runtime.installEmojiSetGate.didReach })
+
+        callerTask.cancel()
+        runtime.installEmojiSetGate.release()
+        await callerTask.value
+
+        #expect(await waitFor { library.isInstalled(set.coordinate) })
+        #expect(library.installedSets.map(\.coordinate) == [set.coordinate])
+    }
 }

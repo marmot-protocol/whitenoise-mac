@@ -123,12 +123,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let menuSource = try SourceContract.declaration("MessageContextMenuItems")
         let bubbleSource = try SourceContract.declaration("MessageBubble")
 
-        // The hover popover and the reaction details' React control share one picker, which
-        // takes the configured reactions as a value; the bubble hands the details popover the
-        // same preference rather than the defaults.
+        // The menu and quick picker use the account's configured reactions.
         #expect(popoverSource.contains("QuickReactionPicker("))
         #expect(popoverSource.contains("emojis: workspace.quickReactions"))
-        #expect(bubbleSource.contains("quickReactions: workspace.quickReactions"))
         #expect(pickerSource.contains("QuickReactionButtons(emojis: emojis"))
         #expect(menuSource.contains("QuickReactionButtons("))
         #expect(menuSource.contains("emojis: workspace.quickReactions"))
@@ -148,36 +145,67 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!bubbleSource.contains("workspace.react(to: message"))
     }
 
-    @Test func reactionChipRidesOnlyASurfaceWithAnEdge() {
-        // A caption bubble and a bare media card both give the pill an edge to ride on.
+    @Test func reactionPillsSitUnderTheContentTowardTheMiddleOfTheTranscript() {
+        // A row 300 wide, content (the bubble) 200 wide, pills 80 wide. Outgoing content hugs the
+        // trailing edge, so the pills start at its leading edge (x 100); incoming content hugs the
+        // leading edge, so the pills end at its trailing edge (x 200).
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: false)
-                == .ridingSurfaceEdge
-        )
-        // A sticker is drawn with no surface behind it, so the pill sits below it.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: true) == 100)
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: true) == .ownRow
-        )
-        // Nothing above the pill but a timestamp: the case that drew reactions over the time on an
-        // image with no caption.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: false) == 120)
+        // Pills wider than a short bubble stay inside the row instead of running past the
+        // message's own edge.
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: false, usesStickerStyle: false) == .ownRow
-        )
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: true) == 180)
+        #expect(
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: false) == 0)
     }
 
-    @Test func reactionChipOverlapCancelsTheStackSpacingBeforeBiting() {
-        // The pill's negative top padding has to eat the stack's own spacing first, or the overlap
-        // it actually achieves is short by that spacing.
-        #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6, overlap: 7)
-                == -13
-        )
-        #expect(MessageReactionChipPlacement.ownRow.topPadding(contentSpacing: 6, overlap: 7) == 0)
-        // The shipped overlap is the chip's own metric, not a number restated at the call site.
-        #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6)
-                == -(6 + MessageReactionChips.bubbleOverlap)
-        )
+    @Test func reactionPillsOverlapTheBubbleAndTheFooterDropsUnderThemOnlyWhenTheyCollide() {
+        // An outgoing 200 × 40 bubble in a 300 pt row, 80 pt of pills, then the footer.
+        func layout(footerWidth: CGFloat) -> MessageRowContentStack.Frames {
+            MessageRowContentStack.frames(
+                sizes: [
+                    CGSize(width: 200, height: 40), CGSize(width: 80, height: 22),
+                    CGSize(width: footerWidth, height: 16),
+                ],
+                roles: [.content, .reactions, .footer],
+                in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: true, spacing: 8)
+        }
+        let roomy = layout(footerWidth: 60)
+        // The pills reach 7 pt up over the bubble, 12 pt in from its leading edge; the avatar
+        // guide stays on the bubble's own bottom.
+        #expect(roomy.frames[1] == CGRect(x: 112, y: 33, width: 80, height: 22))
+        #expect(roomy.bodyBottom == 40)
+        // The footer shares the pills' line, 3 pt under the bubble and 12 pt in from its trailing edge.
+        #expect(roomy.frames[2] == CGRect(x: 228, y: 43, width: 60, height: 16))
+        #expect(roomy.height == 59)
+
+        // A footer that would come within 8 pt of the pills drops 2 pt under them instead of
+        // drawing over them, and the row grows to hold it.
+        let crowded = layout(footerWidth: 100)
+        #expect(crowded.frames[2].minY == 57)
+        #expect(crowded.height == 73)
+
+        // An incoming 60 pt bubble under a 180 pt sender name: the pills hang off the bubble's
+        // trailing edge, not the name's, so they never float beside empty space.
+        let named = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 180, height: 16), CGSize(width: 60, height: 40), CGSize(width: 34, height: 22)],
+            roles: [.content, .content, .reactions],
+            in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: false, spacing: 4)
+        #expect(named.frames[2].maxX == 48)
+    }
+
+    @Test func stickerKeepsItsArtworkClearOfReactionChips() {
+        let layout = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 60, height: 60), CGSize(width: 34, height: 22)],
+            roles: [.content, .reactions], in: CGRect(x: 0, y: 0, width: 100, height: 0),
+            isOutgoing: false, spacing: 4, hasSurfaceForReactions: false)
+        #expect(layout.frames[1].minY == layout.frames[0].maxY + 4)
     }
 
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
@@ -258,23 +286,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(MessageReactionChipRow.countLabel(for: 2) == "2")
         #expect(MessageReactionChipRow.countLabel(for: 99) == "99")
         #expect(MessageReactionChipRow.countLabel(for: 100) == "99+")
-    }
-
-    @Test func mediaOnlyRowsDrawReactionsAboveTheStandaloneTimestamp() throws {
-        // The reaction pill overlaps whatever is above it. On a message with no caption the row's
-        // last element used to be the compact timestamp, so the pill was pulled up over the time
-        // itself. Guard the order: the standalone metadata row is emitted after the chips, which
-        // leaves the pill riding the media card's bottom edge instead.
-        let bubbleSource = try SourceContract.declaration("MessageBubble")
-
-        let chips = try #require(bubbleSource.range(of: "MessageReactionChips("))
-        let standaloneMetadata = try #require(
-            bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata {"))
-        #expect(chips.lowerBound < standaloneMetadata.lowerBound)
-
-        // And the overlap is decided by the placement helper above rather than by an inline
-        // ternary that cannot be tested.
-        #expect(bubbleSource.contains("reactionChipPlacement.topPadding(contentSpacing: Self.contentSpacing)"))
     }
 
     @MainActor
@@ -584,11 +595,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!structured.supportsInlineMetadata)
     }
 
-    /// A mention is colored by the palette, not by which bubble it lands in — that is the property
-    /// that let the fill-dependent chip go away. The row's attributed string is built once here,
-    /// off-main and never rewritten during a body pass, so this also pins that a sent and a
-    /// received copy of the same mention come out identical.
-    @Test func mentionTakesTheMentionColorRegardlessOfBubbleDirection() {
+    /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
+    @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let tokens = MarkdownDocumentFfi(
             blocks: [
@@ -613,10 +621,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         for isOutgoing in [true, false] {
             let run = mentionRun(isOutgoing: isOutgoing)
+            #expect(run?.link == URL(string: "nostr:\(npub)"))
+            #expect(run?[MarkdownMentionAttribute.self] == true)
+            #expect(run?.underlineStyle == nil)
             #expect(run?.foregroundColor == nil)
-            #expect(run?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-            // No background chip in either direction; the chip is what used to have to know the
-            // fill, and reintroducing one is the regression this guards.
             #expect(run?.backgroundColor == nil)
         }
     }
@@ -1064,9 +1072,9 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineProjectionAppliesStandaloneEditOverlayToExistingTarget() async throws {
-        // Regression for whitenoise-mac#419: edit-only projection deltas must patch an existing
-        // materialized target instead of mapping to an empty upsert list.
+    @Test func timelineWindowAppliesEditOverlayToTargetInFullWindow() async throws {
+        // Complete-window replacement folds kind-1009 edit overlays into their target message
+        // rather than emitting a separate row.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1091,20 +1099,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [accountItem],
             chatsByAccount: [accountItem.id: [chat]],
-            messagesByChat: [
-                "group": [
-                    MessageItem(
-                        id: "target",
-                        groupIdHex: "group",
-                        senderAccountIdHex: "alice",
-                        senderName: "alice",
-                        body: "Original",
-                        sentAt: Date(timeIntervalSince1970: 1_800_000_000),
-                        timelineAt: 1_800_000_000,
-                        isOutgoing: false
-                    )
-                ]
-            ],
             appActivityProvider: { true },
             conversationWindowVisibilityProvider: { true },
             clientFactory: { runtime }
@@ -1112,25 +1106,28 @@ struct TimelineTests: WorkspaceTestSupport {
         state.activeAccountId = accountItem.id
         state.selection = .chat("group")
 
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .messageEditedOrReprojected,
-                        message: timelineMessage(
-                            id: "edit-new",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "Edited via projection",
-                            kind: 1_009,
-                            tags: [MessageTagFfi(values: ["e", "target"])],
-                            recordedAt: 1_800_000_060
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "target",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "Original",
+                        recordedAt: 1_800_000_000
+                    ),
+                    timelineMessage(
+                        id: "edit-new",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "Edited via projection",
+                        kind: 1_009,
+                        tags: [MessageTagFfi(values: ["e", "target"])],
+                        recordedAt: 1_800_000_060
+                    ),
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -2050,7 +2047,15 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
+        let activeAccount = try #require(state.activeAccount)
+        let page = try runtime.timelineMessages(
+            accountRef: activeAccount.accountRef,
+            query: TimelineMessageQueryFfi(
+                groupIdHex: "group", search: nil, sender: nil, since: nil, until: nil,
+                cursorGroupId: nil, before: nil, beforeMessageId: nil, after: nil, afterMessageId: nil, limit: 100
+            )
+        )
+        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
         #expect(state.messagesByChat["group"]?.count == 1)
         #expect(state.messagesByChat["group"]?.first?.body == "The launch plan is ready.")
@@ -2124,7 +2129,15 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
+        let activeAccount = try #require(state.activeAccount)
+        let page = try runtime.timelineMessages(
+            accountRef: activeAccount.accountRef,
+            query: TimelineMessageQueryFfi(
+                groupIdHex: "group", search: nil, sender: nil, since: nil, until: nil,
+                cursorGroupId: nil, before: nil, beforeMessageId: nil, after: nil, afterMessageId: nil, limit: 100
+            )
+        )
+        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
         #expect(state.messagesByChat["group"]?.count == 1)
         #expect(state.messagesByChat["group"]?.first?.reactions.isEmpty == true)
@@ -2144,17 +2157,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [account])
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         runtime.installGroup(messageGroup())
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
         runtime.installMessages(
             [
                 appMessage(
@@ -2182,7 +2184,23 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
+        let activeAccount = try #require(state.activeAccount)
+        let page = try runtime.timelineMessages(
+            accountRef: activeAccount.accountRef,
+            query: TimelineMessageQueryFfi(
+                groupIdHex: "group", search: nil, sender: nil, since: nil, until: nil,
+                cursorGroupId: nil, before: nil, beforeMessageId: nil, after: nil, afterMessageId: nil, limit: 100
+            )
+        )
+        await state.applyTimelineWindow(
+            page,
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime,
+            preparedSenderProfiles: [
+                aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+            ]
+        )
 
         let messages = state.messagesByChat["group"] ?? []
         #expect(messages.map(\.id) == ["parent", "reply"])
@@ -2191,12 +2209,13 @@ struct TimelineTests: WorkspaceTestSupport {
                 == MessageReplyContext(
                     targetMessageId: "parent",
                     senderName: "Alice",
-                    body: "The launch plan is ready."
+                    body: "The launch plan is ready.",
+                    senderAccountIdHex: aliceId
                 ))
     }
 
     @MainActor
-    @Test func timelineProjectionChangesUpdateVisibleMessages() async throws {
+    @Test func timelineWindowReplacementUpdatesVisibleMessages() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2207,10 +2226,11 @@ struct TimelineTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
+        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         runtime.installDirectGroup(
             directGroup(),
             selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: "alice1234567890alice1234567890alice1234567890alice1234567890",
+            otherAccountIdHex: aliceId,
             otherDisplayName: "Alice",
             otherProfile: UserProfileMetadataFfi(
                 name: "alice",
@@ -2221,64 +2241,51 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "stale",
-                    groupIdHex: "direct-group",
-                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                    plaintext: "This should disappear.",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "direct-group")
-        let projected = timelineMessage(
-            id: "stream",
-            groupIdHex: "direct-group",
-            sender: account.accountIdHex,
-            plaintext: "Streaming…",
-            recordedAt: 1_700_000_010
-        )
-        let streamingChatRow = chatListRow(
-            groupIdHex: "direct-group",
-            title: "Alice",
-            preview: "Streaming…",
-            sender: account.accountIdHex,
-            timelineAt: 1_700_000_010
-        )
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .remove(messageIdHex: "stale", reason: .noLongerMatchesQuery),
-                                .upsert(trigger: .newMessage, message: projected),
-                            ],
-                            chatListRow: streamingChatRow,
-                            chatListTrigger: .newLastMessage
-                        )
-                    ))
-            ], groupIdHex: "direct-group")
-        runtime.installChatListUpdates([
-            .row(trigger: .newLastMessage, row: streamingChatRow)
-        ])
         let state = WorkspaceState(clientFactory: { runtime })
-
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let didApplyProjection = await waitFor {
-            state.messagesByChat["direct-group"]?.map(\.id) == ["stream"]
-        }
+        let activeAccount = try #require(state.activeAccount)
 
-        #expect(didApplyProjection)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "stale",
+                        groupIdHex: "direct-group",
+                        sender: aliceId,
+                        plaintext: "This should disappear.",
+                        recordedAt: 1_700_000_000
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
+        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stale"])
+
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "stream",
+                        groupIdHex: "direct-group",
+                        sender: account.accountIdHex,
+                        plaintext: "Streaming…",
+                        recordedAt: 1_700_000_010
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
+
+        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stream"])
         #expect(state.messagesByChat["direct-group"]?.first?.body == "Streaming…")
-        // The sidebar preview is driven by the chat-list subscription, not the timeline
-        // window (covered by chatListUsesSubscriptionSnapshotAndTypedDeltas).
     }
 
     @MainActor
@@ -2412,7 +2419,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @Test func selectedMessageIDsCacheStaysInSyncAcrossTimelineMutations() async throws {
         // Regression for #44: selectedMessageIDs is served from the selected timeline
         // store's cached id array. Verify the cached ids always equal the live message ids
-        // before and after the timeline window is replaced via a projection.
+        // before and after the timeline window is replaced.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2424,8 +2431,6 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        // Keep the live projection from racing ahead of the post-load cache assertion below.
-        runtime.timelineUpdateDelayNanoseconds = 100_000_000
         runtime.installDirectGroup(
             directGroup(),
             selfAccountIdHex: account.accountIdHex,
@@ -2440,80 +2445,34 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "m1",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "First.",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                ),
-                appMessage(
-                    id: "m2",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Second.",
-                    kind: 9,
-                    recordedAt: 1_700_000_001
-                ),
-            ], groupIdHex: "direct-group")
+        let m1 = timelineMessage(
+            id: "m1", groupIdHex: "direct-group", sender: aliceId, plaintext: "First.", recordedAt: 1_700_000_000)
+        let m2 = timelineMessage(
+            id: "m2", groupIdHex: "direct-group", sender: aliceId, plaintext: "Second.", recordedAt: 1_700_000_001)
         let projected = timelineMessage(
-            id: "stream",
-            groupIdHex: "direct-group",
-            sender: account.accountIdHex,
-            plaintext: "Streaming…",
-            recordedAt: 1_700_000_010
-        )
-        let streamingChatRow = chatListRow(
-            groupIdHex: "direct-group",
-            title: "Alice",
-            preview: "Streaming…",
-            sender: account.accountIdHex,
-            timelineAt: 1_700_000_010
-        )
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .remove(messageIdHex: "m1", reason: .noLongerMatchesQuery),
-                                .upsert(trigger: .newMessage, message: projected),
-                            ],
-                            chatListRow: streamingChatRow,
-                            chatListTrigger: .newLastMessage
-                        )
-                    ))
-            ], groupIdHex: "direct-group")
-        runtime.installChatListUpdates([
-            .row(trigger: .newLastMessage, row: streamingChatRow)
-        ])
-        // Deliver the queued projection on a delay so the pre-projection assertions below run
-        // deterministically against the initial window. Without this the listener can apply the
-        // projection (`-m1, +stream`) before the synchronous `["m1", "m2"]` check, flaking the
-        // test on faster/loaded CI runners.
-        runtime.timelineUpdateDelayNanoseconds = 300_000_000
+            id: "stream", groupIdHex: "direct-group", sender: account.accountIdHex, plaintext: "Streaming…",
+            recordedAt: 1_700_000_010)
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: [m1, m2], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
-        // Cache matches the live ids after initial load.
         #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
         #expect(state.selectedMessageIDs == ["m1", "m2"])
 
-        let didApplyProjection = await waitFor {
-            state.messagesByChat["direct-group"]?.map(\.id) == ["m2", "stream"]
-        }
-        #expect(didApplyProjection)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: [m2, projected], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
-        // Cache stays in sync after the projection mutates the window.
         #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
         #expect(state.selectedMessageIDs == ["m2", "stream"])
     }
@@ -2732,7 +2691,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func olderTimelineProjectionDeltaDoesNotMoveReadMarkerBackward() async throws {
+    @Test func olderTimelineWindowUpdateDoesNotMoveReadMarkerBackward() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2758,49 +2717,15 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "older",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Earlier message",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                ),
-                appMessage(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Latest message",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                ),
-            ], groupIdHex: "direct-group")
+        let older = timelineMessage(
+            id: "older", groupIdHex: "direct-group", sender: aliceId, plaintext: "Earlier message",
+            recordedAt: 1_700_000_000)
+        let latest = timelineMessage(
+            id: "latest", groupIdHex: "direct-group", sender: aliceId, plaintext: "Latest message",
+            recordedAt: 1_700_000_010)
         let reprojectedOlder = timelineMessage(
-            id: "older",
-            groupIdHex: "direct-group",
-            sender: aliceId,
-            plaintext: "Earlier message edited by projection",
-            recordedAt: 1_700_000_000
-        )
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .upsert(trigger: .reactionAdded, message: reprojectedOlder)
-                            ],
-                            chatListRow: nil,
-                            chatListTrigger: .unreadChanged
-                        )
-                    ))
-            ], groupIdHex: "direct-group")
+            id: "older", groupIdHex: "direct-group", sender: aliceId, plaintext: "Earlier message edited by projection",
+            recordedAt: 1_700_000_000)
         let state = WorkspaceState(
             appActivityProvider: { true },
             conversationWindowVisibilityProvider: { true },
@@ -2808,13 +2733,23 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let didApplyProjection = await waitFor {
-            state.messagesByChat["direct-group"]?.first(where: { $0.id == "older" })?.body
-                == "Earlier message edited by projection"
-        }
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: [older, latest], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: [reprojectedOlder], hasMoreBefore: false, hasMoreAfter: true),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
-        #expect(didApplyProjection)
+        #expect(
+            state.messagesByChat["direct-group"]?.first(where: { $0.id == "older" })?.body
+                == "Earlier message edited by projection")
         #expect(runtime.markedReadMessageIds == ["latest"])
     }
 
@@ -2845,23 +2780,26 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Latest message",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
         // App is backgrounded: a selected chat must NOT advance the read marker just
         // because a message is visible in the timeline window.
         let state = WorkspaceState(appActivityProvider: { false }, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest", groupIdHex: "direct-group", sender: aliceId, plaintext: "Latest message",
+                        recordedAt: 1_700_000_010)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
         #expect(state.messagesByChat["direct-group"]?.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
@@ -2894,17 +2832,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Latest message",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
         // The app process can stay active while its only window is minimized or has no
         // key window; a selected chat is still not visible in that state.
         let state = WorkspaceState(
@@ -2914,7 +2841,21 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest", groupIdHex: "direct-group", sender: aliceId, plaintext: "Latest message",
+                        recordedAt: 1_700_000_010)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
         #expect(state.messagesByChat["direct-group"]?.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
@@ -2937,8 +2878,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             groupIdHex: "group",
             account: account,
-            client: runtime,
-            owner: nil
+            client: runtime
         )
 
         #expect(runtime.markedReadMessageIds.last == "member-added")
@@ -2970,48 +2910,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(timelineFootAction(isAtBottom: true, hasMoreAfter: false, isFollowingTail: true) == .none)
     }
 
-    /// Editing or retrying a message refreshed the latest page into the transcript and marked it
-    /// read. In a projection-owned chat the edit arrives with the conversation snapshot instead.
-    @MainActor
-    @Test func postSendRefreshStandsDownForAProjectionOwnedChat() async throws {
-        let (state, runtime, account) = try await Self.loadedGroupForReadMarking()
-        let alice = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "chat", groupIdHex: "group", sender: alice, plaintext: "Welcome", kind: 9,
-                    recordedAt: 1_700_000_000),
-                appMessage(
-                    id: "unread", groupIdHex: "group", sender: alice, plaintext: "Unread", kind: 9,
-                    recordedAt: 1_700_000_005),
-            ], groupIdHex: "group")
-        let markedBefore = runtime.markedReadMessageIds
-        state.cancelTimelineLoad()
-        state.stopTimelineListener()
-        state.timelineTaskGroupId = "group"
-
-        await state.refreshSelectedTimelineAfterSend(groupIdHex: "group", account: account, client: runtime)
-
-        #expect(runtime.markedReadMessageIds == markedBefore)
-        #expect(!state.selectedTimelineContainsMessage("unread"))
-    }
-
-    /// Clicking the chat that is already open must keep the projection's claim: the host only
-    /// claims on a selection change, so losing it here let a legacy load mark the window read.
-    @MainActor
-    @Test func reselectingAProjectionOwnedChatKeepsItsClaim() async throws {
-        let (state, _, _) = try await Self.loadedGroupForReadMarking()
-        let chat = try #require(state.selectedChat)
-        state.cancelTimelineLoad()
-        state.stopTimelineListener()
-        state.timelineTaskGroupId = chat.id
-
-        state.selectChat(chat)
-
-        #expect(state.timelineTaskGroupId == chat.id)
-        #expect(state.timelineTask == nil)
-    }
-
     /// The conversation projection marks read from what is on screen, not from what is loaded: a
     /// window opened at the first unread row holds every unread message below the divider, and
     /// loading them must not clear them. Only the visible messages are candidates.
@@ -3030,7 +2928,6 @@ struct TimelineTests: WorkspaceTestSupport {
             groupIdHex: "group",
             account: account,
             client: runtime,
-            owner: nil,
             marksLatestRowRead: false
         )
         #expect(runtime.markedReadMessageIds == markedBefore)
@@ -3045,36 +2942,6 @@ struct TimelineTests: WorkspaceTestSupport {
             within: ["chat", "member-added", "renamed"]
         )
         #expect(runtime.markedReadMessageIds.last == "member-added")
-    }
-
-    /// Once the conversation projection claims the selected chat, a legacy load from any entry
-    /// point (sidebar selection, search, notifications) must stand down: it would replace the
-    /// unread-anchored window with the latest page and mark that read before the divider showed.
-    @MainActor
-    @Test func legacyLoadStandsDownForAProjectionOwnedChat() async throws {
-        let (state, runtime, _) = try await Self.loadedGroupForReadMarking()
-        let alice = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "chat", groupIdHex: "group", sender: alice, plaintext: "Welcome", kind: 9,
-                    recordedAt: 1_700_000_000),
-                appMessage(
-                    id: "unread", groupIdHex: "group", sender: alice, plaintext: "Unread", kind: 9,
-                    recordedAt: 1_700_000_005),
-            ], groupIdHex: "group")
-        let markedBefore = runtime.markedReadMessageIds
-        // What the projection host does on selection.
-        state.cancelTimelineLoad()
-        state.stopTimelineListener()
-        state.timelineTaskGroupId = "group"
-
-        await state.loadMessages(groupIdHex: "group")
-
-        #expect(runtime.markedReadMessageIds == markedBefore)
-        #expect(!state.selectedTimelineContainsMessage("unread"))
-        #expect(state.timelineTask == nil)
-        #expect(state.timelineTaskGroupId == "group")
     }
 
     /// Mirrors MarmotKit's activity rule: chat and polls always, membership and admin changes only
@@ -3132,8 +2999,26 @@ struct TimelineTests: WorkspaceTestSupport {
             clientFactory: { runtime }
         )
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
-        return (state, runtime, try #require(state.activeAccount))
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "chat",
+                        groupIdHex: "group",
+                        sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
+                        plaintext: "Welcome",
+                        recordedAt: 1_700_000_000
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+        return (state, runtime, activeAccount)
     }
 
     private static func chatThenMembershipThenRename(sender: String) -> [TimelineMessageRecordFfi] {
@@ -3214,7 +3099,21 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest", groupIdHex: "direct-group", sender: aliceId, plaintext: "Latest message",
+                        recordedAt: 1_700_000_010)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
         #expect(runtime.markedReadMessageIds.isEmpty)
 
         isActive.value = true
@@ -3250,17 +3149,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Latest message",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
         let isWindowVisible = MutableFlag(false)
         let state = WorkspaceState(
             appActivityProvider: { true },
@@ -3269,7 +3157,21 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest", groupIdHex: "direct-group", sender: aliceId, plaintext: "Latest message",
+                        recordedAt: 1_700_000_010)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
         #expect(runtime.markedReadMessageIds.isEmpty)
 
         isWindowVisible.value = true
@@ -3279,7 +3181,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func bootstrapSelectsMostRecentChatAndLoadsTimeline() async throws {
+    @Test func bootstrapSelectsMostRecentChat() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -3316,13 +3218,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        let didLoadMostRecent = await waitFor {
-            state.selection == .chat("direct-group")
-                && state.messagesByChat["direct-group"]?.map(\.id) == ["direct-new"]
-        }
 
-        #expect(didLoadMostRecent)
-        #expect(runtime.timelineSubscriptionCount == 1)
+        #expect(state.selection == .chat("direct-group"))
     }
 
     @MainActor
@@ -3338,31 +3235,10 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroups([messageGroup(), directGroup()])
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "group-message",
-                    groupIdHex: "group",
-                    sender: account.accountIdHex,
-                    plaintext: "Group cache candidate",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "group")
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "direct-message",
-                    groupIdHex: "direct-group",
-                    sender: account.accountIdHex,
-                    plaintext: "Direct cache candidate",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
         guard let group = state.activeChats.first(where: { $0.id == "group" }),
             let direct = state.activeChats.first(where: { $0.id == "direct-group" })
         else {
@@ -3371,17 +3247,40 @@ struct TimelineTests: WorkspaceTestSupport {
         }
 
         state.selectChat(group)
-        let didLoadGroup = await waitFor {
-            state.messagesByChat["group"]?.map(\.id) == ["group-message"]
-        }
-        #expect(didLoadGroup)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "group-message", groupIdHex: "group", sender: account.accountIdHex,
+                        plaintext: "Group cache candidate", recordedAt: 1_700_000_000)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+        #expect(state.messagesByChat["group"]?.map(\.id) == ["group-message"])
         #expect(Set(state.messagesByChat.keys) == ["group"])
 
         state.selectChat(direct)
-        let didLoadDirect = await waitFor {
-            state.messagesByChat["direct-group"]?.map(\.id) == ["direct-message"]
-        }
-        #expect(didLoadDirect)
+        #expect(state.messagesByChat["group"] == nil)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "direct-message", groupIdHex: "direct-group", sender: account.accountIdHex,
+                        plaintext: "Direct cache candidate", recordedAt: 1_700_000_010)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
+        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["direct-message"])
         #expect(Set(state.messagesByChat.keys) == ["direct-group"])
     }
 
@@ -3401,21 +3300,10 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.installMessages(
             [
                 appMessage(
-                    id: "group-message",
-                    groupIdHex: "group",
-                    sender: account.accountIdHex,
-                    plaintext: "Group history should not look empty while loading",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "group")
-        runtime.installMessages(
-            [
-                appMessage(
                     id: "direct-message",
                     groupIdHex: "direct-group",
                     sender: account.accountIdHex,
-                    plaintext: "Most recent chat loads during bootstrap",
+                    plaintext: "Most recent chat",
                     kind: 9,
                     recordedAt: 1_700_000_010
                 )
@@ -3423,6 +3311,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
         #expect(state.selection == .chat("direct-group"))
         #expect(state.messagesByChat["group"] == nil)
         guard let group = state.activeChats.first(where: { $0.id == "group" }) else {
@@ -3430,1182 +3319,28 @@ struct TimelineTests: WorkspaceTestSupport {
             return
         }
 
-        runtime.timelineSubscriptionDelayNanoseconds = 50_000_000
         state.selectChat(group)
 
         #expect(state.selectedTimelineIsLoadingInitialPage)
         #expect(state.selectedMessages.isEmpty)
         #expect(state.messagesByChat["group"] == nil)
 
-        let didLoadGroup = await waitFor {
-            state.messagesByChat["group"]?.map(\.id) == ["group-message"]
-        }
-        #expect(didLoadGroup)
-        #expect(!state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.selectedMessages.map(\.id) == ["group-message"])
-    }
-
-    @MainActor
-    @Test func concurrentSameChatTimelineLoadsShareInFlightSubscription() async throws {
-        let accountSummary = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let account = AccountItem(
-            id: accountSummary.label,
-            accountRef: accountSummary.label,
-            displayName: accountSummary.label,
-            accountIdHex: accountSummary.accountIdHex
-        )
-        let chat = ChatItem(
-            row: chatListRow(
-                groupIdHex: "group",
-                title: "General",
-                preview: "Initial message",
-                sender: accountSummary.accountIdHex,
-                timelineAt: 1_700_000_000
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "group-message", groupIdHex: "group", sender: account.accountIdHex,
+                        plaintext: "Group history should not look empty while loading", recordedAt: 1_700_000_000)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
-            activeAccountIdHex: accountSummary.accountIdHex
-        )
-        let runtime = FakeMarmotRuntime(accounts: [accountSummary])
-        runtime.installGroup(messageGroup())
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "message",
-                    groupIdHex: "group",
-                    sender: accountSummary.accountIdHex,
-                    plaintext: "Initial message",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ],
-            groupIdHex: "group"
-        )
-        runtime.timelineSubscriptionDelayNanoseconds = 50_000_000
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
-        state.client = runtime
-
-        async let firstLoad: Void = state.loadMessages(groupIdHex: chat.id)
-        let didStartFirstLoad = await waitFor {
-            runtime.timelineSubscriptionCount == 1
-        }
-        #expect(didStartFirstLoad)
-        async let duplicateLoad: Void = state.loadMessages(groupIdHex: chat.id)
-
-        _ = await (firstLoad, duplicateLoad)
-
-        #expect(runtime.timelineSubscriptionCount == 1)
-        #expect(state.messagesByChat[chat.id]?.map(\.id) == ["message"])
-        #expect(!state.selectedTimelineIsLoadingInitialPage)
-    }
-
-    @MainActor
-    @Test func switchedAccountTimelineLoadDoesNotJoinStaleSameGroupLoad() async throws {
-        // The load coalescing key must include account ownership. Two local identities can share
-        // the same MLS group id; after switching accounts, the new account must not await the
-        // old account's still-in-flight subscription and return without opening its own timeline.
-        let primarySummary = AccountSummaryFfi(
-            label: "Primary Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let backupSummary = AccountSummaryFfi(
-            label: "Backup Account",
-            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let primaryAccount = AccountItem(
-            id: primarySummary.label,
-            accountRef: primarySummary.label,
-            displayName: primarySummary.label,
-            accountIdHex: primarySummary.accountIdHex
-        )
-        let backupAccount = AccountItem(
-            id: backupSummary.label,
-            accountRef: backupSummary.label,
-            displayName: backupSummary.label,
-            accountIdHex: backupSummary.accountIdHex
-        )
-        let sharedGroup = "group"
-        let primaryChat = ChatItem(
-            row: chatListRow(
-                groupIdHex: sharedGroup,
-                title: "Shared Group",
-                preview: "Primary message",
-                sender: primarySummary.accountIdHex,
-                timelineAt: 1_700_000_000
-            ),
-            activeAccountIdHex: primarySummary.accountIdHex
-        )
-        let backupChat = ChatItem(
-            row: chatListRow(
-                groupIdHex: sharedGroup,
-                title: "Shared Group",
-                preview: "Backup message",
-                sender: backupSummary.accountIdHex,
-                timelineAt: 1_700_000_010
-            ),
-            activeAccountIdHex: backupSummary.accountIdHex
-        )
-        let runtime = FakeMarmotRuntime(accounts: [primarySummary, backupSummary])
-        runtime.installGroup(messageGroup())
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "backup-message",
-                    groupIdHex: sharedGroup,
-                    sender: backupSummary.accountIdHex,
-                    plaintext: "Backup account history",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ],
-            groupIdHex: sharedGroup
-        )
-        runtime.timelineSubscriptionDelayNanoseconds = 50_000_000
-        let state = WorkspaceState(
-            accounts: [primaryAccount, backupAccount],
-            chatsByAccount: [
-                primaryAccount.id: [primaryChat],
-                backupAccount.id: [backupChat],
-            ],
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = primaryAccount.id
-        state.selection = .chat(sharedGroup)
-        state.client = runtime
-
-        async let stalePrimaryLoad: Void = state.loadMessages(groupIdHex: sharedGroup)
-        let didStartPrimaryLoad = await waitFor {
-            runtime.timelineSubscriptionCount == 1
-        }
-        #expect(didStartPrimaryLoad)
-
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
-        state.selection = .chat(sharedGroup)
-        await state.loadMessages(groupIdHex: sharedGroup)
-        _ = await stalePrimaryLoad
-
-        #expect(runtime.timelineSubscriptionAccountRefs == [primaryAccount.accountRef, backupAccount.accountRef])
-        #expect(state.messagesByChat[sharedGroup]?.map(\.id) == ["backup-message"])
-    }
-
-    @MainActor
-    @Test func initialTimelineLoadClearsWhenRuntimeIsUnavailable() async throws {
-        let account = AccountItem(
-            id: "Desktop Account",
-            accountRef: "Desktop Account",
-            displayName: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
-        )
-        let chat = ChatItem(
-            id: "group",
-            title: "General",
-            subtitle: "Group chat",
-            preview: "",
-            updatedAt: nil,
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        UserDefaults.standard.set(account.id, forKey: "whitenoise.mac.activeAccountId")
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-
-        state.selectChat(chat)
-
-        #expect(state.selectedTimelineIsLoadingInitialPage)
-        await state.loadMessages(groupIdHex: chat.id)
-        #expect(!state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.messagesByChat["group"] == nil)
-    }
-
-    @MainActor
-    @Test func loadingOlderMessagesExtendsWindowViaSubscription() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.count == 100)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-
-        let loadedIds = state.messagesByChat["direct-group"]?.map(\.id) ?? []
-        #expect(loadedIds.count == 105)
-        #expect(loadedIds.first == "message-000")
-        #expect(loadedIds.last == "message-104")
-        #expect(!state.selectedTimelinePaging.hasMoreBefore)
-        #expect(runtime.lastTimelineSubscription?.paginateBackwardsCount == 1)
-        #expect(runtime.timelineSubscriptionCount == 1)
-    }
-
-    @MainActor
-    @Test func loadingOlderMessagesStopsPaginatingAtOldest() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<101).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-
-        // The subscription owns the cursor: the first scroll-up reaches the oldest message,
-        // and the second is a no-op (guarded by hasMoreBefore), so it never re-paginates.
-        #expect(runtime.lastTimelineSubscription?.paginateBackwardsCount == 1)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-000")
-        #expect(state.messagesByChat["direct-group"]?.count == 101)
-        #expect(!state.selectedTimelinePaging.hasMoreBefore)
-    }
-
-    @MainActor
-    @Test func timelineWindowCapsScrollbackAndPagesForwardAgain() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<450).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-
-        // The runtime caps the materialized window at MAX_TIMELINE_LIMIT (200); scrolling
-        // back trims the newest rows, so the window slides instead of growing unbounded.
-        #expect(state.messagesByChat["direct-group"]?.count == 200)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-050")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "message-249")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-        #expect(state.selectedTimelinePaging.hasMoreAfter)
-
-        await state.loadNewerMessages(groupIdHex: "direct-group")
-
-        // Paging forward slides the window toward the head, trimming the oldest rows.
-        #expect(state.messagesByChat["direct-group"]?.count == 200)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-150")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "message-349")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-        #expect(state.selectedTimelinePaging.hasMoreAfter)
-        #expect(runtime.lastTimelineSubscription?.paginateForwardsCount == 1)
-    }
-
-    @MainActor
-    @Test func staleTimelinePaginationDoesNotClobberReplacementSubscriptionWindow() async throws {
-        // Issue #529: `loadOlderMessages` / `loadNewerMessages` capture the active subscription,
-        // await pagination, then must re-check subscription identity. A mid-paginate listener
-        // reconnect for the same account/group replaces `activeTimelineSubscription` without
-        // changing selection; the stale page must not overwrite the replacement window.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        let staleSubscription = try #require(state.activeTimelineSubscription as? FakeTimelineMessagesSubscription)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        staleSubscription.paginationGateEnabled = true
-        async let staleBack: Void = state.loadOlderMessages(groupIdHex: "direct-group")
-        let didSuspendBack = await waitFor {
-            state.selectedTimelinePaging.isLoadingBefore && staleSubscription.didReachPaginationGate
-        }
-        guard didSuspendBack else {
-            staleSubscription.paginationGateEnabled = false
-            staleSubscription.releasePaginationGate()
-            _ = await staleBack
-            Issue.record("Expected backwards pagination to reach the test gate")
-            return
-        }
-
-        let replacementBackMessages = (0..<105).map { index in
-            timelineMessage(
-                id: String(format: "fresh-back-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh back \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacementBack = FakeTimelineMessagesSubscription(
-            messages: replacementBackMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacementBack
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacementBack.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacementBack)
-        )
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-back-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-back-104")
-
-        staleSubscription.releasePaginationGate()
-        _ = await staleBack
-
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-back-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-back-104")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        let replacementFwdMessages = (0..<450).map { index in
-            timelineMessage(
-                id: String(format: "fresh-fwd-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh fwd \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacementFwd = FakeTimelineMessagesSubscription(
-            messages: replacementFwdMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        _ = try await replacementFwd.paginateBackwards(count: 100)
-        _ = try await replacementFwd.paginateBackwards(count: 100)
-        _ = try await replacementFwd.paginateBackwards(count: 100)
-        let scrolledBackWindow = try #require(replacementFwd.snapshot())
-        #expect(scrolledBackWindow.hasMoreAfter)
-
-        state.activeTimelineSubscription = replacementFwd
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            scrolledBackWindow,
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacementFwd)
-        )
-        let scrolledBackFirst = try #require(state.messagesByChat["direct-group"]?.first?.id)
-        #expect(state.selectedTimelinePaging.hasMoreAfter)
-
-        replacementFwd.paginationGateEnabled = true
-        async let staleForward: Void = state.loadNewerMessages(groupIdHex: "direct-group")
-        let didSuspendForward = await waitFor {
-            state.selectedTimelinePaging.isLoadingAfter && replacementFwd.didReachPaginationGate
-        }
-        guard didSuspendForward else {
-            replacementFwd.paginationGateEnabled = false
-            replacementFwd.releasePaginationGate()
-            _ = await staleForward
-            Issue.record("Expected forwards pagination to reach the test gate")
-            return
-        }
-
-        let replacementForwardMessages = (0..<450).map { index in
-            timelineMessage(
-                id: String(format: "fresh-forward-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh forward \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacementForward = FakeTimelineMessagesSubscription(
-            messages: replacementForwardMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        _ = try? await replacementForward.paginateBackwards(count: 100)
-        _ = try? await replacementForward.paginateBackwards(count: 100)
-        let replacementForwardWindow = replacementForward.snapshot() ?? emptyTimelinePage()
-
-        state.activeTimelineSubscription = replacementForward
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacementForwardWindow,
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacementForward)
-        )
-        let replacementForwardFirst = state.messagesByChat["direct-group"]?.first?.id
-        let replacementForwardLast = state.messagesByChat["direct-group"]?.last?.id
-        #expect(replacementForwardFirst != nil)
-        #expect(replacementForwardLast != nil)
-        #expect(replacementForwardFirst != scrolledBackFirst)
-
-        replacementFwd.releasePaginationGate()
-        _ = await staleForward
-
-        #expect(state.messagesByChat["direct-group"]?.first?.id == replacementForwardFirst)
-        #expect(state.messagesByChat["direct-group"]?.last?.id == replacementForwardLast)
-        #expect(state.messagesByChat["direct-group"]?.first?.id != scrolledBackFirst)
-    }
-
-    @MainActor
-    @Test func staleTimelinePaginationApplyDoesNotClobberReplacementSubscriptionWindow() async throws {
-        // Issue #529 follow-up: the subscription identity guard must survive `applyTimelineWindow`
-        // suspension during sender resolution and off-main mapping, not only the paginate await.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        state.timelineApplyMapGateEnabled = true
-        async let staleBack: Void = state.loadOlderMessages(groupIdHex: "direct-group")
-        let didSuspendApply = await waitFor {
-            state.selectedTimelinePaging.isLoadingBefore && state.didReachTimelineApplyMapGate
-        }
-        guard didSuspendApply else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await staleBack
-            Issue.record("Expected backwards pagination apply to reach the map gate")
-            return
-        }
-
-        let replacementMessages = (0..<105).map { index in
-            timelineMessage(
-                id: String(format: "fresh-apply-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh apply \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacement = FakeTimelineMessagesSubscription(
-            messages: replacementMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacement
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacement.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacement)
-        )
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-apply-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-apply-104")
-
-        state.releaseTimelineApplyMapGate()
-        _ = await staleBack
-
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-apply-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-apply-104")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-    }
-
-    @MainActor
-    @Test func staleTimelineLivePageApplyDoesNotClobberReplacementSubscriptionWindow() async throws {
-        // Issue #557: non-pagination window applies (live `.page`, reconnect snapshot, initial
-        // load) must carry ownership through `applyTimelineWindow` and re-check after suspension,
-        // matching pagination (#529). A superseded listener's `.page` apply must not overwrite a
-        // replacement subscription for the same account/chat.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        let staleSubscription = try #require(state.activeTimelineSubscription as? FakeTimelineMessagesSubscription)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-
-        let stalePage = staleSubscription.snapshot() ?? emptyTimelinePage()
-
-        state.timelineApplyMapGateEnabled = true
-        async let stalePageApply: Void = state.applyTimelineSubscriptionUpdate(
-            .page(page: stalePage),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            subscription: staleSubscription
-        )
-        let didSuspendApply = await waitFor {
-            state.didReachTimelineApplyMapGate
-        }
-        guard didSuspendApply else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await stalePageApply
-            Issue.record("Expected live `.page` apply to reach the map gate")
-            return
-        }
-
-        let replacementMessages = (0..<105).map { index in
-            timelineMessage(
-                id: String(format: "fresh-page-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh page \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacement = FakeTimelineMessagesSubscription(
-            messages: replacementMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacement
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacement.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacement)
-        )
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-page-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-page-104")
-
-        state.releaseTimelineApplyMapGate()
-        _ = await stalePageApply
-
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-page-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-page-104")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-    }
-
-    @MainActor
-    @Test func stalePostSendRefreshDoesNotClobberReplacementSubscriptionWindow() async throws {
-        // Issue #572: a point-in-time post-send query must retain ownership through mapping.
-        // A replacement listener for the same account/chat can otherwise apply B, only for the
-        // older refresh A to resume and overwrite it because selection itself did not change.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "initial",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Initial",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ],
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        #expect(state.activeTimelineSubscription != nil)
-
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "stale-refresh",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Stale refresh",
-                    kind: 9,
-                    recordedAt: 1_700_000_001
-                )
-            ],
-            groupIdHex: "direct-group"
-        )
-        state.timelineApplyMapGateEnabled = true
-        async let staleRefresh: Void = state.refreshSelectedTimelineAfterSend(
-            groupIdHex: "direct-group",
+            groupIdHex: "group",
             account: activeAccount,
             client: runtime
         )
-        let didSuspendRefresh = await waitFor {
-            state.didReachTimelineApplyMapGate
-        }
-        guard didSuspendRefresh else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await staleRefresh
-            Issue.record("Expected post-send refresh to reach the map gate")
-            return
-        }
-
-        let replacement = FakeTimelineMessagesSubscription(
-            messages: [
-                timelineMessage(
-                    id: "replacement",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Replacement",
-                    recordedAt: 1_700_000_002
-                )
-            ],
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacement
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacement.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacement)
-        )
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["replacement"])
-
-        state.releaseTimelineApplyMapGate()
-        _ = await staleRefresh
-
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["replacement"])
-    }
-
-    @MainActor
-    @Test func staleTimelineLiveProjectionApplyDoesNotClobberReplacementSubscriptionWindow() async throws {
-        // Issue #571: live `.projection` applies must carry subscription ownership and re-check
-        // after suspension, matching `.page` (#557) and pagination (#529). A superseded listener's
-        // in-flight projection must not mutate a replacement subscription's authoritative window.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        let staleSubscription = try #require(state.activeTimelineSubscription as? FakeTimelineMessagesSubscription)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "message-104")
-
-        let staleProjection = TimelineProjectionUpdateFfi(
-            groupIdHex: "direct-group",
-            messages: [],
-            changes: [
-                .upsert(
-                    trigger: .newMessage,
-                    message: timelineMessage(
-                        id: "message-104",
-                        groupIdHex: "direct-group",
-                        sender: aliceId,
-                        plaintext: "Stale projection regression",
-                        recordedAt: baseTime + 104
-                    ))
-            ],
-            chatListRow: nil,
-            chatListTrigger: .newLastMessage
-        )
-
-        state.timelineApplyMapGateEnabled = true
-        async let staleProjectionApply: Void = state.applyTimelineSubscriptionUpdate(
-            .projection(
-                update: RuntimeProjectionUpdateFfi(
-                    accountIdHex: account.accountIdHex,
-                    accountLabel: account.label,
-                    update: staleProjection
-                )),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            subscription: staleSubscription
-        )
-        let didSuspendApply = await waitFor {
-            state.didReachTimelineApplyMapGate
-        }
-        guard didSuspendApply else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await staleProjectionApply
-            Issue.record("Expected live `.projection` apply to reach the map gate")
-            return
-        }
-
-        let replacementMessages = (0..<105).map { index in
-            timelineMessage(
-                id: String(format: "fresh-projection-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Fresh projection \(index)",
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        let replacement = FakeTimelineMessagesSubscription(
-            messages: replacementMessages,
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacement
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacement.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacement)
-        )
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-projection-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-projection-104")
-        #expect(state.messagesByChat["direct-group"]?.count == 100)
-
-        state.releaseTimelineApplyMapGate()
-        _ = await staleProjectionApply
-
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-projection-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-projection-104")
-        #expect(state.messagesByChat["direct-group"]?.count == 100)
-        #expect(state.messagesByChat["direct-group"]?.contains { $0.id == "message-104" } == false)
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-    }
-
-    @MainActor
-    @Test func staleTimelineInitialLoadApplyDoesNotClobberReplacementLoadWindow() async throws {
-        // Issue #557: initial-load window applies must re-check load-generation ownership after
-        // suspension, matching subscription pagination/live paths (#529). A superseded initial load
-        // must not overwrite a replacement load for the same account/chat.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-005")
-        let directChat = try #require(state.activeChats.first(where: { $0.id == "direct-group" }))
-
-        state.stopTimelineListener()
-        state.messageTimelineStores["direct-group"]?.clear()
-
-        state.timelineApplyMapGateEnabled = true
-        async let staleInitialLoad: Void = state.loadMessages(groupIdHex: "direct-group")
-        let didSuspendApply = await waitFor {
-            state.didReachTimelineApplyMapGate
-        }
-        guard didSuspendApply else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await staleInitialLoad
-            Issue.record("Expected initial-load apply to reach the map gate")
-            return
-        }
-
-        // Production leave/re-enter: Settings tears down the in-flight owner, then selecting the
-        // same chat starts a replacement load instead of joining the suspended initial load.
-        state.showSettings()
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "fresh-load-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Fresh load \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        state.selectChat(directChat)
-        let didLoadReplacement = await waitFor {
-            state.messagesByChat["direct-group"]?.first?.id == "fresh-load-005"
-        }
-        guard didLoadReplacement else {
-            state.timelineApplyMapGateEnabled = false
-            state.releaseTimelineApplyMapGate()
-            _ = await staleInitialLoad
-            Issue.record("Expected replacement initial load to materialize via selectChat")
-            return
-        }
-        let replacementSubscription = try #require(state.activeTimelineSubscription)
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-load-104")
-
-        state.releaseTimelineApplyMapGate()
-        _ = await staleInitialLoad
-
-        #expect(state.activeTimelineSubscription === replacementSubscription)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-load-005")
-        #expect(state.messagesByChat["direct-group"]?.last?.id == "fresh-load-104")
-        #expect(state.selectedTimelinePaging.hasMoreBefore)
-    }
-
-    @MainActor
-    @Test func staleTimelinePaginationErrorDoesNotSurfaceAfterSubscriptionReplacement() async throws {
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        let activeAccount = try #require(state.activeAccount)
-        let staleSubscription = try #require(state.activeTimelineSubscription as? FakeTimelineMessagesSubscription)
-        state.lastError = nil
-
-        staleSubscription.paginationGateEnabled = true
-        staleSubscription.throwsAfterPaginationGate = true
-        async let staleBack: Void = state.loadOlderMessages(groupIdHex: "direct-group")
-        let didSuspendBack = await waitFor {
-            state.selectedTimelinePaging.isLoadingBefore && staleSubscription.didReachPaginationGate
-        }
-        guard didSuspendBack else {
-            staleSubscription.paginationGateEnabled = false
-            staleSubscription.throwsAfterPaginationGate = false
-            staleSubscription.releasePaginationGate()
-            _ = await staleBack
-            Issue.record("Expected backwards pagination to reach the test gate")
-            return
-        }
-
-        let replacement = FakeTimelineMessagesSubscription(
-            messages: [
-                timelineMessage(
-                    id: "fresh-error-000",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Fresh error",
-                    recordedAt: baseTime
-                )
-            ],
-            limit: 100,
-            windowCap: 200
-        )
-        state.activeTimelineSubscription = replacement
-        state.activeTimelineGroupId = "direct-group"
-        await state.applyTimelineWindow(
-            replacement.snapshot() ?? emptyTimelinePage(),
-            groupIdHex: "direct-group",
-            account: activeAccount,
-            client: runtime,
-            owner: .subscription(replacement)
-        )
-
-        staleSubscription.releasePaginationGate()
-        _ = await staleBack
-
-        #expect(state.lastError == nil)
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "fresh-error-000")
+        #expect(!state.selectedTimelineIsLoadingInitialPage)
+        #expect(state.selectedMessages.map(\.id) == ["group-message"])
     }
 
     /// History loads from which messages are on screen: older when a visible message is near the
@@ -4639,194 +3374,10 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func latestSubscriptionPageDoesNotReplaceHistoricalTimelineWindow() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.timelineUpdateDelayNanoseconds = 300_000_000
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        let messages = (0..<450).map { index in
-            appMessage(
-                id: String(format: "message-%03d", index),
-                groupIdHex: "direct-group",
-                sender: aliceId,
-                plaintext: "Message \(index)",
-                kind: 9,
-                recordedAt: baseTime + UInt64(index)
-            )
-        }
-        runtime.installMessages(messages, groupIdHex: "direct-group")
-        runtime.installTimelineUpdates(
-            [
-                .page(
-                    page: TimelinePageFfi(
-                        messages: (350..<450).map { index in
-                            timelineMessage(
-                                id: String(format: "message-%03d", index),
-                                groupIdHex: "direct-group",
-                                sender: aliceId,
-                                plaintext: "Live latest \(index)",
-                                recordedAt: baseTime + UInt64(index)
-                            )
-                        },
-                        hasMoreBefore: true,
-                        hasMoreAfter: false
-                    ))
-            ], groupIdHex: "direct-group")
-        let state = WorkspaceState(
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        try? await Task.sleep(nanoseconds: 500_000_000)
-
-        let loadedIds = state.messagesByChat["direct-group"]?.map(\.id) ?? []
-        #expect(loadedIds.count == 200)
-        #expect(loadedIds.first == "message-050")
-        #expect(loadedIds.last == "message-249")
-        #expect(state.selectedTimelinePaging.hasMoreAfter)
-        #expect(runtime.markedReadMessageIds == ["message-449"])
-    }
-
-    @MainActor
-    @Test func projectionUpdateOnlyMutatesVisibleHistoricalMessages() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.timelineUpdateDelayNanoseconds = 300_000_000
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<450).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let visibleUpdate = timelineMessage(
-            id: "message-120",
-            groupIdHex: "direct-group",
-            sender: aliceId,
-            plaintext: "Visible message updated by projection",
-            recordedAt: baseTime + 120
-        )
-        let offscreenLatest = timelineMessage(
-            id: "message-500",
-            groupIdHex: "direct-group",
-            sender: aliceId,
-            plaintext: "Offscreen latest message",
-            recordedAt: baseTime + 500
-        )
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [visibleUpdate, offscreenLatest],
-                            changes: [
-                                .upsert(trigger: .reactionAdded, message: visibleUpdate),
-                                .upsert(trigger: .newMessage, message: offscreenLatest),
-                            ],
-                            chatListRow: chatListRow(
-                                groupIdHex: "direct-group",
-                                title: "Alice",
-                                preview: "Offscreen latest message",
-                                sender: aliceId,
-                                timelineAt: baseTime + 500
-                            ),
-                            chatListTrigger: .newLastMessage
-                        )
-                    ))
-            ], groupIdHex: "direct-group")
-        let state = WorkspaceState(
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        try? await Task.sleep(nanoseconds: 500_000_000)
-
-        let loadedMessages = state.messagesByChat["direct-group"] ?? []
-        #expect(loadedMessages.count == 200)
-        #expect(loadedMessages.map(\.id).first == "message-050")
-        #expect(loadedMessages.map(\.id).last == "message-249")
-        #expect(
-            loadedMessages.first(where: { $0.id == "message-120" })?.body == "Visible message updated by projection")
-        #expect(!loadedMessages.contains { $0.id == "message-500" })
-        #expect(state.selectedTimelinePaging.hasMoreAfter)
-        #expect(runtime.markedReadMessageIds == ["message-449"])
-    }
-
-    @MainActor
-    @Test func timelinePagingRefreshesAnUnnameableSenderOncePerGateWindow() async throws {
-        // Paging must not put a relay round-trip on every page. It is no longer "no refresh
-        // at all": a sender the local directory cannot name is now fetched from the relays
-        // (otherwise their npub is all we would ever show). The guard that replaces it is
-        // `PeerProfileRefreshGate` — in-flight dedup plus a backoff ladder — so two pages
-        // covering the same unresolved sender cost one fetch, not two.
+    @Test func peerProfileRefreshGateRefreshesAnUnnameableSenderOncePerGateWindow() async throws {
+        // Repeated requests covering the same unresolved peer must not put a relay round-trip on
+        // every pass: `PeerProfileRefreshGate` dedupes in-flight work and backs off after a miss,
+        // while a peer already nameable in the local directory costs no relay hop at all.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -4854,46 +3405,26 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<105).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: bobId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
         let state = WorkspaceState(clientFactory: { runtime })
 
-        // Deliberately no `clearRefreshedProfileIds()` here: opening the conversation is part
-        // of bootstrap, so the fetch under test happens before this point and clearing would
-        // erase the very evidence the assertions need.
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        // Drain deterministically instead of racing the queue task against the assertions.
+        state.requestPeerProfileRefresh([bobId, aliceId])
+        await state.settlePeerProfileRefreshQueue()
+        state.requestPeerProfileRefresh([bobId, aliceId])
         await state.settlePeerProfileRefreshQueue()
 
-        // Bob has no published profile, so he is fetched — once in total, across the initial
-        // open and both page loads, because the gate dedupes and then backs off.
+        // Bob has no published profile, so he is fetched once across repeated passes because the
+        // gate dedupes and then backs off.
         #expect(runtime.refreshedProfileIds.filter { $0 == bobId }.count == 1)
-        // Alice is already nameable from the local directory, so she costs no relay hop at
-        // all: the queue resolves locally first and only falls through on a miss.
+        // Alice is already nameable from the local directory, so she costs no relay hop at all.
         #expect(!runtime.refreshedProfileIds.contains(aliceId))
-        #expect(state.messagesByChat["direct-group"]?.first?.id == "message-000")
     }
 
     @MainActor
     @Test func incompletePeerProfileLookupIsNotPinnedForTheSession() async throws {
-        // Regression for #8: an incomplete first sender-profile lookup (relay has not
-        // propagated the profile yet, or the lookup failed) must not be cached as a
-        // terminal answer. A later pass that has the data available must re-resolve and
-        // pick up the real name instead of leaving the contact pinned to its hex fallback.
+        // Regression for #8: an incomplete first peer-profile lookup (relay has not propagated the
+        // profile yet, or the lookup failed) must not be cached as a terminal answer. A later pass
+        // that has the data available must re-resolve and pick up the real name.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -4905,50 +3436,20 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        // Blank group-member display name so the only name source is the profile lookup,
-        // and mark alice's profile as not-yet-available for the first pass.
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "",
-            otherProfile: UserProfileMetadataFfi(
-                name: nil,
-                displayName: nil,
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
         runtime.accountIdsMissingProfiles.insert(aliceId)
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<150).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        let firstPass = await state.resolvedPeerFFI(
+            accountIdHex: aliceId,
+            activeAccount: activeAccount,
+            client: runtime
+        )
+        #expect(firstPass?.profileDisplayName == nil)
+        #expect(state.peerProfileFFICache[aliceId]?.isComplete != true)
 
-        let firstPass = state.messagesByChat["direct-group"] ?? []
-        let firstAliceName = firstPass.first?.senderName
-        // The relay had not propagated the profile, so the contact falls back to a
-        // shortened hex id rather than a real display name.
-        #expect(firstAliceName != "Alice Cooper")
-        #expect(firstAliceName == DisplayText.short(aliceId))
-
-        // The profile becomes available; a subsequent render must re-resolve it.
+        // The profile becomes available; a subsequent lookup must re-resolve it.
         runtime.accountIdsMissingProfiles.remove(aliceId)
         runtime.installProfile(
             accountIdHex: aliceId,
@@ -4961,19 +3462,18 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-
-        let secondPass = state.messagesByChat["direct-group"] ?? []
-        #expect(secondPass.first?.senderName == "Alice Cooper")
+        let secondPass = await state.resolvedPeerFFI(
+            accountIdHex: aliceId,
+            activeAccount: activeAccount,
+            client: runtime
+        )
+        #expect(secondPass?.profileDisplayName == "Alice Cooper")
     }
 
     @MainActor
-    @Test func lateArrivingPeerMetadataRelabelsAlreadyRenderedMessages() async throws {
-        // The headline fix. `MessageItem.senderName` is baked at projection time and the live
-        // delta path re-maps only *changed* records, so before this a name that landed after a
-        // message was rendered could never reach it — the npub stayed on every old message for
-        // the life of the conversation. A resolved profile now replays the open window through
-        // the authoritative snapshot, so every row re-resolves its sender.
+    @Test func lateArrivingPeerMetadataRelabelsDirectChatRow() async throws {
+        // When a peer's kind:0 lands after the chat list was hydrated, profile re-projection
+        // re-titles the direct-chat sidebar row and updates its picture URL.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -5001,36 +3501,19 @@ struct TimelineTests: WorkspaceTestSupport {
             )
         )
         runtime.accountIdsMissingProfiles.insert(aliceId)
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<40).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
         let clock = MutableClock(now: Date(timeIntervalSince1970: 2_000_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        _ = await state.cachedGroupMembers(groupIdHex: "direct-group", account: activeAccount, client: runtime)
         await state.settlePeerProfileRefreshQueue()
 
-        // Nothing was published yet, so the whole transcript is stuck on the npub fallback.
-        let beforeMetadata = state.messagesByChat["direct-group"] ?? []
-        #expect(beforeMetadata.count == 40)
-        #expect(beforeMetadata.allSatisfy { $0.senderName == DisplayText.short(aliceId) })
         // The relays were asked, which is what eventually makes the metadata available.
         #expect(runtime.refreshedProfileIds.contains(aliceId))
 
         // Alice's kind:0 lands. Advance past the gate's first backoff rung so the peer is
-        // admitted again, exactly as it would be on any later projection pass.
+        // admitted again.
         runtime.accountIdsMissingProfiles.remove(aliceId)
         runtime.installProfile(
             accountIdHex: aliceId,
@@ -5048,13 +3531,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.settlePeerProfileRefreshQueue()
         await state.runPeerProfileReprojectionForTesting()
 
-        // Every message relabels in place — including the oldest, which no delta would revisit.
-        let afterMetadata = state.messagesByChat["direct-group"] ?? []
-        #expect(afterMetadata.allSatisfy { $0.senderName == "Alice Cooper" })
-        #expect(afterMetadata.first?.senderName == "Alice Cooper")
-        // The window is replayed, not reloaded: same rows, same order, same bounds.
-        #expect(afterMetadata.map(\.id) == beforeMetadata.map(\.id))
-        // The sidebar row for the direct chat picks the peer up too.
+        // The sidebar row for the direct chat picks the peer up.
         #expect(state.activeChats.first?.title == "Alice Cooper")
         #expect(state.activeChats.first?.pictureURL == "https://example.com/alice.png")
     }
@@ -5101,26 +3578,29 @@ struct TimelineTests: WorkspaceTestSupport {
             truncated: false
         )
         let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<3).map { index in
-                appMessage(
-                    id: "message-\(index)",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "ping @\(aliceNpub)",
-                    contentTokens: mentionTokens,
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
+        let records = (0..<3).map { index in
+            timelineMessage(
+                id: "message-\(index)",
+                groupIdHex: "direct-group",
+                sender: aliceId,
+                plaintext: "ping @\(aliceNpub)",
+                recordedAt: baseTime + UInt64(index),
+                contentTokens: mentionTokens
+            )
+        }
         let nicknames = isolatedContactNicknameStore()
         defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
         let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        _ = await state.cachedGroupMembers(groupIdHex: "direct-group", account: activeAccount, client: runtime)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
 
         func renderedMentions() -> [String] {
             (state.messagesByChat["direct-group"] ?? []).map { message in
@@ -5184,26 +3664,29 @@ struct TimelineTests: WorkspaceTestSupport {
             truncated: false
         )
         let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<3).map { index in
-                appMessage(
-                    id: "message-\(index)",
-                    groupIdHex: "group",
-                    sender: bobId,
-                    plaintext: "ping @npub1alyce",
-                    contentTokens: mentionTokens,
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "group"
-        )
+        let records = (0..<3).map { index in
+            timelineMessage(
+                id: "message-\(index)",
+                groupIdHex: "group",
+                sender: bobId,
+                plaintext: "ping @npub1alyce",
+                recordedAt: baseTime + UInt64(index),
+                contentTokens: mentionTokens
+            )
+        }
         let nicknames = isolatedContactNicknameStore()
         defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
         let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
+        let activeAccount = try #require(state.activeAccount)
+        _ = await state.cachedGroupMembers(groupIdHex: "group", account: activeAccount, client: runtime)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
 
         func renderedMentions() -> [String] {
             (state.messagesByChat["group"] ?? []).map { message in
@@ -5214,9 +3697,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(renderedMentions() == Array(repeating: "ping @Alice", count: 3))
         let projectedIds = (state.messagesByChat["group"] ?? []).map(\.id)
 
-        // The transcript stays on screen, but there is no subscription left to snapshot.
-        state.stopTimelineListener()
-        #expect(state.activeTimelineSubscription == nil)
         runtime.clearSyncCallThreadRecords()
         runtime.clearTimelineMessageQueries()
         let buildsBefore = state.messageTimelineStores["group"]?.displayItemsBuildCount ?? 0
@@ -5226,16 +3706,15 @@ struct TimelineTests: WorkspaceTestSupport {
         // Landed on the gesture, with no window fetched and no re-anchoring of the window.
         #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
         #expect((state.messagesByChat["group"] ?? []).map(\.id) == projectedIds)
-        #expect(runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").isEmpty)
         #expect(runtime.timelineMessageQueries.isEmpty)
         #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsBefore + 1)
 
         // The mention keeps everything the projection gave it besides the label: it is still a
-        // tappable `nostr:` reference to the same person, still emphasized, still uncolored.
+        // tappable `nostr:` reference to the same person, still un-underlined, still uncolored.
         let relabeled = try #require((state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph)
         let mentionRun = relabeled.runs.first { $0.link != nil }
         #expect(mentionRun?.link == MarkdownLinkPolicy.nostrURL(for: "npub1alyce"))
-        #expect(mentionRun?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(mentionRun?.underlineStyle == nil)
         #expect(mentionRun?.foregroundColor == nil)
 
         // Renaming somebody this conversation neither mentions nor lists must not touch a row.
@@ -5255,8 +3734,8 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     /// The in-place relabel has to agree with what a full re-projection of the same window would
-    /// produce, or the label would flip back on the next delta. Renaming with no subscription and
-    /// then re-projecting the window must land on the same text.
+    /// produce, or the label would flip back on the next update. Renaming in place and then
+    /// re-projecting the window must land on the same text.
     @MainActor
     @Test func mentionRelabelMatchesTheNextReprojectionOfTheWindow() async throws {
         let account = AccountSummaryFfi(
@@ -5281,46 +3760,47 @@ struct TimelineTests: WorkspaceTestSupport {
             ],
             truncated: false
         )
-        runtime.installMessages(
-            [
-                appMessage(
+        let page = TimelinePageFfi(
+            messages: [
+                timelineMessage(
                     id: "message-0",
                     groupIdHex: "group",
                     sender: bobId,
                     plaintext: "ping @npub1alyce",
-                    contentTokens: mentionTokens,
-                    kind: 9,
-                    recordedAt: 1_700_000_000
+                    recordedAt: 1_700_000_000,
+                    contentTokens: mentionTokens
                 )
             ],
-            groupIdHex: "group"
+            hasMoreBefore: false,
+            hasMoreAfter: false
         )
         let nicknames = isolatedContactNicknameStore()
         defer { try? FileManager.default.removeItem(at: nicknames.directoryURL) }
         let state = WorkspaceState(contactNicknameStore: nicknames.store, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
+        let activeAccount = try #require(state.activeAccount)
+        _ = await state.cachedGroupMembers(groupIdHex: "group", account: activeAccount, client: runtime)
+        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
         func renderedMention() -> String? {
             (state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph
                 .map { String($0.characters) }
         }
 
-        state.stopTimelineListener()
         state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
         let afterRelabel = renderedMention()
         #expect(afterRelabel == "ping @Mum")
 
-        await state.loadMessages(groupIdHex: "group")
+        await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
         #expect(renderedMention() == afterRelabel)
     }
 
     @MainActor
-    @Test func steadyStatePeerProfileRefreshMakesNoRequestsAcrossWindowsAndDeltas() async throws {
-        // The render/projection paths call `requestPeerProfileRefresh` unconditionally, so the
-        // completeness short-circuit is what keeps them affordable. With every sender already
-        // nameable, repeated windows and live deltas must admit nothing at all.
+    @Test func steadyStatePeerProfileRefreshMakesNoRequestsForResolvedPeers() async throws {
+        // Projection paths call `requestPeerProfileRefresh` unconditionally, so the completeness
+        // short-circuit is what keeps them affordable. With a peer already nameable in the cache,
+        // repeated windows and refresh requests must admit nothing at all.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -5346,112 +3826,44 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<30).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
+        let activeAccount = try #require(state.activeAccount)
+        _ = await state.resolvedPeerFFI(accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
         await state.settlePeerProfileRefreshQueue()
 
         let settledRequestCount = state.peerProfileRefreshRequestCount
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        await state.loadMessages(groupIdHex: "direct-group")
+        state.requestPeerProfileRefresh([aliceId])
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "message-000", groupIdHex: "direct-group", sender: aliceId, plaintext: "Message 0",
+                        recordedAt: 1_700_000_000)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime,
+            preparedReactions: [
+                "message-000": PreparedMessageReactions(
+                    reactions: [MessageReaction(emoji: "👍", count: 1, isOwn: false, senders: [aliceId])],
+                    totalCount: 1,
+                    omittedKinds: 0
+                )
+            ]
+        )
         await state.settlePeerProfileRefreshQueue()
 
         #expect(state.peerProfileRefreshRequestCount == settledRequestCount)
         #expect(!runtime.refreshedProfileIds.contains(aliceId))
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice Cooper")
     }
 
-    @MainActor
-    @Test func reactionAuthorProfilesAreRequestedFromTheProjectionNotTheRenderPath() async throws {
-        // `reactionReactorDisplay` runs inside a SwiftUI view body, once per reactor per render
-        // pass, so it must stay a pure read. The request for a reactor who never sent a message
-        // is issued from `messageSenderProfiles` instead — once per window/delta.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let reactorId = "carol1234567890carol1234567890carol1234567890carol1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        // Carol only ever reacts — she is not in `senderIds`, so before this she was never
-        // resolved at all and her row was stuck on the npub no matter how long you waited.
-        runtime.accountIdsMissingProfiles.insert(reactorId)
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "message-000",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Hello",
-                    kind: 9,
-                    recordedAt: baseTime
-                ),
-                appMessage(
-                    id: "reaction-000",
-                    groupIdHex: "direct-group",
-                    sender: reactorId,
-                    plaintext: "👍",
-                    kind: 7,
-                    tags: [MessageTagFfi(values: ["e", "message-000"])],
-                    recordedAt: baseTime + 1
-                ),
-            ],
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueue()
-
-        // The projection path asked for the reactor.
-        #expect(runtime.refreshedProfileIds.contains(reactorId))
-
-        // Rendering her row asks for nothing: no admission, no queue, no relay hop.
-        let requestsBeforeRender = state.peerProfileRefreshRequestCount
-        let reactor = state.reactionReactorDisplay(accountIdHex: reactorId)
-        #expect(state.peerProfileRefreshRequestCount == requestsBeforeRender)
-        #expect(state.queuedPeerProfileRefreshIds.isEmpty)
-        #expect(reactor.accountIdHex == reactorId)
-    }
-
-    /// The conversation window skips `messageSenderProfiles`, the legacy path's reactor request,
-    /// so its prepared reactors must be queued from the window apply itself.
+    /// Prepared reactors are queued from `applyTimelineWindow` itself, while `reactionReactorDisplay`
+    /// stays a pure read on the render path.
     @MainActor
     @Test func preparedWindowReactorProfilesAreRequestedFromTheWindowApply() async throws {
         let account = AccountSummaryFfi(
@@ -5481,19 +3893,9 @@ struct TimelineTests: WorkspaceTestSupport {
             )
         )
         runtime.accountIdsMissingProfiles.insert(reactorId)
-        let chat = appMessage(
-            id: "message-000",
-            groupIdHex: "direct-group",
-            sender: aliceId,
-            plaintext: "Hello",
-            kind: 9,
-            recordedAt: 1_700_000_000
-        )
-        runtime.installMessages([chat], groupIdHex: "direct-group")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
         await state.settlePeerProfileRefreshQueue()
         #expect(!runtime.refreshedProfileIds.contains(reactorId))
         let accountItem = try #require(state.activeAccount)
@@ -5515,7 +3917,6 @@ struct TimelineTests: WorkspaceTestSupport {
             groupIdHex: "direct-group",
             account: accountItem,
             client: runtime,
-            owner: nil,
             preparedSenderProfiles: [:],
             preparedReactions: [
                 "message-000": PreparedMessageReactions(
@@ -5529,6 +3930,13 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(runtime.refreshedProfileIds.contains(reactorId))
         #expect(state.messagesByChat["direct-group"]?.first?.reactions.first?.senders == [reactorId])
+
+        // Rendering her row asks for nothing: no admission, no queue, no relay hop.
+        let requestsBeforeRender = state.peerProfileRefreshRequestCount
+        let reactor = state.reactionReactorDisplay(accountIdHex: reactorId)
+        #expect(state.peerProfileRefreshRequestCount == requestsBeforeRender)
+        #expect(state.queuedPeerProfileRefreshIds.isEmpty)
+        #expect(reactor.accountIdHex == reactorId)
     }
 
     @MainActor
@@ -5558,83 +3966,6 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.runPeerProfileReprojectionForTesting()
         #expect(state.peerProfileReprojectionCount == baseline + 1)
         #expect(state.pendingPeerProfileReprojectionIds.isEmpty)
-    }
-
-    @MainActor
-    @Test func resolvingAPeerTheOpenWindowNeverNamesSkipsTheTranscriptReplay() async throws {
-        // Most refresh requests come from rosters and reaction lists, not from anyone the open
-        // transcript labels: a 40-member group whose members have never posted, or reactors
-        // whose rows read `peerProfileFFICache` directly and repaint on their own. Replaying
-        // the window for those re-maps and re-diffs every row to produce identical output —
-        // once per debounce window for the whole length of a drain.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice Cooper",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice Cooper",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installMessages(
-            (0..<10).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: 1_700_000_000 + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueue()
-        // The roster enrichment inside `loadMessages` requests alice before anything has cached
-        // her, and the queue drains on its own task. Whether that drain still sees her as
-        // unnamed depends on whether it runs before the timeline projection resolves her: if it
-        // does, it arms a debounced re-projection for alice that the unrelated-peer pass below
-        // would otherwise pick up and replay. Run whatever is pending now so the baseline is
-        // sampled with the re-projection slot empty either way.
-        await state.runPeerProfileReprojectionForTesting()
-
-        // `snapshot()` is the first thing the transcript replay does, so counting it is a
-        // direct witness for whether the window was replayed at all.
-        let replaysBefore = runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").count
-
-        // A peer nobody in this window is labelled from.
-        state.schedulePeerProfileReprojection(ids: ["bob12345678901234567890bob12345678901234567890bob1234567890"])
-        await state.runPeerProfileReprojectionForTesting()
-        let replaysAfterUnrelatedPeer =
-            runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").count
-        #expect(replaysAfterUnrelatedPeer == replaysBefore)
-
-        // The sender the window *does* name still replays — the guard scopes the work, it
-        // does not withhold the fix.
-        state.schedulePeerProfileReprojection(ids: [aliceId])
-        await state.runPeerProfileReprojectionForTesting()
-        let replaysAfterWindowSender =
-            runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").count
-        #expect(replaysAfterWindowSender > replaysAfterUnrelatedPeer)
     }
 
     @MainActor
@@ -5807,21 +4138,28 @@ struct TimelineTests: WorkspaceTestSupport {
         let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1"
         let runtime = FakeMarmotRuntime(accounts: [first, second])
         runtime.accountIdsMissingProfiles.insert(bobId)
-        // Hold the attempt inside the relay round-trip so the account can move underneath it.
-        runtime.profileRefreshDelaysByAccountId[bobId] = 400_000_000
+        // Park the attempt inside the relay round-trip so the account can move underneath it.
+        let refreshGate = AsyncFfiGate()
+        refreshGate.isEnabled = true
+        defer { refreshGate.release() }
+        runtime.onRefreshProfile = { accountIdHex in
+            if accountIdHex == bobId {
+                await refreshGate.passIfArmed()
+            }
+        }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         let startingAccountId = try #require(state.activeAccountId)
         state.requestPeerProfileRefresh([bobId])
-        // Let the queue task get as far as the suspended `refreshProfile`.
-        try await Task.sleep(nanoseconds: 80_000_000)
+        try #require(await waitFor(attempts: 200) { refreshGate.didReach })
         #expect(state.peerProfileRefreshGate.inFlightCountForTesting == 1)
 
         // Exactly what `restoreOrSelectFirstAccount` does — move the active account without
         // going anywhere near `clearPeerProfileRefreshState`.
         let otherAccountId = try #require(state.accounts.first { $0.id != startingAccountId }?.id)
         state.activeAccountId = otherAccountId
+        refreshGate.release()
 
         await state.settlePeerProfileRefreshQueue()
 
@@ -5832,7 +4170,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // admitted and actually fetched instead of being refused for the rest of the session.
         state.activeAccountId = startingAccountId
         runtime.clearRefreshedProfileIds()
-        runtime.profileRefreshDelaysByAccountId[bobId] = nil
+        runtime.onRefreshProfile = nil
         state.requestPeerProfileRefresh([bobId])
         await state.settlePeerProfileRefreshQueue()
 
@@ -5893,7 +4231,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func completePeerProfileIsRefreshedAfterCacheTTLExpires() async throws {
-        // Regression for #8: a complete sender-profile lookup is cached, but the cache is
+        // Regression for #8: a complete peer-profile lookup is cached, but the cache is
         // not a permanent "seen" flag. Once the TTL elapses the profile is re-resolved so
         // a contact's later display-name change is picked up within the same session.
         let account = AccountSummaryFfi(
@@ -5907,20 +4245,6 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "",
-            otherProfile: UserProfileMetadataFfi(
-                name: nil,
-                displayName: nil,
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
         runtime.installProfile(
             accountIdHex: aliceId,
             profile: UserProfileMetadataFfi(
@@ -5932,29 +4256,16 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<350).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
         // Drive the cache clock from the test so TTL expiry is deterministic.
         let clock = MutableClock(now: Date(timeIntervalSince1970: 2_000_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice")
+        let activeAccount = try #require(state.activeAccount)
+        let initial = await state.resolvedPeerFFI(accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
+        #expect(initial?.profileDisplayName == "Alice")
 
-        // Alice renames herself. A render inside the TTL keeps the cached name.
+        // Alice renames herself. A lookup inside the TTL keeps the cached name.
         runtime.installProfile(
             accountIdHex: aliceId,
             profile: UserProfileMetadataFfi(
@@ -5967,24 +4278,22 @@ struct TimelineTests: WorkspaceTestSupport {
             )
         )
         clock.now = clock.now.addingTimeInterval(60)
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice")
+        let withinTTL = await state.resolvedPeerFFI(
+            accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
+        #expect(withinTTL?.profileDisplayName == "Alice")
 
-        // Once the TTL elapses, the next render re-resolves and reflects the new name.
+        // Once the TTL elapses, the next lookup re-resolves and reflects the new name.
         clock.now = clock.now.addingTimeInterval(600)
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice Renamed")
+        let afterTTL = await state.resolvedPeerFFI(
+            accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
+        #expect(afterTTL?.profileDisplayName == "Alice Renamed")
     }
 
     @MainActor
     @Test func freshlyResolvedPeerProfileIsStampedAfterTheFfiBatch() async throws {
-        // Regression for #181: `messageSenderProfiles` must stamp newly-resolved cache
-        // entries with a timestamp sampled *after* the off-main resolution batch, not
-        // before it. Sampling before means a slow batch (cold cache, relay-backed
-        // directory lookups) is charged against the entry's TTL the instant it is written.
-        // In the pathological case where one batch exceeds the 300 s TTL, a pre-batch stamp
-        // makes the entry stale on arrival, forcing an immediate re-resolution and defeating
-        // the cache. The fix keeps a freshly-resolved entry fresh.
+        // Regression for #181: `resolvedPeerFFI` must stamp newly-resolved cache entries with a
+        // timestamp sampled *after* the off-main FFI resolution, not before it, so a slow lookup
+        // is not born already expired.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -5996,20 +4305,6 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
         runtime.installProfile(
             accountIdHex: aliceId,
             profile: UserProfileMetadataFfi(
@@ -6021,52 +4316,27 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        let baseTime: UInt64 = 1_700_000_000
-        runtime.installMessages(
-            (0..<350).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: baseTime + UInt64(index)
-                )
-            },
-            groupIdHex: "direct-group"
-        )
 
-        // Drive the cache clock from the test via a thread-safe clock so the off-main batch
-        // hook can advance it. Model a pathologically slow batch: the single timeline-sender
-        // resolution burns more wall-clock time than the whole 300 s TTL. A pre-batch stamp
-        // would be born already-expired; a post-batch stamp survives.
         let clock = ConcurrentClock(now: Date(timeIntervalSince1970: 2_000_000_000))
         let slowBatchSeconds = WorkspaceState.peerProfileCacheTTL + 100
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
 
         await state.bootstrap()
-        // Bootstrap enriches the direct-chat row through `resolvedPeerFFI`; clear that cache
-        // entry so this regression exercises `messageSenderProfiles` itself. Page an older
-        // timeline window after clearing the cache: reloading the already-open conversation
-        // can reuse the current window and avoid the sender-profile path entirely.
+        let activeAccount = try #require(state.activeAccount)
         state.peerProfileFFICache.removeAll()
         runtime.onUserProfileLookup = { [clock] _ in
             clock.advance(by: slowBatchSeconds)
         }
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice")
+        let resolved = await state.resolvedPeerFFI(accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
+        #expect(resolved?.profileDisplayName == "Alice")
 
-        // The entry must be stamped at (or after) the moment resolution finished, i.e. after
-        // the clock was advanced by the slow batch — never with the pre-batch timestamp.
         let resolvedAt = try #require(state.peerProfileFFICache[aliceId]?.resolvedAt)
         #expect(resolvedAt.timeIntervalSince1970 >= 2_000_000_000 + slowBatchSeconds)
 
-        // The cache is no longer warming, so further passes don't advance the clock. With a
-        // correct post-batch stamp the entry is still fresh, so no re-resolution occurs.
         runtime.onUserProfileLookup = nil
         let userProfileCallsAfterFirstResolve = runtime.userProfileCallCount
-        await state.loadOlderMessages(groupIdHex: "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Alice")
+        let cached = await state.resolvedPeerFFI(accountIdHex: aliceId, activeAccount: activeAccount, client: runtime)
+        #expect(cached?.profileDisplayName == "Alice")
         #expect(runtime.userProfileCallCount == userProfileCallsAfterFirstResolve)
     }
 
@@ -6106,15 +4376,12 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        await state.loadMessages(groupIdHex: "direct-group")
         let chatListSubscriptionCount = runtime.chatListSubscriptionCount
-        let timelineSubscriptionCount = runtime.timelineSubscriptionCount
 
         await state.react(to: message, emoji: "👍")
         await state.deleteForEveryone(message)
 
         #expect(runtime.chatListSubscriptionCount == chatListSubscriptionCount)
-        #expect(runtime.timelineSubscriptionCount == timelineSubscriptionCount)
     }
 
     @MainActor
@@ -6206,17 +4473,25 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.startReply(to: preservedReplyTarget)
         state.draftText = "Preserved draft"
+        let originalWireText = "Hi nostr:npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         state.startEditingMessage(
             MessageItem(
                 id: "message-to-edit",
                 senderName: "You",
-                body: "Original text",
+                body: "Hi @Alex",
+                wireBody: originalWireText,
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: true
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
+        let originalChat = state.selection
+        state.selection = nil
+        #expect(state.editingMessageContext == nil)
+        state.selection = originalChat
+        #expect(state.editingMessageContext?.originalWireBody == originalWireText)
+        #expect(state.draftText == originalWireText)
         #expect(state.replyDraftContext == nil)
 
         state.startEditingMessage(
@@ -6229,7 +4504,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
 
         state.draftText = "Updated text"
         await state.sendDraft()
@@ -6799,7 +5074,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
         #expect(runtime.sentMediaAttachments.last?.caption == nil)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -6830,7 +5105,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Matching content is not matching identity. A different token must leave this send's
         // optimistic row alone even if every attachment byte is identical.
-        runtime.installTimelinePage(
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
                     timelineMessage(
@@ -6847,17 +5123,13 @@ struct TimelineTests: WorkspaceTestSupport {
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
-            groupIdHex: "group"
-        )
-        let activeAccount = try #require(state.activeAccount)
-        await state.refreshSelectedTimelineAfterSend(
             groupIdHex: "group",
             account: activeAccount,
             client: runtime
         )
         #expect(state.selectedPendingOutgoingMediaMessages.map(\.clientToken) == [pending.clientToken])
 
-        runtime.installTimelinePage(
+        await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
                     timelineMessage(
@@ -6874,9 +5146,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
-            groupIdHex: "group"
-        )
-        await state.refreshSelectedTimelineAfterSend(
             groupIdHex: "group",
             account: activeAccount,
             client: runtime
@@ -6894,10 +5163,9 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineProjectionUpsertRetiresMatchingPendingOutgoingMediaAndTextBubbles() async throws {
-        // Live `subscribeTimelineMessages` projection upserts must retire matching optimistic
-        // bubbles in the same pass that inserts the projected row, so the UI never shows both at
-        // once while waiting for a separate window refresh.
+    @Test func timelineWindowRetiresMatchingPendingOutgoingMediaAndTextBubbles() async throws {
+        // Conversation window snapshots must retire matching optimistic bubbles in the same pass
+        // that installs the projected rows, so the UI never shows both at once.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
@@ -6950,16 +5218,11 @@ struct TimelineTests: WorkspaceTestSupport {
             recordedAt: 1_700_000_002
         )
 
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
                 messages: [projectedMedia, projectedText],
-                changes: [
-                    .upsert(trigger: .newMessage, message: projectedMedia),
-                    .upsert(trigger: .newMessage, message: projectedText),
-                ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: activeAccount,
@@ -7126,7 +5389,8 @@ struct TimelineTests: WorkspaceTestSupport {
         // The row the core commits locally inside the publish carries the reference the send just
         // published, which is what the held plaintext is keyed by.
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
-        runtime.installTimelinePage(
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
                     timelineMessage(
@@ -7143,10 +5407,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
-            groupIdHex: "group"
-        )
-        let activeAccount = try #require(state.activeAccount)
-        await state.refreshSelectedTimelineAfterSend(
             groupIdHex: "group",
             account: activeAccount,
             client: runtime
@@ -7249,22 +5509,17 @@ struct TimelineTests: WorkspaceTestSupport {
             hasMoreBefore: false,
             hasMoreAfter: false
         )
-        // Hold the re-window itself, so the assertion lands in the gap the old order left open.
-        let windowGate = BlockingFfiGate()
-        windowGate.isEnabled = true
-        runtime.timelineMessagesHandler = { _ in
-            windowGate.passIfArmed()
-            return publishedPage
-        }
 
         runtime.releaseMessageActionGate()
-        await Self.waitUntil { windowGate.didReach }
-
-        #expect(!state.selectedMessages.contains { $0.id == "published-photo" })
-        #expect(state.selectedPendingOutgoingMediaMessages.count == 1)
-
-        windowGate.release()
         await Self.settlePendingOutgoingMediaSends(state)
+
+        // Durable local admission moved the placeholder to `.publishing`, and it stays on screen
+        // until the conversation projection delivers the published row with its client token.
+        #expect(!state.selectedMessages.contains { $0.id == "published-photo" })
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(publishedPage, groupIdHex: "group", account: activeAccount, client: runtime)
 
         #expect(state.selectedMessages.map(\.id) == ["published-photo"])
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
@@ -7287,7 +5542,8 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
-        runtime.installTimelinePage(
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
                     timelineMessage(
@@ -7308,10 +5564,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
-            groupIdHex: "group"
-        )
-        let activeAccount = try #require(state.activeAccount)
-        await state.refreshSelectedTimelineAfterSend(
             groupIdHex: "group",
             account: activeAccount,
             client: runtime
@@ -7454,14 +5706,30 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(failed.caption == "Project notes")
 
         runtime.sendMediaAttachmentsError = nil
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingMessageBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        state.selectedTimelineMessageIds = ["another-message"]
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let selecting = try #require(await host.settleDrawing { DrawnText.contains("Project notes", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: selecting))
+        #expect(!DrawnText.contains("Retry", in: selecting))
+        state.selectedTimelineMessageIds.removeAll()
+        let footer = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: footer))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingMediaSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
         #expect(runtime.uploadMediaCallCount == 2)
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.tokenizedMediaSubmissions.map(\.clientToken) == [clientToken, clientToken])
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -7538,7 +5806,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.uploadMediaCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -7579,7 +5847,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await Self.settlePendingOutgoingMediaSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -7641,19 +5909,37 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
     }
 
-    @Test func failedOutgoingMediaBubbleCarriesTheSharedOverflowControl() throws {
-        // Source contract: the pending bubble's recovery is offered twice on purpose — the link row
-        // under the bubble, where the failure already is, and the ⋯ menu every other row uses. This
-        // guards both, since the bubble had only the first for as long as it existed.
+    @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
+        // Source contract: a failed staged send answers like a committed failed row — Retry alone on
+        // hover, and Retry and Remove in the right-click menu built from the shared actions.
         let source = try SourceContract.source(of: .pendingOutgoingMessage)
 
-        #expect(source.contains("MessageInlineActionIcon(systemName: \"ellipsis\""))
-        #expect(source.contains("MessageOverflowMenu("))
-        #expect(source.contains("MessageRowAction.all(for: message, workspace: workspace)"))
-        #expect(source.contains("MessageSendFailureActions {"))
-        // Retry only under the bubble — Remove belongs in the menu with the other destructive
-        // actions, and reintroducing it here is the regression this guards.
+        #expect(source.contains("MessageInlineActionIcon(systemName: \"arrow.clockwise\""))
+        #expect(
+            source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
+        // Remove belongs in the menu with the other destructive actions, never as a control of its
+        // own on the bubble.
         #expect(!source.contains("discardPendingOutgoingMediaMessage"))
+    }
+
+    @MainActor
+    @Test func rowMenuOffersForwardUntilAnOutgoingMessageMissesItsDeliveryDeadline() {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let sentAt = Date(timeIntervalSince1970: 1_000)
+        let pending = MessageItem(
+            id: "outgoing", groupIdHex: "group", sourceMessageIdHex: nil,
+            senderAccountIdHex: account.accountIdHex, senderName: "Me", body: "A message in flight",
+            sentAt: sentAt, isOutgoing: true
+        )
+
+        let deadline = sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        let before = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(-1))
+        let after = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(1))
+
+        #expect(before.contains { $0.kind == .forward })
+        #expect(!after.contains { $0.kind == .forward })
     }
 
     @MainActor
@@ -7689,11 +5975,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(unpublished.supportsChatActions)
         #expect(unpublished.canRetryDelivery(at: .now))
-        let unpublishedKinds = MessageRowAction.all(for: unpublished, workspace: state).map(\.kind)
-        #expect(unpublishedKinds.first == .retry)
-        // Everything a delivered row offers, and nothing withheld: the only difference between the
-        // two lists is the retry a failure earns.
-        #expect(unpublishedKinds.filter { $0 != .retry } == liveKinds)
+        // Nobody received it, so it keeps only what still works: Copy Text and its delete. No
+        // Retry either — the core's convergence retry cannot revive a `local_publish_failed` row.
+        #expect(!unpublished.offersDeliveryRetry(at: .now))
+        #expect(MessageRowAction.all(for: unpublished, workspace: state).map(\.kind) == [.copy, .delete])
 
         #expect(invalidated.supportsChatActions)
         #expect(!invalidated.canRetryDelivery(at: .now))
@@ -7705,28 +5990,31 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func unpublishedRowRetryCallsGroupConvergence() async throws {
+    @Test func unconfirmedRowRetryCallsGroupConvergence() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let unpublished = MessageItem(
-            id: "unpublished",
+        // Still pending past the grace window: the one failed row the core can re-drive.
+        let unconfirmed = MessageItem(
+            id: "unconfirmed",
             groupIdHex: "group",
             sourceMessageIdHex: nil,
             senderAccountIdHex: account.accountIdHex,
             senderName: "Desktop Account",
             body: "Meet at seven",
-            sentAt: .now,
-            invalidationStatus: "local_publish_failed",
+            sentAt: .now.addingTimeInterval(-(MessageItem.pendingDeliveryGrace + 1)),
             isOutgoing: true
         )
 
-        let retry = try #require(
-            MessageRowAction.all(for: unpublished, workspace: state).first { $0.kind == .retry }
-        )
+        let actions = MessageRowAction.all(for: unconfirmed, workspace: state)
+        // Retry leads, then only what works on a message nobody received.
+        #expect(actions.first?.kind == .retry)
+        #expect(actions.contains { $0.kind == .copy })
+        #expect(!actions.contains { [.forward, .edit, .info, .select].contains($0.kind) })
+        let retry = try #require(actions.first { $0.kind == .retry })
         retry.run()
         await Self.waitUntil { runtime.retryGroupConvergenceCallCount == 1 }
 
@@ -7891,7 +6179,7 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true)
         let deliveredDelete = try #require(
             MessageRowAction.all(for: delivered, workspace: state, discardFailedSend: {}).first { $0.kind == .delete })
-        #expect(deliveredDelete.title == L10n.string("Delete"))
+        #expect(deliveredDelete.title == L10n.string("Delete…"))
     }
 
     @MainActor
@@ -8076,7 +6364,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -8187,7 +6475,11 @@ struct TimelineTests: WorkspaceTestSupport {
         // Details, not a bare group: `canonicalizeMentions` bails on an empty roster, so with only
         // `installGroup` the mention below would be inert and the text would reach the row exactly
         // as typed — passing for the wrong reason.
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let alice = try #require(details.members.first { $0.npub == "npub1alyce" })
+        // This peer has a roster name but no published profile.
+        runtime.accountIdsMissingProfiles.insert(alice.memberIdHex)
+        runtime.installGroupDetails(details)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         state.ensureMentionRosterLoaded()
@@ -8232,7 +6524,20 @@ struct TimelineTests: WorkspaceTestSupport {
         // Retry re-publishes that same row rather than minting a second one, and re-publishes the
         // canonicalized text — the composer that could have re-derived it is already empty.
         runtime.replyToMessageError = nil
-        state.retryPendingOutgoingTextMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingTextBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Alice", in: drawing))
+        #expect(!DrawnText.contains("npub1alyce", in: drawing))
+        #expect(DrawnText.contains("Not delivered", in: drawing))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingTextSends(state)
         #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
@@ -8598,7 +6903,6 @@ struct TimelineTests: WorkspaceTestSupport {
             groupIdHex: chatId,
             account: accountItem,
             client: runtime,
-            owner: nil,
             preparedSenderProfiles: [:]
         )
         #expect(state.selectedPendingOutgoingTextMessages.map(\.clientToken) == [pending.clientToken])
@@ -8617,7 +6921,6 @@ struct TimelineTests: WorkspaceTestSupport {
             groupIdHex: chatId,
             account: accountItem,
             client: runtime,
-            owner: nil,
             preparedSenderProfiles: [:]
         )
         #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
@@ -8673,7 +6976,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["slow.txt"])
         #expect(runtime.sentMediaAttachments.last?.caption == "Look at this")
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
     }
 
     @MainActor
@@ -8869,29 +7172,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        // The projected message carries whichever reference was actually published, so the bubble
-        // looks the attachment up by the same key the send path cached it under.
-        runtime.timelineMessagesHandler = { [weak runtime] _ in
-            guard let reference = runtime?.sentMediaAttachments.last?.attachments.first else {
-                return TimelinePageFfi(messages: [], hasMoreBefore: false, hasMoreAfter: false)
-            }
-            return TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "media",
-                        direction: "outbound",
-                        groupIdHex: "direct-group",
-                        sender: account.accountIdHex,
-                        plaintext: "Project notes",
-                        recordedAt: 1_700_000_010,
-                        mediaJson: mediaJson(for: reference)
-                    )
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            )
-        }
-
         let plaintext = Data("hello media".utf8)
         let state = WorkspaceState(
             mediaDiskCache: messageMediaDiskCache(root: root),
@@ -8906,6 +7186,30 @@ struct TimelineTests: WorkspaceTestSupport {
         state.draftText = "Project notes"
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
+        let active = try #require(state.activeAccount)
+        let reference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
+        // The projected message carries whichever reference was actually published, so the bubble
+        // looks the attachment up by the same key the send path cached it under.
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "media",
+                        direction: "outbound",
+                        groupIdHex: "direct-group",
+                        sender: account.accountIdHex,
+                        plaintext: "Project notes",
+                        recordedAt: 1_700_000_010,
+                        mediaJson: mediaJson(for: reference)
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: active,
+            client: runtime
+        )
 
         let message = try #require(state.messagesByChat["direct-group"]?.first)
         let attachment = try #require(message.mediaAttachments.first)
@@ -9145,72 +7449,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let appendedAgain = state.appendPendingMediaAttachmentIfSelectionUnchanged(attachment, for: staleKey)
         #expect(appendedAgain)
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["notes.txt"])
-    }
-
-    @MainActor
-    @Test func mediaSendRefreshesSelectedTimelineImmediately() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: "alice1234567890alice1234567890alice1234567890alice1234567890",
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let reference = mediaAttachmentReference(mediaType: "text/plain", fileName: "notes.txt")
-        runtime.timelineMessagesHandler = { query in
-            return TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "media",
-                        direction: "outbound",
-                        groupIdHex: "direct-group",
-                        sender: account.accountIdHex,
-                        plaintext: "Project notes",
-                        recordedAt: 1_700_000_010,
-                        mediaJson: mediaJson(for: reference)
-                    )
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            )
-        }
-        let state = WorkspaceState(clientFactory: { runtime })
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let attachmentURL = directory.appendingPathComponent("notes.txt")
-        try Data("hello media".utf8).write(to: attachmentURL)
-
-        await state.bootstrap()
-        await state.addMediaAttachments(from: [attachmentURL])
-        state.draftText = "Project notes"
-        await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
-
-        #expect(runtime.uploadMediaCallCount == 1)
-        #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        #expect(runtime.timelineMessageQueries.last?.groupIdHex == "direct-group")
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["media"])
-        #expect(state.messagesByChat["direct-group"]?.first?.mediaAttachments.count == 1)
-        #expect(state.messagesByChat["direct-group"]?.first?.body == "Project notes")
     }
 
     @MainActor
@@ -9724,16 +7962,7 @@ struct TimelineTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-hidden-message-tests-\(UUID().uuidString)", isDirectory: true)
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        // Snapshot the shared defaults so the test never wipes real hidden-message state.
         let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
-        let priorHidden = UserDefaults.standard.dictionary(forKey: hiddenDefaultsKey)
-        defer {
-            if let priorHidden {
-                UserDefaults.standard.set(priorHidden, forKey: hiddenDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: hiddenDefaultsKey)
-            }
-        }
         let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
         state.clearAllHiddenMessages()
         let message = MessageItem(
@@ -9766,7 +7995,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 HiddenMessageScope(accountId: accountId, groupIdHex: chat.id)
             ] == [message.id]
         )
-        #expect(UserDefaults.standard.object(forKey: hiddenDefaultsKey) == nil)
+        #expect(state.preferences.defaults.object(forKey: hiddenDefaultsKey) == nil)
     }
 
     @MainActor
@@ -9779,26 +8008,23 @@ struct TimelineTests: WorkspaceTestSupport {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
-        let priorHidden = UserDefaults.standard.dictionary(forKey: hiddenDefaultsKey)
-        defer {
-            if let priorHidden {
-                UserDefaults.standard.set(priorHidden, forKey: hiddenDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: hiddenDefaultsKey)
-            }
-        }
+        let preferences = AppPreferencesStore.makeEphemeral()
         let scope = HiddenMessageScope(accountId: account.accountIdHex, groupIdHex: "group")
-        UserDefaults.standard.set(
+        preferences.defaults.set(
             ["\(scope.accountId)\u{1F}\(scope.groupIdHex)": ["legacy-hidden"]],
             forKey: hiddenDefaultsKey
         )
 
-        let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
+        let state = WorkspaceState(
+            preferences: preferences,
+            hiddenMessageStore: hiddenMessageStore,
+            clientFactory: { runtime }
+        )
         await state.bootstrap()
 
         #expect(state.hiddenMessageIds(accountId: scope.accountId, groupIdHex: scope.groupIdHex) == ["legacy-hidden"])
         #expect(try hiddenMessageStore.loadAll()[scope] == ["legacy-hidden"])
-        #expect(UserDefaults.standard.object(forKey: hiddenDefaultsKey) == nil)
+        #expect(preferences.defaults.object(forKey: hiddenDefaultsKey) == nil)
     }
 
     @MainActor
@@ -9821,8 +8047,64 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
         await state.refreshConversationMetadata(for: chat)
 
+        let locale = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
+            size: CGSize(width: 520, height: 360))
+        defer {
+            state.messagePendingDeletion = nil
+            if let sheet = host.window.attachedSheet {
+                host.window.endSheet(sheet, returnCode: .cancel)
+            }
+            host.close()
+        }
+
+        func button(named title: String, in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            for child in view.subviews {
+                if let match = button(named: title, in: child) { return match }
+            }
+            return nil
+        }
+
+        let everyone = L10n.string("Delete for Everyone", locale: locale)
+        let local = L10n.string("Delete for Me", locale: locale)
         #expect(state.canDeleteMessage(message))
-        await state.deleteForEveryone(message)
+        let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
+        delete.run()
+        let adminAnswer = try #require(state.messagePendingDeletion)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let adminAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: everyone, in: adminAlert)?.hasDestructiveAction == true)
+        #expect(button(named: local, in: adminAlert)?.hasDestructiveAction == false)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: false)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
+        // The previously offered admin answer must still be harmless after dismissal.
+        await adminAnswer.confirmDeletionForEveryone(in: state)
+        #expect(runtime.deletedMessage == nil)
+
+        // A menu that was already open now offers only the local hide in its confirmation.
+        delete.run()
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let memberAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: local, in: memberAlert) != nil)
+        #expect(button(named: everyone, in: memberAlert) == nil)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: true)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
+        delete.run()
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let currentAlert = try #require(host.window.attachedSheet?.contentView)
+        let confirm = try #require(button(named: everyone, in: currentAlert))
+        confirm.performClick(nil)
+        try #require(await host.settle { host.window.attachedSheet == nil && runtime.deletedMessage != nil })
         #expect(
             runtime.deletedMessage
                 == DeletedMessage(
@@ -10381,9 +8663,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // user gets that the click landed — it has to be up immediately, not after an await.
         #expect(confirmation.isConfirming)
 
-        try await Task.sleep(for: .milliseconds(300))
-
-        #expect(!confirmation.isConfirming)
+        #expect(await waitFor { !confirmation.isConfirming })
     }
 
     @MainActor
@@ -10908,168 +9188,6 @@ struct TimelineTests: WorkspaceTestSupport {
                 == [files.destination.lastPathComponent, files.scratch.lastPathComponent].sorted()
         )
         #expect(try FileManager.default.contentsOfDirectory(atPath: files.scratch.path).isEmpty)
-    }
-
-    @MainActor
-    @Test func timelineSenderProfilesReusePrimedGroupMemberDetails() async throws {
-        // Regression for #9: loading/reprojecting a timeline should not hit `groupDetails`
-        // again after chat-list enrichment has already cached the group's members. The
-        // timeline only needs member display names as sender-name fallbacks.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        let didPrimeMemberCache = await waitFor {
-            (runtime.groupDetailsCallCounts["group"] ?? 0) >= 1
-                && !state.selectedTimelineIsLoadingInitialPage
-        }
-        #expect(didPrimeMemberCache)
-        let groupDetailsCallsAfterBootstrap = runtime.groupDetailsCallCounts["group"] ?? 0
-        guard let groupChat = state.activeChats.first else {
-            Issue.record("Expected an active group chat")
-            return
-        }
-
-        // Leave the auto-selected empty timeline so a fresh selection below reloads the
-        // subscription snapshot after installing messages, while retaining the member cache
-        // primed by chat-list enrichment.
-        state.showSettings()
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "alice-message",
-                    groupIdHex: "group",
-                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                    plaintext: "Timeline sender should reuse cached members.",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "group")
-
-        state.selectChat(groupChat)
-        let didLoadTimelineMessage = await waitFor {
-            state.messagesByChat["group"]?.map(\.id) == ["alice-message"]
-        }
-
-        #expect(didLoadTimelineMessage)
-        #expect((runtime.groupDetailsCallCounts["group"] ?? 0) == groupDetailsCallsAfterBootstrap)
-    }
-
-    @MainActor
-    @Test func timelineSenderProfilesSkipMemberFetchWhenSendersResolve() async throws {
-        // Regression for #171: when every non-local sender already resolves from its cached
-        // profile display/name, `messageSenderProfiles` must not fetch the group member list or
-        // build the member-name fallback map. The fallback is only ever consulted for senders
-        // with a blank resolved name, so in the all-resolved steady state the member fetch and
-        // dictionary allocation are wasted work on the timeline hot path.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        // Alice has a real profile, so the timeline resolves her name from the profile lookup and
-        // never needs the group-member-name fallback.
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice Cooper",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installMessages(
-            (0..<150).map { index in
-                appMessage(
-                    id: String(format: "message-%03d", index),
-                    groupIdHex: "group",
-                    sender: aliceId,
-                    plaintext: "Message \(index)",
-                    kind: 9,
-                    recordedAt: 1_700_000_000 + UInt64(index)
-                )
-            },
-            groupIdHex: "group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        // Bootstrap auto-selects the only chat and applies its initial timeline window; the
-        // explicit pagination call below applies a second window. Both run through
-        // `messageSenderProfiles`, exercising the steady-state hot path.
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
-        await state.loadOlderMessages(groupIdHex: "group")
-
-        let messages = state.messagesByChat["group"] ?? []
-        #expect(messages.first?.senderName == "Alice Cooper")
-        // The optimization: no member fetch for the sender-name fallback across any window,
-        // because every sender resolved from its profile. Before the #171 fix this would be >= 1.
-        #expect(state.timelineSenderMemberFallbackFetchCount == 0)
-    }
-
-    @MainActor
-    @Test func timelineSenderProfilesFallBackToMemberNameWhenProfileBlank() async throws {
-        // Companion to #171: behavior for blank profile names is preserved. When a non-local
-        // sender's resolved profile display/name is blank but the group exposes a member display
-        // name, the timeline must still fall back to the member name (ahead of the directory
-        // display name), which requires fetching the member list.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        // `groupDetailsFixture` exposes Alice with member display name "Alice".
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        // No profile/directory name for Alice, so the only usable name is the group member name.
-        runtime.accountIdsMissingProfiles.insert(aliceId)
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "alice-message",
-                    groupIdHex: "group",
-                    sender: aliceId,
-                    plaintext: "Member-name fallback still applies.",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ],
-            groupIdHex: "group"
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        // Bootstrap auto-selects the only chat and applies its initial timeline window.
-        await state.bootstrap()
-        await state.loadMessages(groupIdHex: "group")
-
-        let messages = state.messagesByChat["group"] ?? []
-        #expect(messages.first?.senderName == "Alice")
-        // The blank-profile sender needs the fallback, so the member list is fetched at least once.
-        #expect(state.timelineSenderMemberFallbackFetchCount >= 1)
     }
 
     @MainActor
@@ -11800,75 +9918,37 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func removingLastSelectedChatStopsTimelineListener() async throws {
-        // #525: incremental `removeChat` with no replacement chat must tear down the live
-        // timeline listener/subscription; the old path only stopped it via `loadMessages(nextChat)`.
+    @Test func removingLastSelectedChatClearsSelection() async throws {
+        // Incremental `removeChat` with no replacement chat must clear selection and prune cache.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "only",
-                    groupIdHex: "group",
-                    sender: account.accountIdHex,
-                    plaintext: "Only chat message",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "group")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
-        let didStartTimeline = await waitFor {
-            state.activeTimelineSubscription != nil && state.timelineTask != nil
-        }
-        #expect(didStartTimeline)
-        let timelineTask = try #require(state.timelineTask)
 
         state.removeChat(groupIdHex: chat.id, account: activeAccount)
 
         #expect(state.activeChats.isEmpty)
         #expect(state.selectedChat == nil)
-        #expect(state.timelineTask == nil)
-        #expect(state.timelineTaskGroupId == nil)
-        #expect(state.activeTimelineSubscription == nil)
-        #expect(state.activeTimelineGroupId == nil)
-        #expect(timelineTask.isCancelled)
+        #expect(state.selection == nil)
     }
 
     @MainActor
-    @Test func archivingLastSelectedChatStopsTimelineListener() async throws {
-        // #525: incremental archive delta (`moveChatToArchived`) with no replacement chat must
-        // tear down the live timeline listener/subscription the same way explicit navigation does.
+    @Test func archivingLastSelectedChatClearsSelection() async throws {
+        // Incremental archive delta (`moveChatToArchived`) with no replacement chat clears selection.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "only",
-                    groupIdHex: "group",
-                    sender: account.accountIdHex,
-                    plaintext: "Only chat message",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "group")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
-        let didStartTimeline = await waitFor {
-            state.activeTimelineSubscription != nil && state.timelineTask != nil
-        }
-        #expect(didStartTimeline)
-        let timelineTask = try #require(state.timelineTask)
 
         await state.applyChatRow(
             ChatListRowFfi(
@@ -11905,11 +9985,104 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.activeChats.isEmpty)
         #expect(state.archivedChats.count == 1)
         #expect(state.selectedChat == nil)
-        #expect(state.timelineTask == nil)
-        #expect(state.timelineTaskGroupId == nil)
-        #expect(state.activeTimelineSubscription == nil)
-        #expect(state.activeTimelineGroupId == nil)
-        #expect(timelineTask.isCancelled)
+        #expect(state.selection == nil)
+    }
+
+    @MainActor
+    @Test func restoredReplyDraftHydratesRegardlessOfWindowArrivalOrder() async throws {
+        // Restoring a persisted reply draft must hydrate its sender and body preview whether the
+        // conversation window arrives after the draft restore or was already installed before it.
+        let account = desktopAccount()
+        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.installMessageDraft(
+            MessageDraftFfi(
+                groupIdHex: "group",
+                content: "following up",
+                replyToMessageIdHex: "target-msg",
+                mediaAttachments: [],
+                createdAtMs: 1,
+                updatedAtMs: 1
+            ),
+            accountRef: account.label
+        )
+        let targetPage = TimelinePageFfi(
+            messages: [
+                timelineMessage(
+                    id: "target-msg",
+                    groupIdHex: "group",
+                    sender: aliceId,
+                    plaintext: "Original question",
+                    recordedAt: 1_700_000_000
+                )
+            ],
+            hasMoreBefore: false,
+            hasMoreAfter: false
+        )
+        let senderProfiles = [
+            aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+        ]
+
+        // Order 1: draft restores first, then conversation window arrives.
+        let draftFirst = WorkspaceState(clientFactory: { runtime })
+        await draftFirst.bootstrap()
+        let accountA = try #require(draftFirst.activeAccount)
+        await draftFirst.restoreComposerDraftIfNeeded(accountId: accountA.id, groupIdHex: "group")
+        #expect(draftFirst.replyDraftContext?.targetMessageId == "target-msg")
+        #expect(draftFirst.replyDraftContext?.senderName == L10n.string("Reply"))
+
+        await draftFirst.applyTimelineWindow(
+            targetPage,
+            groupIdHex: "group",
+            account: accountA,
+            client: runtime,
+            preparedSenderProfiles: senderProfiles,
+            marksLatestRowRead: false
+        )
+        #expect(
+            draftFirst.replyDraftContext
+                == MessageReplyContext(
+                    targetMessageId: "target-msg",
+                    senderName: "Alice",
+                    body: "Original question"
+                ))
+
+        // Order 2: conversation window arrives first, then draft restores.
+        let runtimeWindowFirst = FakeMarmotRuntime(accounts: [account])
+        runtimeWindowFirst.installGroup(messageGroup())
+        let windowFirst = WorkspaceState(clientFactory: { runtimeWindowFirst })
+        await windowFirst.bootstrap()
+        let accountB = try #require(windowFirst.activeAccount)
+        // Clear the settled empty-restore marker so a freshly installed draft restores after the window.
+        windowFirst.composerDraftRestores.removeAll()
+        runtimeWindowFirst.installMessageDraft(
+            MessageDraftFfi(
+                groupIdHex: "group",
+                content: "following up",
+                replyToMessageIdHex: "target-msg",
+                mediaAttachments: [],
+                createdAtMs: 1,
+                updatedAtMs: 1
+            ),
+            accountRef: account.label
+        )
+        await windowFirst.applyTimelineWindow(
+            targetPage,
+            groupIdHex: "group",
+            account: accountB,
+            client: runtimeWindowFirst,
+            preparedSenderProfiles: senderProfiles,
+            marksLatestRowRead: false
+        )
+        await windowFirst.restoreComposerDraftIfNeeded(accountId: accountB.id, groupIdHex: "group")
+        #expect(
+            windowFirst.replyDraftContext
+                == MessageReplyContext(
+                    targetMessageId: "target-msg",
+                    senderName: "Alice",
+                    body: "Original question"
+                ))
     }
 
     @MainActor
@@ -12233,7 +10406,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.draftTextByConversation[draftKey] == "see you at 6")
         #expect(state.selection == nil)
         #expect(state.selectedChat == nil)
-        #expect(state.timelineTask == nil)
         #expect(!state.cachedMessageChatIds.contains(chatId))
     }
 
@@ -12257,6 +10429,10 @@ struct TimelineTests: WorkspaceTestSupport {
                 sentAt: Date(timeIntervalSince1970: 2),
                 isOutgoing: false
             ),
+            MessageItem(
+                id: "failed", groupIdHex: source.id, sourceMessageIdHex: nil, senderName: "Me",
+                body: "Unpublished", sentAt: Date(timeIntervalSince1970: 3), isOutgoing: true
+            ),
         ]
         let runtime = FakeMarmotRuntime(accounts: [])
         let state = WorkspaceState(
@@ -12271,6 +10447,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
+        #expect(model.skippedMessages.map(\.id) == ["failed"])
         model.forward(to: target)
         await model.waitUntilIdle()
 
@@ -12315,5 +10492,395 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.isForwardPickerPresented)
         #expect(state.forwardingMessageIds.isEmpty)
         #expect(state.lastError == nil)
+    }
+
+    @MainActor
+    @Test func messageSelectionInfoAndCancelReplyTrackBubbleTargets() throws {
+        let state = WorkspaceState.preview()
+        let first = MessageItem(
+            id: "bubble-1",
+            senderName: "Alice",
+            body: "First",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: false
+        )
+        let second = MessageItem(
+            id: "bubble-2",
+            senderName: "Bob",
+            body: "Second",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: true
+        )
+        let system = MessageItem(
+            id: "sys-1",
+            senderName: "",
+            body: "Alice joined",
+            sentAt: Date(timeIntervalSince1970: 30),
+            isOutgoing: false,
+            presentation: .groupSystem
+        )
+
+        state.beginMessageSelection(system)
+        #expect(!state.isTimelineSelectionMode)
+
+        state.beginMessageSelection(first)
+        #expect(state.isTimelineSelectionMode)
+        #expect(state.selectedTimelineMessageIds == [first.id])
+
+        state.toggleMessageSelection(system)
+        #expect(state.selectedTimelineMessageIds == [first.id])
+
+        state.toggleMessageSelection(second)
+        #expect(state.selectedTimelineMessageIds == [first.id, second.id])
+
+        state.toggleMessageSelection(first)
+        #expect(state.selectedTimelineMessageIds == [second.id])
+
+        state.toggleMessageSelection(second)
+        #expect(!state.isTimelineSelectionMode)
+
+        state.showMessageInfo(first)
+        #expect(state.messageInfoTarget?.id == first.id)
+
+        state.startReply(to: first)
+        #expect(state.replyDraftContext?.targetMessageId == first.id)
+        state.cancelReply()
+        #expect(state.replyDraftContext == nil)
+    }
+
+    @MainActor
+    @Test func messageDeletionScopeExplanationReflectsCapabilityAndOwnership() {
+        let state = WorkspaceState.preview()
+        let ownMessage = MessageItem(
+            id: "own-msg",
+            senderName: "Me",
+            body: "Mine",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: true
+        )
+        let peerMessage = MessageItem(
+            id: "peer-msg",
+            senderName: "Alice",
+            body: "Hers",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: false
+        )
+
+        let peerNonAdminTarget = MessageDeletionTarget(
+            message: peerMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: false
+        )
+        let ownTarget = MessageDeletionTarget(
+            message: ownMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: false
+        )
+        let peerAdminTarget = MessageDeletionTarget(
+            message: peerMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: true
+        )
+
+        #expect(
+            state.messageDeletionScopeExplanation(peerNonAdminTarget)
+                == L10n.string("This message will be hidden on this device only.")
+        )
+        #expect(
+            state.messageDeletionScopeExplanation(ownTarget)
+                == L10n.string("Remove this message for everyone, or hide it just for you.")
+        )
+        #expect(
+            state.messageDeletionScopeExplanation(peerAdminTarget)
+                == L10n.string("Remove this message for everyone in the group, or hide it just for you.")
+        )
+    }
+
+    @MainActor
+    @Test func deletingMessageClearsActiveReplyAndRestoresPreservedEditDraft() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        let replyTarget = MessageItem(
+            id: "reply-target",
+            groupIdHex: chat.id,
+            senderName: "Alice",
+            body: "Reply to me",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: false
+        )
+        let editableMessage = MessageItem(
+            id: "edit-target",
+            groupIdHex: chat.id,
+            senderName: "Me",
+            body: "Original text",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: true
+        )
+
+        state.startReply(to: replyTarget)
+        #expect(state.replyDraftContext?.targetMessageId == replyTarget.id)
+        state.deleteForMe(replyTarget)
+        #expect(state.replyDraftContext == nil)
+
+        state.draftText = "Unfinished note"
+        state.startEditingMessage(editableMessage)
+        #expect(state.editingMessageContext?.targetMessageId == editableMessage.id)
+        #expect(state.draftText == "Original text")
+
+        state.deleteForMe(editableMessage)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.draftText == "Unfinished note")
+    }
+
+    @MainActor
+    @Test func timelineStoreReordersExistingMessageWhenSortKeyChanges() {
+        let store = MessageTimelineStore()
+        let first = MessageItem(
+            id: "m1",
+            senderName: "Alice",
+            body: "First",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let second = MessageItem(
+            id: "m2",
+            senderName: "Bob",
+            body: "Second",
+            sentAt: Date(timeIntervalSince1970: 200),
+            timelineAt: 200,
+            isOutgoing: false
+        )
+        store.replace(with: [first, second])
+        #expect(store.messageIDs == ["m1", "m2"])
+
+        let movedFirst = MessageItem(
+            id: "m1",
+            senderName: "Alice",
+            body: "First (re-ordered)",
+            sentAt: Date(timeIntervalSince1970: 300),
+            timelineAt: 300,
+            isOutgoing: false
+        )
+        let result = store.applyProjection(
+            upserts: [movedFirst],
+            removals: [],
+            editMutations: [],
+            anchoredToNewest: true,
+            windowLimit: 50
+        )
+        #expect(result.didChange)
+        #expect(store.messageIDs == ["m2", "m1"])
+        #expect(store.lookup["m1"]?.body == "First (re-ordered)")
+    }
+
+    @MainActor
+    @Test func refreshTimelineDisplayItemsUpdatesDayDividerForNewReferenceDateAndLocale() throws {
+        // 2023-11-14 22:13:20 UTC — a date whose formatted month name differs between English and French.
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let nextWeek = baseDate.addingTimeInterval(7 * 86_400)
+        let message = MessageItem(
+            id: "day-msg",
+            senderName: "Alice",
+            body: "Hello",
+            sentAt: baseDate,
+            timelineAt: UInt64(baseDate.timeIntervalSince1970),
+            isOutgoing: false
+        )
+        let account = AccountItem.samples[0]
+        let chat = ChatItem.samples[0]
+        let state = WorkspaceState(
+            accounts: [account],
+            chatsByAccount: [account.id: [chat]],
+            messagesByChat: [chat.id: [message]]
+        )
+        state.activeAccountId = account.id
+        state.selection = .chat(chat.id)
+
+        // Same-day reference date renders a relative "Today" label; advancing referenceDate replaces it.
+        state.refreshTimelineDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
+        let sameDayLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+
+        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
+        let englishDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        #expect(englishDateLabel != sameDayLabel)
+
+        // Keeping referenceDate fixed while switching only the locale re-formats the day divider.
+        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
+        let frenchDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        #expect(frenchDateLabel != englishDateLabel)
+        #expect(
+            frenchDateLabel
+                == DisplayText.timelineDayLabel(
+                    for: baseDate,
+                    now: nextWeek,
+                    calendar: .autoupdatingCurrent,
+                    locale: Locale(identifier: "fr_FR")
+                )
+        )
+    }
+
+    @MainActor
+    @Test func selectedTimelineContainsMessageTracksMaterializedStoreMembership() throws {
+        let state = WorkspaceState.preview()
+        let firstMessage = try #require(state.selectedMessages.first)
+        #expect(state.selectedTimelineContainsMessage(firstMessage.id))
+        #expect(!state.selectedTimelineContainsMessage("does-not-exist"))
+    }
+
+    @MainActor
+    @Test func sweepExpiredRetentionClearsUnselectedPrunedTimelinePreservesSelectedAndPurgesMediaCache() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var selectedGroup = messageGroup()
+        selectedGroup.groupIdHex = "group"
+        var unselectedGroup = messageGroup()
+        unselectedGroup.groupIdHex = "other-group"
+        runtime.installGroups([selectedGroup, unselectedGroup])
+        let cache = MessageMediaDiskCache.makeIsolated()
+        let state = WorkspaceState(mediaDiskCache: cache, clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        let selectedChat = try #require(state.activeChats.first(where: { $0.id == "group" }))
+        state.selectChat(selectedChat)
+
+        let survivingSelected = MessageItem(
+            id: "surviving-selected",
+            groupIdHex: "group",
+            senderName: "Alice",
+            body: "Still in open chat",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let prunedUnselected = MessageItem(
+            id: "pruned-unselected",
+            groupIdHex: "other-group",
+            senderName: "Alice",
+            body: "Secret photo",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        state.ensureMessageTimelineStore(for: "group").replace(with: [survivingSelected])
+        state.ensureMessageTimelineStore(for: "other-group").replace(with: [prunedUnselected])
+
+        let plaintext = Data("decrypted-bytes".utf8)
+        let key = MessageMediaDiskCacheKey(
+            accountId: activeAccount.id,
+            groupIdHex: "other-group",
+            reference: MediaAttachmentReferenceFfi(
+                locators: [],
+                ciphertextSha256: String(repeating: "ab", count: 32),
+                plaintextSha256: MessageMediaDiskCacheKey.plaintextDigest(for: plaintext),
+                nonceHex: String(repeating: "00", count: 12),
+                fileName: "secret.txt",
+                mediaType: "text/plain",
+                version: .v1,
+                sourceEpoch: 1,
+                dim: nil,
+                thumbhash: nil
+            )
+        )
+        await cache.store(
+            MessageMediaDownload(
+                data: plaintext,
+                fileName: "secret.txt",
+                mediaType: "text/plain",
+                sizeBytes: UInt64(plaintext.count),
+                payloadId: "retention-payload"
+            ),
+            for: key
+        )
+        #expect(await cache.cachedDownload(for: key)?.data == plaintext)
+
+        runtime.retentionSweepReport = RetentionSweepReportFfi(
+            groups: [
+                RetentionSweepGroupOutcomeFfi(
+                    groupIdHex: "group",
+                    status: .pruned,
+                    prunedMessages: 1,
+                    secretsDeleted: 0,
+                    mediaCiphertextSha256: [],
+                    failureKind: nil
+                ),
+                RetentionSweepGroupOutcomeFfi(
+                    groupIdHex: "other-group",
+                    status: .pruned,
+                    prunedMessages: 1,
+                    secretsDeleted: 0,
+                    mediaCiphertextSha256: [String(repeating: "ab", count: 32)],
+                    failureKind: nil
+                ),
+            ]
+        )
+
+        await state.sweepExpiredRetentionBestEffort()
+
+        // Unselected pruned chat is cleared; the currently open chat's store is left to its live
+        // conversation projection so post-sweep surviving rows are never blanked.
+        #expect(state.messageTimelineStores["other-group"]?.messages.isEmpty == true)
+        #expect(state.selectedMessages.map(\.id) == ["surviving-selected"])
+        #expect(await cache.cachedDownload(for: key) == nil)
+    }
+
+    @MainActor
+    @Test func replaceInvalidatesMediaForInWindowOutOfOrderArrivalButNotOlderPagedHistory() {
+        let store = MessageTimelineStore()
+        let oldest = MessageItem(
+            id: "m-100",
+            senderName: "Alice",
+            body: "Oldest in window",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let newest = MessageItem(
+            id: "m-300",
+            senderName: "Alice",
+            body: "Newest in window",
+            sentAt: Date(timeIntervalSince1970: 300),
+            timelineAt: 300,
+            isOutgoing: false
+        )
+        store.replace(with: [oldest, newest])
+
+        let mediaAttachment = MessageMediaAttachment(
+            id: "att-1",
+            reference: mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
+        )
+
+        // Older media paged into view strictly below the prior floor (100) must not invalidate (#631).
+        let pagedOlderMedia = MessageItem(
+            id: "m-050",
+            senderName: "Alice",
+            body: "",
+            sentAt: Date(timeIntervalSince1970: 50),
+            timelineAt: 50,
+            isOutgoing: false,
+            mediaAttachments: [mediaAttachment]
+        )
+        #expect(!store.replace(with: [pagedOlderMedia, oldest, newest]))
+
+        // Out-of-order media arriving *within* the current window (between 50 and 300) must invalidate.
+        let inWindowArrival = MessageItem(
+            id: "m-200",
+            senderName: "Alice",
+            body: "",
+            sentAt: Date(timeIntervalSince1970: 200),
+            timelineAt: 200,
+            isOutgoing: false,
+            mediaAttachments: [mediaAttachment]
+        )
+        #expect(store.replace(with: [pagedOlderMedia, oldest, inWindowArrival, newest]))
     }
 }

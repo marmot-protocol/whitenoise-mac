@@ -95,7 +95,7 @@ extension WorkspaceState {
     func reloadChats(forceFreshSnapshot: Bool = false) async {
         guard client != nil, let activeAccount else {
             cancelChatListReload()
-            stopChatListListener()
+            cancelChatListEnrichment()
             return
         }
 
@@ -134,7 +134,7 @@ extension WorkspaceState {
 
     func performChatListReload(accountId: String, generation: UInt64) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
-        stopChatListListener()
+        cancelChatListEnrichment()
         isRefreshing = true
         defer {
             if ownsChatListReload(generation: generation, accountId: accountId) {
@@ -184,9 +184,9 @@ extension WorkspaceState {
         isRefreshing = false
     }
 
-    /// Cancels only compatibility enrichment work. Live prepared chat-list observation belongs to
-    /// `AccountScope.ChatListViewModel`; WorkspaceState must never open a competing subscription.
-    func stopChatListListener() {
+    /// Cancels in-flight chat-list enrichment work (departed-DM backfill and unnamed-group
+    /// roster reads). Live prepared chat-list observation belongs to `AccountScope.ChatListViewModel`.
+    func cancelChatListEnrichment() {
         chatListEnrichmentTask?.cancel()
         chatListEnrichmentTask = nil
         chatListRowEnrichment.cancelAll()
@@ -223,14 +223,22 @@ extension WorkspaceState {
         // list never runs the enrichment that records one — so record it while it is presented.
         // Recorded in one batch, before the rows below read it: one write for the whole snapshot.
         var presentedPeers: [String: RememberedDirectPeer] = [:]
+        var groupIdsToForgetPeer: [String] = []
         for prepared in preparedRows.values {
             let groupIdHex = prepared.row.groupIdHex
             let recorded = rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
             if let peer = RememberedDirectPeer(presented: prepared, recorded: recorded) {
                 presentedPeers[groupIdHex] = peer
+            } else if recorded != nil, PeerDisplayText.sanitize(prepared.row.groupName) != nil {
+                // Naming a formerly nameless two-person chat turns it into a named group; drop
+                // any remembered peer immediately so clearing the name later cannot resurrect it.
+                groupIdsToForgetPeer.append(groupIdHex)
             }
         }
         rememberDirectPeers(presentedPeers, accountId: account.id)
+        for groupIdHex in groupIdsToForgetPeer {
+            forgetDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
+        }
         let item: (ChatListRowFfi) -> ChatItem = { row in
             guard let prepared = preparedRows[row.groupIdHex] else {
                 return self.baseChatItem(from: row, account: account)
@@ -423,7 +431,6 @@ extension WorkspaceState {
     func applyChatRow(
         _ row: ChatListRowFfi,
         account: AccountItem,
-        skippingStaleRow: Bool = false,
         shouldEnrich: Bool = true
     ) async {
         guard activeAccountId == account.id else { return }
@@ -441,12 +448,6 @@ extension WorkspaceState {
 
         var chat = baseChatItem(from: row, account: account)
         let current = chatItem(accountId: account.id, chatId: chat.id)
-        if skippingStaleRow,
-            let current,
-            isOlderChatRow(chat, than: current)
-        {
-            return
-        }
         if !shouldEnrich, let current {
             // Read-state-only rows do not change the metadata resolved by enrichment
             // (direct-chat title/avatar/isDirect). Preserve it while applying the row's
@@ -504,10 +505,6 @@ extension WorkspaceState {
             remainingActiveChats: chatsByAccount[account.id] ?? [])
     }
 
-    func isOlderChatRow(_ candidate: ChatItem, than current: ChatItem) -> Bool {
-        ChatListOrdering.isOlder(candidate, than: current)
-    }
-
     func readStateRowNeedsMetadataEnrichment(_ row: ChatListRowFfi, current: ChatItem?) -> Bool {
         if readStateMetadataEnrichmentAttempts.contains(row.groupIdHex) { return false }
         if groupMemberDetailsCache[row.groupIdHex] == nil { return true }
@@ -547,14 +544,12 @@ extension WorkspaceState {
     /// the most recent remaining active chat.
     func transitionAfterSelectedActiveChatBecameUnavailable(remainingActiveChats: [ChatItem]) {
         leaveActiveConversation()
-        stopTimelineListener()
         closeGroupImagePicker()
         let nextChat = mostRecentChat(in: remainingActiveChats)
         selection = nextChat.map { .chat($0.id) }
         pruneMessageCache(keeping: nextChat?.id)
         if let nextChat {
             beginTimelineInitialLoadIfNeeded(groupIdHex: nextChat.id)
-            Task { await loadMessages(groupIdHex: nextChat.id) }
         }
     }
 
@@ -586,8 +581,8 @@ extension WorkspaceState {
             // covers the just-sent-message case; otherwise the reference keeps its bech32 form.
             mentionNames: cachedMentionNames(groupIdHex: row.groupIdHex),
             // Scoped to the row's own account, not the active one: a delta can still land for a
-            // background account, and private labels are per-account. A memo stamped with the
-            // nickname revision, so this stays one read per row.
+            // background account, and private labels are per-account. It is a memo stamped with
+            // the nickname revision, so this is one read per row.
             nicknames: contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         )
     }
@@ -699,6 +694,7 @@ extension WorkspaceState {
             preview: current.preview,
             previewAttachmentKind: current.previewAttachmentKind,
             previewAttribution: current.previewAttribution,
+            previewSystemEvent: current.previewSystemEvent,
             updatedAt: current.updatedAt,
             lastMessageAt: current.lastMessageAt,
             avatarSeed: enrichedItem.avatarSeed,
@@ -822,9 +818,7 @@ extension WorkspaceState {
             groupAvatarURL: groupAvatarURL,
             groupImagePayload: groupImagePayload,
             mentionNames: mentionNames,
-            // Scoped to the row's own account, not the active one: a delta can still land for a
-            // background account, and private labels are per-account. A memo stamped with the
-            // nickname revision, so this stays one read per row.
+            // The row's own account's nicknames, for the reason given in `baseChatItem(from:account:)`.
             nicknames: contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         )
     }
@@ -871,7 +865,9 @@ extension WorkspaceState {
         closeNewChatComposer()
         pruneMessageCache(keeping: chat.id)
         beginTimelineInitialLoadIfNeeded(groupIdHex: chat.id)
-        await loadMessages(groupIdHex: chat.id)
+        if let accountId = activeAccountId {
+            await restoreComposerDraftIfNeeded(accountId: accountId, groupIdHex: chat.id)
+        }
     }
 
     func mostRecentChat(in chatItems: [ChatItem]) -> ChatItem? {
@@ -910,7 +906,22 @@ extension WorkspaceState {
             return nil
         }
 
-        let memberId = otherMember.memberIdHex
+        return await directPeerProfile(
+            forMemberId: otherMember.memberIdHex,
+            fallbackDisplayName: otherMember.displayName,
+            groupIdHex: groupIdHex,
+            activeAccount: activeAccount,
+            client: client
+        )
+    }
+
+    func directPeerProfile(
+        forMemberId memberId: String,
+        fallbackDisplayName: String?,
+        groupIdHex: String,
+        activeAccount: AccountItem,
+        client: any MarmotRuntime
+    ) async -> ChatPeerProfile {
         let resolved = await resolvedPeerFFI(
             accountIdHex: memberId,
             activeAccount: activeAccount,
@@ -922,7 +933,7 @@ extension WorkspaceState {
         let published = firstNonBlank([
             resolved?.profileDisplayName,
             resolved?.profileName,
-            otherMember.displayName,
+            fallbackDisplayName,
             resolved?.directoryDisplayName,
         ])
         // A private nickname outranks every published source. Folding it in here is what makes
@@ -1136,167 +1147,5 @@ extension WorkspaceState {
             peerProfileFFICache[accountIdHex] = CachedPeerProfile(resolved: resolved, resolvedAt: nowProvider())
         }
         return resolved
-    }
-
-    func messageSenderProfiles(
-        from records: [TimelineMessageRecordFfi],
-        groupIdHex: String,
-        activeAccount: AccountItem,
-        client: any MarmotRuntime
-    ) async -> [String: ChatPeerProfile] {
-        let senderIds = Set(
-            records.flatMap { record in
-                [
-                    record.sender,
-                    record.replyPreview?.sender,
-                    record.groupSystem?.actorAccountIdHex,
-                    record.groupSystem?.subjectAccountIdHex,
-                ]
-            }
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-        )
-        guard !senderIds.isEmpty else { return [:] }
-        // Record the identities this group's labels depend on, so a later profile resolution
-        // can tell whether replaying the transcript would change anything. Built here rather
-        // than scanned from the materialized rows because `MessageItem` carries only its own
-        // sender — reply-quote authors and group-system actors are named from the record and
-        // would be invisible to such a scan.
-        //
-        // Union, never replace: the live delta path calls this with only the *changed*
-        // records, so assigning would shrink the set to one sender and then suppress the
-        // replay for everyone else in the window — the exact staleness the replay exists to
-        // fix. Erring toward a superset only ever costs one unnecessary replay.
-        timelineProjectedSenderIds[groupIdHex, default: []].formUnion(senderIds)
-
-        // Resolve any senders whose cached lookup is missing, incomplete, or stale in a
-        // single off-main FFI batch, then cache the raw lookups (timestamped) so repeated
-        // scroll-up pages skip Rust entirely. Incomplete lookups (relay not yet
-        // propagated, or a failed lookup) are always re-resolved so a contact is never
-        // pinned to a fallback name/avatar for the life of the process; complete lookups
-        // are re-resolved once the TTL elapses so later name/avatar changes are picked up
-        // within a session (whitenoise-mac#8).
-        let now = nowProvider()
-        let unresolvedIds = senderIds.filter { senderId in
-            guard senderId != activeAccount.accountIdHex else { return false }
-            guard let cached = peerProfileFFICache[senderId] else { return true }
-            return !cached.isFresh(now: now, ttl: Self.peerProfileCacheTTL)
-        }
-        if !unresolvedIds.isEmpty {
-            let resolved =
-                (try? await FFIExecutor.run { () -> [String: ResolvedPeerFFI] in
-                    var output: [String: ResolvedPeerFFI] = [:]
-                    for senderId in unresolvedIds {
-                        let profile = try? client.userProfile(accountIdHex: senderId)
-                        output[senderId] = ResolvedPeerFFI(
-                            profileDisplayName: profile?.displayName,
-                            profileName: profile?.name,
-                            profilePicture: profile?.picture,
-                            directoryDisplayName: client.displayName(accountIdHex: senderId),
-                            profileAbout: profile?.about
-                        )
-                    }
-                    return output
-                }) ?? [:]
-            // The off-main resolution above suspends this actor. If the user switched
-            // accounts while the batch was in flight, `selectAccount`/
-            // `selectAccountFromSettings` already cleared `peerProfileFFICache` for the
-            // newly selected account. Writing these now-stale, account-scoped lookups
-            // would repopulate the cache with the *previous* account's directory/profile
-            // entries and leak them into the new account until TTL expiry, undercutting
-            // the account-scoped invalidation this code path relies on. Only commit the
-            // results if we are still resolving for the same active account; otherwise
-            // drop them — the caller re-checks `activeAccountId` after this await and
-            // discards the stale window anyway (whitenoise-mac#8).
-            if activeAccountId == activeAccount.id {
-                // Stamp entries with a timestamp sampled *after* the off-main batch
-                // returns. Reusing the pre-batch `now` would shorten each entry's
-                // effective TTL by the batch's wall-clock duration, expiring freshly
-                // resolved profiles early (whitenoise-mac#181).
-                let resolvedAt = nowProvider()
-                for (senderId, value) in resolved {
-                    peerProfileFFICache[senderId] = CachedPeerProfile(resolved: value, resolvedAt: resolvedAt)
-                }
-            }
-        }
-
-        // `groupMemberNames` is only ever read as a fallback for non-local senders whose
-        // resolved profile name is blank. In the common live-update steady state every sender
-        // already resolves from its cached profile display/name, so fetching the full member
-        // list and reducing it into a name map is wasted work on the timeline hot path. Only
-        // pay for the member fetch + dictionary when at least one sender actually needs the
-        // fallback after profile resolution (before the lower-priority directory name).
-        let sendersNeedingMemberFallback = senderIds.filter { senderId in
-            guard senderId != activeAccount.accountIdHex else { return false }
-            let resolved = peerProfileFFICache[senderId]?.resolved
-            return firstNonBlank([resolved?.profileDisplayName, resolved?.profileName]) == nil
-        }
-        let groupMemberNames: [String: String]
-        if sendersNeedingMemberFallback.isEmpty {
-            groupMemberNames = [:]
-        } else {
-            #if DEBUG
-                timelineSenderMemberFallbackFetchCount += 1
-            #endif
-            let members =
-                await cachedGroupMembers(
-                    groupIdHex: groupIdHex,
-                    account: activeAccount,
-                    client: client
-                ) ?? []
-            groupMemberNames = members.reduce(into: [String: String]()) { result, member in
-                if let displayName = firstNonBlank([member.displayName]) {
-                    result[member.memberIdHex] = displayName
-                }
-            }
-        }
-
-        // One snapshot for the whole batch. The self branch below deliberately skips it: you
-        // cannot nickname your own account, so your own label never changes.
-        let nicknames = activeContactNicknames
-        var profiles: [String: ChatPeerProfile] = [:]
-        for senderId in senderIds {
-            if senderId == activeAccount.accountIdHex {
-                profiles[senderId] = ChatPeerProfile(
-                    accountIdHex: senderId,
-                    displayName: activeAccount.displayName,
-                    pictureURL: activeAccount.pictureURL
-                )
-                continue
-            }
-
-            let resolved = peerProfileFFICache[senderId]?.resolved
-            let published = firstNonBlank([
-                resolved?.profileDisplayName,
-                resolved?.profileName,
-                groupMemberNames[senderId],
-                resolved?.directoryDisplayName,
-            ])
-            let nickname = nicknames.nickname(forContactAccountIdHex: senderId)
-            profiles[senderId] = ChatPeerProfile(
-                accountIdHex: senderId,
-                displayName: nickname ?? published,
-                publishedDisplayName: nickname == nil ? nil : published,
-                pictureURL: resolved?.profilePicture?.nilIfBlank
-            )
-        }
-
-        // Ask the relays for anyone the local directory still cannot name. This is the
-        // only thing that makes a new sender's kind:0 arrive on our schedule rather than
-        // whenever MDK's background directory sync happens to watch them. Senders whose
-        // lookup is already complete are dropped inside `requestPeerProfileRefresh`, so
-        // the all-resolved steady state issues no relay traffic from this hot path
-        // (asserted by `peerProfileRefreshRequestCount`).
-        //
-        // Reaction senders ride along here rather than being resolved above: they are not
-        // part of `senderIds`, so adding them there would put an extra local FFI pair on
-        // every window for identities no message row renders. The queue resolves them
-        // locally before touching a relay, off this path. Their rows read the cache
-        // directly (`reactionReactorDisplay`), which is observed, so no re-projection is
-        // needed to show the result.
-        requestPeerProfileRefresh(senderIds)
-        requestPeerProfileRefresh(records.lazy.flatMap { $0.reactions.userReactions }.map(\.sender))
-
-        return profiles
     }
 }

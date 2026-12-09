@@ -6,6 +6,8 @@ struct ConversationSearchCommand {
     let chatID: String
     let model: ConversationSearchViewModel
     let open: () -> Void
+    /// Whether the transcript has messages to search; the header's Find button follows the same rule.
+    var hasMessages: Bool = true
     /// Monotonic token incremented on responder/selection changes so SwiftUI menu validation
     /// re-evaluates `selectedTextForFind()` without caching stale text across focus changes.
     var selectionRevision: Int = 0

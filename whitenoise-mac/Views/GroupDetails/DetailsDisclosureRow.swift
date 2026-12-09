@@ -15,7 +15,8 @@ import SwiftUI
 /// a disabled control.
 struct DetailsDisclosureRow: View {
     let title: String
-    let systemImage: String
+    /// Nil for a row whose section draws its rows as text alone.
+    let systemImage: String?
     let value: String
     /// `nil` makes the row read-only.
     let action: (() -> Void)?
@@ -44,7 +45,7 @@ struct DetailsDisclosureRow: View {
 
 private struct DetailsDisclosureRowContent: View {
     let title: String
-    let systemImage: String
+    let systemImage: String?
     let value: String
     let showsChevron: Bool
 
@@ -62,7 +63,11 @@ private struct DetailsDisclosureRowContent: View {
                 }
             }
         } label: {
-            Label(title, systemImage: systemImage)
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
         }
         .contentShape(.rect)
     }

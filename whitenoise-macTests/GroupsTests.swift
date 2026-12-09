@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -69,12 +70,12 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.showGroupImagePicker(for: groupChat)
         let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
-        await search.search()
+        await search.search()?.value
         let emptyImageSearchQueries = await imageSearchClient.queries
         #expect(emptyImageSearchQueries.isEmpty)
 
         search.query = "aurora"
-        await search.search()
+        await search.search()?.value
         guard let result = search.results.first else {
             Issue.record("Expected an image result")
             return
@@ -411,20 +412,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupDetailsPresented)
     }
 
-    @Test func detailsPaneHeadersPlaceBackButtonAtLeadingEdge() throws {
-        // Both Group Info / Contact Info inspector headers and Shared Media library headers draw
-        // their return/close action at the leading edge via `GroupDetailsTopBar`, before `Spacer(`.
-        let header = try SourceContract.viewBody("GroupDetailsTopBar")
-        let backIndex = try #require(header.range(of: "systemImage: backSymbol")?.lowerBound)
-        let spacerIndex = try #require(header.range(of: "Spacer(")?.lowerBound)
-        #expect(backIndex < spacerIndex, "the back button must sit before the spacer")
-
-        let contactBody = try SourceContract.viewBody("ContactDetailsView")
-        let topBarIndex = try #require(contactBody.range(of: "GroupDetailsTopBar(")?.lowerBound)
-        let formIndex = try #require(contactBody.range(of: "Form {")?.lowerBound)
-        #expect(topBarIndex < formIndex)
-    }
-
     @MainActor
     @Test func directContactDetailsShowsAndNavigatesToGroupsInCommon() async throws {
         let account = desktopAccount()
@@ -478,6 +465,63 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupDetailsPresented)
     }
 
+    @MainActor
+    @Test func memberMenuRetriesTheConfirmedBlockWhenTheProjectionAlreadyShowsBlocked() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.blockedUsers = [BlockedUserFfi(publicKey: "peer", isPrivate: true, createdAtMs: 1)]
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.isLoaded }
+        try #require(model.isBlocked(accountID: "PEER"))
+        runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
+        await model.setBlocked(true, accountID: "PEER")
+        try #require(model.uncertainIntent?.blocked == true)
+
+        var confirmation: Bool?
+        func item(for accountID: String) -> GroupMemberActionItems.Block {
+            GroupMemberActionItems.Block(
+                accountID: accountID, model: model,
+                onConfirm: { confirmation = $0 }, onFailure: { Issue.record("Unexpected failure: \($0)") })
+        }
+        let retry = item(for: "PEER")
+        #expect(retry.isEnabled)
+        #expect(retry.title == L10n.string("Retry"))
+        #expect(!item(for: "another").isEnabled)
+        runtime.blockUserError = nil
+        retry.action()
+        await Self.waitUntil { model.uncertainIntent == nil }
+        #expect(model.uncertainIntent == nil)
+        #expect(confirmation == nil)
+        #expect(model.isBlocked(accountID: "peer"))
+        #expect(item(for: "another").isEnabled)
+        item(for: "PEER").action()
+        #expect(confirmation == false)
+        #expect(model.isBlocked(accountID: "peer"))
+    }
+
+    @MainActor
+    @Test func memberMenuKeepsBlockAndReportConfirmationAvailableWhenBlockHasNotAppeared() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.isLoaded }
+        runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
+        await model.setBlocked(true, accountID: "peer")
+        try #require(model.uncertainIntent?.blocked == true)
+        try #require(!model.isBlocked(accountID: "peer"))
+
+        var confirmation: Bool?
+        let item = GroupMemberActionItems.Block(
+            accountID: "PEER", model: model, onConfirm: { confirmation = $0 },
+            onFailure: { _ in Issue.record("Opening the confirmation changed the block.") })
+        runtime.blockUserError = nil
+        item.action()
+        #expect(confirmation == true)
+        #expect(model.uncertainIntent?.blocked == true)
+    }
+
     /// A member's profile slides in over a direct chat's info and clears the profile's list when
     /// it closes. The chat info's own list must survive that round trip instead of falling back
     /// to "No groups in common".
@@ -516,12 +560,29 @@ struct GroupsTests: WorkspaceTestSupport {
 
         let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
         await state.showContactDetails(for: alice)
-        state.closeContactDetails()
-
+        var showingMedia = true
+        let media = Binding(get: { showingMedia }, set: { showingMedia = $0 })
+        let locale = Locale(identifier: "en")
+        func currentPage() -> ChatInfoPushedPage? {
+            ChatInfoPushedPage.current(in: state, sharedMedia: media, locale: locale)
+        }
+        let profile = try #require(currentPage())
+        profile.onBack()
+        #expect(state.contactDetailsTarget == nil)
+        #expect(showingMedia)
+        let library = try #require(currentPage())
+        library.onBack()
+        #expect(!showingMedia)
+        #expect(currentPage() == nil)
         #expect(state.isGroupDetailsPresented)
         #expect(state.commonGroupsForContact.isEmpty)
         #expect(model.groups.map(\.id) == ["group"])
         #expect(!model.isLoading)
+
+        state.closeGroupDetails()
+        await state.showContactDetails(for: alice)
+        #expect(state.contactDetailsTarget != nil)
+        #expect(currentPage() == nil)
     }
 
     /// The roster on screen names a direct chat's other member even when the row has not
@@ -736,7 +797,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func groupMemberContactDetailsListDirectChatButNotTheOpenGroup() async throws {
+    @Test func groupMemberContactDetailsListNeitherTheOpenGroupNorADirectChat() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -768,11 +829,11 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.showContactDetails(for: alice)
 
-        // The open group is dropped; the direct chat the viewer shares with Alice still shows.
-        #expect(state.commonGroupsForContact.map(\.id) == ["direct-group"])
-        let directMessageGroup = try #require(state.commonGroupsForContact.first)
-        #expect(directMessageGroup.isDirect)
+        // The open group is dropped, and the direct chat with Alice is not a group in common
+        // (M-52), so nothing is listed and the lookup is complete.
+        #expect(state.commonGroupsForContact.isEmpty)
         #expect(!state.commonGroupsLoadHadFailures)
+        #expect(!state.isLoadingCommonGroups)
     }
 
     @MainActor
@@ -814,9 +875,10 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showContactDetails(for: message)
 
         // Tapping a sender inside "group" opens their card from that group, so it is not
-        // reported back as a group in common.
+        // reported back as a group in common; the direct chat with them is not a group either.
         #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
-        #expect(state.commonGroupsForContact.map(\.id) == ["direct-group"])
+        #expect(state.commonGroupsForContact.isEmpty)
+        #expect(!state.commonGroupsLoadHadFailures)
     }
 
     @MainActor
@@ -1435,59 +1497,76 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.isFollowingCallCount == 0)
     }
 
-    @Test func contactProfileLeadsWithTheFollowAction() throws {
-        // These are private SwiftUI views, so this source-shape regression guards the
-        // user-facing wiring directly. Follow used to sit inside the same form row as "Copy
-        // Public Key", which is why it could not be found; it now leads the profile's action
-        // row above the form, and chat info carries the same control for a direct chat.
+    @Test func contactProfileSharesTheDirectChatsHeaderAndFollowCircle() throws {
+        // These are private SwiftUI views, so this source-shape regression guards the user-facing
+        // wiring directly. A person's profile page and a direct chat's Chat Info draw one header
+        // (M-158): Follow used to sit in a form row on one and a capsule on the other, and could
+        // not be found on either.
         let source = try SourceContract.source(of: .group)
 
-        // The action row sits in the identity header, which opens the form ahead of every
-        // detail row, and carries Follow before Message.
+        // The profile's identity is the shared header, with Message and the same Follow circle.
         let identityBody = try SourceContract.viewBody("ContactIdentitySection")
-        let copyCardIndex = try #require(identityBody.range(of: "WNCopyCard(")?.lowerBound)
-        let actionsRowIndex = try #require(
-            identityBody.range(of: "ContactProfileActionsRow(contact: contact)")?.lowerBound
-        )
-        #expect(copyCardIndex < actionsRowIndex)
+        #expect(identityBody.contains("ChatInfoIdentityHeader("))
+        #expect(identityBody.contains("ChatInfoMessageButton("))
+        #expect(identityBody.contains("ChatInfoFollowButton(accountIdHex: contact.accountIdHex)"))
 
-        // The nickname is managed beside the name, not from a row lower in the form.
-        // Checked separately so a re-wrap of the argument list cannot fail it.
-        #expect(identityBody.contains("ContactNicknameHeaderActions("))
-        #expect(identityBody.contains("publishedName: contact.profileName"))
+        // Chat info for a direct chat draws the same header and the same follow toggle.
+        let chatInfoIdentity = try SourceContract.viewBody("GroupDetailsIdentitySection")
+        #expect(chatInfoIdentity.contains("ChatInfoIdentityHeader("))
+        #expect(source.contains("ChatInfoFollowButton(accountIdHex: followAccountIdHex)"))
+
+        // Identity, then About and Nickname, then groups in common.
         let detailsBody = try SourceContract.viewBody("ContactDetailsView")
-        #expect(!detailsBody.contains("ContactNicknameRow("))
         let identityIndex = try #require(detailsBody.range(of: "ContactIdentitySection(")?.lowerBound)
+        let aboutIndex = try #require(detailsBody.range(of: "ContactAboutSection(")?.lowerBound)
         let groupsIndex = try #require(detailsBody.range(of: "GroupsInCommonSection(")?.lowerBound)
-        #expect(identityIndex < groupsIndex)
-
-        let rowBody = try SourceContract.declaration("ContactProfileActionsRow")
-        let followIndex = try #require(
-            rowBody.range(of: "ContactFollowControl(accountIdHex: contact.accountIdHex)")?.lowerBound
-        )
-        let messageIndex = try #require(
-            rowBody.range(of: "workspace.messageContact(contact)")?.lowerBound
-        )
-        #expect(followIndex < messageIndex)
-
-        // Chat info for a direct chat offers the same control, next to the nickname row.
-        #expect(source.contains("ContactFollowControl(accountIdHex: contactAccountIdHex)"))
+        #expect(identityIndex < aboutIndex)
+        #expect(aboutIndex < groupsIndex)
     }
 
-    @Test func bothInvitePromptsAnswerThroughTheSharedActionButtons() throws {
+    @Test func invitationsAnswerOnlyInTheTranscriptThroughTheSharedActionButtons() throws {
         // These are private SwiftUI views, so this source-shape regression guards the wiring
-        // directly. The composer prompt and chat info answer the same invite, and answering it was
-        // written out twice — which is how the two came to disagree about the icon, the label and,
-        // visibly, the shape: `Accept` named no border shape at all and drew as the platform's
-        // capsule beside an 8pt rounded-rectangle `Decline`.
-        for (unit, acceptCall) in [
-            (SourceContract.ViewUnit.composer, "await workspace.acceptGroupInvite(for: chat)"),
-            (SourceContract.ViewUnit.group, "await workspace.acceptSelectedGroupInvite()"),
-        ] {
-            let source = try SourceContract.source(of: unit)
-            #expect(source.contains("PendingInviteActionButtons("))
-            #expect(source.contains(acceptCall))
+        // directly. An invitation is answered where the conversation shows it (M-6), through the
+        // shared buttons. Written out twice, the answer rows drifted in icon, label and shape.
+        let composer = try SourceContract.source(of: .composer)
+        #expect(composer.contains("await workspace.acceptGroupInvite(for: chat)"))
+        #expect(composer.contains("PendingInviteActionButtons("))
+
+        // Chat info only states that an invitation is pending; it offers no second answer row.
+        let group = try SourceContract.source(of: .group)
+        #expect(!group.contains("PendingInviteActionButtons("))
+
+        // A direct chat whose inviter was blocked: the footer's blocked branch still presents
+        // Decline for a pending invitation, offers no Accept, and declines this chat. The whole
+        // shell file, not one declaration: the footer may be drawn by the conversation itself or
+        // by a view it hands the decline to.
+        let conversation = SourceContract.strippingCommentLines(try SourceContract.source(of: .messengerShell))
+        let blockedBranch = try #require(
+            conversation.range(of: "BlockedConversationComposerNotice()")?.upperBound,
+            "the footer no longer has a blocked branch")
+        let nextBranch = try #require(
+            conversation.range(of: "} else if", range: blockedBranch..<conversation.endIndex)?.lowerBound)
+        let blocked = conversation[blockedBranch..<nextBranch]
+        #expect(blocked.contains("if chat.pendingConfirmation {"))
+        #expect(
+            blocked.contains("BlockedPendingInviteDecline(") && blocked.contains("decline: declineInvite"),
+            "a blocked inviter's chat must still be declinable")
+        let blockedDecline = try SourceContract.viewBody("BlockedPendingInviteDecline", in: .composer)
+        #expect(
+            blockedDecline.contains("PendingInviteActionButtons(")
+                && blockedDecline.contains("accept: nil, decline: decline"))
+        // Where the decline is built (a local `let`, or the argument handed to the footer), it
+        // answers the open chat's invitation.
+        var wiresDecline = false
+        var searchStart = conversation.startIndex
+        while let wiring = conversation.range(of: "declineInvite:", range: searchStart..<conversation.endIndex) {
+            if conversation[wiring.upperBound...].prefix(320).contains("workspace.declineGroupInvite(for: chat") {
+                wiresDecline = true
+                break
+            }
+            searchStart = wiring.upperBound
         }
+        #expect(wiresDecline, "the footer's decline must answer the open chat's invitation")
 
         // The pair is one tier each, using the shared native push-button modifiers.
         let pairSource = try SourceContract.source(of: .pendingInviteActionButtons)
@@ -1646,8 +1725,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func switchingAccountsClearsTheFollowList() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -1679,8 +1756,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func followIsBlockedForEveryLocalAccountNotJustTheActiveOne() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -1871,6 +1946,7 @@ struct GroupsTests: WorkspaceTestSupport {
     @Test func composeContactFillKeepsANicknameSetWhileItRuns() async throws {
         let account = desktopAccount()
         let bobHex = String(repeating: "b", count: 64)
+        let carolHex = String(repeating: "c", count: 64)
         let runtime = FakeMarmotRuntime(accounts: [account])
         var shared = messageGroup()
         shared.groupIdHex = String(repeating: "e", count: 64)
@@ -1885,6 +1961,9 @@ struct GroupsTests: WorkspaceTestSupport {
                     GroupMemberDetailsFfi(
                         memberIdHex: bobHex, account: nil, local: false,
                         isAdmin: false, isSelf: false, npub: "npub1p0p", displayName: "Bob"),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: carolHex, account: nil, local: false,
+                        isAdmin: false, isSelf: false, npub: "npub1carol", displayName: "Carol"),
                 ]
             )
         )
@@ -1897,8 +1976,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Bootstrap's enrichment cached Bob's profile; age it out so his picture is the fill
-        // pass's own `userProfile` lookup, which the gate can hold.
+        // Wait for bootstrap's background enrichment to finish before advancing past the cache
+        // TTL, so Bob's picture always comes from the fill pass's gated `userProfile` lookup.
+        await state.chatListEnrichmentTask?.value
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true
         let refresh = Task { await state.refreshComposeContacts() }
@@ -2310,7 +2390,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func pendingInviteAvatarOpensTheInvitersProfileWithTheirNpub() async throws {
+    @Test func pendingInviteAvatarOpensTheInvitersProfileAndDecliningClosesIt() async throws {
         // End to end for the invite prompt's avatar: the roster read that names the inviter also
         // has to leave enough behind to *open* them — the npub above all, since checking the key
         // is why someone looks at a profile before accepting an invite from a name they may not
@@ -2337,6 +2417,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let groupChat = try #require(state.activeChats.first)
+        state.selectChat(groupChat)
         #expect(groupChat.pendingConfirmation)
 
         _ = await state.cachedGroupMembers(
@@ -2359,6 +2440,10 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(target.accountIdHex == aliceIdHex)
         #expect(target.npub == "npub1alyce")
         #expect(target.displayName == "Alice Inviter")
+
+        await state.declineGroupInvite(for: groupChat)
+        #expect(runtime.declinedInviteGroupIds == [groupChat.id])
+        #expect(state.contactDetailsTarget == nil)
     }
 
     @MainActor
@@ -2829,9 +2914,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.aliceDraftRecipient(), Self.bobDraftRecipient(), Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(runtime.inviteMemberRefAttempts == [["npub1alyce", "npub1p0p", "npub1carol"]])
         #expect(runtime.invitedMemberRefs == ["npub1alyce"])
         #expect(state.lastError == nil)
@@ -2842,6 +2927,172 @@ struct GroupsTests: WorkspaceTestSupport {
                     format: L10n.string("Couldn’t add %@ to the group."),
                     ListFormatter.localizedString(byJoining: ["Bob", "Carol"])))
     }
+
+    nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
+        case closed, openWithDraft, closesWhileReading, closesDuringChatReload
+    }
+
+    @MainActor
+    @Test(arguments: InviteReconciliationInspector.allCases)
+    func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed(inspector: InviteReconciliationInspector)
+        async throws
+    {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        if inspector == .closed {
+            state.closeGroupDetails()
+        } else {
+            state.groupProfileDraftName = "Edited name"
+            state.groupProfileDraftDescription = "Edited description"
+        }
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+
+        await model.load()
+        let group = try #require(model.groups.first)
+        // Hold an inspector read with the old roster, then let it finish during the
+        // post-invite chat reload. The picker must still recognize the committed invitation.
+        let overlapsChatReload = inspector == .openWithDraft || inspector == .closesDuringChatReload
+        defer {
+            runtime.releaseGroupDetailsGate()
+            runtime.presentedChatListGate.release()
+            runtime.releaseGroupManagementStateGate()
+        }
+        var olderLoad: Task<Void, Never>?
+        if overlapsChatReload {
+            runtime.groupDetailsGateEnabled = true
+            olderLoad = Task { await state.loadGroupDetails(groupIdHex: group.id) }
+            try #require(await waitFor { runtime.didReachGroupDetailsGate })
+            runtime.presentedChatListGate.isEnabled = true
+        } else if inspector == .closesWhileReading {
+            runtime.groupManagementStateGateEnabled = true
+        }
+
+        let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
+        if let olderLoad {
+            try #require(await waitFor { runtime.presentedChatListGate.didReach })
+            runtime.releaseGroupDetailsGate()
+            await olderLoad.value
+            #expect(state.groupProfileDraftName == "Edited name")
+            #expect(state.groupProfileDraftDescription == "Edited description")
+            if inspector == .closesDuringChatReload { state.closeGroupDetails() }
+            runtime.presentedChatListGate.release()
+        } else if inspector == .closesWhileReading {
+            try #require(await waitFor { runtime.didReachGroupManagementStateGate })
+            state.closeGroupDetails()
+            runtime.releaseGroupManagementStateGate()
+        }
+        #expect(await invite.value)
+        #expect(model.inviteError == nil)
+        if inspector == .openWithDraft {
+            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+            #expect(state.groupProfileDraftName == "Edited name")
+            #expect(state.groupProfileDraftDescription == "Edited description")
+        } else {
+            #expect(state.groupDetailsSnapshot == nil)
+            #expect(!state.isGroupDetailsPresented)
+        }
+
+        // The refreshed roster keeps the new member out of the picker for this group.
+        await model.load()
+        #expect(model.groups.isEmpty)
+        #expect(!model.hadFailures)
+        #expect(runtime.inviteMembersDetailedCallCount == 1)
+    }
+
+    @MainActor
+    @Test(arguments: [true, false])
+    func addToGroupKeepsACommittedInviteWhenChatInfoChanges(closeInfo: Bool) async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+        await model.load()
+        let group = try #require(model.groups.first)
+
+        runtime.groupMutationGateEnabled = true
+        defer { runtime.releaseGroupMutationGate() }
+        let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
+        try #require(await waitFor { runtime.didReachGroupMutationGate })
+        if closeInfo {
+            state.closeGroupDetails()
+        } else {
+            await state.loadGroupDetails(groupIdHex: group.id)
+            state.groupProfileDraftName = "Unsubmitted edit"
+        }
+        runtime.releaseGroupMutationGate()
+
+        #expect(await invite.value)
+        #expect(model.inviteError == nil)
+        #expect(runtime.inviteMemberRefAttempts == [[person.inviteRef]])
+        if closeInfo {
+            #expect(!state.isGroupDetailsPresented)
+            #expect(state.groupDetailsSnapshot == nil)
+        } else {
+            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+            #expect(state.groupProfileDraftName == "Unsubmitted edit")
+        }
+        await model.load()
+        #expect(!model.groups.contains { $0.id == group.id })
+        #expect(!model.hadFailures)
+    }
+
+    @MainActor
+    @Test func addToGroupShowsTheRefusalAndKeepsTheGroupWhenNobodyWasInvited() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.missingKeyPackageAccountIdHexByMemberRef[person.inviteRef] = person.accountIdHex
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+
+        await model.load()
+        let group = try #require(model.groups.first)
+        #expect(!(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter())))
+        #expect(
+            model.inviteError
+                == String(format: L10n.string("%@ isn't on White Noise yet, so they can't be added."), person.title))
+        await model.load()
+        #expect(model.groups.map(\.id) == [group.id])
+        #expect(runtime.invitedMemberRefs.isEmpty)
+
+        // The person has since joined White Noise. A second explicit press must send a new
+        // invitation instead of returning the first attempt’s local refusal mark.
+        runtime.missingKeyPackageAccountIdHexByMemberRef[person.inviteRef] = nil
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        #expect(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()))
+        #expect(model.inviteError == nil)
+        #expect(runtime.invitedMemberRefs == [person.inviteRef])
+        #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+    }
+
+    @MainActor
+    @Test func aPickerFromThePreviousAccountCannotInviteFromTheNewAccount() async throws {
+        let account = desktopAccount()
+        var other = account
+        other.accountIdHex = String(repeating: "2", count: 64)
+        other.label = "Second Account"
+        let runtime = FakeMarmotRuntime(accounts: [account, other])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: Self.carolDraftRecipient(), source: .workspace(state))
+        await model.load()
+        let offered = try #require(model.groups.first)
+        let nextAccount = try #require(state.accounts.first { $0.id != state.activeAccountId })
+
+        state.selectAccount(nextAccount)
+        #expect(!(await model.add(to: offered, advisory: GroupChangeAdvisoryPrompter())))
+        #expect(runtime.inviteMembersDetailedCallCount == 0)
+    }
+
     @MainActor
     @Test func aPartialInviteWhoseResultReadFailsStillCountsAsSent() async throws {
         // The commit went out to Carol, then the post-commit read threw and took MDK's outcomes
@@ -2856,9 +3107,9 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
         let state = try await openInstalledGroupDetails(runtime: runtime)
 
-        let invited = await state.inviteMembers([Self.carolDraftRecipient(), Self.bobDraftRecipient()])
+        let outcome = await state.inviteMembers([Self.carolDraftRecipient(), Self.bobDraftRecipient()])
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(state.lastError == nil)
         #expect(state.backgroundStatus == String(format: L10n.string("Couldn’t add %@ to the group."), "Bob"))
     }
@@ -2874,9 +3125,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.bobDraftRecipient(), Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(
             state.unreachableInviteRecipients(staged).map(\.accountIdHex)
                 == [Self.bobAccountIdHex, Self.carolAccountIdHex])
@@ -2885,29 +3136,31 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.invitedMemberRefs.isEmpty)
 
         // Everyone staged is marked, so another press has nobody to send.
-        #expect(!(await state.inviteMembers(staged)))
+        #expect(await state.inviteMembers(staged) == .ignored)
         #expect(runtime.inviteMembersDetailedCallCount == 1)
     }
 
     @MainActor
     @Test func anInviteeWhoseRelaysDidNotAnswerIsNotMarkedUnreachable() async throws {
         // `incomplete` is MDK saying its relay reads did not finish, not a verdict on the person, so
-        // the sheet leaves them staged for another try and says why on the error line.
+        // the sheet leaves them staged for another try and gets the error directly without touching
+        // global `lastError` on the Group Details pane behind it.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
         runtime.memberResolutionOutcomeByMemberRef["npub1carol"] = MemberResolutionOutcomeFfi(
             accountIdHex: Self.carolAccountIdHex, status: .incomplete, selectedDeviceCount: 0)
         let state = try await openInstalledGroupDetails(runtime: runtime)
+        state.lastError = "existing pane error"
         let staged = [Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
-        #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(
-            state.lastError
-                == String(format: L10n.string("Couldn’t add %@. Try again in a moment."), "Carol"))
+            outcome
+                == .failed(String(format: L10n.string("Couldn’t add %@. Try again in a moment."), "Carol")))
+        #expect(state.unreachableInviteRecipients(staged).isEmpty)
+        #expect(state.lastError == "existing pane error")
     }
     @MainActor
     @Test func anUnreachableOutcomeNoStagedRecipientMatchesSaysSomeone() async throws {
@@ -2921,9 +3174,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(state.hasUnnamedInviteRefusal)
         #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(state.lastError == nil)
@@ -2941,9 +3194,9 @@ struct GroupsTests: WorkspaceTestSupport {
             accountIdHex: Self.daveAccountIdHex, npub: "", displayName: "Dave", pictureURL: nil,
             lastActivity: nil)
 
-        let invited = await state.inviteMembers([Self.aliceDraftRecipient(), contact.recipient])
+        let outcome = await state.inviteMembers([Self.aliceDraftRecipient(), contact.recipient])
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(runtime.inviteMemberRefAttempts.last == ["npub1alyce", Self.daveAccountIdHex])
         #expect(runtime.invitedMemberRefs == ["npub1alyce", Self.daveAccountIdHex])
     }
@@ -2963,9 +3216,9 @@ struct GroupsTests: WorkspaceTestSupport {
         ).recipient
         let staged = [dave]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(state.unreachableInviteRecipients(staged).map(\.accountIdHex) == [Self.daveAccountIdHex])
         #expect(!state.hasUnnamedInviteRefusal)
         #expect(state.lastError == nil)
@@ -3004,8 +3257,8 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(resolvedQueries == ["npub1carol"])
         #expect(roster.map(\.accountIdHex) == [Self.aliceAccountIdHex, Self.carolAccountIdHex])
 
-        let invited = await state.inviteMembers(roster)
-        #expect(invited)
+        let inviteOutcome = await state.inviteMembers(roster)
+        #expect(inviteOutcome == .invited)
         #expect(runtime.invitedMemberRefs == ["npub1alyce", "npub1carol"])
     }
 
@@ -3168,10 +3421,13 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: try #require(state.activeChats.first))
         state.lastError = "x"
 
-        state.clearComposeSearch(preservingLastError: true)
+        state.clearComposeSearch()
         state.newChatQuery = "nobody@example.com"
         #expect(state.looksLikeMemberRef(state.newChatQuery))
-        await state.resolveNewChatQueryIfReady(reportingErrors: false)
+        let resolution = await state.resolveNewChatQueryIfReady()
+        #expect(
+            resolution
+                == .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")))
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(state.lastError == "x")
 
@@ -3187,22 +3443,114 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(outcome == .invalidIdentifier)
         #expect(state.lastError == "x")
 
-        state.clearComposeSearch(preservingLastError: true)
+        state.clearComposeSearch()
         #expect(state.newChatQuery.isEmpty)
         #expect(state.lastError == "x")
-
-        // Control: the compose flow's own field still reports the same failure.
-        state.newChatQuery = "nobody@example.com"
-        await state.resolveNewChatQueryIfReady()
-        #expect(state.lastError == L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key."))
     }
 
     @MainActor
-    @Test func returnDoesNotInviteWhileANameSearchIsInTheField() {
-        // Stage Alice, type "bo" for Bob, press Return: that must not invite Alice alone.
-        #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false))
-        #expect(GroupInviteStaging.returnInvites(query: "", isIdentifier: false))
-        #expect(GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true))
+    @Test func clearGroupImageReturnsSheetLocalErrorWithoutOverwritingWorkspaceLastError() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.imageHashHex = "existing-encrypted-image-hash"
+        runtime.installGroup(group)
+        runtime.groupImageChangeError = MarmotKitError.Publish(details: "relay refused")
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        let groupChat = try #require(state.activeChats.first)
+        state.lastError = "unrelated shell error"
+        state.showGroupImagePicker(for: groupChat)
+        #expect(state.lastError == "unrelated shell error")
+
+        let clearError = await state.clearGroupImage()
+        #expect(clearError == UserFacingError.message(for: MarmotKitError.Publish(details: "relay refused")))
+        #expect(state.lastError == "unrelated shell error")
+    }
+
+    @MainActor
+    @Test func composeNavigationClearsComposeLastErrorWhileClearComposeSearchPreservesIt() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        state.showNewChat()
+
+        // Going back from Name Group or Choose Members clears a stale compose error.
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.composeShowNameGroup()
+        state.lastError = "group create failed"
+        state.composeGoBack()
+        #expect(state.lastError == nil)
+
+        // Escape-to-clear in the compose flow clears a stale compose error too.
+        state.newChatQuery = "invalid"
+        state.lastError = "invalid link"
+        NewChatPanelView.handleEscape(in: state)
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == nil)
+
+        // Meanwhile `clearComposeSearch()` alone preserves an unrelated pane error (used by Add Members).
+        state.newChatQuery = "alice"
+        state.lastError = "group details pane error"
+        state.clearComposeSearch()
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == "group details pane error")
+    }
+
+    @Test func storageErrorDiagnosticsOmitsFilenamesAndDigestsFromPublicSummary() {
+        let digest = String(repeating: "a", count: 64)
+        let url = URL(fileURLWithPath: "/tmp/\(digest).json")
+        let error = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileReadNoPermissionError,
+            userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSLocalizedDescriptionKey: "The file “\(digest).json” couldn’t be opened.",
+            ]
+        )
+        let summary = StorageErrorDiagnostics.publicSummary(for: error)
+        #expect(summary == "\(NSCocoaErrorDomain) (\(NSFileReadNoPermissionError))")
+        #expect(!summary.contains(digest))
+        #expect(!StorageErrorDiagnostics.isNotFound(error))
+
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        #expect(StorageErrorDiagnostics.isNotFound(missing))
+    }
+
+    @MainActor
+    @Test func submittingARecipientSearchUsesOnlyARowStillInTheResults() {
+        let picker = ComposePickerKeyboard()
+        var selected: [String] = []
+        let bob = ComposeKeyboardEntry(id: "bob") { selected.append("bob") }
+        let carol = ComposeKeyboardEntry(id: "carol") { selected.append("carol") }
+        picker.replaceEntries([bob, carol])
+        #expect(picker.handle(.down))
+        #expect(picker.handle(.enter))
+        #expect(selected == ["bob"])
+
+        // Bob joined while the query stayed the same. Submitting again cannot pick him or
+        // silently transfer the previous highlight to Carol.
+        picker.replaceEntries([carol])
+        #expect(picker.highlightedID == nil)
+        #expect(!picker.handle(.enter))
+        #expect(selected == ["bob"])
+        #expect(picker.handle(.down))
+        #expect(picker.handle(.enter))
+        #expect(selected == ["bob", "carol"])
+    }
+
+    @MainActor
+    @Test func returnInvitesOnlyWhenItDoesNotBelongToARecipientRowOrANameSearch() {
+        #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false, hasHighlightedRow: false))
+        #expect(GroupInviteStaging.returnInvites(query: "", isIdentifier: false, hasHighlightedRow: false))
+        #expect(GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true, hasHighlightedRow: false))
+
+        // The first staged person cleared the query. Return after reaching a second row belongs
+        // to that row, so it cannot send the first person's invitation.
+        #expect(!GroupInviteStaging.returnInvites(query: "", isIdentifier: false, hasHighlightedRow: true))
+        #expect(!GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true, hasHighlightedRow: true))
     }
 
     @MainActor
@@ -3960,9 +4308,23 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.prepareChatLeave(for: chat)
         let handoff = try #require(state.chatPendingAdminHandoff)
+        let host = HostedViewWindow(
+            ChatAdminHandoffSheet(target: handoff).environment(state).environment(SessionState()),
+            size: CGSize(width: 420, height: 350))
+        defer { host.close() }
         let successor = try #require(handoff.candidates.first)
+        let drawn = try #require(await host.steadyDrawing())
+        #expect(DrawnText.contains(successor.displayName, in: drawn))
+        #expect(DrawnText.contains(L10n.string("Make Admin & Leave"), in: drawn))
+        #expect(runtime.promotedAdminRef == nil)
 
-        await state.confirmChatAdminHandoff(handoff, successor: successor)
+        let enter = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        #expect(host.window.performKeyEquivalent(with: enter))
+        try #require(await host.settle { runtime.leftGroupIdHex == chat.id && !state.hasInFlightGroupCommit })
 
         #expect(runtime.promotedAdminRef == "npub1alyce")
         #expect(runtime.groupMutationOrder == ["promote", "selfDemote", "leave"])
@@ -4242,9 +4604,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), second])
         runtime.installGroups([messageGroup()])
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let chat = try #require(state.activeChats.first)
@@ -4273,9 +4632,6 @@ struct GroupsTests: WorkspaceTestSupport {
     @Test func signingOutTheLastAccountDiscardsPendingDestructiveConfirmations() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.installGroups([messageGroup()])
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let chat = try #require(state.activeChats.first)
@@ -5448,7 +5804,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
         runtime.createGroupFailure = MarmotKitError.Publish(details: "relay refused")
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5697,7 +6052,6 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -6613,23 +6967,28 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func userDiscoveryDropsSupersededUpdatesWithoutStrandingTheSpinner() async throws {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        let secondUpdateGate = AsyncFfiGate()
+        secondUpdateGate.isEnabled = true
+        defer { secondUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 2), [searchResult(hex: "z", radius: 2)]),
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "a", radius: 1)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 150_000_000
+        runtime.userSearchUpdateGates = [1: secondUpdateGate]
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        #expect(await pollUserDiscovery(until: { state.discoveredPeople.count == 1 }))
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
+        #expect(state.discoveredPeople.count == 1)
 
         // Edit the query mid-stream *without* resubmitting, exactly as typing another character
         // does before the view's `.task(id:)` fires.
         state.newChatQuery = "alx"
-        try await Task.sleep(for: .milliseconds(500))
+        secondUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { !state.isSearchingPeople }))
 
         #expect(state.discoveredPeople.count == 1, "the superseded search's later update must not land")
         #expect(state.discoveredPeopleForCurrentQuery.isEmpty, "old results must not render under a new query")
@@ -6641,21 +7000,28 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func userDiscoveryReleasesAnAbandonedSubscriptionWithoutDrainingIt() async throws {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        let secondUpdateGate = AsyncFfiGate()
+        secondUpdateGate.isEnabled = true
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { secondUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.resultsFound(radius: 2), [searchResult(hex: "c", radius: 2)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 150_000_000
+        runtime.userSearchUpdateGates = [1: secondUpdateGate]
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        #expect(await pollUserDiscovery(until: { state.discoveredPeople.count == 1 }))
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
+        #expect(state.discoveredPeople.count == 1)
 
         state.invalidateUserDiscovery()
-        try await Task.sleep(for: .milliseconds(600))
+        secondUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         // Dropping the subscription is what cancels the relay traversal. Looping on to
         // `searchCompleted` instead would keep a traversal alive for a query nobody is looking at,
@@ -6663,7 +7029,7 @@ struct GroupsTests: WorkspaceTestSupport {
         // scripted; one call fetched the first and one more was in flight when the search was
         // abandoned, so a host that drained instead of releasing would reach 3 or 4.
         #expect(
-            runtime.userSearchNextUpdateCount <= 2,
+            runtime.userSearchNextUpdateCount == 2,
             "abandoned search must be released, not drained to searchCompleted"
         )
         #expect(state.discoveredPeople.isEmpty)
@@ -6682,20 +7048,26 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount, secondary])
+        let firstUpdateGate = AsyncFfiGate()
+        firstUpdateGate.isEnabled = true
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { firstUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 250_000_000
+        runtime.userSearchUpdateGates = [0: firstUpdateGate]
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        try await Task.sleep(for: .milliseconds(350))
+        try #require(await pollUserDiscovery(until: { firstUpdateGate.didReach }))
         let target = try #require(state.accounts.first { $0.accountIdHex == secondary.accountIdHex })
         state.selectAccount(target)
-        try await Task.sleep(for: .milliseconds(600))
+        firstUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         #expect(state.activeAccountId == target.id)
         #expect(state.discoveredPeople.isEmpty)

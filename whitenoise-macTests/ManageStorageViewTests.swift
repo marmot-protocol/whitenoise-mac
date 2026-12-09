@@ -52,7 +52,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1") {})
+        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1"))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.chat("a1")).hasMore })
@@ -65,7 +65,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {})
+        let window = Self.host(ManageStorageLargestAttachmentsView(model: model, nicknames: .none))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.account).hasMore })
@@ -79,7 +79,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "gone") {})
+        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "gone"))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.chat("gone")).hasMore })
@@ -122,19 +122,24 @@ struct ManageStorageViewTests {
         )
         await model.load()
 
-        let overviewHost = HostedViewWindow(
+        let workspace = WorkspaceState.preview()
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        settings.open(at: .manageStorage, show: {})
+        let host = HostedViewWindow(
             ManageStorageSettingsView(model: model, nicknames: .none)
+                .environment(settings)
+                .environment(workspace)
                 .textSelection(.enabled),
             size: CGSize(width: 760, height: 900)
         )
-        defer { overviewHost.close() }
-        #expect(await Self.settle(overviewHost.window) { model.chats.items.count == 2 })
+        defer { host.close() }
+        #expect(await Self.settle(host.window) { model.chats.items.count == 2 })
 
         let removalTask = Task { await model.removeAllAttachments(inChat: "a1") }
-        #expect(await Self.settle(overviewHost.window) { model.operation == .removeChat("a1") })
-        _ = await overviewHost.steadyDrawing()
+        #expect(await Self.settle(host.window) { model.operation == .removeChat("a1") })
+        _ = await host.steadyDrawing()
 
-        let disabledOverviewFields = Self.selectableTextFields(in: overviewHost.window.contentView!).filter {
+        let disabledOverviewFields = Self.selectableTextFields(in: host.window.contentView!).filter {
             !$0.isEnabled
         }
         #expect(disabledOverviewFields.isEmpty)
@@ -143,27 +148,19 @@ struct ManageStorageViewTests {
         await model.clearCache()
         #expect(!runtime.didClearAvatarCache)
 
-        var didTapBack = false
-        let chatHost = HostedViewWindow(
-            ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1") {
-                didTapBack = true
-            }
-            .textSelection(.enabled),
-            size: CGSize(width: 760, height: 900)
-        )
-        defer { chatHost.close() }
-        #expect(await Self.settle(chatHost.window) { !model.attachmentPages(.chat("a1")).hasMore })
-        _ = await chatHost.steadyDrawing()
+        settings.show(.storageChat(groupIdHex: "a1"))
+        #expect(await Self.settle(host.window) { !model.attachmentPages(.chat("a1")).hasMore })
+        _ = await host.steadyDrawing()
 
-        // `SettingsHeader`'s Back button sits at the top-left (20pt padding, small bordered button);
-        // clicking it while an operation is in flight must still navigate back.
-        chatHost.click(at: CGPoint(x: 32, y: 28))
-        #expect(didTapBack)
-
-        let disabledChatFields = Self.selectableTextFields(in: chatHost.window.contentView!).filter {
+        let disabledChatFields = Self.selectableTextFields(in: host.window.contentView!).filter {
             !$0.isEnabled
         }
         #expect(disabledChatFields.isEmpty)
+
+        // The window owns Back for this page. It must return to the overview while removal runs.
+        #expect(settings.canGoBack)
+        settings.goBack()
+        #expect(settings.location == SettingsLocation(page: .manageStorage))
         #expect(model.operation == .removeChat("a1"))
 
         pauseContinuation.finish()
@@ -192,9 +189,9 @@ struct ManageStorageViewTests {
     /// Progress sits inside the control that started it, beside its label.
     @Test func progressWidensTheActionLabel() {
         let idle = Self.fittingSize(
-            ManageStorageActionLabel(title: "Clear Cache", systemImage: "trash", inProgress: false))
+            ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false))
         let busy = Self.fittingSize(
-            ManageStorageActionLabel(title: "Clear Cache", systemImage: "trash", inProgress: true))
+            ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: true))
         #expect(busy.width > idle.width)
         #expect(Self.fittingSize(Self.attachmentRow(inProgress: true)).height > 0)
     }

@@ -338,6 +338,73 @@ struct StickerTests {
         #expect(runtime.fetchStickerAssetRequests.count == 2)
     }
 
+    /// A cancelled sticker fetch unwinding after `cancelAll()` and a fresh `load` must not clear
+    /// the replacement task or its `isLoading` state.
+    @MainActor
+    @Test func cancelledFetchDoesNotClearReplacementLoadingState() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.stickerPackStore = [Self.pack()]
+        runtime.stickerAssets["aa"] = try Self.png()
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.fetchStickerAssetGate = firstGate
+        let store = StickerAssetStore(accountRef: "account", runtime: runtime)
+        let key = StickerKey(Self.sticker())
+
+        store.load(key)
+        #expect(await waitFor { firstGate.didReach })
+
+        store.cancelAll()
+        runtime.fetchStickerAssetGate = secondGate
+        store.load(key)
+        #expect(await waitFor { secondGate.didReach })
+
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        #expect(store.isLoading(key))
+        store.load(key)
+        #expect(runtime.fetchStickerAssetRequests.count == 2)
+
+        secondGate.release()
+        #expect(await waitFor { store.image(for: key) != nil })
+        #expect(!store.isLoading(key))
+        #expect(runtime.fetchStickerAssetRequests.count == 2)
+    }
+
+    /// Leaving `StickerPackDetailPage` cancels its `installTask`, which must not strand
+    /// `StickerLibrary.installed` after the core commit succeeds.
+    @MainActor
+    @Test func cancelledCallerTaskAfterInstallCommitStillReconcilesInstalledPacks() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let pack = Self.pack(installed: false)
+        runtime.stickerPackStore = [pack]
+        let library = StickerLibrary(accountRef: "account", runtime: runtime)
+        await library.loadInstalledIfNeeded()
+        #expect(library.hasLoadedInstalled)
+        #expect(!library.isInstalled(pack.coordinate))
+
+        runtime.installStickerPackGate.isEnabled = true
+        defer { runtime.installStickerPackGate.release() }
+
+        let callerTask = Task { try? await library.install(pack) }
+        #expect(await waitFor { runtime.installStickerPackGate.didReach })
+
+        callerTask.cancel()
+        runtime.installStickerPackGate.release()
+        await callerTask.value
+
+        #expect(await waitFor { library.isInstalled(pack.coordinate) })
+        #expect(library.installed.map(\.coordinate) == [pack.coordinate])
+    }
+
     // MARK: - Mapping
 
     @Test func aStickerMessageCarriesItsStickerInsteadOfReadingAsUnsupported() throws {

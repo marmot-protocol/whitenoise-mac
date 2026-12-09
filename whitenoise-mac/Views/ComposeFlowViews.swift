@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  The drawer's new-chat flow: pick a person to message, or step through
-//  choose-members → name-group to create a group.
+//  New Group (choose members) → Set Up Group to create a group.
 //
 
 import AppKit
@@ -15,6 +15,10 @@ struct NewChatPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @State private var directChatChooser = DirectChatChooserViewModel()
+    /// The row ↑ / ↓ from the field reached; Return runs its action. Cleared when the query changes
+    /// or the field loses focus, so the outline shows only while the field has the keyboard.
+    @State private var keyboardHighlightID: String?
+    @State private var lookupError: String?
 
     private var chooserSource: DirectChatChooserSource { .workspace(workspace) }
 
@@ -26,20 +30,30 @@ struct NewChatPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("New chat")) {
-                workspace.composeGoBack()
-            }
-
+            // The large field (6.1), 12 pt under the pane's header row. No hint under it
+            // (wqml37e): the placeholder already says what it takes.
             MessagesSearchField(
                 text: $workspace.newChatQuery,
                 accessibilityIdentifier: "compose.search",
                 placeholder: L10n.string("Name or npub"),
-                autofocus: true
+                autofocus: true,
+                onPaste: pasteIntoSearch,
+                onEditingChanged: { editing in
+                    if !editing { keyboardHighlightID = nil }
+                }
             )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
-            .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
+            .composeKeyboardKeys { key in
+                ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
+            }
+            .debouncedNewChatQueryResolution(for: workspace.newChatQuery) { error in
+                lookupError = error
+                workspace.lastError = nil
+            }
             .userDiscovery(for: workspace.newChatQuery)
+            .controlSize(.large)
+            .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
 
             // Above the list, not inside it: the row that failed can be anywhere in a long
             // contact list, and a prompt appended below the results would land off screen.
@@ -47,68 +61,87 @@ struct NewChatPanelView: View {
             // without waiting on the resolution debounce.
             if let prompt = workspace.visibleStartChatInvitePrompt {
                 StartChatInviteNotice(prompt: prompt)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, MessagesLayout.sidebarListRowInset)
                     .padding(.bottom, 12)
             }
 
-            Divider()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        if trimmedQuery.isEmpty {
+                            ComposeActionRow(
+                                symbol: "person.2",
+                                title: L10n.string("New Group"),
+                                keyboardID: Self.newGroupKeyboardID
+                            ) {
+                                workspace.composeShowChooseMembers()
+                            }
+                            .id(Self.newGroupKeyboardID)
+                            .accessibilityIdentifier("compose.newGroup")
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if trimmedQuery.isEmpty {
-                        ComposeActionRow(symbol: "person.2.fill", title: L10n.string("New group")) {
-                            workspace.composeShowChooseMembers()
+                            if !workspace.composeContacts.isEmpty {
+                                ComposeSectionHeader(title: L10n.string("Contacts"))
+                                contactRows(workspace.composeContacts)
+                            }
+                            loadingFooter
+                        } else if workspace.looksLikeMemberRef(trimmedQuery) {
+                            ComposeIdentifierResults(
+                                isBusy: { workspace.creatingDirectChatIdHex == $0.accountIdHex },
+                                isDisabled: workspace.isCreatingChat,
+                                onPaste: pasteIntoSearch
+                            ) { recipient in
+                                Task { await directChatChooser.choose(recipient, from: chooserSource) }
+                            }
+                        } else {
+                            let results = workspace.composeSearchResults(matching: trimmedQuery)
+                            if !results.known.isEmpty {
+                                ComposeSectionHeader(title: L10n.string("Contacts"))
+                                contactRows(results.known)
+                            }
+                            if !results.discovered.isEmpty {
+                                ComposeSectionHeader(title: L10n.string("People"))
+                                discoveredRows(results.discovered)
+                            }
+                            if UserDiscoveryPresentation.showsNoMatches(
+                                results: results,
+                                isSearching: workspace.isSearchingPeople
+                            ) {
+                                ComposeNoMatchesView(onPaste: pasteIntoSearch)
+                            }
+                            ComposeDiscoveryStatusRow()
                         }
-                        .accessibilityIdentifier("compose.newGroup")
 
-                        ComposeActionRow(symbol: "doc.on.clipboard", title: L10n.string("Paste npub")) {
-                            pasteIntoSearch()
+                        if let composeError = lookupError ?? workspace.lastError {
+                            Text(composeError)
+                                .font(.subheadline)
+                                .foregroundStyle(WNColor.intentionErrorContent)
+                                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+                                .padding(.top, 6)
                         }
-
-                        if !workspace.composeContacts.isEmpty {
-                            ComposeSectionHeader(title: L10n.string("Contacts"))
-                            contactRows(workspace.composeContacts)
-                        }
-                        loadingFooter
-                    } else if workspace.looksLikeMemberRef(trimmedQuery) {
-                        ComposeIdentifierResults(
-                            isBusy: { workspace.creatingDirectChatIdHex == $0.accountIdHex },
-                            isDisabled: workspace.isCreatingChat,
-                            onPaste: pasteIntoSearch
-                        ) { recipient in
-                            Task { await directChatChooser.choose(recipient, from: chooserSource) }
-                        }
-                    } else {
-                        let results = workspace.composeSearchResults(matching: trimmedQuery)
-                        if !results.known.isEmpty {
-                            ComposeSectionHeader(title: L10n.string("Contacts"))
-                            contactRows(results.known)
-                        }
-                        if !results.discovered.isEmpty {
-                            ComposeSectionHeader(title: L10n.string("People"))
-                            discoveredRows(results.discovered)
-                        }
-                        if UserDiscoveryPresentation.showsNoMatches(
-                            results: results,
-                            isSearching: workspace.isSearchingPeople
-                        ) {
-                            ComposeNoMatchesView(onPaste: pasteIntoSearch)
-                        }
-                        ComposeDiscoveryStatusRow()
                     }
-
-                    if let lastError = workspace.lastError {
-                        Text(lastError)
-                            .font(.subheadline)
-                            .foregroundStyle(WNColor.intentionErrorContent)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 6)
-                    }
+                    .padding(.horizontal, ComposeLayout.listInset)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .accessibilityIdentifier("compose.list")
+                .environment(\.composeKeyboardHighlightID, keyboardHighlightID)
+                .onChange(of: keyboardHighlightID) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
             }
-            .accessibilityIdentifier("compose.list")
+        }
+        .onChange(of: workspace.newChatQuery) { _, _ in
+            keyboardHighlightID = nil
+        }
+        .onChange(of: keyboardHighlightID == nil || keyboardEntries.contains { $0.id == keyboardHighlightID }) {
+            _, highlightIsAvailable in
+            if !highlightIsAvailable { keyboardHighlightID = nil }
+        }
+        .composePaneHeader(title: L10n.string("New Chat")) {
+            workspace.composeGoBack()
+        }
+        .onChange(of: workspace.newChatQuery) {
+            lookupError = nil
+            workspace.lastError = nil
         }
         .onExitCommand {
             Self.handleEscape(in: workspace)
@@ -133,6 +166,7 @@ struct NewChatPanelView: View {
     static func handleEscape(in workspace: WorkspaceState) {
         guard !workspace.isCreatingChat else { return }
         if !workspace.newChatQuery.isEmpty {
+            workspace.lastError = nil
             workspace.clearComposeSearch()
         } else {
             workspace.composeGoBack()
@@ -180,7 +214,8 @@ struct NewChatPanelView: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         }
     }
 
@@ -192,21 +227,59 @@ struct NewChatPanelView: View {
     private func isAllowed(accountID: String) -> Bool {
         session.accountScope?.blockedUsers.isBlocked(accountID: accountID) != true
     }
+
+    private static let newGroupKeyboardID = "compose.newGroup"
+
+    /// The rows on screen, in order, as the keyboard route walks them; each runs what a click runs.
+    private var keyboardEntries: [ComposeKeyboardEntry] {
+        if trimmedQuery.isEmpty {
+            let newGroup = ComposeKeyboardEntry(id: Self.newGroupKeyboardID) {
+                workspace.composeShowChooseMembers()
+            }
+            return [newGroup]
+                + workspace.composeContacts
+                .filter { isAllowed(accountID: $0.accountIdHex) }
+                .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
+        }
+        if workspace.looksLikeMemberRef(trimmedQuery) {
+            guard !workspace.isResolvingNewChat, let recipient = workspace.resolvedNewChatRecipient,
+                isAllowed(accountID: recipient.accountIdHex)
+            else { return [] }
+            return [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
+        }
+        let results = workspace.composeSearchResults(matching: trimmedQuery)
+        let known = results.known.filter { isAllowed(accountID: $0.accountIdHex) }
+            .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
+        let discovered = results.discovered.filter { isAllowed(accountID: $0.accountIdHex) }
+            .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
+        return known + discovered
+    }
+
+    private func chatEntry(id: String, recipient: NewChatRecipient) -> ComposeKeyboardEntry {
+        ComposeKeyboardEntry(id: id) {
+            // The rows are disabled while a chat is being created; Return honours that too.
+            guard !workspace.isCreatingChat else { return }
+            Task { await directChatChooser.choose(recipient, from: chooserSource) }
+        }
+    }
 }
 
-// MARK: - Choose members
+// MARK: - New Group (choose members)
 
 struct ChooseMembersPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @State private var keyboard = ComposePickerKeyboard()
 
     var body: some View {
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("Choose members")) {
-                workspace.composeGoBack()
-            }
-
-            VStack(spacing: 10) {
-                MemberSearchField(accessibilityIdentifier: "compose.members.search")
+            // One chip row sits 8 pt under the search field.
+            VStack(spacing: 8) {
+                // The large field (6.1), 12 pt under the pane's header row, as in New Chat, with
+                // no hint under it (wqml37e).
+                MemberSearchField(
+                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
+                )
+                .controlSize(.large)
 
                 if !workspace.newChatRecipients.isEmpty {
                     SelectedMemberChips(members: workspace.newChatRecipients) { member in
@@ -214,34 +287,43 @@ struct ChooseMembersPanelView: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
-
-            Divider()
+            .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
 
             MemberSearchResults(
                 listAccessibilityIdentifier: "compose.members.list",
-                isSelected: { hex in workspace.newChatRecipients.contains { $0.accountIdHex == hex } }
+                keyboard: keyboard,
+                isSelected: { hex in workspace.newChatRecipients.contains { $0.accountIdHex == hex } },
+                fadesAboveFooter: true,
+                listInset: ComposeLayout.listInset
             ) { recipient in
                 workspace.toggleComposeMember(recipient)
             }
 
-            Divider()
-
-            HStack {
-                Text(L10n.plural("%lld members", Int64(workspace.newChatRecipients.count)))
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                Spacer()
-                Button(L10n.string("Next")) {
-                    workspace.composeShowNameGroup()
-                }
-                .wnPrimaryButtonStyle()
-                .disabled(workspace.newChatRecipients.isEmpty)
-                .accessibilityIdentifier("compose.next")
+            // One way forward (7.1): Back and Escape are the way out. No rule above the footer and
+            // no member count: the chips already show who is picked.
+            // No Return shortcut: the conversation beside this pane stays mounted, and a
+            // window-level default action would win over its focused message field.
+            Button {
+                workspace.composeShowNameGroup()
+            } label: {
+                Text(L10n.string("Continue"))
+                    .frame(maxWidth: .infinity)
             }
-            .padding(12)
+            .wnPrimaryButtonStyle()
+            .disabled(workspace.newChatRecipients.isEmpty)
+            .accessibilityIdentifier("compose.next")
+            .wnButtonShape(.capsule)
+            // The field's size, not the button's own `.large` (28 pt on macOS 26): Continue is as
+            // tall and as wide as the 36 pt "Name or npub" field above it, on the same 16 pt inset
+            // (dkt7a1g). `.extraLarge` is the native push button at that height.
+            .controlSize(.extraLarge)
+            .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+            .padding(.vertical, 12)
+        }
+        .composePaneHeader(title: L10n.string("New Group")) {
+            workspace.composeGoBack()
         }
         .onExitCommand {
             NewChatPanelView.handleEscape(in: workspace)
@@ -254,11 +336,36 @@ struct ChooseMembersPanelView: View {
 
 // MARK: - Member search
 
-// Choose members and the group add-members sheet run one people search: known contacts (direct-chat
+// The New Group member picker and the add-members sheet run one people search: known contacts (direct-chat
 // peers, group rosters, follows) filtered by name, web-of-trust discovery for strangers, and the
 // identifier resolver for a pasted npub / NIP-05 / profile link. Both read the workspace's single
 // compose query. They never contend for it: group details belong to a selected chat, and selecting a
 // chat closes the composer.
+
+/// The member picker's keyboard route. The "Name or npub" field and its results are sibling views
+/// (and the add-members sheet reuses both), so the field hands its ↑ / ↓ / Return here, the results
+/// register the rows they show, and both read the reached row from here. Each picker (New Group's
+/// pane, the add-members sheet) owns its own, so one can't take over or clear the other's route.
+@MainActor
+@Observable
+final class ComposePickerKeyboard {
+    /// The row ↑ / ↓ from the field reached; Return toggles it. Cleared when the query changes or
+    /// the field loses focus, so the outline shows only while the field has the keyboard.
+    var highlightedID: String?
+    /// The rows the results on screen offer, in order; empty while no results are showing.
+    @ObservationIgnored private var entries: [ComposeKeyboardEntry] = []
+
+    func replaceEntries(_ entries: [ComposeKeyboardEntry]) {
+        self.entries = entries
+        if let highlightedID, !entries.contains(where: { $0.id == highlightedID }) {
+            self.highlightedID = nil
+        }
+    }
+
+    func handle(_ key: ComposeKeyboardKey) -> Bool {
+        ComposeKeyboardNavigation.handle(key, entries: entries, highlighted: &highlightedID)
+    }
+}
 
 /// The compose search field, wired to identifier resolution and people discovery.
 // TODO(arch): reads WorkspaceState from the environment (extracted from ChooseMembersPanelView in
@@ -266,9 +373,15 @@ struct ChooseMembersPanelView: View {
 struct MemberSearchField: View {
     @Environment(WorkspaceState.self) private var workspace
     let accessibilityIdentifier: String
-    /// Whether a failed lookup is reported through `lastError`. Off where the field sits over a
-    /// pane that renders `lastError` for its own actions.
-    var reportsErrors = true
+    /// The picker's keyboard route, shared with its `MemberSearchResults`.
+    let keyboard: ComposePickerKeyboard
+    /// The trailing Paste button New Chat's field has, for the same "Name or npub" field in New Group.
+    var showsPaste = false
+    /// Whether the field takes the keyboard when it appears. On in the New Group pane; off in a
+    /// sheet, where opening it does not focus a field (M-31).
+    var autofocus = true
+    var onSubmitWithoutHighlight: (() -> Void)? = nil
+    var onLookupError: @MainActor (String?) -> Void = { _ in }
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -277,16 +390,33 @@ struct MemberSearchField: View {
             text: $workspace.newChatQuery,
             accessibilityIdentifier: accessibilityIdentifier,
             placeholder: L10n.string("Name or npub"),
-            autofocus: true
+            autofocus: autofocus,
+            onPaste: showsPaste ? { pasteIntoSearch() } : nil,
+            onEditingChanged: { editing in
+                if !editing { keyboard.highlightedID = nil }
+            }
         )
-        .debouncedNewChatQueryResolution(for: workspace.newChatQuery, reportingErrors: reportsErrors)
+        .composeKeyboardKeys { key in
+            if keyboard.handle(key) { return true }
+            guard key == .enter, let onSubmitWithoutHighlight else { return false }
+            onSubmitWithoutHighlight()
+            return true
+        }
+        .debouncedNewChatQueryResolution(for: workspace.newChatQuery, onError: onLookupError)
         .userDiscovery(for: workspace.newChatQuery)
+    }
+
+    /// The same paste as New Chat's field: the clipboard's text, trimmed, becomes the query.
+    private func pasteIntoSearch() {
+        guard let value = NSPasteboard.general.string(forType: .string) else { return }
+        workspace.newChatQuery = value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
 /// Contacts while the query is empty; contacts, discovered people, or the resolved identifier once
-/// it isn't. Rows toggle selection. A locked row (someone already in the group) shows as selected
-/// and can't be toggled, so a search for them still finds them instead of reading "No matches".
+/// it isn't. Rows toggle selection. A locked row (someone already in the group) is listed after
+/// the people who can still be picked, drawn plain with a trailing "Member" and can't be toggled,
+/// so a search for them still finds them instead of reading "No matches".
 // TODO(arch): reads WorkspaceState from the environment (extracted from ChooseMembersPanelView in
 // #951). First candidate to take its inputs through `init` once the compose search gets a view model.
 struct MemberSearchResults: View {
@@ -294,62 +424,125 @@ struct MemberSearchResults: View {
     @Environment(SessionState.self) private var session
 
     let listAccessibilityIdentifier: String
+    /// The picker's keyboard route, shared with its `MemberSearchField`.
+    let keyboard: ComposePickerKeyboard
     let isSelected: (String) -> Bool
     var isLocked: (String) -> Bool = { _ in false }
+    /// Fades the results out above a footer drawn right under them (New Group's Continue)
+    /// instead of cutting them off at its edge.
+    var fadesAboveFooter = false
+    /// The list's inset from the column edge to a row's fill. New Group passes
+    /// `ComposeLayout.listInset` so artwork lines up with its field (6.2).
+    var listInset = MessagesLayout.sidebarListRowInset
     let onToggle: (NewChatRecipient) -> Void
+    /// How far above the footer the rows fade out.
+    private let footerFadeHeight: CGFloat = 24
 
     private var trimmedQuery: String {
         workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if trimmedQuery.isEmpty {
-                    if !workspace.composeContacts.isEmpty {
-                        ComposeSectionHeader(title: L10n.string("Contacts"))
-                        contactRows(workspace.composeContacts)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if trimmedQuery.isEmpty {
+                        if !workspace.composeContacts.isEmpty {
+                            ComposeSectionHeader(title: L10n.string("Contacts"))
+                            contactRows(workspace.composeContacts)
+                        }
+                    } else if workspace.looksLikeMemberRef(trimmedQuery) {
+                        let resolvedIsLocked =
+                            workspace.resolvedNewChatRecipient.map { isLocked($0.accountIdHex) } ?? false
+                        ComposeIdentifierResults(
+                            selection: { isLocked($0.accountIdHex) ? nil : isSelected($0.accountIdHex) },
+                            isDisabled: resolvedIsLocked,
+                            isLocked: resolvedIsLocked,
+                            trailingNote: resolvedIsLocked ? L10n.string("Member") : nil,
+                            onSelect: toggle
+                        )
+                    } else {
+                        let results = workspace.composeSearchResults(matching: trimmedQuery)
+                        if !results.known.isEmpty {
+                            ComposeSectionHeader(title: L10n.string("Contacts"))
+                            contactRows(results.known)
+                        }
+                        if !results.discovered.isEmpty {
+                            ComposeSectionHeader(title: L10n.string("People"))
+                            discoveredRows(results.discovered)
+                        }
+                        if UserDiscoveryPresentation.showsNoMatches(
+                            results: results,
+                            isSearching: workspace.isSearchingPeople
+                        ) {
+                            ComposeNoMatchesView()
+                        }
+                        ComposeDiscoveryStatusRow()
                     }
-                } else if workspace.looksLikeMemberRef(trimmedQuery) {
-                    ComposeIdentifierResults(
-                        selection: { isSelected($0.accountIdHex) || isLocked($0.accountIdHex) },
-                        isDisabled: workspace.resolvedNewChatRecipient.map { isLocked($0.accountIdHex) } ?? false,
-                        onSelect: toggle
-                    )
-                } else {
-                    let results = workspace.composeSearchResults(matching: trimmedQuery)
-                    if !results.known.isEmpty {
-                        ComposeSectionHeader(title: L10n.string("Contacts"))
-                        contactRows(results.known)
-                    }
-                    if !results.discovered.isEmpty {
-                        ComposeSectionHeader(title: L10n.string("People"))
-                        discoveredRows(results.discovered)
-                    }
-                    if UserDiscoveryPresentation.showsNoMatches(
-                        results: results,
-                        isSearching: workspace.isSearchingPeople
-                    ) {
-                        ComposeNoMatchesView()
-                    }
-                    ComposeDiscoveryStatusRow()
                 }
+                .padding(.horizontal, listInset)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            // The last row comes to rest clear of the fade.
+            .contentMargins(.bottom, fadesAboveFooter ? footerFadeHeight : 0, for: .scrollContent)
+            .composeFooterFade(height: fadesAboveFooter ? footerFadeHeight : nil)
+            .accessibilityIdentifier(listAccessibilityIdentifier)
+            .environment(\.composeKeyboardHighlightID, keyboard.highlightedID)
+            .onChange(of: keyboard.highlightedID) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
-        .accessibilityIdentifier(listAccessibilityIdentifier)
+        .onAppear {
+            keyboard.highlightedID = nil
+        }
+        // Capture the actual pickable recipients. A previously installed lookup must never
+        // read newly resolved people through an older roster's membership rules.
+        .onChange(of: keyboardRecipients, initial: true) { _, recipients in
+            keyboard.replaceEntries(
+                recipients.map { recipient in
+                    ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) }
+                })
+        }
+        .onDisappear { keyboard.replaceEntries([]) }
+        .onChange(of: workspace.newChatQuery) { _, _ in
+            keyboard.highlightedID = nil
+        }
+    }
+
+    /// The rows on screen, in order, as the keyboard route walks them; Return toggles the member
+    /// as a click does. Locked rows (already in the group) are skipped.
+    private var keyboardRecipients: [NewChatRecipient] {
+        let recipients: [NewChatRecipient]
+        if trimmedQuery.isEmpty {
+            recipients = workspace.composeContacts.map(\.recipient)
+        } else if workspace.looksLikeMemberRef(trimmedQuery) {
+            guard !workspace.isResolvingNewChat, let recipient = workspace.resolvedNewChatRecipient else { return [] }
+            recipients = [recipient]
+        } else {
+            let results = workspace.composeSearchResults(matching: trimmedQuery)
+            recipients = results.known.map(\.recipient) + results.discovered.map(\.recipient)
+        }
+        return recipients.filter { isAllowed(accountID: $0.accountIdHex) && !isLocked($0.accountIdHex) }
+    }
+
+    /// Pickable people first, in their own order, then the locked ones, in theirs.
+    private func invitableFirst<Item>(_ items: [Item], id: (Item) -> String) -> [Item] {
+        items.filter { !isLocked(id($0)) } + items.filter { isLocked(id($0)) }
     }
 
     @ViewBuilder
     private func contactRows(_ contacts: [ComposeContact]) -> some View {
-        ForEach(contacts.filter { isAllowed(accountID: $0.accountIdHex) }) { contact in
+        let allowed = contacts.filter { isAllowed(accountID: $0.accountIdHex) }
+        ForEach(invitableFirst(allowed, id: \.accountIdHex)) { contact in
+            let locked = isLocked(contact.accountIdHex)
             ComposeContactRow(
                 title: contact.title,
                 subtitle: contact.subtitle,
                 avatarSeed: contact.accountIdHex,
                 sanitizedPictureURL: contact.sanitizedPictureURL,
-                selection: isSelected(contact.accountIdHex) || isLocked(contact.accountIdHex)
+                selection: locked ? nil : isSelected(contact.accountIdHex),
+                isLocked: locked,
+                trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(contact.recipient)
             }
@@ -360,10 +553,14 @@ struct MemberSearchResults: View {
 
     @ViewBuilder
     private func discoveredRows(_ people: [DiscoveredPerson]) -> some View {
-        ForEach(people.filter { isAllowed(accountID: $0.accountIdHex) }) { person in
+        let allowed = people.filter { isAllowed(accountID: $0.accountIdHex) }
+        ForEach(invitableFirst(allowed, id: \.accountIdHex)) { person in
+            let locked = isLocked(person.accountIdHex)
             DiscoveredPersonRow(
                 person: person,
-                selection: isSelected(person.accountIdHex) || isLocked(person.accountIdHex)
+                selection: locked ? nil : isSelected(person.accountIdHex),
+                isLocked: locked,
+                trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(person.recipient)
             }
@@ -388,34 +585,86 @@ struct SelectedMemberChips: View {
     /// Members to show dimmed — picked, but refused by the core.
     var isDimmed: (NewChatRecipient) -> Bool = { _ in false }
     let onRemove: (NewChatRecipient) -> Void
+    /// The wrapped chips' own height, measured, so the area is exactly that tall (one row of chips
+    /// is one chip high) and only scrolls past the cap.
+    @State private var contentHeight: CGFloat = 0
+
+    /// Two rows of chips and the gap between them; a third row scrolls (M-48).
+    private static let maxHeight: CGFloat =
+        MemberChipMetrics.height * 2 + MemberChipMetrics.rowSpacing
 
     var body: some View {
-        ScrollView {
-            ChipFlowLayout(spacing: 6) {
-                ForEach(members, id: \.accountIdHex) { member in
-                    MemberChip(member: member, isDimmed: isDimmed(member)) {
-                        onRemove(member)
-                    }
+        ScrollView(.vertical) {
+            SelectedMemberChipFlow(members: members, isDimmed: isDimmed, onRemove: onRemove)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    contentHeight = height
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxHeight: 88)
+        .scrollDisabled(contentHeight <= Self.maxHeight)
+        .scrollIndicators(.automatic)
+        .frame(height: min(max(contentHeight, 1), Self.maxHeight))
     }
 }
 
+/// The chips themselves, wrapping to the available width.
+private struct SelectedMemberChipFlow: View {
+    let members: [NewChatRecipient]
+    let isDimmed: (NewChatRecipient) -> Bool
+    let onRemove: (NewChatRecipient) -> Void
+
+    var body: some View {
+        ChipFlowLayout(spacing: MemberChipMetrics.rowSpacing) {
+            ForEach(members, id: \.accountIdHex) { member in
+                MemberChip(member: member, isDimmed: isDimmed(member)) {
+                    onRemove(member)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+#Preview("Member chips") {
+    let names = ["Ada", "Grace Hopper", "Linus", "Margaret Hamilton", "Ken", "Barbara Liskov", "Dennis"]
+    let members = names.enumerated().map { index, name in
+        NewChatRecipient(
+            sourceQuery: "",
+            memberRef: "",
+            accountIdHex: String(repeating: String(index), count: 64),
+            npub: "",
+            displayName: name,
+            pictureURL: nil
+        )
+    }
+    VStack(alignment: .leading, spacing: 16) {
+        // Every row, as the flow lays them out.
+        SelectedMemberChipFlow(members: members, isDimmed: { $0.displayName == "Ken" }, onRemove: { _ in })
+        Divider()
+        // The same chips capped at two rows.
+        SelectedMemberChips(members: members) { _ in }
+    }
+    .padding(16)
+    .frame(width: 300)
+}
+
 #Preview("Member search") {
+    let keyboard = ComposePickerKeyboard()
     VStack(spacing: 0) {
-        MemberSearchField(accessibilityIdentifier: "preview.search")
+        MemberSearchField(accessibilityIdentifier: "preview.search", keyboard: keyboard)
             .padding(12)
-        MemberSearchResults(listAccessibilityIdentifier: "preview.list", isSelected: { _ in false }) { _ in }
+        MemberSearchResults(
+            listAccessibilityIdentifier: "preview.list", keyboard: keyboard, isSelected: { _ in false }
+        ) { _ in }
     }
     .frame(width: 320, height: 420)
     .environment(WorkspaceState.preview())
     .environment(SessionState())
 }
 
-// MARK: - Name group
+// MARK: - Set Up Group
 
 struct NameGroupPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -432,12 +681,12 @@ struct NameGroupPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("Name group")) {
-                workspace.composeGoBack()
-            }
-
-            ScrollView {
-                VStack(spacing: 16) {
+            Form {
+                // In an empty section's header, the clear row group info gives its hero: a macOS
+                // grouped `Form` ignores `listRowBackground`, so a row would draw a card around
+                // it (see `GroupDetailsIdentitySection`, including why the empty footer stays).
+                Section {
+                } header: {
                     GroupDraftImagePicker(
                         name: workspace.newChatName,
                         image: $draftImage,
@@ -446,42 +695,44 @@ struct NameGroupPanelView: View {
                         isEnabled: !workspace.isCreatingChat,
                         onError: { workspace.reportUserActionError($0) }
                     )
-                    .padding(.top, 8)
+                } footer: {
+                    Color.clear.frame(height: 1)
+                }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.string("Group name"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(nsColor: .labelColor))
-
-                        TextField(
-                            "",
-                            text: $workspace.newChatName,
-                            prompt: Text(L10n.string("Group name (required)"))
-                        )
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .font(.body)
-                        .focused($isNameFocused)
-                        .onSubmit {
-                            Task { await workspace.createGroupFromDraft(image: draftImage) }
-                        }
-                        .accessibilityLabel(L10n.string("Group name"))
-                        .accessibilityIdentifier("compose.groupName")
+                Section {
+                    TextField(
+                        L10n.string("Group name"),
+                        text: $workspace.newChatName,
+                        prompt: Text(L10n.string("Group name (required)"))
+                    )
+                    .labelsHidden()
+                    .wnRoundedField()
+                    .focused($isNameFocused)
+                    .onSubmit {
+                        Task { await workspace.createGroupFromDraft(image: draftImage) }
                     }
+                    .accessibilityIdentifier("compose.groupName")
 
-                    disappearingRow(retentionSecs: $workspace.groupDraftRetentionSecs)
+                    Picker(L10n.string("Disappearing messages"), selection: $workspace.groupDraftRetentionSecs) {
+                        ForEach(DisappearingMessageOption.presets) { option in
+                            Text(option.label).tag(option.seconds)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("compose.disappearing")
+                }
 
-                    GroupDraftMembersSection()
+                GroupDraftMembersSection()
 
-                    if let lastError = workspace.lastError {
+                if let lastError = workspace.lastError {
+                    Section {
                         Text(lastError)
-                            .font(.subheadline)
                             .foregroundStyle(WNColor.intentionErrorContent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(12)
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
@@ -501,14 +752,14 @@ struct NameGroupPanelView: View {
             }
 
             HStack {
+                Spacer()
+
                 Button(L10n.string("Cancel")) {
                     workspace.closeNewChatComposer()
                 }
                 .wnSecondaryButtonStyle()
                 .disabled(workspace.isCreatingChat)
                 .accessibilityIdentifier("compose.cancel")
-
-                Spacer()
 
                 Button {
                     Task { await workspace.createGroupFromDraft(image: draftImage) }
@@ -524,43 +775,29 @@ struct NameGroupPanelView: View {
                     }
                 }
                 .wnPrimaryButtonStyle()
+                // No `.defaultAction`: Return creates through the name field's `onSubmit`. The
+                // conversation beside this pane stays mounted, and a window-level Return would win
+                // over its focused message field.
                 .disabled(trimmedName.isEmpty || workspace.isCreatingChat || workspace.reachableDraftMembers.isEmpty)
                 .accessibilityIdentifier("compose.create")
             }
-            .padding(12)
+            .wnButtonShape(.capsule)
+            .controlSize(.regular)
+            .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+            .padding(.vertical, 12)
+        }
+        .composePaneHeader(title: L10n.string("Set Up Group")) {
+            workspace.composeGoBack()
         }
         // Focus-scoped rather than window-wide `.keyboardShortcut(.cancelAction)`: the adjacent
         // conversation pane stays interactive (e.g., Search messages), so Escape must only affect
-        // Name group when focus is inside this pane, and returns to Choose members keeping the draft.
+        // Set Up Group when focus is inside this pane, and returns to the member picker keeping the draft.
         .onExitCommand {
             workspace.composeGoBack()
         }
         .task {
             isNameFocused = true
         }
-    }
-
-    private func disappearingRow(retentionSecs: Binding<UInt64>) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return HStack {
-            Text(L10n.string("Disappearing messages"))
-                .font(.body)
-                .foregroundStyle(Color(nsColor: .labelColor))
-            Spacer(minLength: 8)
-            Picker(L10n.string("Disappearing messages"), selection: retentionSecs) {
-                ForEach(DisappearingMessageOption.presets) { option in
-                    Text(option.label).tag(option.seconds)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .accessibilityIdentifier("compose.disappearing")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor), in: shape)
-        .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
     }
 
 }
@@ -577,33 +814,28 @@ private struct GroupDraftMembersSection: View {
         let reachable = workspace.reachableDraftMembers
         let unreachable = workspace.unreachableDraftMembers
 
-        VStack(alignment: .leading, spacing: 16) {
-            if !reachable.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.plural("%lld members", Int64(reachable.count)))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    ForEach(reachable, id: \.accountIdHex) { member in
-                        GroupDraftMemberRow(member: member)
-                    }
+        if !reachable.isEmpty {
+            Section {
+                ForEach(reachable, id: \.accountIdHex) { member in
+                    GroupDraftMemberRow(member: member)
                 }
-            }
-
-            if !unreachable.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.string("Not on White Noise yet"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    ForEach(unreachable, id: \.accountIdHex) { member in
-                        GroupDraftMemberRow(member: member, isExcluded: true)
-                    }
-                    // The explanation and the invite action live in the pinned footer notice, so
-                    // this section stays a plain roster and the two never disagree.
-                }
-                .accessibilityIdentifier("compose.notOnWhiteNoise")
+            } header: {
+                Text(L10n.plural("%lld members", Int64(reachable.count)))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+
+        if !unreachable.isEmpty {
+            // The explanation and the invite action live in the pinned footer notice, so this
+            // section stays a plain roster and the two never disagree.
+            Section {
+                ForEach(unreachable, id: \.accountIdHex) { member in
+                    GroupDraftMemberRow(member: member, isExcluded: true)
+                }
+            } header: {
+                Text(L10n.string("Not on White Noise yet"))
+                    .accessibilityIdentifier("compose.notOnWhiteNoise")
+            }
+        }
     }
 }
 
@@ -747,8 +979,11 @@ private func shortKey(npub: String, hex: String) -> String {
 }
 
 private extension View {
-    func debouncedNewChatQueryResolution(for query: String, reportingErrors: Bool = true) -> some View {
-        modifier(NewChatQueryResolutionModifier(query: query, reportingErrors: reportingErrors))
+    func debouncedNewChatQueryResolution(
+        for query: String,
+        onError: @escaping @MainActor (String?) -> Void = { _ in }
+    ) -> some View {
+        modifier(NewChatQueryResolutionModifier(query: query, onError: onError))
     }
 
     func userDiscovery(for query: String) -> some View {
@@ -763,13 +998,22 @@ private extension View {
 private struct NewChatQueryResolutionModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let query: String
-    let reportingErrors: Bool
+    let onError: @MainActor (String?) -> Void
 
     func body(content: Content) -> some View {
         content.task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            await workspace.resolveNewChatQueryIfReady(reportingErrors: reportingErrors)
+            switch await workspace.resolveNewChatQueryIfReady() {
+            case .resolved:
+                onError(nil)
+            case .invalid(let message):
+                onError(message)
+            case .ignored:
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    onError(nil)
+                }
+            }
         }
     }
 }
@@ -794,6 +1038,10 @@ private struct ComposeIdentifierResults: View {
     private let selection: (NewChatRecipient) -> Bool?
     private let isBusy: (NewChatRecipient) -> Bool
     private let isDisabled: Bool
+    /// The resolved person is already in the group: listed, not pickable.
+    private let isLocked: Bool
+    /// A trailing state for the row, such as "Member" for someone already in the group.
+    private let trailingNote: String?
     private let onPaste: (() -> Void)?
     private let onSelect: (NewChatRecipient) -> Void
 
@@ -801,12 +1049,16 @@ private struct ComposeIdentifierResults: View {
         selection: @escaping (NewChatRecipient) -> Bool? = { _ in nil },
         isBusy: @escaping (NewChatRecipient) -> Bool = { _ in false },
         isDisabled: Bool = false,
+        isLocked: Bool = false,
+        trailingNote: String? = nil,
         onPaste: (() -> Void)? = nil,
         onSelect: @escaping (NewChatRecipient) -> Void
     ) {
         self.selection = selection
         self.isBusy = isBusy
         self.isDisabled = isDisabled
+        self.isLocked = isLocked
+        self.trailingNote = trailingNote
         self.onPaste = onPaste
         self.onSelect = onSelect
     }
@@ -824,7 +1076,9 @@ private struct ComposeIdentifierResults: View {
                 avatarSeed: recipient.accountIdHex,
                 sanitizedPictureURL: recipient.sanitizedPictureURL,
                 isBusy: isBusy(recipient),
-                selection: selection(recipient)
+                selection: selection(recipient),
+                isLocked: isLocked,
+                trailingNote: trailingNote
             ) {
                 onSelect(recipient)
             }
@@ -835,44 +1089,175 @@ private struct ComposeIdentifierResults: View {
     }
 }
 
+/// The pane's back route and title on a row of their own under the toolbar, aligned to the field's
+/// leading edge (6.3), which is the traffic lights' leading edge (40jghhz). Back is the same large
+/// round glass button as the sidebar's New Chat (ff60kdx), at the field's height.
 private struct ComposePaneHeader: View {
     let title: String
     let onBack: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.backward")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 14, height: 14)
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.regular)
-            .help(L10n.string("Back"))
-            .accessibilityLabel(L10n.string("Back"))
-
-            // Laid out beside the back button rather than centred as an overlay over it. As an
-            // overlay the title had no width to fit into, so a long localized title grew until it
-            // ran under the chevron — Spanish and Italian titles overlapped it even at the pane's
-            // full width. Here the title gets the space that is actually free and truncates at its
-            // own edge instead.
+            ComposeBackButton(action: onBack)
             Text(title)
                 .font(.headline)
-                .foregroundStyle(Color(nsColor: .labelColor))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-
-            // Mirrors the back button's footprint so the title stays centred in the pane rather
-            // than in what is left of it.
-            Color.clear
-                .frame(width: MessagesLayout.circleControlSize, height: MessagesLayout.circleControlSize)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .sidebarTitlebarClearance()
-        .padding(.bottom, 12)
+        .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+        .padding(.top, 8)
     }
+}
+
+#Preview("Compose pane header") {
+    VStack(spacing: 0) {
+        ComposePaneHeader(title: L10n.string("New Group")) {}
+        Spacer()
+    }
+    .frame(width: 300, height: 80)
+}
+
+/// Back as a round glass button: the sidebar toolbar's New Chat circle (`SidebarToolbarNewChatButton`)
+/// with its glyph treatment and size, which is the large field's height. Interactive Liquid Glass on
+/// macOS 26, a material disc on macOS 15.6.
+private struct ComposeBackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        // Plain, like the New Chat circle: a borderless button draws its glyph dimmer at rest. The
+        // interactive glass gives the press feedback.
+        Button(action: action) {
+            Label(L10n.string("Back"), systemImage: "chevron.backward")
+                .labelStyle(.iconOnly)
+                .imageScale(.large)
+                .fontWeight(.regular)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.primary)
+                .frame(width: ComposeLayout.backButtonSize, height: ComposeLayout.backButtonSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .composeGlassCircle()
+        .help(L10n.string("Back"))
+        .accessibilityIdentifier("compose.back")
+    }
+}
+
+#Preview("Compose back button") {
+    ComposeBackButton {}
+        .padding()
+}
+
+extension View {
+    /// Interactive Liquid Glass in a circle on macOS 26, a material disc before it, as the sidebar
+    /// toolbar's glass controls draw.
+    @ViewBuilder
+    fileprivate func composeGlassCircle() -> some View {
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            background(.regularMaterial, in: Circle())
+        }
+    }
+}
+
+/// Keeps the window's toolbar while a compose pane replaces the chat list (40jghhz). The list carries
+/// the sidebar's `.toolbar`; without one here the window drops its toolbar on New Chat and New Group,
+/// and macOS moves the traffic lights up and left, off the line the pane's content is aligned to.
+/// The item draws nothing and has no shared glass behind it: it is there only so the toolbar stays.
+private struct ComposeToolbarAnchor: View {
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+#Preview("Compose toolbar anchor") {
+    ComposeToolbarAnchor()
+        .padding()
+}
+
+/// Puts `ComposePaneHeader` above the pane's content, and keeps the window's toolbar.
+private struct ComposePaneHeaderModifier: ViewModifier {
+    let title: String
+    let onBack: () -> Void
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            ComposePaneHeader(title: title, onBack: onBack)
+            content
+        }
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                ComposeToolbarAnchor()
+            }
+            .sharedBackgroundVisibilityIfAvailable(.hidden)
+        }
+    }
+}
+
+extension View {
+    /// Back and the pane's title on their own row above the pane.
+    fileprivate func composePaneHeader(title: String, onBack: @escaping () -> Void) -> some View {
+        modifier(ComposePaneHeaderModifier(title: title, onBack: onBack))
+    }
+}
+
+/// Compose geometry, the chat list's lines (M-113): Back, the field and Continue span the width
+/// of the chat rows' fills, from `MessagesLayout.sidebarListRowInset`; the list's rows fill from the
+/// same edge, so with a row's own 8 pt inside its fill, row artwork and section titles start on
+/// the traffic lights' leading edge, where the chat avatars do.
+private enum ComposeLayout {
+    static let listInset = MessagesLayout.sidebarListRowInset
+    /// Back's circle: the large field's height, as the sidebar's New Chat circle is its capsule's.
+    static let backButtonSize = WNPillFieldMetrics.height(for: .large)
+    /// From a picker row's selection circle to its avatar.
+    static let selectionCircleAvatarSpacing: CGFloat = 12
+    /// The selection circle's column, the same for both marks so toggling never shifts the row.
+    static let selectionCircleSize: CGFloat = 20
+}
+
+/// A picker row's leading selection circle: an empty ring until the person is picked, the ink
+/// check once they are, and a dimmed check for someone already in the group, who cannot be picked.
+private struct ComposeSelectionCircle: View {
+    enum Mark {
+        case unpicked
+        case picked
+        case locked
+    }
+
+    let mark: Mark
+
+    var body: some View {
+        Group {
+            switch mark {
+            case .unpicked:
+                Image(systemName: "circle")
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            case .picked:
+                Image(systemName: "checkmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(WNColor.fillContentPrimary, WNColor.fillPrimary)
+            case .locked:
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            }
+        }
+        .font(.title3)
+        .frame(width: ComposeLayout.selectionCircleSize, height: ComposeLayout.selectionCircleSize)
+        .accessibilityHidden(true)
+    }
+}
+
+#Preview("Compose selection circle") {
+    HStack(spacing: 16) {
+        ComposeSelectionCircle(mark: .unpicked)
+        ComposeSelectionCircle(mark: .picked)
+        ComposeSelectionCircle(mark: .locked)
+    }
+    .padding(16)
 }
 
 private struct ComposeSectionHeader: View {
@@ -881,44 +1266,176 @@ private struct ComposeSectionHeader: View {
     var body: some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            // Primary label colour: in secondary gray the section titles all but disappeared.
+            // Black in light mode, white in dark.
+            .foregroundStyle(Color(nsColor: .labelColor))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
             .padding(.top, 10)
             .padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// A key the compose field hands to its results while it has focus.
+enum ComposeKeyboardKey {
+    case up
+    case down
+    case enter
+}
+
+/// One row the compose field's ↑ / ↓ can reach, in on-screen order, with the action a click on
+/// it runs.
+struct ComposeKeyboardEntry {
+    let id: String
+    let action: () -> Void
+}
+
+/// ↑ / ↓ / Return from the compose field ("Name or npub") through its results, the way the
+/// sidebar search moves through its matches: ↓ from the field reaches the first row, ↑ from the
+/// first row gives the highlight back to the field, Return runs the reached row's own action. A key
+/// with nothing to act on goes on to the field.
+enum ComposeKeyboardNavigation {
+    static func handle(
+        _ key: ComposeKeyboardKey,
+        entries: [ComposeKeyboardEntry],
+        highlighted: inout String?
+    ) -> Bool {
+        let index = highlighted.flatMap { id in entries.firstIndex { $0.id == id } }
+        if index == nil { highlighted = nil }
+        switch key {
+        case .down:
+            guard !entries.isEmpty else { return false }
+            let next = index.map { min($0 + 1, entries.count - 1) } ?? 0
+            highlighted = entries[next].id
+            return true
+        case .up:
+            guard let index else { return false }
+            highlighted = index == 0 ? nil : entries[index - 1].id
+            return true
+        case .enter:
+            guard let index else { return false }
+            entries[index].action()
+            return true
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func composeFooterFade(height: CGFloat?) -> some View {
+        if let height {
+            mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: height)
+                }
+            }
+        } else {
+            self
+        }
+    }
+
+    /// Let the field editor submit Return and keypad Enter, including after IME composition.
+    /// Modified arrows and an input method’s candidate list keep their native key handling.
+    fileprivate func composeKeyboardKeys(_ handle: @escaping (ComposeKeyboardKey) -> Bool) -> some View {
+        onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
+            guard press.modifiers.intersection([.shift, .control, .option, .command]).isEmpty,
+                (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true
+            else { return .ignored }
+            return handle(press.key == .upArrow ? .up : .down) ? .handled : .ignored
+        }
+        .onSubmit { _ = handle(.enter) }
+    }
+}
+
+extension EnvironmentValues {
+    /// The compose row the field's ↑ / ↓ reached; it wears a thin outline.
+    @Entry var composeKeyboardHighlightID: String?
+}
+
 private struct ComposeActionRow: View {
     let symbol: String
     let title: String
+    /// The id the compose field's keyboard route knows this row by.
+    var keyboardID: String?
     let action: () -> Void
+    @Environment(\.composeKeyboardHighlightID) private var keyboardHighlightID
     @State private var isHovered = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                // A plain symbol in the avatar column, no disc (8a03aq1, as on iOS): an action, not
+                // a person, so it does not dress up as an avatar. The column keeps the avatars'
+                // width so the title lines up with the names below.
                 Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.title3)
+                    .symbolRenderingMode(.monochrome)
                     .foregroundStyle(Color(nsColor: .labelColor))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color(nsColor: .controlBackgroundColor)))
-                    .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+                    .frame(width: MessagesLayout.chatRowAvatarSize, height: MessagesLayout.chatRowAvatarSize)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.body)
                     .foregroundStyle(Color(nsColor: .labelColor))
                 Spacer(minLength: 0)
+                // It opens the next step.
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
             .padding(.vertical, 6)
-            .background(isHovered ? WNColor.fillTertiaryHover : .clear, in: shape)
+            .background {
+                ComposeRowBackground(
+                    isKeyboardHighlighted: keyboardID != nil && keyboardID == keyboardHighlightID,
+                    isHovered: isHovered
+                )
+            }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
+}
+
+/// A compose row's background. A picked person wears the system's quiet selection gray, the
+/// neutral fill an open chat wears in the chat list (M-22). The row the keyboard reached from the
+/// field gets a thin secondary outline on the same shape, so a picked row that is also reached
+/// shows both and arrowing between picked rows stays visible. The hover tint shows only on a row
+/// that is neither.
+private struct ComposeRowBackground: View {
+    var isPicked = false
+    let isKeyboardHighlighted: Bool
+    let isHovered: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+        ZStack {
+            if isPicked {
+                shape.fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+            } else if isHovered {
+                shape.fill(WNColor.fillTertiaryHover)
+            }
+            if isKeyboardHighlighted {
+                shape.strokeBorder(.secondary, lineWidth: MessagesLayout.composeKeyboardOutlineWidth)
+            }
+        }
+    }
+}
+
+#Preview("Compose row backgrounds") {
+    VStack(spacing: 4) {
+        ComposeRowBackground(isKeyboardHighlighted: false, isHovered: true)
+        ComposeRowBackground(isPicked: true, isKeyboardHighlighted: false, isHovered: false)
+        ComposeRowBackground(isKeyboardHighlighted: true, isHovered: false)
+        ComposeRowBackground(isPicked: true, isKeyboardHighlighted: true, isHovered: false)
+    }
+    .frame(width: 280, height: 200)
+    .padding(16)
 }
 
 private struct ComposeContactRow: View {
@@ -929,29 +1446,49 @@ private struct ComposeContactRow: View {
     /// Third line describing where this person came from. Only discovery rows set it.
     var provenance: String?
     var isBusy = false
-    /// `nil` hides the selection indicator (tap opens a chat instead of toggling).
+    /// `nil` hides the selection circle (tap opens a chat instead of toggling).
     var selection: Bool?
+    /// Someone a picker lists but cannot pick (already in the group): the row keeps the picker's
+    /// circle column, drawn as a dimmed check, so its avatar lines up with the pickable rows.
+    var isLocked = false
+    /// A short trailing state in secondary text, such as "Member" for someone already in the group.
+    var trailingNote: String?
     let action: () -> Void
+    @Environment(\.composeKeyboardHighlightID) private var keyboardHighlightID
     @State private var isHovered = false
 
+    private var selectionCircleState: ComposeSelectionCircle.Mark? {
+        if isLocked { return .locked }
+        return selection.map { $0 ? .picked : .unpicked }
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 10) {
-                ProfileImageAvatarView(
-                    seed: avatarSeed,
-                    initials: title,
-                    sanitizedPictureURL: sanitizedPictureURL,
-                    size: 36,
-                    isSelected: false
-                )
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                // In a picker every row leads with a selection circle, empty or checked, left of
+                // the avatar, so what a click does is visible before it is done.
+                HStack(spacing: ComposeLayout.selectionCircleAvatarSpacing) {
+                    if let selectionCircleState {
+                        ComposeSelectionCircle(mark: selectionCircleState)
+                    }
+                    ProfileImageAvatarView(
+                        seed: avatarSeed,
+                        initials: title,
+                        sanitizedPictureURL: sanitizedPictureURL,
+                        size: MessagesLayout.chatRowAvatarSize,
+                        isSelected: false
+                    )
+                }
+                // The chat list row's type and spacing (name, then the npub where a chat shows its
+                // preview), so a person looks the same here as in the sidebar.
+                VStack(alignment: .leading, spacing: MessagesLayout.chatRowTextLineSpacing) {
                     Text(title)
-                        .font(.body)
+                        .font(MessagesRowFont.title)
                         .foregroundStyle(Color(nsColor: .labelColor))
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.caption)
+                        .font(MessagesRowFont.secondary)
                         .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -966,21 +1503,30 @@ private struct ComposeContactRow: View {
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
-                } else if let selection {
-                    Image(systemName: selection ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(
-                            selection
-                                ? Color(nsColor: .labelColor) : Color(nsColor: .tertiaryLabelColor))
+                } else if let trailingNote {
+                    Text(trailingNote)
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(isHovered ? WNColor.fillTertiaryHover : .clear, in: shape)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, MessagesLayout.chatRowVerticalPadding)
+            // Rows are known to the keyboard route by account id, the seed their avatar uses.
+            .background {
+                // A picked person wears the one selection fill, as a picked chat does.
+                ComposeRowBackground(
+                    isPicked: selection == true,
+                    isKeyboardHighlighted: !isLocked && keyboardHighlightID == avatarSeed,
+                    isHovered: isHovered
+                )
+            }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .id(avatarSeed)
+        // The leading circle is hidden from Accessibility; the row says whether it is picked.
+        .accessibilityAddTraits(selection == true ? .isSelected : [])
     }
 }
 
@@ -990,6 +1536,8 @@ private struct DiscoveredPersonRow: View {
     let person: DiscoveredPerson
     var isBusy = false
     var selection: Bool?
+    var isLocked = false
+    var trailingNote: String?
     let action: () -> Void
 
     var body: some View {
@@ -1001,6 +1549,8 @@ private struct DiscoveredPersonRow: View {
             provenance: UserDiscoveryPresentation.provenanceLabel(radius: person.radius),
             isBusy: isBusy,
             selection: selection,
+            isLocked: isLocked,
+            trailingNote: trailingNote,
             action: action
         )
     }
@@ -1024,7 +1574,8 @@ private struct ComposeDiscoveryStatusRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         case .failed:
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
@@ -1037,7 +1588,8 @@ private struct ComposeDiscoveryStatusRow: View {
                 }
                 .buttonStyle(.link)
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         case .partial:
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
@@ -1046,7 +1598,8 @@ private struct ComposeDiscoveryStatusRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         }
     }
 }
@@ -1060,7 +1613,8 @@ private struct ComposeResolvingRow: View {
                 .font(.subheadline)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
         }
-        .padding(12)
+        .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+        .padding(.vertical, 12)
     }
 }
 
@@ -1083,20 +1637,31 @@ private struct ComposeNoMatchesView: View {
     }
 }
 
+/// A member chip's fixed measures, shared by the chip and the area that caps how many rows show.
+private enum MemberChipMetrics {
+    static let avatarSize: CGFloat = 18
+    static let verticalPadding: CGFloat = 4
+    /// Between chips, across a row and between rows.
+    static let rowSpacing: CGFloat = 6
+    /// The avatar sets the chip's height; its name and ✕ are shorter.
+    static let height = avatarSize + verticalPadding * 2
+}
+
 private struct MemberChip: View {
     let member: NewChatRecipient
     var isDimmed = false
     let onRemove: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        // A capsule, the same shape as the search field above it and the footer buttons (M-4).
+        let shape = Capsule(style: .continuous)
         Button(action: onRemove) {
             HStack(spacing: 5) {
                 ProfileImageAvatarView(
                     seed: member.accountIdHex,
                     initials: member.title,
                     sanitizedPictureURL: member.sanitizedPictureURL,
-                    size: 18,
+                    size: MemberChipMetrics.avatarSize,
                     isSelected: false
                 )
                 Text(member.title)
@@ -1108,10 +1673,11 @@ private struct MemberChip: View {
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
             .padding(.leading, 4)
-            .padding(.trailing, 7)
-            .padding(.vertical, 4)
-            .background(Color(nsColor: .controlBackgroundColor), in: shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+            .padding(.trailing, 8)
+            .padding(.vertical, MemberChipMetrics.verticalPadding)
+            // The darker system fill: the quaternary one all but vanished on the sidebar's gray
+            // (board round 2026-12-03d).
+            .background(Color(nsColor: .secondarySystemFill), in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1136,7 +1702,7 @@ nonisolated private struct ChipFlowLayout: Layout {
         var rowHeight: CGFloat = 0
         var widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = Self.chipSize(subview, maxWidth: maxWidth)
             if x > 0, x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacing
@@ -1154,34 +1720,42 @@ nonisolated private struct ChipFlowLayout: Layout {
         var y = bounds.minY
         var rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = Self.chipSize(subview, maxWidth: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 x = bounds.minX
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
     }
+
+    /// A chip at its natural width, or at most one row wide: a long name truncates inside the chip
+    /// (its avatar and ✕ keep their size) instead of pushing the ✕ past the sidebar's edge.
+    private static func chipSize(_ subview: LayoutSubview, maxWidth: CGFloat) -> CGSize {
+        let natural = subview.sizeThatFits(.unspecified)
+        guard maxWidth.isFinite, natural.width > maxWidth else { return natural }
+        return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+    }
 }
 
-#Preview("New chat") {
+#Preview("New Chat") {
     NewChatPanelView()
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }
 
-#Preview("Choose members") {
+#Preview("New Group") {
     ChooseMembersPanelView()
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }
 
-#Preview("Name group") {
+#Preview("Set Up Group") {
     @Previewable @State var draftImage: GroupDraftImage?
     NameGroupPanelView(draftImage: $draftImage)
         .frame(width: 320, height: 520)

@@ -156,15 +156,13 @@ extension WorkspaceState {
                     // drawing it once the account rail switches to the published URL.
                     primeUploadedProfileImage(url: draft.picture, data: image.data)
                 }
-                published = try await client.publishUserProfile(
+                published = try await client.publishUserProfileUsingAccountRelays(
                     accountRef: accountRef,
-                    profile: draft.metadata,
-                    defaultRelays: relaySettings.publishRelays,
-                    bootstrapRelays: relaySettings.networkBootstrapRelays
+                    profile: draft.metadata
                 )
             }
 
-            profileDraft = ProfileDraft(profile: published, fallbackName: account.displayName)
+            profileDraft = ProfileDraft(profile: published, fallbackName: account.nameForProfileForm)
             // What sign-up just published is the baseline Settings → Profile compares against, so
             // the page opens without Cancel and Save over a form the user has not touched yet.
             publishedProfile = profileDraft

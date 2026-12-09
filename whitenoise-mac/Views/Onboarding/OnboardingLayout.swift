@@ -17,28 +17,13 @@ import SwiftUI
 /// both fall apart in a resizable window: half of a 2560pt window is a 1280pt mark, and a
 /// full-width button is a 2496pt slab with two words in the middle of it.
 ///
-/// So the *proportion* is kept and then clamped. Below roughly a phone's width the mark still
-/// takes half the pane, exactly as the prototype draws it; past that it stops growing and the
-/// pane simply gets more air around a mark that stays the size it wants to be. The actions get
-/// the same treatment via a fixed column, which is also what makes the welcome screen's buttons
-/// and the sign-in screen's key field line up as one column rather than two widths.
+/// So the mark is a fixed logo size with a title under it, and the actions sit in a fixed column,
+/// which is also what makes the welcome screen's buttons and the sign-in screen's key field line
+/// up as one column rather than two widths. Button heights are the native `.large` control's own.
 ///
 /// Not `nonisolated`: `ControlSize` and friends inherit the module's MainActor default. Asserting
 /// these values still needs nothing but the main actor.
 enum OnboardingLayout {
-    /// How far left of the content column the header row's exit control hangs.
-    ///
-    /// The control belongs *to* the column — it is the way back out of the form, not out of the
-    /// window — but it does not belong *in* it. Sitting on the column's leading edge it lines up
-    /// with the Name label and the notice's box and reads as the first item of the form; pinned to
-    /// the pane's own margin instead, it drifts further from the form the wider the window gets.
-    /// So it hangs in the gutter immediately outside the column: clear of the form's left edge, and
-    /// still travelling with it when the window is resized.
-    ///
-    /// One control width plus `actionSpacing`, so the whole circle clears the column with the same
-    /// air between them that the pane puts between two stacked buttons.
-    static let headerControlOverhang: CGFloat = MessagesLayout.circleControlSize + actionSpacing
-
     /// The action column — buttons on the welcome pane, the key field and its CTA on sign-in.
     ///
     /// 360 is the width the sign-in field already used before this pane was rebuilt, and it is
@@ -67,29 +52,6 @@ enum OnboardingLayout {
     /// pad against, so the pane names them.
     static let edgePadding: CGFloat = 40
 
-    /// The sign-up pane's floor for the same three margins, which is lower because that pane is
-    /// the one with a form in it.
-    ///
-    /// The scaffold spends `3 × edgePadding` — 120pt — on air: above the hero, below it, and
-    /// under the actions. On the welcome and sign-in panes that is most of what is on the screen
-    /// and it should stay generous. The sign-up pane has an avatar, a public-profile callout, two
-    /// labelled fields, a reserved error line and a button, and at a 620pt window it does not fit
-    /// with 120pt of margin. Something has to give, and a margin is the only thing here that can:
-    /// every other candidate is content — a shorter About field, a one-line error slot, a folded
-    /// callout — and shrinking content to make room for a window edge is the wrong way round.
-    ///
-    /// This is a **floor**, not a fixed inset, so it only bites at the smallest window. The
-    /// scaffold's `Spacer`s take back every point of spare height the moment the window has any,
-    /// which on a default-sized window is well past `edgePadding` again — so the pane a person
-    /// normally sees is unchanged, and the pane at the size a person can drag it to keeps its
-    /// button on screen.
-    ///
-    /// 12 rather than the 16 it started at, and the 4pt is not a saving — it went into
-    /// `signUpAvatarSize`. Two of the three margins this floors are the pane's top and bottom, so
-    /// the trade is 8pt of air that exists only in a 620pt-tall window against a hero that is
-    /// bigger in every window.
-    static let signUpEdgePadding: CGFloat = 12
-
     /// The most air there is between the mark and the column of actions under it.
     ///
     /// A ceiling rather than a fixed gap, because the pane still wants to breathe on a short
@@ -106,37 +68,26 @@ enum OnboardingLayout {
     /// enough that the two read as one group.
     static let markToActionsMaximumSpacing: CGFloat = 96
 
-    /// How tall every onboarding push button draws, both tiers.
-    static let actionHeight: CGFloat = 44
+    /// Between the welcome and sign-in heroes (mark, title, one line) and the column under them.
+    /// Fixed rather than breathing up to `markToActionsMaximumSpacing`: with a title under the mark
+    /// the hero and the actions are one stack, centred together in the window.
+    static let titledHeroToContentSpacing: CGFloat = 28
 
-    /// Vertical chrome native `.bordered` and `.borderedProminent` add around their label at
-    /// `.large`. `OnboardingTests.bothActionTiersDrawTheSameHeight` re-measures both through
-    /// `ImageRenderer` and fails if macOS padding moves under us.
-    static let actionChromeHeight: CGFloat = 12
+    /// The heading under a small mark (Sign In, the account-setup checklist). The welcome pane's
+    /// app name, under the large mark, keeps the larger title: it is the app's name, not a pane
+    /// heading.
+    static let paneHeadingFont: Font = .title2.weight(.semibold)
 
-    /// The minimum height an action's *label* must claim for its button to come out
-    /// `actionHeight` tall.
-    static let actionLabelHeight: CGFloat = actionHeight - actionChromeHeight
+    /// Between the mark and the title under it, and the title and its secondary line.
+    static let heroMarkToTitleSpacing: CGFloat = 16
+    static let heroTitleToSubtitleSpacing: CGFloat = 6
 
     // MARK: - The sign-up pane
 
     /// The avatar that stands where the mark stands on the other two panes.
     ///
-    /// **This is the number the window's height floor is spent on, so it is smaller than it looks
-    /// like it should be.** The hero is not the avatar alone: it is the avatar, a 10pt gap and the
-    /// `Add photo` pill, and the pane below it — two labelled fields one of which is three lines,
-    /// a public-profile notice, a reserved error line and a 44pt CTA — has to fit inside
-    /// `ContentView`'s 620pt minimum. Measured, not budgeted: at 88 with the pill under it the
-    /// pane draws 642pt and pushes its own button off a short window's bottom edge, which is what
-    /// `OnboardingTests.theSignUpPaneFitsTheSmallestWindow` fails on.
-    ///
-    /// 76, up from the 64 this shipped at, and every one of those 12pt was bought rather than
-    /// found: 4 off `signUpHeroToContentSpacing` and 8 off `signUpEdgePadding`. The bill is
-    /// settled by `theSignUpPaneFitsTheSmallestWindowInEveryLanguage`, not by this comment —
-    /// Russian draws the privacy card's summary on four lines, which puts the pane at exactly the
-    /// 620pt there is (with the larger `Add photo` pill and the card above the form). There is no
-    /// cushion left, so anything added here has to come off one of the two numbers above, and
-    /// re-measuring is the only way to know how much.
+    /// 76: sized when the pane had to fit a 620pt window. The card scrolls now (M-108), so this
+    /// is no longer a height budget, only the size the avatar reads well at beside the form.
     static let signUpAvatarSize: CGFloat = 76
 
     /// Between the sign-up hero and the form under it.
@@ -148,12 +99,11 @@ enum OnboardingLayout {
     /// to the scaffold's default the pane's spare height opens this gap to around 78pt on an
     /// ordinarily-sized window, which reads as the hero having come loose from the form.
     ///
-    /// 12, and the 4pt it gave up against the pane's old margin went straight into
-    /// `signUpAvatarSize`: this gap and the avatar above it are the same budget, so the notice
-    /// sitting closer is part of what pays for the bigger face. It stays a step above the 10pt
-    /// between the avatar and its own pill, so the pill still reads as belonging to the avatar
-    /// rather than to the box under it.
-    static let signUpHeroToContentSpacing: CGFloat = 12
+    /// 20, the setup profile step's gap under the same avatar, and the gap the privacy note keeps
+    /// to the Name field below it, so the note sits evenly between the photo control and the form.
+    /// It is well above the 10pt between the avatar and its own pill, so the pill still reads as
+    /// belonging to the avatar rather than to the box under it.
+    static let signUpHeroToContentSpacing: CGFloat = 20
 
     /// Between the avatar and the `Add photo` pill under it. `wn-ios-prototype` uses a bare
     /// `.padding(.top)` — the system's 16 on a phone — and the pill here is the smaller of the
@@ -162,12 +112,8 @@ enum OnboardingLayout {
 
     /// The `Add photo` pill's size. `.large`, the CTA's own size, rather than the `.small` it
     /// started at: drawn at 21pt with 12pt type it read as a caption rather than as a control,
-    /// where `whitenoise-ios`'s photo button is a full pill. It still draws shorter than the 44pt
-    /// CTA, which pads its label up to `actionHeight`; this one keeps the style's own chrome.
+    /// where `whitenoise-ios`'s photo button is a full pill.
     static let signUpPhotoPillControlSize: ControlSize = .large
-
-    /// The pill's label type: one rung above the `medium12` it started at.
-    static let signUpPhotoPillTextStyle: WNTextStyle = .medium14
 
     /// Between a field's label and the field itself. `WNInput`'s, restated under the name the
     /// pane's own spacing reads it by — the error slot below the fields sits at this gap too.
@@ -188,7 +134,7 @@ enum OnboardingLayout {
     static let fieldHorizontalPadding: CGFloat = WNInputMetrics.horizontalPadding
     static let fieldVerticalPadding: CGFloat = WNInputMetrics.verticalPadding
 
-    /// A single-line field's height — `OnboardingKeyField.Metrics.height`.
+    /// A single-line field's height, the key field's included.
     static let singleLineFieldHeight: CGFloat = WNInputMetrics.singleLineHeight
 
     /// How tall a field with `lineLimit` lines of `medium14` draws, chrome included.
@@ -209,37 +155,50 @@ enum OnboardingLayout {
     /// the pane has to find inside a 620pt window.
     static let aboutFieldLineLimit = 3
 
-    /// The narrowest the mark is allowed to draw, so it survives a pane squeezed by a wide
-    /// account rail. Slightly above the source SVG's own 171pt width.
-    static let minimumMarkWidth: CGFloat = 176
+    /// The welcome mark. Sized as a logo above a title, not as the pane's only content: the title
+    /// and the line under it now say what the app is, so the mark no longer has to fill the pane.
+    /// Also the startup splash's mark, so the splash hands over to Welcome without a size change.
+    static let markWidth: CGFloat = 152
 
-    /// The widest. Past this the mark stops being a logo and starts being wallpaper: at 240pt
-    /// wide it stands 185pt tall, which is already the tallest single element on the pane.
-    static let maximumMarkWidth: CGFloat = 240
-
-    /// The prototype's `count: 2, span: 1` — half the container.
-    static let markWidthFraction: CGFloat = 0.5
-
-    /// How wide to draw the mark in a pane of `containerWidth`.
-    ///
-    /// Half the pane, clamped. The clamp is the whole point: it is what keeps a maximised window
-    /// from drawing a mark ten times the size the design intends, while leaving the phone-width
-    /// case pixel-identical to `wn-ios-prototype`.
-    static func markWidth(forContainerWidth containerWidth: CGFloat) -> CGFloat {
-        let proportional = containerWidth * markWidthFraction
-        return min(max(proportional, minimumMarkWidth), maximumMarkWidth)
-    }
+    /// The small mark the sign-in and account-setup panes stand under their heading.
+    static let smallMarkWidth: CGFloat = 72
 
     /// The mark on the account-setup pane. Smaller than the welcome and sign-in panes' mark: that
     /// pane carries a header, the step tracker and a card above its buttons, and all of it has to
     /// fit the 620pt window. Still the same mark in the same place, so moving from Sign In to the
     /// setup reads as the same screen moving on rather than a new one opening.
-    static let accountSetupMarkWidth: CGFloat = 72
+    static let accountSetupMarkWidth: CGFloat = smallMarkWidth
 
-    /// Between the account-setup mark and its header, capped for the same reason as the mark's
-    /// size: the column under it is tall.
+    /// Between the account-setup hero (the mark over its heading) and the checklist under it,
+    /// capped for the same reason as the mark's size: the column under it is tall.
     static let accountSetupHeroToContentSpacing: CGFloat = 24
 
-    /// Between the account-setup pane's header, tracker, card and message line.
+    /// Between the account-setup pane's card and message line.
     static let accountSetupSectionSpacing: CGFloat = 16
+
+    // MARK: - The onboarding card (M-108)
+
+    /// The card's one size, the same on every pane and in the Add Profile sheet (M-108): portrait,
+    /// as Xcode's welcome card is. A pane shorter than the card sits in its middle; a taller one
+    /// scrolls inside it.
+    static let cardWidth: CGFloat = 480
+    static let cardHeight: CGFloat = 680
+
+    /// The card's corners where it stands over a window rather than being one. As the window or a
+    /// sheet, the system draws the corners and the shadow.
+    static let cardCornerRadius: CGFloat = 24
+
+    /// From the card's edges to the header row's × or ‹ at the top, and to the content at the
+    /// bottom: the inset Xcode's welcome card gives its ✕.
+    static let cardEdgeInset: CGFloat = 20
+
+    /// Between the header row and the hero under it.
+    static let cardHeaderToHeroSpacing: CGFloat = 8
+
+    /// Under the last action, to the card's bottom edge.
+    static let cardBottomInset: CGFloat = 40
+
+    /// The actions' width: the column's, so every field, container and button in onboarding and
+    /// Add Profile shares one width (M-108).
+    static let actionWidth: CGFloat = contentWidth
 }

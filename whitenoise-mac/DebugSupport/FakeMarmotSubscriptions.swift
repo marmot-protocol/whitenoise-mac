@@ -11,12 +11,14 @@
         private var updates: [PresentedChatListUpdateFfi]
         private let endsWhenExhausted: Bool
         private let recordSnapshot: @Sendable () -> Void
+        private let onDeinit: @Sendable () -> Void
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             initial = nil
             updates = []
             endsWhenExhausted = false
             recordSnapshot = {}
+            onDeinit = {}
             super.init(unsafeFromRawPointer: pointer)
         }
 
@@ -24,13 +26,19 @@
             initial: PresentedChatListUpdateFfi,
             updates: [PresentedChatListUpdateFfi] = [],
             endsWhenExhausted: Bool = false,
-            recordSnapshot: @escaping @Sendable () -> Void = {}
+            recordSnapshot: @escaping @Sendable () -> Void = {},
+            onDeinit: @escaping @Sendable () -> Void = {}
         ) {
             self.initial = initial
             self.updates = updates
             self.endsWhenExhausted = endsWhenExhausted
             self.recordSnapshot = recordSnapshot
+            self.onDeinit = onDeinit
             super.init(noPointer: NoPointer())
+        }
+
+        deinit {
+            onDeinit()
         }
 
         override func snapshot() -> PresentedChatListUpdateFfi? {
@@ -63,6 +71,9 @@
         private var recordedCommands: [Command] = []
         private let advancesSequence: Bool
         private let endsWhenExhausted: Bool
+        private let anchorGate: AsyncFfiGate?
+        private let pageGate: AsyncFfiGate?
+        private let onAnchorCancelled: @Sendable () -> Void
 
         /// Every anchor and page command, in the order they reached the window.
         var commands: [Command] { lock.withLock { recordedCommands } }
@@ -75,6 +86,9 @@
             nextErrors = []
             advancesSequence = false
             endsWhenExhausted = false
+            anchorGate = nil
+            pageGate = nil
+            onAnchorCancelled = {}
             super.init(unsafeFromRawPointer: pointer)
         }
 
@@ -88,7 +102,10 @@
             pageErrors: [Error] = [],
             nextErrors: [Error] = [],
             advancesSequence: Bool = false,
-            endsWhenExhausted: Bool = false
+            endsWhenExhausted: Bool = false,
+            anchorGate: AsyncFfiGate? = nil,
+            pageGate: AsyncFfiGate? = nil,
+            onAnchorCancelled: @escaping @Sendable () -> Void = {}
         ) {
             current = initial
             self.updates = updates
@@ -97,6 +114,9 @@
             self.nextErrors = nextErrors
             self.advancesSequence = advancesSequence
             self.endsWhenExhausted = endsWhenExhausted
+            self.anchorGate = anchorGate
+            self.pageGate = pageGate
+            self.onAnchorCancelled = onAnchorCancelled
             super.init(noPointer: NoPointer())
         }
 
@@ -119,6 +139,9 @@
             -> ChatListWindowSnapshotFfi
         {
             lock.withLock { recordedCommands.append(.page(direction, sequence: sequence)) }
+            if let pageGate {
+                await pageGate.passIfArmed()
+            }
             if !pageErrors.isEmpty { throw pageErrors.removeFirst() }
             guard var current else { throw FakeMarmotRuntimeError.unused }
             guard !pages.isEmpty else {
@@ -139,6 +162,13 @@
 
         override func setVisibleAnchor(sequence: UInt64, groupIdHex: String) async throws -> ChatListWindowSnapshotFfi {
             lock.withLock { recordedCommands.append(.anchor(groupIdHex, sequence: sequence)) }
+            if let anchorGate {
+                await anchorGate.passIfArmed()
+                if Task.isCancelled {
+                    onAnchorCancelled()
+                    throw CancellationError()
+                }
+            }
             guard var current else { throw FakeMarmotRuntimeError.unused }
             guard advancesSequence else { return current }
             let index = current.rows.firstIndex { $0.row.groupIdHex == groupIdHex } ?? 0
@@ -225,6 +255,8 @@
     nonisolated final class FakeConversationWindowSubscription: ConversationWindowSubscription, @unchecked Sendable {
         private var current: ConversationWindowSnapshotFfi?
         private var updates: [ConversationWindowSnapshotFfi]
+        private var pushedIterator: AsyncStream<ConversationWindowSnapshotFfi>.AsyncIterator?
+        private var pushedContinuation: AsyncStream<ConversationWindowSnapshotFfi>.Continuation?
         private let updateDelayNanoseconds: UInt64
         private(set) var cancelled = false
         /// Window commands in call order (`anchor:<id>`, `page:older`, `page:newer`, `latest`), so a
@@ -249,6 +281,8 @@
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
             updates = []
+            pushedIterator = nil
+            pushedContinuation = nil
             updateDelayNanoseconds = 0
             super.init(unsafeFromRawPointer: pointer)
         }
@@ -260,12 +294,22 @@
         ) {
             current = initial
             self.updates = updates
+            let (stream, continuation) = AsyncStream.makeStream(of: ConversationWindowSnapshotFfi.self)
+            pushedIterator = stream.makeAsyncIterator()
+            pushedContinuation = continuation
             self.updateDelayNanoseconds = updateDelayNanoseconds
             super.init(noPointer: NoPointer())
         }
 
+        /// Delivers a snapshot on the subscription stream (`next()`), letting tests reproduce
+        /// stream-before-reply ordering while a window command is held on a gate.
+        func push(_ snapshot: ConversationWindowSnapshotFfi) {
+            pushedContinuation?.yield(snapshot)
+        }
+
         override func cancel() async {
             cancelled = true
+            pushedContinuation?.finish()
         }
 
         override func snapshot() -> ConversationWindowSnapshotFfi? {
@@ -273,12 +317,20 @@
         }
 
         override func next() async throws -> ConversationWindowSnapshotFfi? {
-            guard !updates.isEmpty else { return await awaitSubscriptionCancellation() }
-            if updateDelayNanoseconds > 0 {
-                try await Task.sleep(nanoseconds: updateDelayNanoseconds)
+            if !updates.isEmpty {
+                if updateDelayNanoseconds > 0 {
+                    try await Task.sleep(nanoseconds: updateDelayNanoseconds)
+                }
+                guard !Task.isCancelled, !cancelled else { throw CancellationError() }
+                let next = updates.removeFirst()
+                current = next
+                return next
+            }
+            guard let next = await pushedIterator?.next() else {
+                guard !Task.isCancelled, !cancelled else { throw CancellationError() }
+                return nil
             }
             guard !Task.isCancelled, !cancelled else { throw CancellationError() }
-            let next = updates.removeFirst()
             current = next
             return next
         }
@@ -450,185 +502,6 @@
         }
     }
 
-    nonisolated enum FakeTimelinePaginationError: Error {
-        case staleSubscription
-    }
-
-    nonisolated final class FakeTimelineMessagesSubscription: TimelineMessagesSubscription, @unchecked Sendable {
-        private var fullSet: TimelinePageFfi
-        private let limit: Int
-        private let windowCap: Int
-        private var lo: Int
-        private var hi: Int
-        private var updates: [TimelineSubscriptionUpdateFfi]
-        private let updateDelayNanoseconds: UInt64
-        private let endsWhenExhausted: Bool
-        private let recordSnapshot: () -> Void
-        private(set) var paginateBackwardsCount = 0
-        private(set) var paginateForwardsCount = 0
-        /// Issue #529 regression support: when armed, the first `paginateBackwards` or
-        /// `paginateForwards` call suspends until `releasePaginationGate()` is invoked.
-        var paginationGateEnabled = false
-        private(set) var didReachPaginationGate = false
-        private var paginationGateContinuation: CheckedContinuation<Void, Never>?
-        /// When set with `paginationGateEnabled`, the paginate call throws after the gate releases.
-        var throwsAfterPaginationGate = false
-
-        required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
-            self.fullSet = emptyTimelinePage()
-            self.limit = 100
-            self.windowCap = 200
-            self.lo = 0
-            self.hi = 0
-            self.updates = []
-            self.updateDelayNanoseconds = 0
-            self.endsWhenExhausted = true
-            self.recordSnapshot = {}
-            super.init(unsafeFromRawPointer: pointer)
-        }
-
-        init(
-            messages: [TimelineMessageRecordFfi],
-            limit: Int,
-            windowCap: Int,
-            updates: [TimelineSubscriptionUpdateFfi] = [],
-            updateDelayNanoseconds: UInt64 = 0,
-            endsWhenExhausted: Bool = false,
-            recordSnapshot: @escaping () -> Void = {}
-        ) {
-            var page = TimelinePageFfi(messages: messages, hasMoreBefore: false, hasMoreAfter: false)
-            page.sortCanonical()
-            self.fullSet = page
-            self.limit = max(1, limit)
-            self.windowCap = max(1, windowCap)
-            self.hi = page.messages.count
-            self.lo = max(0, page.messages.count - max(1, limit))
-            self.updates = updates
-            self.updateDelayNanoseconds = updateDelayNanoseconds
-            self.endsWhenExhausted = endsWhenExhausted
-            self.recordSnapshot = recordSnapshot
-            super.init(noPointer: NoPointer())
-        }
-
-        private func windowPage() -> TimelinePageFfi {
-            let count = fullSet.messages.count
-            let clampedHi = min(max(hi, 0), count)
-            let clampedLo = min(max(lo, 0), clampedHi)
-            return TimelinePageFfi(
-                messages: Array(fullSet.messages[clampedLo..<clampedHi]),
-                hasMoreBefore: clampedLo > 0,
-                hasMoreAfter: clampedHi < count
-            )
-        }
-
-        override func snapshot() -> TimelinePageFfi? {
-            recordSnapshot()
-            return windowPage()
-        }
-
-        override func paginateBackwards(count: UInt32) async throws -> TimelinePageFfi {
-            paginateBackwardsCount += 1
-            await passPaginationGateIfArmed()
-            if throwsAfterPaginationGate {
-                throw FakeTimelinePaginationError.staleSubscription
-            }
-            lo = max(0, lo - Int(count))
-            if hi - lo > windowCap { hi = lo + windowCap }
-            return windowPage()
-        }
-
-        override func paginateForwards(count: UInt32) async throws -> TimelinePageFfi {
-            paginateForwardsCount += 1
-            await passPaginationGateIfArmed()
-            if throwsAfterPaginationGate {
-                throw FakeTimelinePaginationError.staleSubscription
-            }
-            hi = min(fullSet.messages.count, hi + Int(count))
-            if hi - lo > windowCap { lo = hi - windowCap }
-            return windowPage()
-        }
-
-        private func passPaginationGateIfArmed() async {
-            guard paginationGateEnabled, paginationGateContinuation == nil, !didReachPaginationGate else { return }
-            didReachPaginationGate = true
-            await withCheckedContinuation { continuation in
-                paginationGateContinuation = continuation
-            }
-        }
-
-        func releasePaginationGate() {
-            paginationGateContinuation?.resume()
-            paginationGateContinuation = nil
-        }
-
-        /// Dequeue the next queued signal, mutate the fake's server-side `fullSet` and
-        /// re-window `lo`/`hi` exactly as the runtime's `recv()` does, and hand back both the
-        /// original update (so `nextUpdate()` can surface the raw `.projection`) and the
-        /// re-materialized window (what a `.page`/`snapshot()` observes). Shared by `next()`
-        /// and `nextUpdate()` so both stay faithful to the same windowing contract.
-        private func consumeSignalApplyingWindow() -> (update: TimelineSubscriptionUpdateFfi, page: TimelinePageFfi) {
-            let update = updates.removeFirst()
-            let priorSpan = hi - lo
-            let wasAnchored = hi >= fullSet.messages.count
-            switch update {
-            case .page(let page):
-                // A head `.page` refresh never replaces a scrolled-back (detached) window.
-                if wasAnchored {
-                    for message in page.messages {
-                        if let index = fullSet.messages.firstIndex(where: { $0.messageIdHex == message.messageIdHex }) {
-                            fullSet.messages[index] = message
-                        } else {
-                            fullSet.messages.append(message)
-                        }
-                    }
-                    fullSet.sortCanonical()
-                }
-            case .projection(update: let runtimeUpdate):
-                fullSet.applyProjectionUpdate(runtimeUpdate.update)
-            }
-            let count = fullSet.messages.count
-            if wasAnchored {
-                hi = count
-                lo = max(0, hi - max(limit, priorSpan))
-                if hi - lo > windowCap { lo = hi - windowCap }
-            } else {
-                hi = min(hi, count)
-                lo = min(lo, hi)
-            }
-            return (update, windowPage())
-        }
-
-        override func next() async -> TimelinePageFfi? {
-            guard !updates.isEmpty else {
-                if endsWhenExhausted { return nil }
-                return await awaitSubscriptionCancellation()
-            }
-            if updateDelayNanoseconds > 0 {
-                try? await Task.sleep(nanoseconds: updateDelayNanoseconds)
-            }
-            return consumeSignalApplyingWindow().page
-        }
-
-        override func nextUpdate() async -> TimelineSubscriptionUpdateFfi? {
-            guard !updates.isEmpty else {
-                if endsWhenExhausted { return nil }
-                return await awaitSubscriptionCancellation()
-            }
-            if updateDelayNanoseconds > 0 {
-                try? await Task.sleep(nanoseconds: updateDelayNanoseconds)
-            }
-            let (update, page) = consumeSignalApplyingWindow()
-            // Mirror the runtime: a refresh surfaces the re-materialized window as a `.page`,
-            // while a projection surfaces the raw delta for the client to apply incrementally.
-            switch update {
-            case .page:
-                return .page(page: page)
-            case .projection:
-                return update
-            }
-        }
-    }
-
     nonisolated final class FakeNotificationsSubscription: NotificationsSubscription, @unchecked Sendable {
         private let endsImmediately: Bool
 
@@ -656,31 +529,49 @@
     /// counts every call, which is how the release-without-draining contract becomes assertable.
     nonisolated final class FakeUserSearchSubscription: UserSearchSubscription, @unchecked Sendable {
         private var updates: [UserSearchUpdateFfi]
+        private var nextUpdateIndex = 0
         private let updateDelayNanoseconds: UInt64
+        private let updateGates: [Int: AsyncFfiGate]
         private let recordNextUpdate: () -> Void
+        private let onDeinit: (@Sendable () -> Void)?
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             self.updates = []
             self.updateDelayNanoseconds = 0
+            self.updateGates = [:]
             self.recordNextUpdate = {}
+            self.onDeinit = nil
             super.init(unsafeFromRawPointer: pointer)
         }
 
         init(
             updates: [UserSearchUpdateFfi],
             updateDelayNanoseconds: UInt64 = 0,
-            recordNextUpdate: @escaping () -> Void = {}
+            updateGates: [Int: AsyncFfiGate] = [:],
+            recordNextUpdate: @escaping () -> Void = {},
+            onDeinit: (@Sendable () -> Void)? = nil
         ) {
             self.updates = updates
             self.updateDelayNanoseconds = updateDelayNanoseconds
+            self.updateGates = updateGates
             self.recordNextUpdate = recordNextUpdate
+            self.onDeinit = onDeinit
             super.init(noPointer: NoPointer())
         }
 
+        deinit {
+            onDeinit?()
+        }
+
         override func nextUpdate() async -> UserSearchUpdateFfi? {
+            let callIndex = nextUpdateIndex
+            nextUpdateIndex += 1
             recordNextUpdate()
             guard !updates.isEmpty else {
                 return await awaitSubscriptionCancellation()
+            }
+            if let gate = updateGates[callIndex] {
+                await gate.passIfArmed()
             }
             if updateDelayNanoseconds > 0 {
                 do {
@@ -690,43 +581,6 @@
                 }
             }
             return updates.removeFirst()
-        }
-    }
-    nonisolated extension TimelinePageFfi {
-        mutating func sortCanonical() {
-            messages.sort {
-                if $0.timelineAt != $1.timelineAt { return $0.timelineAt < $1.timelineAt }
-                return $0.messageIdHex < $1.messageIdHex
-            }
-        }
-
-        mutating func applyProjectionUpdate(_ update: TimelineProjectionUpdateFfi) {
-            if update.changes.isEmpty {
-                for message in update.messages {
-                    upsert(message)
-                }
-            } else {
-                for change in update.changes {
-                    switch change {
-                    case .upsert(trigger: _, let message):
-                        upsert(message)
-                    case .remove(let messageIdHex, reason: _):
-                        messages.removeAll { $0.messageIdHex == messageIdHex }
-                    }
-                }
-            }
-            messages.sort {
-                if $0.timelineAt != $1.timelineAt { return $0.timelineAt < $1.timelineAt }
-                return $0.messageIdHex < $1.messageIdHex
-            }
-        }
-
-        private mutating func upsert(_ message: TimelineMessageRecordFfi) {
-            if let index = messages.firstIndex(where: { $0.messageIdHex == message.messageIdHex }) {
-                messages[index] = message
-            } else {
-                messages.append(message)
-            }
         }
     }
 #endif

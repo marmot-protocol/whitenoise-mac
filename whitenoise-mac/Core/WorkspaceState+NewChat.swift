@@ -14,25 +14,34 @@ import Observation
 import SwiftUI
 import UserNotifications
 
+enum NewChatQueryResolution: Equatable {
+    case resolved(NewChatRecipient)
+    case invalid(String)
+    case ignored
+
+    var recipient: NewChatRecipient? {
+        if case .resolved(let recipient) = self { return recipient }
+        return nil
+    }
+
+    var errorMessage: String? {
+        if case .invalid(let message) = self { return message }
+        return nil
+    }
+}
+
 @MainActor
 extension WorkspaceState {
-    /// `reportingErrors: false` leaves `lastError` alone, for a field that isn't the screen's own —
-    /// the add-members sheet, whose parent pane renders `lastError` behind it.
-    // TODO(arch): `reportingErrors` drops with `lastError` as a global channel.
     @discardableResult
-    func resolveNewChatQuery(reportingErrors: Bool = true) async -> NewChatRecipient? {
+    func resolveNewChatQuery() async -> NewChatQueryResolution {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard client != nil else { return nil }
+        guard client != nil else { return .ignored }
         guard !query.isEmpty else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            if reportingErrors {
-                lastError = L10n.string("Enter a NIP-05, npub, profile link, or public key.")
-            }
-            return nil
+            return .invalid(L10n.string("Enter a NIP-05, npub, profile link, or public key."))
         }
 
-        if reportingErrors { lastError = nil }
         let lookupGeneration = beginNewChatLookup()
         isResolvingNewChat = true
         defer {
@@ -49,21 +58,18 @@ extension WorkspaceState {
         }
 
         do {
-            guard let recipient = try await resolveNewChatRecipient(for: query) else { return nil }
+            guard let recipient = try await resolveNewChatRecipient(for: query) else { return .ignored }
             guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
-                return nil
+                return .ignored
             }
             newChatRecipient = recipient
-            return recipient
+            return .resolved(recipient)
         } catch {
             guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
-                return nil
+                return .ignored
             }
             newChatRecipient = nil
-            if reportingErrors {
-                lastError = L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")
-            }
-            return nil
+            return .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key."))
         }
     }
 
@@ -107,23 +113,24 @@ extension WorkspaceState {
         )
     }
 
-    // TODO(arch): `reportingErrors` drops with `lastError` as a global channel.
-    func resolveNewChatQueryIfReady(reportingErrors: Bool = true) async {
+    @discardableResult
+    func resolveNewChatQueryIfReady() async -> NewChatQueryResolution {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            if reportingErrors { lastError = nil }
-            return
+            return .ignored
         }
         guard looksLikeMemberRef(query) else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            return
+            return .ignored
         }
-        guard resolvedNewChatRecipient == nil else { return }
+        if let resolved = resolvedNewChatRecipient {
+            return .resolved(resolved)
+        }
 
-        await resolveNewChatQuery(reportingErrors: reportingErrors)
+        return await resolveNewChatQuery()
     }
 
     /// Resolve the current query (if needed) and move that recipient into the
@@ -134,7 +141,15 @@ extension WorkspaceState {
         if let resolvedNewChatRecipient {
             recipient = resolvedNewChatRecipient
         } else {
-            recipient = await resolveNewChatQuery()
+            switch await resolveNewChatQuery() {
+            case .resolved(let resolved):
+                recipient = resolved
+            case .invalid(let message):
+                lastError = message
+                recipient = nil
+            case .ignored:
+                recipient = nil
+            }
         }
         guard let recipient else { return false }
 
@@ -197,9 +212,16 @@ extension WorkspaceState {
                 recipients.append(resolvedNewChatRecipient)
             }
         } else if !newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard let resolved = await resolveNewChatQuery() else { return }
-            if !recipients.contains(where: { $0.accountIdHex == resolved.accountIdHex }) {
-                recipients.append(resolved)
+            switch await resolveNewChatQuery() {
+            case .resolved(let resolved):
+                if !recipients.contains(where: { $0.accountIdHex == resolved.accountIdHex }) {
+                    recipients.append(resolved)
+                }
+            case .invalid(let message):
+                lastError = message
+                return
+            case .ignored:
+                return
             }
         }
         guard let primary = recipients.first else { return }
@@ -220,7 +242,6 @@ extension WorkspaceState {
                 selection = .chat(existing.chat.id)
                 closeNewChatComposer()
                 beginTimelineInitialLoadIfNeeded(groupIdHex: existing.chat.id)
-                await loadMessages(groupIdHex: existing.chat.id)
                 return
             }
 
@@ -258,7 +279,6 @@ extension WorkspaceState {
             selection = .chat(groupIdHex)
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-            await loadMessages(groupIdHex: groupIdHex)
         } catch {
             guard activeAccountId == accountId else { return }
             applyChatCreationFailure(error, recipients: recipients, surface: isDirect ? .directChat : .groupDraft)
@@ -357,7 +377,8 @@ extension WorkspaceState {
         title: String,
         avatarSeed: String,
         pictureURL: String?,
-        isDirect: Bool = true
+        isDirect: Bool = true,
+        isArchived: Bool = false
     ) {
         guard let activeAccountId else { return }
         guard chatItem(accountId: activeAccountId, chatId: groupIdHex) == nil else { return }
@@ -373,7 +394,11 @@ extension WorkspaceState {
             unreadCount: 0,
             isDirect: isDirect
         )
-        upsertChat(chat, forAccountId: activeAccountId)
+        if isArchived {
+            upsertArchivedChat(chat, forAccountId: activeAccountId)
+        } else {
+            upsertChat(chat, forAccountId: activeAccountId)
+        }
     }
 
     func looksLikeMemberRef(_ value: String) -> Bool {
@@ -684,29 +709,37 @@ extension WorkspaceState {
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
     /// account is active by the time this runs, nothing is created.
+    /// A caller that presents its own result can receive the chat ID without selecting it or changing New Chat’s draft and error UI.
+    @discardableResult
     func startDirectChat(
         with recipient: NewChatRecipient,
         reusingExisting: Bool = true,
-        expectedAccountId: String? = nil
-    ) async {
+        expectedAccountId: String? = nil,
+        presentResult: Bool = true
+    ) async -> String? {
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
-            // An archived chat comes back into the chat list first, as the chooser's open path
-            // does, or the user lands in a chat the sidebar is not showing.
+            // Support keeps an existing conversation in its current list and presents it itself.
+            if !presentResult { return existing.id }
+            // The New Chat chooser brings an archived conversation back to the sidebar before selecting it.
             if existing.isArchived {
                 // Re-checked after the await so a mid-unarchive account switch cannot select this
                 // account's chat id under the next one.
                 let accountId = activeAccountId
-                guard await setChatArchived(existing.chat, archived: false), activeAccountId == accountId else {
-                    return
+                guard await setChatArchived(existing.chat, archived: false),
+                    activeAccountId == accountId
+                else {
+                    return nil
                 }
             }
             selectChat(existing.chat)
-            return
+            return existing.id
         }
-        guard let client, let activeAccount, !isCreatingChat else { return }
-        if let expectedAccountId, activeAccount.id != expectedAccountId { return }
-        lastError = nil
-        startChatInvitePrompt = nil
+        guard let client, let activeAccount, !isCreatingChat else { return nil }
+        if let expectedAccountId, activeAccount.id != expectedAccountId { return nil }
+        if presentResult {
+            lastError = nil
+            startChatInvitePrompt = nil
+        }
         isCreatingChat = true
         creatingDirectChatIdHex = recipient.accountIdHex
         defer {
@@ -742,40 +775,56 @@ extension WorkspaceState {
                         initialAdmins: [memberRef]
                     )
                 )
-                guard activeAccountId == accountId else { return }
+                guard activeAccountId == accountId else { return nil }
                 // MDK creates nothing when the one member it was asked for is unavailable, and
                 // reports why in the outcomes rather than throwing.
                 guard let created = result.groupIdHex else {
-                    applyNothingAdded(
-                        MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
-                        recipients: [recipient],
-                        surface: .directChat
-                    )
-                    return
+                    if presentResult {
+                        applyNothingAdded(
+                            MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
+                            recipients: [recipient],
+                            surface: .directChat
+                        )
+                    }
+                    return nil
                 }
                 groupIdHex = created
             }
-            await reloadChats(forceFreshSnapshot: true)
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
+            var isArchived = false
+            if presentResult {
+                await reloadChats(forceFreshSnapshot: true)
+            } else if chatItem(accountId: accountId, chatId: groupIdHex) == nil {
+                // Start can return an archived conversation before the sidebar has its snapshot.
+                // Read just that record so opening it never moves it between lists.
+                let row = try? await client.presentedChatListRow(
+                    accountRef: activeAccount.accountRef, groupIdHex: groupIdHex)
+                isArchived = row?.row.archived == true
+            }
+            guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
-            // match to this peer. It comes back into the chat list first, as that path does.
-            if let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
-                guard await setChatArchived(archived, archived: false), activeAccountId == accountId else { return }
+            // match to this peer. The ordinary New Chat path returns it to the active list.
+            if presentResult, let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
+                guard await setChatArchived(archived, archived: false),
+                    activeAccountId == accountId
+                else { return nil }
             }
             insertCreatedChatIfNeeded(
                 groupIdHex: groupIdHex,
                 title: recipient.title,
                 avatarSeed: recipient.accountIdHex,
                 pictureURL: recipient.pictureURL,
-                isDirect: true
+                isDirect: true, isArchived: isArchived
             )
+            guard presentResult else { return groupIdHex }
             selection = .chat(groupIdHex)
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-            await loadMessages(groupIdHex: groupIdHex)
+            return groupIdHex
         } catch {
-            guard activeAccountId == accountId else { return }
-            applyChatCreationFailure(error, recipients: [recipient], surface: .directChat)
+            guard activeAccountId == accountId else { return nil }
+            if presentResult { applyChatCreationFailure(error, recipients: [recipient], surface: .directChat) }
+            return nil
         }
     }
 
@@ -878,7 +927,6 @@ extension WorkspaceState {
         selection = .chat(groupIdHex)
         closeNewChatComposer()
         beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-        await loadMessages(groupIdHex: groupIdHex)
     }
 
     /// Answer a create that added nobody: a nonempty roster where MDK found no one available, so
@@ -969,6 +1017,7 @@ extension WorkspaceState {
             removeNewChatRecipient(recipient)
         } else {
             appendNewChatRecipient(recipient)
+            lastError = nil
             clearComposeSearch()
         }
     }

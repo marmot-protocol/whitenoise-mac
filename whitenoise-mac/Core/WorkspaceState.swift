@@ -115,6 +115,8 @@ final class WorkspaceState {
     }
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
+    /// Single injectable owner of `UserDefaults`-backed app preferences.
+    let preferences: AppPreferencesStore
     @ObservationIgnored var hiddenMessageStore: (any HiddenMessageStoring)?
     @ObservationIgnored var pinnedChatStore: (any PinnedChatStoring)?
     @ObservationIgnored var contactNicknameStore: (any ContactNicknameStoring)?
@@ -130,8 +132,7 @@ final class WorkspaceState {
     /// Holds the one folder grant the user gave for downloads, so the panel appears once.
     @ObservationIgnored let mediaDownloadDestinationStore: any MediaDownloadDestinationStoring
     @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
-    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: MediaReferenceIndexTask] = [:]
-    @ObservationIgnored var mediaReferenceIndexGeneration: UInt64 = 0
+    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
     @ObservationIgnored var mediaAttachmentDownloadTasks: [String: MediaAttachmentDownloadTask] = [:]
     @ObservationIgnored var nextMediaAttachmentDownloadTaskToken: UInt64 = 0
@@ -152,8 +153,6 @@ final class WorkspaceState {
     /// Messages with a download gesture in flight. The bubble and gallery buttons disable against
     /// it, and it serializes writes into the folder the user chose.
     var mediaDownloadingMessageIds = Set<String>()
-    /// Tally of the download gestures the visible toast covers. `nil` while no toast is up.
-    var mediaDownloadFeedback: MediaDownloadFeedback?
     /// The default download folder, as shown in Storage settings: Downloads, or the folder the user
     /// picked. Loaded on demand by `refreshMediaDownloadDestinationPath()`; `nil` while a picked
     /// folder cannot be opened (an ejected drive, say).
@@ -183,7 +182,12 @@ final class WorkspaceState {
     /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
     @ObservationIgnored var pendingDeepLinkProfileReference: String?
 
-    var activeAccountId: String?
+    var activeAccountId: String? {
+        didSet {
+            // Two accounts can have the very same group and message open.
+            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+        }
+    }
     var selection: WorkspaceSelection? {
         didSet {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
@@ -215,7 +219,6 @@ final class WorkspaceState {
     var sidebarMessageSearchResultQuery = ""
     var isSearchingSidebarMessages = false
     @ObservationIgnored var sidebarMessageSearchTask: Task<Void, Never>?
-    @ObservationIgnored var sidebarMessageSearchGeneration: UInt64 = 0
     /// Whether the one-time data-sharing prompt is up over Chats. See `WorkspaceState+ImprovementsPrompt`.
     var isImprovementsPromptPresented = false
     var pendingMessageNavigation: GlobalMessageNavigationTarget?
@@ -248,16 +251,6 @@ final class WorkspaceState {
     /// alert surface.
     var chatActionAlert: ChatActionAlert?
     var mutatingChatPreferenceIds: Set<String> = []
-    var isChatListVisible = true
-    /// The user's chosen drawer width, always one of the widths `ChatListWidthPolicy`
-    /// allows. Read `chatListDrawerWidth` for what to actually render — a pane with no
-    /// avatar-only form is floored to the narrowest full width without overwriting the
-    /// preference stored here.
-    var chatListWidth: CGFloat {
-        didSet {
-            UserDefaults.standard.set(Double(chatListWidth), forKey: Self.chatListWidthKey)
-        }
-    }
     var draftText: String {
         get {
             guard let selectedComposerDraftKey else { return "" }
@@ -355,17 +348,15 @@ final class WorkspaceState {
     /// The in-flight well-known fetch, held so a test can await it rather than poll for it, and so
     /// an account switch can drop it.
     var profileNostrAddressCheckTask: Task<Void, Never>?
-    /// Bumped per check so a slow fetch resuming after a newer one cannot write a stale verdict.
-    var profileNostrAddressCheckGeneration = 0
-    var relaySettings = RelaySettingsSnapshot.defaults
     var notificationSettings = NotificationSettingsSnapshot.defaults
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
-        didSet {
-            UserDefaults.standard.set(developerMode, forKey: Self.developerModeKey)
+        get { preferences.developerMode }
+        set {
+            preferences.developerMode = newValue
             // Technical destinations hang off Developer mode and appear there only while this is
             // on, so turning it off from a second window must not strand their readers.
-            if !developerMode,
+            if !newValue,
                 selection == .settings(.keyPackages) || selection == .settings(.quarantinedGroups)
             {
                 selection = .settings(.developerMode)
@@ -373,35 +364,33 @@ final class WorkspaceState {
         }
     }
     var streamingDebugMode: Bool {
-        didSet {
-            UserDefaults.standard.set(streamingDebugMode, forKey: Self.streamingDebugModeKey)
-        }
+        get { preferences.streamingDebugMode }
+        set { preferences.streamingDebugMode = newValue }
     }
     var streamingDebugEnabled: Bool {
         developerMode && streamingDebugMode
     }
     var appearancePreference: AppearancePreference {
-        didSet {
-            UserDefaults.standard.set(appearancePreference.rawValue, forKey: Self.appearancePreferenceKey)
-        }
+        get { preferences.appearancePreference }
+        set { preferences.appearancePreference = newValue }
     }
     var quickReactions: [String]
     var notificationPreviewMode: NotificationPreviewMode {
-        didSet {
-            UserDefaults.standard.set(notificationPreviewMode.rawValue, forKey: Self.notificationPreviewModeKey)
-        }
+        get { preferences.notificationPreviewMode }
+        set { preferences.notificationPreviewMode = newValue }
     }
     var languagePreference: AppLanguage {
-        didSet {
-            UserDefaults.standard.set(languagePreference.rawValue, forKey: AppLanguage.storageKey)
-            if languagePreference == .system {
-                observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-            }
-            AppLanguage.refreshCachedLocale()
-        }
+        get { preferences.languagePreference }
+        set { preferences.languagePreference = newValue }
     }
-    var observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-    var systemLocaleRefreshRevision = 0
+    var observedSystemLocaleIdentifier: String {
+        get { preferences.observedSystemLocaleIdentifier }
+        set { preferences.observedSystemLocaleIdentifier = newValue }
+    }
+    var systemLocaleRefreshRevision: Int {
+        get { preferences.systemLocaleRefreshRevision }
+        set { preferences.systemLocaleRefreshRevision = newValue }
+    }
     var isLoadingSettings = false
     var isSavingProfile = false
     var isRemovingAccount = false
@@ -456,7 +445,6 @@ final class WorkspaceState {
     /// A radius timed out or hit its candidate cap. Partial, not failed — results stay on screen.
     var discoveryIsPartial = false
     var discoveryDidFail = false
-    @ObservationIgnored var discoveryGeneration: UInt64 = 0
     @ObservationIgnored var discoveryTask: Task<Void, Never>?
     /// The query `discoveredPeople` belongs to, so results are never rendered under a newer query.
     @ObservationIgnored var discoveryResultsQuery = ""
@@ -544,7 +532,7 @@ final class WorkspaceState {
     /// Message ids the local account hid via "Delete for me", stored in protected, backup-excluded
     /// per-chat files so a local hide survives reprojection and restart without exposing account /
     /// group associations in preferences or filenames.
-    @ObservationIgnored var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]
+    var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]
     var selectedTimelineMessageIds: Set<String> = []
     /// Account/group scopes currently re-driving a committed-but-undelivered message.
     /// The core retry is group-scoped, so one guard covers every pending bubble in that chat.
@@ -683,11 +671,11 @@ final class WorkspaceState {
     var reloadChatsGeneration: UInt64 = 0
     var chatListEnrichmentTask: Task<Void, Never>?
     /// Incremental, per-row chat-list enrichment task ownership (issue #40). Single-row updates
-    /// (the chat-list subscription delta path) spawn one enrichment task per group; this tracker
-    /// lets `stopChatListListener` cancel them on listener teardown / account switch and lets a
-    /// newer update for the same group supersede (coalesce) an in-flight one. Ownership tokens
-    /// are process-monotonic and never reused, so a stale canceled task can never match a future
-    /// task's token and drop its tracking slot. See `ChatListRowEnrichmentTracker`.
+    /// spawn one enrichment task per group; this tracker lets `cancelChatListEnrichment` cancel
+    /// them on reload / account switch and lets a newer update for the same group supersede
+    /// (coalesce) an in-flight one. Ownership tokens are process-monotonic and never reused, so a
+    /// stale canceled task can never match a future task's token and drop its tracking slot.
+    /// See `ChatListRowEnrichmentTracker`.
     var chatListRowEnrichment = ChatListRowEnrichmentTracker()
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
@@ -698,45 +686,10 @@ final class WorkspaceState {
     /// request for a different account cancels the now-stale load so it cannot clobber fresher state.
     var settingsLoadTask: Task<Void, Never>?
     var settingsLoadAccountId: String?
-    /// Monotonic token identifying the most recently started settings load. `performSettingsLoad`
-    /// captures the value at launch and only clears `isLoadingSettings` in its `defer` if it is
-    /// still the current generation — i.e. no newer load has superseded it. This distinguishes
-    /// "superseded by a newer load" (must NOT dismiss the spinner the newer load owns) from
-    /// "cancelled with no replacement" (the active account was cleared, so the spinner MUST be
-    /// dismissed instead of left stuck). The token wraps with `&+=`: equality ownership tolerates
-    /// wraparound, and wrapping avoids overflow traps (issue #182). See `loadSettingsData` /
-    /// issue #4.
-    var settingsLoadGeneration: UInt64 = 0
     /// Monotonic token for notification-settings reads/writes. Unlike `activeAccountId`, this
     /// bumps on every active-account transition, so an older A request cannot commit after a rapid
     /// A→B→A re-entry or after a newer notification load/toggle for the same account.
     var notificationSettingsGeneration: UInt64 = 0
-    var timelineTask: Task<Void, Never>?
-    /// The group whose live timeline owner is running. Set with `timelineTask` by the legacy
-    /// listener, or alone (no `timelineTask`) by the conversation-projection host, which owns the
-    /// selected chat's window from then on: legacy loads and search paging stand down for it.
-    var timelineTaskGroupId: String?
-    /// Single-owner coalescing for initial timeline loads (issue #332). `loadMessages` can be
-    /// reached from overlapping unstructured navigation tasks; concurrent requests for the same
-    /// account+group should await the in-flight subscription/snapshot pass instead of opening a
-    /// duplicate live subscription and immediately orphaning the first listener handle. Requests for
-    /// a different account or group supersede the stale owner; the generation token prevents a stale
-    /// task from applying rows, starting a listener, or clearing newer load state if it resumes later.
-    var timelineLoadTask: Task<Void, Never>?
-    var timelineLoadGroupId: String?
-    var timelineLoadAccountId: String?
-    var timelineLoadGeneration: UInt64 = 0
-    /// Last-request-wins owner for point-in-time post-send timeline refreshes. A newer refresh or
-    /// listener teardown invalidates older windows before they can replace the selected transcript.
-    var timelinePostSendRefreshGeneration: UInt64 = 0
-    /// The live timeline subscription for the open conversation. It owns the
-    /// authoritative, bounded, materialized window; scroll-back/forward pagination and
-    /// live updates all flow through it (`paginateBackwards` / `paginateForwards` / `next`).
-    /// Kept alive for pagination independent of the listener task. The listener replaces
-    /// it after a recoverable stream end/reconnect, and it is cleared only when the
-    /// conversation is torn down.
-    var activeTimelineSubscription: TimelineMessagesSubscription?
-    var activeTimelineGroupId: String?
     var lastMarkedReadMarkers: [String: ReadMarker] = [:]
     var lastConfirmedReadMarkers: [String: ReadMarker] = [:]
     var deliveredNotificationKeys = Set<String>()
@@ -792,9 +745,6 @@ final class WorkspaceState {
     /// Bumped by every `schedulePeerProfileReprojection` call. The debounce compares it across
     /// its sleep to detect "more resolutions landed", without needing a clock it can trust.
     @ObservationIgnored var peerProfileReprojectionArrivals: UInt64 = 0
-    /// The `senderIds` set the last timeline projection of each group resolved labels for.
-    /// Lets a resolution skip replaying a window that shows none of the affected identities.
-    @ObservationIgnored var timelineProjectedSenderIds: [String: Set<String>] = [:]
     /// Bumped when a refresh actually made a peer's profile resolvable. Views that read a
     /// baked projection (rather than `peerProfileFFICache` directly) can observe this to
     /// invalidate. The re-projection itself is driven by `schedulePeerProfileReprojection`,
@@ -849,12 +799,6 @@ final class WorkspaceState {
         /// per-row rebuild would put a map reduction on the chat-list hot path.
         @ObservationIgnored var contactNicknameSnapshotBuildCount = 0
 
-        /// Test-only instrumentation: the number of times `messageSenderProfiles` had to fetch the
-        /// group member list to build the sender-name fallback map. In the all-resolved steady
-        /// state this must stay flat across timeline windows (whitenoise-mac#171). Not read by
-        /// production code.
-        var timelineSenderMemberFallbackFetchCount = 0
-
         /// Test-only instrumentation: ids admitted by `peerProfileRefreshGate` for a relay
         /// refresh. In the all-resolved steady state this must stay flat across timeline
         /// windows and live deltas — the render paths call `requestPeerProfileRefresh`
@@ -892,42 +836,18 @@ final class WorkspaceState {
                 ownsGroupDetailsLoad(generation: generation)
             )
         }
-
-        /// Timeline ownership regression support: when armed, the first window or projection
-        /// map pass suspends until `releaseTimelineApplyMapGate()` is invoked.
-        var timelineApplyMapGateEnabled = false
-        private(set) var didReachTimelineApplyMapGate = false
-        private var timelineApplyMapGateContinuation: CheckedContinuation<Void, Never>?
-
-        func releaseTimelineApplyMapGate() {
-            timelineApplyMapGateContinuation?.resume()
-            timelineApplyMapGateContinuation = nil
-        }
-
-        func passTimelineApplyMapGateIfArmed() async {
-            guard timelineApplyMapGateEnabled,
-                timelineApplyMapGateContinuation == nil,
-                !didReachTimelineApplyMapGate
-            else { return }
-            didReachTimelineApplyMapGate = true
-            await withCheckedContinuation { continuation in
-                timelineApplyMapGateContinuation = continuation
-            }
-        }
     #endif
 
     /// How long a *complete* peer-profile lookup is trusted before it is re-resolved
     /// from the Rust store. Incomplete lookups ignore the TTL and re-resolve every pass.
     static let peerProfileCacheTTL: TimeInterval = 300
 
-    static let activeAccountKey = "whitenoise.mac.activeAccountId"
-    static let developerModeKey = "whitenoise.mac.developerMode"
-    static let streamingDebugModeKey = "whitenoise.mac.streamingDebugMode"
-    static let appearancePreferenceKey = "whitenoise.mac.appearancePreference"
-    static let notificationPreviewModeKey = "whitenoise.mac.notificationPreviewMode"
-    static let chatListWidthKey = "whitenoise.mac.chatListWidth"
+    static let activeAccountKey = AppPreferencesStore.Key.activeAccount
+    static let developerModeKey = AppPreferencesStore.Key.developerMode
+    static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
+    static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
+    static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
     static let deliveredNotificationKeyLimit = 256
-    static let timelinePageLimit: UInt32 = 100
     /// Upper bound on the materialized live window, matching the runtime's
     /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
     /// before the oldest rows are trimmed (and `hasMoreBefore` is re-flagged), mirroring
@@ -1086,11 +1006,6 @@ final class WorkspaceState {
         }
     }
 
-    struct MediaReferenceIndexTask {
-        var generation: UInt64
-        var task: Task<MediaReferenceIndex, Error>
-    }
-
     struct MediaDiskStoreTask {
         var accountId: String
         var token: UInt64
@@ -1143,6 +1058,7 @@ final class WorkspaceState {
             await WorkspaceState.requestSystemMicrophoneAccess()
         },
         mediaDiskCache: MessageMediaDiskCache = .shared,
+        preferences: AppPreferencesStore? = nil,
         hiddenMessageStore: (any HiddenMessageStoring)? = nil,
         pinnedChatStore: (any PinnedChatStoring)? = nil,
         contactNicknameStore: (any ContactNicknameStoring)? = nil,
@@ -1177,40 +1093,32 @@ final class WorkspaceState {
         self.nowProvider = nowProvider
         self.microphoneAccessProvider = microphoneAccessProvider
         self.mediaDiskCache = mediaDiskCache
+        let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
+        self.preferences = resolvedPreferences
         self.hiddenMessageStore = hiddenMessageStore
         self.pinnedChatStore = pinnedChatStore
         self.contactNicknameStore = contactNicknameStore
         self.directPeerMemoryStore = directPeerMemoryStore
         let resolvedChatRestorationStore =
-            chatRestorationStore ?? UserDefaultsChatRestorationStore()
+            chatRestorationStore ?? UserDefaultsChatRestorationStore(defaults: resolvedPreferences.defaults)
         self.chatRestorationStore = resolvedChatRestorationStore
         self.restoreLastSelectedChat = resolvedChatRestorationStore.isEnabled
         let resolvedQuickReactionStore =
-            quickReactionStore ?? UserDefaultsQuickReactionStore()
+            quickReactionStore ?? UserDefaultsQuickReactionStore(defaults: resolvedPreferences.defaults)
         self.quickReactionStore = resolvedQuickReactionStore
         self.quickReactions = QuickReactionSet.normalized(resolvedQuickReactionStore.load())
         self.mediaDownloadDestinationStore =
-            mediaDownloadDestinationStore ?? UserDefaultsMediaDownloadDestinationStore()
+            mediaDownloadDestinationStore
+            ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,
             policy: connectivityPolicy
         )
-        self.developerMode = UserDefaults.standard.bool(forKey: Self.developerModeKey)
-        self.streamingDebugMode = UserDefaults.standard.bool(forKey: Self.streamingDebugModeKey)
-        self.chatListWidth = ChatListWidthPolicy.restored(
-            storedWidth: UserDefaults.standard.object(forKey: Self.chatListWidthKey) as? Double
-        )
-        let storedAppearance = UserDefaults.standard.string(forKey: Self.appearancePreferenceKey)
-        self.appearancePreference = storedAppearance.flatMap(AppearancePreference.init(rawValue:)) ?? .system
-        let storedPreviewMode = UserDefaults.standard.string(forKey: Self.notificationPreviewModeKey)
-        self.notificationPreviewMode = storedPreviewMode.flatMap(NotificationPreviewMode.init(rawValue:)) ?? .full
-        let storedLanguage = UserDefaults.standard.string(forKey: AppLanguage.storageKey)
-        self.languagePreference = AppLanguage.resolved(rawValue: storedLanguage)
         rebuildChatIndexes()
         self.activeAccountId =
-            UserDefaults.standard.string(forKey: Self.activeAccountKey)
+            resolvedPreferences.savedActiveAccountId
             ?? accounts.first?.id
         if let firstChat = activeChats.first {
             self.selection = .chat(firstChat.id)
@@ -1236,6 +1144,7 @@ final class WorkspaceState {
     {
         guard let keyWindow, keyWindow === conversationWindow else { return false }
         return keyWindow.isVisible && !keyWindow.isMiniaturized
+            && !ConversationWindowIdentity.coveredByViewer.contains(keyWindow)
     }
 
     func selectedConversationIsVisible() -> Bool {
@@ -1251,6 +1160,7 @@ final class WorkspaceState {
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
             messagesByChat: MessageItem.samples,
+            preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id
@@ -1687,35 +1597,15 @@ final class WorkspaceState {
     }
 
     var preferredColorScheme: ColorScheme? {
-        switch appearancePreference {
-        case .system:
-            nil
-        case .light:
-            .light
-        case .dark:
-            .dark
-        }
+        preferences.preferredColorScheme
     }
 
     var preferredLocale: Locale {
-        if let locale = languagePreference.locale {
-            return locale
-        }
-        _ = systemLocaleRefreshRevision
-        return AppLanguage.currentLocale
+        preferences.preferredLocale
     }
 
     func refreshSystemLanguageIfNeeded() {
-        guard languagePreference == .system else { return }
-        let systemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-        guard systemLocaleIdentifier != observedSystemLocaleIdentifier else { return }
-
-        observedSystemLocaleIdentifier = systemLocaleIdentifier
-        AppLanguage.refreshCachedLocale()
-        // `preferredLocale` reads this revision so SwiftUI has a concrete
-        // observable mutation to re-render against after the system language
-        // changes without rewriting the stored in-app language preference.
-        systemLocaleRefreshRevision += 1
+        preferences.refreshSystemLanguageIfNeeded()
     }
 
     func groupDetailsSnapshot(
@@ -2077,6 +1967,7 @@ extension MissingRelayListKindFfi {
 @MainActor
 enum ConversationWindowIdentity {
     static weak var window: NSWindow?
+    static let coveredByViewer = NSHashTable<NSWindow>.weakObjects()
 
     static func matches(_ object: Any?) -> Bool {
         guard let candidate = object as? NSWindow else { return false }

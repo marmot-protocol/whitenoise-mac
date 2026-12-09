@@ -40,7 +40,11 @@ struct whitenoise_macApp: App {
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
+    /// Add Profile from a signed-in workspace. App-owned rather than the window's, so a request
+    /// made from Settings survives the main window being reopened to show it.
+    @State private var addProfile: AddProfileSheetModel
     @State private var dockBadge = DockBadgeController()
+    @State private var conversationProjection = ConversationProjectionCoordinator()
     @State private var accountUpdate: Task<Void, Never>?
     @State private var linkRequestsObservation: Task<Void, Never>?
     @State private var unlinksObservation: Task<Void, Never>?
@@ -54,15 +58,28 @@ struct whitenoise_macApp: App {
     static let mainWindowID = "main"
 
     init() {
+        ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
         let workspace = configuration.makeWorkspace()
         let session = SessionState()
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
-        _settings = State(initialValue: SettingsWindowCoordinator(workspace: workspace))
-        let notificationResponses = NotificationResponseRouter(workspace: workspace) { [weak session] in
-            session?.accountScope?.onboarding
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        let addProfile = AddProfileSheetModel()
+        settings.installAddProfileAction { [weak workspace] in
+            if let workspace { addProfile.begin(in: workspace) }
         }
+        _settings = State(initialValue: settings)
+        _addProfile = State(initialValue: addProfile)
+        let notificationResponses = NotificationResponseRouter(
+            workspace: workspace,
+            onOpenSettingsPage: { [weak settings] page in
+                settings?.open(at: page)
+            },
+            onboarding: { [weak session] in
+                session?.accountScope?.onboarding
+            }
+        )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
             notificationResponses?.route(userInfo)
         }
@@ -75,7 +92,7 @@ struct whitenoise_macApp: App {
     var body: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
-            ContentView(settings: settings)
+            ContentView(settings: settings, addProfile: addProfile)
                 .environment(workspace)
                 .environment(session)
                 .task {
@@ -129,6 +146,7 @@ struct whitenoise_macApp: App {
         // window. Both windows use the same scope and observe the same account event streams.
         .onChange(of: workspace.phase) {
             settings.synchronize()
+            addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
         }
         .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
@@ -136,7 +154,10 @@ struct whitenoise_macApp: App {
             session.updateConnectivity(available: !workspace.isOffline)
         }
         .onChange(of: workspace.developerMode) { settings.synchronize() }
-        .onChange(of: workspace.signedInAccounts.map(\.id)) { settings.synchronize() }
+        .onChange(of: workspace.signedInAccounts.map(\.id)) {
+            settings.synchronize()
+            addProfile.synchronize(with: workspace)
+        }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
         }
@@ -154,6 +175,8 @@ struct whitenoise_macApp: App {
             }
         }
         .onChange(of: runtimeIdentity, initial: true) {
+            // Profile pictures are fetched only through the open runtime; none open, none fetched.
+            ProfileImageLoader.shared.install(runtime: workspace.client)
             unlinksObservation?.cancel()
             guard let client = workspace.client else { return }
             unlinksObservation = Task { [weak workspace, weak session] in
@@ -167,19 +190,26 @@ struct whitenoise_macApp: App {
         {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
+            let requestLedger = DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
             linkRequestsObservation = Task { [weak workspace, weak session] in
-                await session?.linkRequests.observe(client, accounts: { workspace?.signedInAccounts ?? [] })
+                guard let session else { return }
+                let noticeStore = session.linkedDevicesNoticeStore(for: client)
+                await session.linkRequests.observe(
+                    client,
+                    accounts: { workspace?.signedInAccounts ?? [] },
+                    noticeStore: noticeStore,
+                    requestLedger: requestLedger,
+                    onSecurityNotification: { [weak workspace, weak session] account, request in
+                        guard let workspace, let session else { return false }
+                        return await session.securityNotifications.post(
+                            request,
+                            for: account,
+                            in: workspace,
+                            client: client
+                        )
+                    }
+                )
             }
-        }
-        .onChange(
-            of: LinkRequestAlertKey(
-                pending: session.linkRequests.pending,
-                active: workspace.activeAccountId,
-                showing: session.linkRequests.alert != nil
-            )
-        ) {
-            session.linkRequests.presentIfNeeded(
-                activeAccountIdHex: workspace.activeAccount?.accountIdHex, accounts: workspace.signedInAccounts)
         }
         .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
             session.deviceUnlinks.remind(about: workspace.accounts)
@@ -195,6 +225,14 @@ struct whitenoise_macApp: App {
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
         }
+
+        Settings {
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
+        }
+        // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
+        // history arrows sit beside the page title (see `SettingsWindowRegistration`).
+        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified(showsTitle: true))
     }
 
     private var runtimeIdentity: ObjectIdentifier? {
@@ -221,11 +259,13 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeAccountScope() async {
+        conversationProjection.invalidate()
         let activatingAccountID = workspace.activeAccountId
         await session.activate(
             account: workspace.activeAccount,
             runtime: workspace.client,
             connectivityAvailable: !workspace.isOffline,
+            preferences: workspace.preferences,
             relayListsDidChange: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID else { return }
                 workspace.peerProfileLookupRelaysByAccountId[accountID] = nil
@@ -267,7 +307,6 @@ struct whitenoise_macApp: App {
                 // is gone, so it closes as a single-row delete closes it.
                 if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
                     workspace.leaveActiveConversation()
-                    workspace.stopTimelineListener()
                     workspace.selection = nil
                     workspace.pruneMessageCache(keeping: nil)
                 }
@@ -291,10 +330,6 @@ struct whitenoise_macApp: App {
             await session.updateProductAnalyticsActivity(.foreground)
         }
 
-        // The workspace still owns the legacy selection/composer state during the staged
-        // migration, but it must not keep a second chat-list subscription alive. Hand that
-        // compatibility state complete prepared snapshots from the account-scoped model.
-        workspace.stopChatListListener()
         let account = scope.account
         let chatListModel = scope.chatListModel
         // MDK names no peer for a direct chat either side left; the sidebar names it after the
@@ -318,75 +353,84 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeConversationProjection() async {
-        guard let scope = session.accountScope,
+        await conversationProjection.synchronize(scope: session.accountScope, workspace: workspace)
+    }
+}
+
+/// Tracks the single active `ConversationSnapshotPresenter` so switching chats (including
+/// X → Y → X), clearing selection, or switching accounts invalidates the previous presenter
+/// before a replacement can commit.
+@MainActor
+final class ConversationProjectionCoordinator {
+    private var activePresenter: ConversationSnapshotPresenter?
+
+    func invalidate() {
+        activePresenter?.invalidate()
+        activePresenter = nil
+    }
+
+    func synchronize(scope: AccountScope?, workspace: WorkspaceState) async {
+        invalidate()
+        guard let scope,
             let chat = workspace.selectedChat,
             workspace.activeAccountId == scope.account.id
         else {
-            session.accountScope?.releaseSelectedConversation()
+            scope?.releaseSelectedConversation()
+            await scope?.blockedUsers.setChangeObserver(nil)
             return
         }
 
         let model = scope.selectConversation(groupIdHex: chat.id)
-        workspace.cancelTimelineLoad()
-        workspace.stopTimelineListener()
-        // Claim the chat's window for the projection, so legacy loads from any entry point
-        // (sidebar selection, search, notifications) stand down instead of replacing it.
-        workspace.timelineTaskGroupId = chat.id
         let account = scope.account
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
         let blockedUsers = scope.blockedUsers
-        let installSnapshot: @MainActor (ConversationWindowSnapshotFfi) async -> Void = {
-            [weak workspace, weak model, weak avatarAssets, weak blockedUsers] snapshot in
-            guard let workspace, let model,
-                workspace.activeAccountId == account.id,
-                workspace.selectedChat?.id == model.groupIdHex
-            else { return }
-            // A legacy load that started before the claim above, or a listener it started, would
-            // replace this window with the latest page and mark it read. Re-assert ownership.
-            if workspace.timelineLoadTask != nil || workspace.timelineTask != nil {
-                workspace.cancelTimelineLoad()
-                workspace.stopTimelineListener()
+        let presenter = ConversationSnapshotPresenter(
+            account: account,
+            groupIdHex: model.groupIdHex,
+            runtime: runtime,
+            workspace: workspace,
+            loadAvatarAssets: { [weak avatarAssets] assets in
+                await avatarAssets?.load(assets: assets)
+            },
+            avatarBytesByReference: { [weak avatarAssets] in
+                avatarAssets?.bytesByReference ?? [:]
+            },
+            blockedAccountIDs: { [weak blockedUsers] in
+                blockedUsers?.blockedAccountIDs ?? []
             }
-            workspace.timelineTaskGroupId = model.groupIdHex
-            let identityAssets = snapshot.identities.compactMap(\.avatarAsset)
-            await avatarAssets?.load(assets: identityAssets)
-            let timelineRecords = BlockedConversationPresentation.timelineRecords(
-                snapshot: snapshot,
-                blockedAccountIDs: blockedUsers?.blockedAccountIDs ?? []
-            )
-            let page = TimelinePageFfi(
-                messages: timelineRecords,
-                hasMoreBefore: snapshot.hasMoreBefore,
-                hasMoreAfter: snapshot.hasMoreAfter
-            )
-            let mentionNames = snapshot.mentionNames(
-                activeAccount: account,
-                nicknames: workspace.activeContactNicknames,
-                npubForAccountIdHex: { runtime.npub(accountIdHex: $0) }
-            )
-            await workspace.applyTimelineWindow(
-                page,
-                groupIdHex: model.groupIdHex,
-                account: account,
-                client: runtime,
-                owner: nil,
-                preparedSenderProfiles: snapshot.senderProfiles(
-                    activeAccount: account,
-                    nicknames: workspace.activeContactNicknames,
-                    avatarBytesByReference: avatarAssets?.bytesByReference ?? [:]
-                ),
-                preparedMentionNames: mentionNames,
-                preparedReactions: snapshot.preparedReactions(activeAccountIdHex: account.accountIdHex),
-                // The transcript marks read from the messages it reports on screen.
-                marksLatestRowRead: false
-            )
+        )
+        activePresenter = presenter
+        await model.setSnapshotObserver { snapshot in
+            await presenter.install(snapshot)
         }
-        await model.setSnapshotObserver(installSnapshot)
+        guard !presenter.isInvalidated,
+            !Task.isCancelled,
+            workspace.activeAccountId == account.id,
+            workspace.selectedChat?.id == chat.id
+        else {
+            if activePresenter === presenter {
+                invalidate()
+            }
+            return
+        }
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
-            await installSnapshot(snapshot)
+            await presenter.install(snapshot)
         }
+        guard !presenter.isInvalidated,
+            !Task.isCancelled,
+            workspace.activeAccountId == account.id,
+            workspace.selectedChat?.id == chat.id
+        else {
+            if activePresenter === presenter {
+                invalidate()
+            }
+            return
+        }
+        // `MessengerShellView` restores drafts on `.task(id: chat.id)` alone; calling the
+        // idempotent/coalesced restore here also covers same-group account switches.
+        await workspace.restoreComposerDraftIfNeeded(accountId: account.id, groupIdHex: chat.id)
     }
 }
 
@@ -395,8 +439,92 @@ private struct LinkRequestsObserveKey: Equatable {
     let signedIn: [String]
 }
 
-private struct LinkRequestAlertKey: Equatable {
-    let pending: [String: [String]]
-    let active: String?
-    let showing: Bool
+/// Fences overlapping conversation snapshot presentations onto `WorkspaceState` for one open chat.
+/// Task cancellation cannot replace `latestInstallGeneration` here because `install(_:)` is driven
+/// concurrently by the window receive loop, user window commands (`page`/`jump`/`returnToLatest`),
+/// `setSnapshotObserver`, and `blockedUsers.setChangeObserver` on separate tasks that interleave
+/// across avatar loads and off-main Markdown mapping.
+@MainActor
+final class ConversationSnapshotPresenter {
+    private let account: AccountItem
+    private let groupIdHex: String
+    private let runtime: any MarmotRuntime
+    private weak var workspace: WorkspaceState?
+    private let loadAvatarAssets: @MainActor ([AvatarAssetFfi]) async -> Void
+    private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
+    private let blockedAccountIDs: @MainActor () -> Set<String>
+    private var latestInstallGeneration: UInt64 = 0
+    private(set) var isInvalidated = false
+
+    init(
+        account: AccountItem,
+        groupIdHex: String,
+        runtime: any MarmotRuntime,
+        workspace: WorkspaceState,
+        loadAvatarAssets: @escaping @MainActor ([AvatarAssetFfi]) async -> Void,
+        avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
+        blockedAccountIDs: @escaping @MainActor () -> Set<String>
+    ) {
+        self.account = account
+        self.groupIdHex = groupIdHex
+        self.runtime = runtime
+        self.workspace = workspace
+        self.loadAvatarAssets = loadAvatarAssets
+        self.avatarBytesByReference = avatarBytesByReference
+        self.blockedAccountIDs = blockedAccountIDs
+    }
+
+    func invalidate() {
+        isInvalidated = true
+        latestInstallGeneration &+= 1
+    }
+
+    func install(_ snapshot: ConversationWindowSnapshotFfi) async {
+        guard !isInvalidated else { return }
+        latestInstallGeneration &+= 1
+        let generation = latestInstallGeneration
+        let isCurrent: @MainActor () -> Bool = { [weak self] in
+            guard let self, !self.isInvalidated, let workspace = self.workspace else { return false }
+            return self.latestInstallGeneration == generation
+                && workspace.activeAccountId == self.account.id
+                && workspace.selectedChat?.id == self.groupIdHex
+        }
+        guard let workspace, isCurrent() else { return }
+        // The header's avatar too: a chat opened from search or a notification may have no
+        // chat-list row whose retained asset the toolbar could draw.
+        let avatarAssetsInView =
+            snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
+        await loadAvatarAssets(avatarAssetsInView)
+        guard isCurrent() else { return }
+        let timelineRecords = BlockedConversationPresentation.timelineRecords(
+            snapshot: snapshot,
+            blockedAccountIDs: blockedAccountIDs()
+        )
+        let page = TimelinePageFfi(
+            messages: timelineRecords,
+            hasMoreBefore: snapshot.hasMoreBefore,
+            hasMoreAfter: snapshot.hasMoreAfter
+        )
+        let mentionNames = snapshot.mentionNames(
+            activeAccount: account,
+            nicknames: workspace.activeContactNicknames,
+            npubForAccountIdHex: { runtime.npub(accountIdHex: $0) }
+        )
+        await workspace.applyTimelineWindow(
+            page,
+            groupIdHex: groupIdHex,
+            account: account,
+            client: runtime,
+            preparedSenderProfiles: snapshot.senderProfiles(
+                activeAccount: account,
+                nicknames: workspace.activeContactNicknames,
+                avatarBytesByReference: avatarBytesByReference()
+            ),
+            preparedMentionNames: mentionNames,
+            preparedReactions: snapshot.preparedReactions(activeAccountIdHex: account.accountIdHex),
+            // The transcript marks read from the messages it reports on screen.
+            marksLatestRowRead: false,
+            shouldCommit: isCurrent
+        )
+    }
 }

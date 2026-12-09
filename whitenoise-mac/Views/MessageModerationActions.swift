@@ -9,9 +9,16 @@ struct MessageModerationActions {
 }
 
 /// The author a picked Block is waiting on confirmation for.
-struct MessageBlockTarget: Identifiable, Equatable {
+struct MessageBlockTarget: Identifiable, Hashable {
     let accountIdHex: String
-    var id: String { accountIdHex }
+    let reporterID: ObjectIdentifier
+
+    init(accountIdHex: String, reporter: ModerationReporter) {
+        self.accountIdHex = accountIdHex
+        reporterID = ObjectIdentifier(reporter)
+    }
+
+    var id: Self { self }
 }
 
 extension View {
@@ -43,36 +50,33 @@ private struct MessageModerationPresentations: ViewModifier {
 }
 
 extension View {
-    /// "Block this user?" with Block User and — when this build can reach the White Noise team —
-    /// Block and Report. The report is sent only after the block is confirmed.
+    /// "Block This User?" with Block User and — when this build can reach the White Noise team —
+    /// Block and Report. The report is sent only after the block is confirmed. Neither answers
+    /// Return; Escape cancels (M-31).
     func blockUserConfirmation(
         target: Binding<MessageBlockTarget?>,
         reporter: ModerationReporter?
     ) -> some View {
-        confirmationDialog(
-            L10n.string("Block this user?"),
-            isPresented: Binding(
-                get: { target.wrappedValue != nil },
-                set: { isPresented in
-                    if !isPresented { target.wrappedValue = nil }
-                }
-            ),
-            titleVisibility: .visible,
-            presenting: target.wrappedValue
-        ) { target in
-            if let reporter {
+        noDefaultConfirmation(item: target) { target in
+            var choices: [NoDefaultConfirmationChoice] = []
+            if let reporter, ObjectIdentifier(reporter) == target.reporterID {
                 if reporter.isAvailable {
-                    Button(L10n.string("Block and Report"), role: .destructive) {
-                        reporter.startBlocking(accountIdHex: target.accountIdHex, reporting: true)
-                    }
+                    choices.append(
+                        .init(title: L10n.string("Block and Report")) {
+                            reporter.startBlocking(accountIdHex: target.accountIdHex, reporting: true)
+                        })
                 }
-                Button(L10n.string("Block User"), role: .destructive) {
-                    reporter.startBlocking(accountIdHex: target.accountIdHex, reporting: false)
-                }
+                choices.append(
+                    .init(title: L10n.string("Block User")) {
+                        reporter.startBlocking(accountIdHex: target.accountIdHex, reporting: false)
+                    })
             }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: { _ in
-            BlockUserConfirmationMessage(reportsToTeam: reporter?.isAvailable == true)
+            return NoDefaultConfirmationContent(
+                title: L10n.string("Block This User?"),
+                message: BlockUserConfirmationMessage.text(reportsToTeam: reporter?.isAvailable == true),
+                choices: choices,
+                cancelTitle: L10n.string("Cancel")
+            )
         }
     }
 }
@@ -80,12 +84,14 @@ extension View {
 struct BlockUserConfirmationMessage: View {
     let reportsToTeam: Bool
 
+    static func text(reportsToTeam: Bool) -> String {
+        reportsToTeam
+            ? L10n.string("You won't see their messages. Block and Report also notifies the White Noise team.")
+            : L10n.string("You won't see their messages.")
+    }
+
     var body: some View {
-        if reportsToTeam {
-            Text(L10n.string("You won't see their messages. Block and Report also notifies the White Noise team."))
-        } else {
-            Text(L10n.string("You won't see their messages."))
-        }
+        Text(Self.text(reportsToTeam: reportsToTeam))
     }
 }
 

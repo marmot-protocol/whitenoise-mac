@@ -32,6 +32,8 @@ final class AccountScope {
     let refusedIntents: RefusedIntentNoticesViewModel
     /// Reports to the White Noise team and Block and Report, with their transient feedback.
     let moderationReporter: ModerationReporter
+    /// The download toast: what attachment downloads saved, and which failed in which chat.
+    let mediaDownloadNotices = MediaDownloadNoticesViewModel()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
@@ -56,10 +58,13 @@ final class AccountScope {
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
+    @ObservationIgnored private let preferences: AppPreferencesStore
 
     init(
         account: AccountItem,
         runtime: any MarmotRuntime,
+        preferences: AppPreferencesStore? = nil,
+        linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -68,6 +73,8 @@ final class AccountScope {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
     ) {
+        let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
+        self.preferences = resolvedPreferences
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
         let blockedUsers = BlockedUsersViewModel(accountRef: account.accountRef, runtime: runtime)
         let productAnalytics = ProductAnalyticsRecorder()
@@ -132,13 +139,15 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
-        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let linkedDevicesNotices =
+            linkedDevicesNotices ?? LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
         self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            noticeStore: linkedDevicesNotices
+            noticeStore: linkedDevicesNotices,
+            requestLedger: DeviceLinkRequestLedger(defaults: resolvedPreferences.defaults)
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,
@@ -156,7 +165,11 @@ final class AccountScope {
             runtime: runtime,
             blockedUsers: blockedUsers
         )
-        self.stickers = StickerLibrary(accountRef: account.accountRef, runtime: runtime)
+        self.stickers = StickerLibrary(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            defaultPackLedger: StickerDefaultPackLedger(defaults: resolvedPreferences.defaults)
+        )
         self.emojiSets = EmojiSetLibrary(accountRef: account.accountRef, runtime: runtime)
         self.agentRequests = AgentRequestLedger(
             accountRef: account.accountRef,
@@ -202,8 +215,9 @@ final class AccountScope {
             recoveryStatus.stop()
             refusedIntents.stop()
             deviceLinking.stop()
-            // A pending prompt belongs to this account's change: Wait it out rather than strand it.
-            groupChangeAdvisory.cancelPending()
+            // Close this retired account's prompter so a waiting or late advisory never strands
+            // an in-flight group commit after the alert host switches to another account.
+            groupChangeAdvisory.close()
             productAnalytics.deactivate()
             settingsModel.deactivate()
             moderationReporter.stop()
@@ -255,6 +269,7 @@ final class AccountScope {
             stickers: stickers,
             emojiSets: emojiSets,
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
+            mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests
         )
         let cancellation = addCancellation { [model] in model.stop() }

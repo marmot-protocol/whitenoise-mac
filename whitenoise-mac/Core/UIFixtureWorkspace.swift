@@ -17,9 +17,9 @@
 
     /// The DEBUG-only `-uiFixture heavy-chat` workspace: one signed-in account on an in-memory
     /// `FakeMarmotRuntime`, so a UI test drives the app's real session, chat list and conversation
-    /// code against deterministic data, with no network. Its account data, file stores and media
-    /// cache live in a fresh temporary directory, but it is otherwise the same app as a normal
-    /// Debug launch: preferences a UI test changes are the development app's.
+    /// code against deterministic data, with no network. Its account data, file stores, media
+    /// cache, and preferences all live in fresh throwaway storage, leaving the development app's
+    /// data and preferences untouched.
     ///
     /// It has to be a runtime underneath rather than rows handed to the views: the conversation
     /// pane is built from the account scope, which exists only once the runtime has brought the
@@ -76,15 +76,15 @@
                 keyProvider: { mediaCacheKey },
                 keyDeleter: {}
             )
+            let preferences = AppPreferencesStore.makeEphemeral()
             let state = WorkspaceState(
                 appActivityProvider: { true },
                 conversationWindowVisibilityProvider: { true },
                 mediaDiskCache: mediaDiskCache,
+                preferences: preferences,
                 clientFactory: { runtime }
             )
-            // Named before bootstrap, so bootstrap keeps it rather than picking one and saving that
-            // as the account the next normal launch reopens: a fixture launch shares the app's
-            // preferences.
+            // Named before bootstrap so the fixture opens straight into its single account.
             state.activeAccountId = AccountItem(summary: account).id
             // Opens on the heavy chat, so a UI test starts at its transcript.
             state.selection = .chat(heavyChatId)

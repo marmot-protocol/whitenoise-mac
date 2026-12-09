@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Transient outcome of a report or a Block and Report, pinned beside the download toast.
+/// Transient outcome of a report or a Block and Report, pinned beside the download toast
+/// (`MediaDownloadToast`).
 ///
 /// The sheet or dialog that started it has closed by the time MDK answers, so this is the only
 /// place the outcome can show. Non-interactive: it floats over the transcript and must never
@@ -55,8 +56,8 @@ struct ModerationReportToastContent: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        // Material first, cap second, as in `MediaDownloadFeedbackToastContent`: capping before the
-        // background would paint a full-width card behind a short title.
+        // Material first, cap second: capping before the background would paint a full-width card
+        // behind a short title.
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)

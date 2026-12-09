@@ -13,6 +13,53 @@ nonisolated enum DictationTextMerge {
         return draft + " " + dictated
     }
 
+    /// The words to put in place of `range` in `draft` — the caret dictation started from — with the
+    /// spaces the script expects on either side, so "the entrance" with the caret after "the "
+    /// takes "north" as "north " and reads "the north entrance". Nil when nothing was heard or the
+    /// range is not inside the draft.
+    static func insertion(of transcript: String, into draft: String, replacing range: NSRange) -> String? {
+        let dictated = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft as NSString
+        guard !dictated.isEmpty, range.location != NSNotFound, NSMaxRange(range) <= text.length else { return nil }
+        let prefix = text.substring(to: range.location)
+        let before = prefix.last
+        let after = text.substring(from: NSMaxRange(range)).first
+        let joinsWord =
+            (before == "’" || before == "'") && prefix.dropLast().last?.isLetter == true
+            && text.substring(from: range.location).first?.isLetter == true && dictated.first?.isLetter == true
+        var result = dictated
+        if let before, !joinsWord, !before.isWhitespace, !isOpeningPunctuation(before, after: prefix.dropLast()),
+            needsSeparator(after: before, before: dictated)
+        {
+            result = " " + result
+        }
+        if let after, !after.isWhitespace, !after.isPunctuation || isOpeningPunctuation(after, after: prefix[...]),
+            let last = dictated.last,
+            needsSeparator(after: last, before: String(after))
+        {
+            result += " "
+        }
+        return result
+    }
+
+    private static func isOpeningPunctuation(_ character: Character, after prefix: Substring) -> Bool {
+        // The same high mark opens “English” quotes and closes „German“ or „Czech“ quotes.
+        // A low opening mark in this paragraph keeps its high closing mark next to the words.
+        if character == "“" || character == "‘" {
+            let lowOpening: Character = character == "“" ? "„" : "‚"
+            // The right single mark (’) can be part of a word or a possessive, even before
+            // whitespace. Only the matching high single mark (‘) ends this low–high pair.
+            let previousMark = prefix.last { mark in
+                mark == lowOpening || mark == character || mark.isNewline || (character == "“" && mark == "”")
+            }
+            return previousMark != lowOpening
+        }
+        return switch character.unicodeScalars.first?.properties.generalCategory {
+        case .openPunctuation, .initialPunctuation: true
+        default: false
+        }
+    }
+
     /// Scripts written without spaces (Chinese, Japanese) join directly.
     private static func needsSeparator(after last: Character, before dictated: String) -> Bool {
         guard let first = dictated.first else { return false }

@@ -7,10 +7,10 @@ extension EnvironmentValues {
     @Entry var messageSearchHighlight: MessageSearchHighlight? = nil
 }
 
-/// How a search hit is marked wherever one is shown — in a bubble of the conversation being
-/// searched, in the "Search all messages" results and in the sidebar's message matches: a native
-/// macOS find-highlight fill behind the matched words only, never a wash over the whole row or
-/// blanket transcript dimming (F07, #1043).
+/// How a search hit is marked in a bubble of the conversation being searched and in a chat row's
+/// matching message: a native macOS find-highlight fill behind the matched words only, never a
+/// wash over the whole row or blanket transcript dimming (F07, #1043). The sidebar search's
+/// Messages section marks its matches in bold instead (M-26).
 ///
 /// Only colors change, never the font, so marking a bubble cannot move a line break and the
 /// transcript row keeps the height it was measured at.
@@ -41,6 +41,38 @@ nonisolated enum SearchMatchHighlightStyle {
     static func text(_ snippet: GlobalMessageSearchSnippet) -> Text {
         var match = AttributedString(snippet.match)
         mark(&match, range: match.startIndex..<match.endIndex)
+        return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
+    }
+
+    /// The sidebar's mark (M-26): the match in bold primary text on no fill, the rest in
+    /// the regular weight so the match stands out. Monochrome, unlike the transcript's find fill.
+    static func sidebarMarking(_ text: String, with highlight: MessageSearchHighlight?, font: Font) -> AttributedString
+    {
+        var marked = AttributedString(text)
+        guard let highlight else { return marked }
+        let ranges = highlight.ranges(in: marked)
+        guard !ranges.isEmpty else { return marked }
+        marked.font = font
+        for range in ranges {
+            marked[range].font = font.bold()
+            marked[range].foregroundColor = .primary
+        }
+        return marked
+    }
+
+    /// A result snippet in the sidebar: its matched run bold and primary, the rest left to the caller.
+    static func sidebarText(_ snippet: GlobalMessageSearchSnippet) -> Text {
+        var match = AttributedString(snippet.match)
+        match.inlinePresentationIntent = .stronglyEmphasized
+        match.foregroundColor = .primary
+        return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
+    }
+
+    /// A result snippet in a sidebar result bubble: its matched run bold, with no colour of its
+    /// own, so the whole snippet takes the bubble's content colour (sent or received).
+    static func boldMatchText(_ snippet: GlobalMessageSearchSnippet) -> Text {
+        var match = AttributedString(snippet.match)
+        match.inlinePresentationIntent = .stronglyEmphasized
         return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
     }
 
@@ -76,4 +108,30 @@ nonisolated enum SearchMatchHighlightStyle {
         .foregroundStyle(.secondary)
     }
     .padding(24)
+}
+
+extension GlobalMessageSearchSnippet {
+    /// The same snippet for display, its elided leading context starting at a whole word: "…e near the
+    /// stone steps" becomes "…near the stone steps". Unelided context is left as it is, including a
+    /// message that itself starts with "…": only text the snippet cut is trimmed.
+    nonisolated func trimmedToWords() -> GlobalMessageSearchSnippet {
+        guard omitsLeadingText else { return self }
+        // The engine may elide with "…" or with ASCII "..."; either becomes one "…".
+        let context: Substring
+        if leading.hasPrefix("…") {
+            context = leading.dropFirst()
+        } else if leading.hasPrefix("...") {
+            context = leading.dropFirst(3)
+        } else {
+            return self
+        }
+        // A lead that is one partial word keeps its fragment rather than vanishing.
+        let fragment = GlobalMessageSearchSnippet(
+            leading: "…" + context, match: match, trailing: trailing, omitsLeadingText: true)
+        guard let space = context.firstIndex(where: \.isWhitespace) else { return fragment }
+        let rest = context[context.index(after: space)...]
+        guard !rest.isEmpty else { return fragment }
+        return GlobalMessageSearchSnippet(
+            leading: "…" + rest, match: match, trailing: trailing, omitsLeadingText: true)
+    }
 }

@@ -222,6 +222,21 @@ struct MarmotKit014AdoptionTests {
         #expect(runtime.updateGroupProfileCallCount == 1)
     }
 
+    /// Tearing down an account scope closes its advisory prompter so a late refusal from an
+    /// in-flight group commit declines immediately instead of stranding `hasInFlightGroupCommit`.
+    @Test func cancellingAccountScopeClosesGroupChangeAdvisoryForLateRefusals() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let scope = AccountScope(account: AccountItem(summary: account), runtime: runtime)
+        scope.start(connectivityAvailable: true)
+
+        await scope.cancelAll()
+
+        let approved = await scope.groupChangeAdvisory.requestConsent(for: .catchingUp, isInvite: false)
+        #expect(!approved)
+        #expect(scope.groupChangeAdvisory.prompt == nil)
+    }
+
     // MARK: - MissingKeyPackage reason
 
     @Test func obsoleteOnlyKeyPackagesAskForAnUpdateInsteadOfAnInvite() {

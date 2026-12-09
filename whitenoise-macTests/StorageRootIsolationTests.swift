@@ -9,7 +9,9 @@
 
 import Foundation
 import MarmotKit
+import Observation
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -232,5 +234,105 @@ struct StorageRootIsolationTests {
         #expect(await cache.cachedDownload(for: key)?.data == plaintext)
         #expect(FileManager.default.fileExists(atPath: root.path(percentEncoded: false)))
         #expect(root.path(percentEncoded: false).hasPrefix(TestStorageRoot.processRoot.path(percentEncoded: false)))
+    }
+
+    // MARK: - App preferences
+
+    @MainActor
+    @Test func aWorkspaceBuiltWithNoPreferencesGetsAnIsolatedStore() {
+        let standard = UserDefaults.standard
+        let appearanceBefore = standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String
+        let previewBefore = standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String
+
+        let first = WorkspaceState()
+        let second = WorkspaceState()
+
+        #expect(first.preferences.defaults !== standard)
+        #expect(first.preferences.defaults is EphemeralUserDefaults)
+        #expect(first.preferences.defaults !== second.preferences.defaults)
+        #expect(first.appearancePreference == .system)
+
+        first.appearancePreference = .light
+        first.notificationPreviewMode = .hidden
+
+        #expect(second.appearancePreference == .system)
+        #expect(second.notificationPreviewMode == .full)
+        #expect(standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String == appearanceBefore)
+        #expect(standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String == previewBefore)
+    }
+
+    @MainActor
+    @Test func anInjectedPreferencesStoreRoundTripsAcrossRelaunches() {
+        let defaults = EphemeralUserDefaults()
+
+        let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
+        first.appearancePreference = .dark
+        first.languagePreference = .german
+        first.notificationPreviewMode = .senderOnly
+        first.developerMode = true
+        first.streamingDebugMode = true
+        first.preferences.savedActiveAccountId = "relaunch-account"
+        first.setRestoreLastSelectedChat(true)
+        first.replaceQuickReaction(at: 0, with: "🔥")
+        first.mediaDownloadDestinationStore.alwaysAsksWhereToSave = true
+        first.preferences.remoteGIFLoading.setAutomaticallyLoads(true)
+        first.preferences.stickerLoading.setAutomaticallyLoads(true)
+        first.preferences.dictation.setEnabled(false)
+        first.preferences.linkPreview.setShowsPreviews(true)
+
+        let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
+        #expect(relaunched.appearancePreference == .dark)
+        #expect(relaunched.languagePreference == .german)
+        #expect(relaunched.notificationPreviewMode == .senderOnly)
+        #expect(relaunched.developerMode == true)
+        #expect(relaunched.streamingDebugMode == true)
+        #expect(relaunched.activeAccountId == "relaunch-account")
+        #expect(relaunched.restoreLastSelectedChat == true)
+        #expect(relaunched.quickReactions.first == "🔥")
+        #expect(relaunched.mediaDownloadDestinationStore.alwaysAsksWhereToSave == true)
+        #expect(relaunched.preferences.remoteGIFLoading.automaticallyLoads == true)
+        #expect(relaunched.preferences.stickerLoading.automaticallyLoads == true)
+        #expect(relaunched.preferences.dictation.isEnabled == false)
+        #expect(relaunched.preferences.linkPreview.showsPreviews == true)
+    }
+
+    /// A key a shipped release wrote and this build no longer reads (the pre-redesign sidebar
+    /// width, the improvements "offered" list) is removed on the next launch rather than left
+    /// orphaned in the domain, while live preferences beside it survive.
+    @MainActor
+    @Test func launchingRemovesRetiredPreferenceKeys() {
+        let defaults = EphemeralUserDefaults()
+        defaults.set(Double(312), forKey: AppPreferencesStore.Key.legacyChatListWidth)
+        defaults.set(["abc"], forKey: AppPreferencesStore.Key.legacyImprovementsPromptOffered)
+        defaults.set(AppearancePreference.dark.rawValue, forKey: AppPreferencesStore.Key.appearancePreference)
+
+        let preferences = AppPreferencesStore(defaults: defaults)
+
+        for key in AppPreferencesStore.Key.retired {
+            #expect(defaults.object(forKey: key) == nil, "\(key) survived launch")
+        }
+        #expect(preferences.appearancePreference == .dark)
+    }
+
+    @MainActor
+    @Test func workspaceStateForwardsObservationFromAppPreferencesStore() {
+        let state = WorkspaceState()
+        let appearanceObserved = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = state.appearancePreference
+        } onChange: {
+            appearanceObserved.withLock { $0 = true }
+        }
+        state.appearancePreference = .dark
+        #expect(appearanceObserved.withLock { $0 })
+
+        let developerModeObserved = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = state.developerMode
+        } onChange: {
+            developerModeObserved.withLock { $0 = true }
+        }
+        state.developerMode = true
+        #expect(developerModeObserved.withLock { $0 })
     }
 }

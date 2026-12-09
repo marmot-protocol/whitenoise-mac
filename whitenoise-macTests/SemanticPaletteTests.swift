@@ -93,13 +93,9 @@ struct SemanticPaletteTests {
             ("fillSecondaryHover", WNNSColor.fillSecondaryHover, WNNSColor.fillContentSecondary, 4.5),
             ("fillSecondary/tertiary", WNNSColor.fillSecondary, WNNSColor.fillContentTertiary, 2.0),
             ("fillDestructive", WNNSColor.fillDestructive, WNNSColor.fillContentQuaternary, 4.5),
-            // The reaction chip's two states. It is drawn on a bubble rather than on the app
-            // surface, so its resting fill comes from the `background*` family and its selected
-            // fill from `fill*` — the pill is a surface at rest and a pressed control when it
-            // carries your own reaction. `reactionChipStaysLegibleOnBothBubbles` covers what this
-            // table cannot: the pill against the two bubbles underneath it.
-            ("reactionChip/resting", WNNSColor.backgroundPrimary, WNNSColor.backgroundContentPrimary, 4.5),
-            ("reactionChip/selected", WNNSColor.fillSecondaryActive, WNNSColor.fillContentSecondary, 4.5),
+            // The reaction pill's two states; its count is `textPrimary` on both.
+            ("reactionChip/resting", WNNSColor.reactionChipFill, WNNSColor.textPrimary, 4.5),
+            ("reactionChip/own", WNNSColor.reactionChipOwnFill, WNNSColor.textPrimary, 4.5),
             ("fillDisabled", WNNSColor.fillDisabled, WNNSColor.fillContentDisabled, 1.4),
             // The intentions are background/content pairs like any other, and the app draws them
             // as pairs — an intention's content on its own wash, the way the other clients style
@@ -257,71 +253,33 @@ struct SemanticPaletteTests {
 
     // MARK: - Reactions
 
-    /// A reaction chip hangs off a bubble's bottom edge, so it is drawn on `fillPrimary` or on
-    /// `backgroundMessageIncoming` — fills that run in opposite directions. One pill now serves
-    /// both, which is only sound because the pill's *fill* and its *border* take turns: whichever
-    /// one the bubble happens to match, the other still draws the shape.
-    ///
-    /// This replaced `WNReactionColors`, a direction-keyed set whose dark incoming fill was
-    /// `neutral800` — `backgroundMessageIncoming` exactly — so a chip on a received bubble in Dark
-    /// Aqua was drawn in the bubble's own color *and* outlined in it, for a flat 1.0. That is the
-    /// case this asserts cannot come back.
-    ///
-    /// The floor is low on purpose. A resting chip on the received bubble is *meant* to be quiet —
-    /// it should read as an emoji, not as a button — and in Aqua that is where the pill is faintest:
-    /// white on `neutral100` measures 1.09, its hairline 1.16. Everything else is far clear of the
-    /// bar (the sent bubble is the pill's inverse, around 20:1). So the bar is set where it catches
-    /// a genuine collapse without claiming a contrast the design does not want.
-    @Test func reactionChipStaysLegibleOnBothBubbles() throws {
-        let states = [
-            ("resting", WNNSColor.backgroundPrimary, WNNSColor.borderTertiary),
-            ("own", WNNSColor.fillSecondaryActive, WNNSColor.borderPrimary),
-        ]
-
+    /// A reaction pill sits in its own row under the bubble, on the transcript. Its shape has to
+    /// show there in both appearances, from the fill or from the hairline around it.
+    @Test func reactionChipIsVisibleOnTheTranscript() throws {
         for appearance in try Self.appearances() {
-            // The received bubble is translucent, so it is measured as drawn on the transcript.
-            let bubbles = try [MessageBubblePolarity.sent, .received].map { polarity in
-                ("\(polarity)", try Self.bubbleSurface(polarity, in: appearance))
-            }
-            for (bubbleName, bubble) in bubbles {
-                for (stateName, pill, border) in states {
-                    let fillRatio = try Self.contrast(bubble, pill, in: appearance)
-                    let borderRatio = try Self.contrast(bubble, border, in: appearance)
-                    #expect(
-                        max(fillRatio, borderRatio) >= 1.1,
-                        """
-                        the \(stateName) reaction chip is invisible on the \(bubbleName) bubble in \
-                        \(appearance.name.rawValue): fill \(fillRatio), border \(borderRatio)
-                        """
-                    )
-                }
+            let border = try Self.composited(
+                WNNSColor.reactionChipBorder, over: WNNSColor.backgroundPrimary, in: appearance)
+            for (stateName, fill) in [("resting", WNNSColor.reactionChipFill), ("own", WNNSColor.reactionChipOwnFill)] {
+                let fillRatio = try Self.contrast(WNNSColor.backgroundPrimary, fill, in: appearance)
+                let borderRatio = try Self.contrast(WNNSColor.backgroundPrimary, border, in: appearance)
+                #expect(
+                    max(fillRatio, borderRatio) >= 1.1,
+                    """
+                    the \(stateName) reaction pill is invisible on the transcript in \
+                    \(appearance.name.rawValue): fill \(fillRatio), border \(borderRatio)
+                    """
+                )
             }
         }
     }
 
-    /// Adding your own reaction has to *read* as a state change.
-    ///
-    /// The chip carries it on the border rather than the fill, which is the opposite of what the
-    /// old direction-keyed set did: `backgroundPrimary` → `fillSecondaryActive` is one neutral rung,
-    /// around 1.2:1, so the assertion that matters is on the outline swap. The fill still has to
-    /// move — a border-only change on an unchanged pill reads as a rendering artifact — but it is
-    /// held to "visibly different" rather than to a text bar it could never clear.
-    @Test func selectingAReactionChangesTheChipsOutlineVisibly() throws {
+    /// Your own reaction has to read as a state change. Both pills share one hairline, as on iOS,
+    /// so the fill alone carries it.
+    @Test func ownReactionChipFillDiffersVisiblyFromTheRestingOne() throws {
         for appearance in try Self.appearances() {
-            let outline = try Self.contrast(
-                WNNSColor.borderTertiary, WNNSColor.borderPrimary, in: appearance)
+            let fill = try Self.contrast(WNNSColor.reactionChipFill, WNNSColor.reactionChipOwnFill, in: appearance)
             #expect(
-                outline >= 4.5,
-                """
-                the own-reaction outline is only \(outline) from the resting hairline in \
-                \(appearance.name.rawValue)
-                """
-            )
-
-            let fill = try Self.contrast(
-                WNNSColor.backgroundPrimary, WNNSColor.fillSecondaryActive, in: appearance)
-            #expect(
-                fill >= 1.15,
+                fill >= 1.3,
                 """
                 the own-reaction fill is only \(fill) from the resting fill in \
                 \(appearance.name.rawValue)

@@ -631,7 +631,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         let copy = state.pendingMediaUploadTasks[large.id]
         // Editing a sent message sets the composer's attachments aside until the edit ends.
         state.editingMessageContextByConversation[draftKey] = MessageEditContext(
-            targetMessageId: "sent", senderName: "Me", originalBody: "typo", preservedDraft: "",
+            targetMessageId: "sent", senderName: "Me", originalWireBody: "typo", preservedDraft: "",
             preservedMentionSelections: [], preservedReplyContext: nil, preservedMediaAttachments: [large])
         state.pendingMediaAttachmentsByConversation[draftKey] = nil
 

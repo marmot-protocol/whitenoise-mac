@@ -31,12 +31,16 @@
         let snapshotReadGate = AsyncFfiGate()
         /// Parks a roster read after it has taken the roster, so its answer lands late.
         let devicesReadGate = AsyncFfiGate()
+        /// Parks `unrecognizedSignIns` reads so tests can switch active accounts mid-read.
+        let signInsReadGate = AsyncFfiGate()
         /// Thrown by every `renameLinkedDevice` while set.
         var renameError: Error?
         /// Parks `renameLinkedDevice` before it takes effect.
         let renameGate = AsyncFfiGate()
         /// Parks `linkDevice`'s reply after the link went through, so the reply lands late.
         let linkReplyGate = AsyncFfiGate()
+        /// Parks `declineDeviceLink` mid-flight so tests can inject a new request while an action awaits.
+        let declineGate = AsyncFfiGate()
 
         private(set) var snapshotReadCount = 0
         private(set) var deviceReadCount = 0
@@ -129,6 +133,7 @@
         }
 
         func declineDeviceLink(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.declineGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordDecline(promptId)
             deviceLinking.snapshot.prompts.removeAll { $0.promptId == promptId }
@@ -206,6 +211,7 @@
 
         func unrecognizedSignIns(accountRef: String) async throws -> [UnrecognizedSignInFfi] {
             try deviceLinking.read()
+            await deviceLinking.signInsReadGate.passIfArmed()
             return deviceLinking.signIns
         }
 

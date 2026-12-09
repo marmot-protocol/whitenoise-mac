@@ -26,6 +26,9 @@ import SwiftUI
 struct PrivacySecuritySettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
     let model: DiagnosticsSettingsViewModel
+    /// The account's live block list, already observed for the chat list; read here only for the
+    /// count beside Blocked Users, never loaded by this page.
+    var blockedUsers: BlockedUsersViewModel?
     var gifPreference: RemoteGIFLoadingPreference = .shared
     var stickerPreference: StickerLoadingPreference = .shared
     var linkPreviewPreference: LinkPreviewPreference = .shared
@@ -34,15 +37,11 @@ struct PrivacySecuritySettingsView: View {
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Privacy & Security")) {
-            SettingsSection {
-                SettingsNavigationRow(page: .blockedUsers)
-            }
-
-            RemoteGIFLoadingSection(preference: gifPreference)
-
-            StickerLoadingSection(preference: stickerPreference)
-
-            LinkPreviewSettingsSection(preference: linkPreviewPreference)
+            RemoteContentSection(
+                gifPreference: gifPreference,
+                stickerPreference: stickerPreference,
+                linkPreviewPreference: linkPreviewPreference
+            )
 
             DiagnosticsAndImprovementsSections(model: model)
 
@@ -55,37 +54,40 @@ struct PrivacySecuritySettingsView: View {
                 DiagnosticLogRetentionSection(model: model.retention, isEnabled: model.canChangeRetention)
             }
 
+            // No rows: the group is its note and the one action under it, trailing in the footer
+            // (M-33). Neutral rather than red, and with no destructive `role` to contradict that —
+            // the same call `StorageSettingsView`'s Clear Cache makes. The irreversible step is the
+            // alert this opens, which is still drawn in red; the ellipsis says one follows.
             SettingsSection(
                 title: L10n.string("Device Data"),
-                footer: L10n.string(
+                description: L10n.string(
                     "Signs out every account and permanently removes all White Noise data from this Mac."
                 )
             ) {
-                // Outline rather than red, and with no destructive `role` to contradict that —
-                // the same call `StorageSettingsView`'s Clear Cache makes. The irreversible step
-                // is the system alert this opens, which is still drawn in red.
+            } footerActions: {
                 Button {
                     showEraseAppDataConfirmation = true
                 } label: {
                     SettingsBusyLabel(
                         title: workspace.isDeletingAllData
-                            ? L10n.string("Erasing...") : L10n.string("Erase App Data"),
-                        systemImage: "trash",
+                            ? L10n.string("Erasing…") : L10n.string("Erase App Data…"),
                         isBusy: workspace.isDeletingAllData
                     )
                 }
-                .wnSecondaryButtonStyle()
                 .disabled(workspace.isAccountMutationInProgress)
+            }
+
+            // Last on the page (M-138): who you've blocked is looked up now and then, not set.
+            SettingsSection {
+                SettingsNavigationRow(page: .blockedUsers, value: blockedUsersCount)
             }
         }
         .task {
             await model.load()
         }
-        .confirmationDialog(
-            L10n.string("Clear diagnostic logs?"),
-            isPresented: $showClearLogsConfirmation,
-            titleVisibility: .visible
-        ) {
+        // An alert like Erase's (M-31): the question names what goes, one sentence says it is
+        // permanent, and the destructive verb is not the default.
+        .alert(L10n.string("Clear diagnostic logs?"), isPresented: $showClearLogsConfirmation) {
             Button(L10n.string("Clear Logs"), role: .destructive) {
                 Task { await model.deleteAllAuditLogs() }
             }
@@ -93,7 +95,7 @@ struct PrivacySecuritySettingsView: View {
         } message: {
             Text(
                 L10n.string(
-                    "This permanently removes all recorded diagnostic activity from this Mac. Your logging preference won't change."
+                    "This permanently removes all recorded diagnostic activity from this Mac without changing your logging setting."
                 )
             )
         }
@@ -110,134 +112,112 @@ struct PrivacySecuritySettingsView: View {
             )
         }
     }
+
+    /// The count beside Blocked Users, once the live list has arrived and only when there is one
+    /// to count (M-24: plain secondary text before the chevron).
+    private var blockedUsersCount: String? {
+        guard let blockedUsers, blockedUsers.isLoaded, !blockedUsers.users.isEmpty else { return nil }
+        return blockedUsers.users.count.formatted()
+    }
 }
 
-/// Whether a received GIF loads from GIPHY without a click, with a footer saying what it gives
-/// away.
-struct RemoteGIFLoadingSection: View {
-    let preference: RemoteGIFLoadingPreference
+/// Content that loads from a server someone else picked, which learns the viewer's IP address:
+/// remote GIFs, stickers from packs not installed, and link previews. One group (M-8), each
+/// switch with its own explanation beside it rather than in a footer.
+struct RemoteContentSection: View {
+    let gifPreference: RemoteGIFLoadingPreference
+    let stickerPreference: StickerLoadingPreference
+    let linkPreviewPreference: LinkPreviewPreference
 
     var body: some View {
-        SettingsSection(
-            footer: L10n.string(
-                "When enabled, opening a conversation can tell GIPHY your IP address and which GIF was requested. Otherwise, received GIFs load only when you tap them."
-            )
-        ) {
+        SettingsSection(title: L10n.string("Remote Content")) {
             WNToggle(
-                L10n.string("Automatically Load Remote GIFs"),
-                systemImage: "play.rectangle",
                 isOn: Binding(
-                    get: { preference.automaticallyLoads },
-                    set: { preference.setAutomaticallyLoads($0) }
+                    get: { gifPreference.automaticallyLoads },
+                    set: { gifPreference.setAutomaticallyLoads($0) }
                 )
-            )
+            ) {
+                SettingsToggleLabel(
+                    title: L10n.string("Automatically load remote GIFs"),
+                    subtitle: L10n.string(
+                        "When enabled, opening a conversation can tell GIPHY your IP address and which GIF was requested. Otherwise, received GIFs load only when you click them."
+                    )
+                )
+            }
+
+            WNToggle(
+                isOn: Binding(
+                    get: { stickerPreference.automaticallyLoads },
+                    set: { stickerPreference.setAutomaticallyLoads($0) }
+                )
+            ) {
+                SettingsToggleLabel(
+                    title: L10n.string("Automatically load stickers"),
+                    subtitle: L10n.string(
+                        "When enabled, opening a conversation can tell a sticker pack’s server your IP address and which sticker was requested. Otherwise, stickers from packs you haven’t installed load only when you click them."
+                    )
+                )
+            }
+
+            WNToggle(
+                isOn: Binding(
+                    get: { linkPreviewPreference.showsPreviews },
+                    set: { linkPreviewPreference.setShowsPreviews($0) }
+                )
+            ) {
+                SettingsToggleLabel(
+                    title: L10n.string("Show link previews"),
+                    subtitle: L10n.string(
+                        "Shows the title and image of links in chats, and the Nostr posts they point to. Loading a preview tells your IP address to the linked website, the sites hosting its images, and the relays and lookup services a post is fetched from."
+                    )
+                )
+            }
         }
     }
 }
 
-#Preview("Remote GIF loading") {
+#Preview("Remote content") {
     Form {
-        RemoteGIFLoadingSection(
-            preference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: "gif-settings-preview")!)
+        RemoteContentSection(
+            gifPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: "gif-settings-preview")!),
+            stickerPreference: StickerLoadingPreference(
+                defaults: UserDefaults(suiteName: "sticker-settings-preview")!),
+            linkPreviewPreference: LinkPreviewPreference(
+                defaults: UserDefaults(suiteName: "link-preview-settings-preview")!)
         )
     }
     .formStyle(.grouped)
-    .frame(width: 520, height: 200)
+    .frame(width: 520, height: 360)
 }
 
-/// Whether a received sticker from a pack the viewer has not installed loads without a click,
-/// with a footer saying what it gives away.
-struct StickerLoadingSection: View {
-    let preference: StickerLoadingPreference
-
-    var body: some View {
-        SettingsSection(
-            footer: L10n.string(
-                "When enabled, opening a conversation can tell a sticker pack’s server your IP address and which sticker was requested. Otherwise, stickers from packs you haven’t installed load only when you click them."
-            )
-        ) {
-            WNToggle(
-                L10n.string("Automatically Load Stickers"),
-                systemImage: "face.smiling",
-                isOn: Binding(
-                    get: { preference.automaticallyLoads },
-                    set: { preference.setAutomaticallyLoads($0) }
-                )
-            )
-        }
-    }
-}
-
-#Preview("Sticker loading") {
-    Form {
-        StickerLoadingSection(
-            preference: StickerLoadingPreference(defaults: UserDefaults(suiteName: "sticker-settings-preview")!)
-        )
-    }
-    .formStyle(.grouped)
-    .frame(width: 520, height: 200)
-}
-
-/// Whether a message's first link shows a title-and-image card. Next to the GIF switch rather
-/// than under Appearance, because what it costs is the same kind of thing: a fetch from a server
-/// someone else picked, which learns the viewer's IP address.
-struct LinkPreviewSettingsSection: View {
-    let preference: LinkPreviewPreference
-
-    var body: some View {
-        SettingsSection(
-            footer: L10n.string(
-                "Shows the title and image of links in chats, and the Nostr posts they point to. Loading a preview tells your IP address to the linked website, the sites hosting its images, and the relays and lookup services a post is fetched from."
-            )
-        ) {
-            WNToggle(
-                L10n.string("Show Link Previews"),
-                systemImage: "link",
-                isOn: Binding(
-                    get: { preference.showsPreviews },
-                    set: { preference.setShowsPreviews($0) }
-                )
-            )
-        }
-    }
-}
-
-#Preview("Link previews") {
-    Form {
-        LinkPreviewSettingsSection(
-            preference: LinkPreviewPreference(defaults: UserDefaults(suiteName: "link-preview-settings-preview")!)
-        )
-    }
-    .formStyle(.grouped)
-    .frame(width: 520, height: 200)
-}
-
-/// The two data-sharing choices, one group each.
+/// The two data-sharing choices, in one group named the way the one-time prompt and the prototype
+/// name the pair. Each switch explains itself in its own subtitle, as Remote Content's do, because
+/// the two share different things: usage sharing is anonymous, group logs carry group and message
+/// identifiers. The usage subtitle is the one place that says what is never included.
 ///
-/// The first group carries the name the pair goes by — "Diagnostics & Improvements", the same
-/// words the one-time prompt and the prototype use — so the reader meets it before either switch.
-/// The second is left unnamed on purpose: a second heading would split one feature in two, when
-/// what the gap between them actually marks is that turning one on says nothing about the other.
-/// That is also why the footers are separate — a shared one would have to describe both at once,
-/// which is how this pair ended up with no explanation at all.
+/// What the usage choice's exporters report sits directly under its switch while the switch is on:
+/// it describes that switch (product analytics and telemetry), not group logs.
 private struct DiagnosticsAndImprovementsSections: View {
     let model: DiagnosticsSettingsViewModel
 
     var body: some View {
-        SettingsSection(
-            title: L10n.string("Diagnostics & Improvements"),
-            footer: L10n.string(
-                "Shares anonymous reliability, performance, and feature-use data to help improve White Noise. Messages, media, contacts, profile details, and keys are never included."
-            )
-        ) {
-            DataSharingToggleRows(model: model)
+        SettingsSection(title: L10n.string("Diagnostics & Improvements")) {
+            DataSharingToggleRows(model: model, showsSymbols: false, usageExplanation: .full, rows: .usage)
 
-            if let status = model.status {
+            // While sharing is off the rows would only repeat the switch ("Off", "Off"), so they
+            // appear once it is on, to say whether each exporter can actually send.
+            if model.settings?.decision == .granted, let status = model.status {
                 SettingsValueRow(
-                    title: L10n.string("Status"),
-                    value: exporterSummary(status)
+                    title: L10n.string("Usage"),
+                    value: exporterLabel(status.productAnalytics)
+                )
+                SettingsValueRow(
+                    title: L10n.string("Telemetry"),
+                    value: exporterLabel(status.telemetry)
                 )
             }
+
+            DataSharingToggleRows(model: model, showsSymbols: false, rows: .groupLogs)
         }
 
         if let error = model.error {
@@ -247,18 +227,11 @@ private struct DiagnosticsAndImprovementsSections: View {
         }
     }
 
-    private func exporterSummary(_ status: UsageDiagnosticsStatusFfi) -> String {
-        String(
-            format: L10n.string("Usage: %@. Diagnostics: %@."),
-            exporterLabel(status.productAnalytics),
-            exporterLabel(status.telemetry)
-        )
-    }
-
     private func exporterLabel(_ status: DiagnosticsExporterStatusFfi) -> String {
         switch status {
         case .disabled: L10n.string("Off")
-        case .consentRequired: L10n.string("Permission needed")
+        // Consent is the switch above, not a macOS permission: while it is off, nothing is shared.
+        case .consentRequired: L10n.string("Off")
         case .unconfigured: L10n.string("Not configured")
         case .unsupportedBuild: L10n.string("Unavailable in this build")
         case .ready: L10n.string("Ready to share")
@@ -273,50 +246,40 @@ private struct DiagnosticsAndImprovementsSections: View {
 /// without naming files or paths, because someone deciding whether to keep logs needs to know how
 /// much there is, not what it is called. The inventory is on the Developer mode page.
 ///
-/// Absent entirely when nothing is stored. The empty-state card this replaces was a row about
-/// nothing — the switch above it already says why there are no logs.
+/// With nothing stored, one line says so and the actions go (M-33: an empty list is one line, with
+/// a button only if there is something to do). That line waits for a finished, successful read of
+/// the log files, so a load in flight or a failed one never claims there are no logs, even after an
+/// unrelated save clears the page's error.
 private struct StoredDiagnosticLogsSection: View {
     let model: DiagnosticsSettingsViewModel
     @Binding var showClearConfirmation: Bool
 
+    private var hasLogs: Bool {
+        !model.auditLogFiles.isEmpty
+    }
+
+    private var knowsThereAreNone: Bool {
+        !hasLogs && model.auditSettings != nil && model.hasLoadedAuditLogs
+            && !model.isLoading && !model.isLoadingAuditLogs
+    }
+
     var body: some View {
-        if !model.auditLogFiles.isEmpty {
+        if hasLogs || knowsThereAreNone {
             SettingsSection(
                 title: L10n.string("Stored Diagnostic Logs"),
-                footer: L10n.string("Turning logging off keeps existing logs until you clear them.")
+                // The description is about logs that exist; with none stored it has nothing to keep.
+                description: hasLogs
+                    ? L10n.string("Turning logging off keeps existing logs until you clear them.") : nil,
+                showsFooterActions: hasLogs
             ) {
-                SettingsValueRow(
-                    title: L10n.string("On This Mac"),
-                    value: AuditLogByteCount.string(storedByteCount),
-                    monospaced: true
-                )
-
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await model.uploadAuditLogs() }
-                    } label: {
-                        SettingsBusyLabel(
-                            title: model.isUploadingAuditLogs
-                                ? L10n.string("Uploading...") : L10n.string("Upload Now"),
-                            systemImage: "arrow.up.doc",
-                            isBusy: model.isUploadingAuditLogs
-                        )
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(model.isUploadingAuditLogs)
-
-                    Button {
-                        showClearConfirmation = true
-                    } label: {
-                        SettingsBusyLabel(
-                            title: model.isDeletingAuditLogs
-                                ? L10n.string("Clearing...") : L10n.string("Clear Logs"),
-                            systemImage: "trash",
-                            isBusy: model.isDeletingAuditLogs
-                        )
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(model.isDeletingAuditLogs)
+                if hasLogs {
+                    SettingsValueRow(
+                        title: L10n.string("On this Mac"),
+                        value: AuditLogByteCount.string(storedByteCount)
+                    )
+                } else {
+                    Text(L10n.string("No logs stored on this Mac"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
 
                 if let auditLogUploadStatus = model.auditUploadStatus {
@@ -326,6 +289,29 @@ private struct StoredDiagnosticLogsSection: View {
                         systemImage: "checkmark.seal"
                     )
                 }
+            } footerActions: {
+                // Text-only list actions, trailing (M-33); Clear Logs… opens an alert.
+                Button {
+                    Task { await model.uploadAuditLogs() }
+                } label: {
+                    SettingsBusyLabel(
+                        title: model.isUploadingAuditLogs
+                            ? L10n.string("Uploading…") : L10n.string("Upload Now"),
+                        isBusy: model.isUploadingAuditLogs
+                    )
+                }
+                .disabled(model.isUploadingAuditLogs)
+
+                Button {
+                    showClearConfirmation = true
+                } label: {
+                    SettingsBusyLabel(
+                        title: model.isDeletingAuditLogs
+                            ? L10n.string("Clearing…") : L10n.string("Clear Logs…"),
+                        isBusy: model.isDeletingAuditLogs
+                    )
+                }
+                .disabled(model.isDeletingAuditLogs)
             }
         }
     }
@@ -350,13 +336,13 @@ struct DiagnosticLogRetentionSection: View {
     var body: some View {
         SettingsSection(
             title: L10n.string("Log Retention"),
-            footer: L10n.string(
+            description: L10n.string(
                 "Older logs are deleted automatically. Over the storage limit, the oldest logs that were already sent, or have nowhere to be sent, are deleted; logs waiting to be sent are kept until they reach the age limit."
             )
         ) {
             if let retention = model.retention {
                 Picker(
-                    L10n.string("Keep Logs For"),
+                    L10n.string("Keep logs for"),
                     selection: Binding(
                         get: { retention.maxAgeDays },
                         set: { days in model.setMaxAgeDays(days) }
@@ -370,7 +356,7 @@ struct DiagnosticLogRetentionSection: View {
                 .disabled(!isEnabled || model.isBusy)
 
                 Picker(
-                    L10n.string("Storage Limit per Account"),
+                    L10n.string("Storage limit per account"),
                     selection: Binding(
                         get: { retention.maxBytesPerAccount },
                         set: { bytes in model.setMaxBytesPerAccount(bytes) }
@@ -413,7 +399,8 @@ struct DiagnosticLogRetentionSection: View {
 /// button keeps its width and the row does not jump when the work starts.
 struct SettingsBusyLabel: View {
     let title: String
-    let systemImage: String
+    /// Leave it out for a text-only Settings button (M-33); the spinner then simply leads the title.
+    var systemImage: String? = nil
     let isBusy: Bool
 
     var body: some View {
@@ -422,8 +409,10 @@ struct SettingsBusyLabel: View {
                 ProgressView()
                     .controlSize(.small)
                 Text(title)
-            } else {
+            } else if let systemImage {
                 Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
             }
         }
     }
@@ -432,7 +421,7 @@ struct SettingsBusyLabel: View {
 /// How an audit-log size is written, in the one place both pages read it from.
 enum AuditLogByteCount {
     static func string(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        ManageStoragePresentation.byteText(bytes)
     }
 }
 

@@ -7,7 +7,7 @@
 
 import Foundation
 
-/// The control in `OnboardingScaffold`'s header row: what it does, and therefore how it draws.
+/// An onboarding pane's way out: what it does, and therefore how it draws.
 ///
 /// The two are not the same gesture, and `wn-ios-prototype` draws them differently for that
 /// reason. `AddProfileFlow` pushes `LoginView` and `SignUpView` onto a `NavigationStack`, so those
@@ -20,18 +20,25 @@ import Foundation
 /// `controlSize` and `wnButtonShape` once on the pane instead of per button.
 enum OnboardingExitControl {
     /// Return to the pane behind this one, within the flow. The prototype's nav-bar back.
-    case back(() -> Void)
+    case back(allowsShortcut: Bool = true, () -> Void)
     /// Leave the flow for the app it was opened from. The prototype's `Cancel` toolbar item.
     case cancel(() -> Void)
     /// Return from an account-setup step's screen to the setup checklist it was opened from. A
     /// back like `.back`, named for where it goes, because the step screen has a checklist behind
     /// it the user may not remember is there.
     case backToSetup(() -> Void)
+    /// Leave an account setup that has not finished, signing the profile out: a cancel, named for
+    /// what it cancels, since the pane it leaves is not the one the flow started on.
+    case cancelSignIn(() -> Void)
+    /// Close the window the onboarding card is (M-108): on a first launch there is no app behind
+    /// Welcome to cancel back to, so its ✕ closes the window, as Xcode's welcome card does. The app
+    /// keeps running; its Dock icon opens the window again.
+    case closeWindow(() -> Void)
 
     var symbol: String {
         switch self {
-        case .back, .backToSetup: "chevron.left"
-        case .cancel: "xmark"
+        case .back, .backToSetup: "chevron.backward"
+        case .cancel, .cancelSignIn, .closeWindow: "xmark"
         }
     }
 
@@ -40,7 +47,9 @@ enum OnboardingExitControl {
         switch self {
         case .back: "Back"
         case .cancel: "Cancel"
-        case .backToSetup: "Back to setup"
+        case .backToSetup: "Back to Setup"
+        case .cancelSignIn: "Cancel Sign-In"
+        case .closeWindow: "Close"
         }
     }
 
@@ -49,12 +58,16 @@ enum OnboardingExitControl {
         case .back: "onboarding.back"
         case .cancel: "onboarding.cancel"
         case .backToSetup: "onboarding.account-setup.back"
+        case .cancelSignIn: "onboarding.account-setup.cancel"
+        case .closeWindow: "onboarding.close"
         }
     }
 
     var action: () -> Void {
         switch self {
-        case .back(let action), .cancel(let action), .backToSetup(let action): action
+        case .back(_, let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action),
+            .closeWindow(let action):
+            action
         }
     }
 }

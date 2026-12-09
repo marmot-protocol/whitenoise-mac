@@ -21,7 +21,7 @@ struct GroupDisbandStatusSection: View {
         case .pending:
             Section(L10n.string("Group Status")) {
                 GroupDisbandStatusRow(
-                    title: L10n.string("Ending group…"),
+                    title: L10n.string("Ending Group…"),
                     detail: L10n.string(
                         "Everyone is being removed. Messaging and group changes are disabled while the final update is processed."
                     )

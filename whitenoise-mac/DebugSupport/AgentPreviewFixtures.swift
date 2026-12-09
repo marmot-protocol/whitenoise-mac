@@ -19,6 +19,7 @@
             version: UInt64 = 1,
             sender: String = agent,
             at: UInt64 = 1_800_000_000,
+            startedByMessageIdHex: String? = nil,
             settles: [String] = [],
             alerts: Bool? = nil,
             thread: TimelineThreadRefFfi? = nil,
@@ -52,7 +53,7 @@
                 fieldsJson: fieldsJSON,
                 session: event["session"] as? String,
                 turn: event["turn"] as? String,
-                startedByMessageIdHex: nil,
+                startedByMessageIdHex: startedByMessageIdHex,
                 settles: settles,
                 alerts: alerts ?? ((type == "approval" || type == "question") && state == .waiting)
             )
@@ -73,12 +74,22 @@
         }
 
         static func words(
-            id: String, text: String, turn: String = "t1", commentary: Bool = false, at: UInt64 = 1_800_000_000
+            id: String,
+            text: String,
+            sender: String = agent,
+            turn: String? = "t1",
+            commentary: Bool = false,
+            settles: [String] = [],
+            extraTags: [[String]] = [],
+            at: UInt64 = 1_800_000_000
         ) -> TimelineMessageRecordFfi {
-            var tags = [["turn", turn]]
+            var tags: [[String]] = []
+            if let turn { tags.append(["turn", turn]) }
             if commentary { tags.append(["phase", "commentary"]) }
+            for requestId in settles { tags.append(["settles", requestId]) }
+            tags += extraTags
             return timelineMessage(
-                id: id, groupIdHex: groupIdHex, sender: agent, plaintext: text, kind: 9,
+                id: id, groupIdHex: groupIdHex, sender: sender, plaintext: text, kind: 9,
                 tags: tags.map { MessageTagFfi(values: $0) }, recordedAt: at)
         }
 
@@ -95,6 +106,22 @@
                         "text": "Model: gpt-6.1-sol, Approval policy: untrusted",
                         "body": [
                             "harness_version": "0.169.0",
+                            "title": "Fix greeting",
+                            "label": "laptop",
+                            "owner": person,
+                            "rights": [
+                                "prompt": "everyone",
+                                "approve": [person],
+                            ],
+                            "capabilities": [
+                                "interrupt": true,
+                                "mid_turn": "fold",
+                                "files_in": "images",
+                            ],
+                            "context": [
+                                "used": 84_000,
+                                "size": 200_000,
+                            ],
                             "settings": [
                                 [
                                     "id": "model", "label": "Model", "value": "gpt-6.1-sol",

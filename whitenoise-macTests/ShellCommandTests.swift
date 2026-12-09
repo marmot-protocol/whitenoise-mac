@@ -53,10 +53,8 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isNewChatComposerVisible)
 
         workspace.leaveAccountOnboarding()
-        workspace.isChatListVisible = false
         commands.newChat()
         #expect(workspace.isNewChatComposerVisible)
-        #expect(workspace.isChatListVisible)
     }
 
     @Test func staleConversationAndAccountCommandsCannotTargetTheNewSelection() throws {
@@ -81,37 +79,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         commands.searchAllMessages()
         #expect(searchAllMessagesInvocations == 0)
         #expect(commands.activeChat(matching: other.id) == nil)
-    }
-
-    @Test func restoredSettingsWindowAdoptsActiveAccountAndKeyDeviceLinkHost() throws {
-        let workspace = WorkspaceState.preview()
-        let activeID = try #require(workspace.activeAccountId)
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        window.key = true
-
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(coordinator.accountID == activeID)
-        #expect(coordinator.page == .profile)
-        #expect(coordinator.hostsDeviceLinkSheet)
-        #expect(!window.didClose)
-    }
-
-    @Test func restoredSettingsWindowClosesImmediatelyDuringOnboarding() {
-        let workspace = WorkspaceState.preview()
-        workspace.showAccountOnboarding()
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        var focusedMain = false
-        coordinator.installPresentationActions(showSettings: {}, showMain: { focusedMain = true })
-        let window = ShellTestWindow()
-
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(coordinator.accountID == nil)
-        #expect(!coordinator.hostsDeviceLinkSheet)
-        #expect(window.didClose)
-        #expect(focusedMain)
     }
 
     @Test func settingsErrorsAndMainWindowChatInfoErrorsStayIsolated() {
@@ -731,7 +698,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         workspace.selectAccountFromSettings(survivor)
         #expect(workspace.activeAccountId == survivor.id)
         #expect(coordinator.accountID == survivor.id)
-        #expect(coordinator.page == .overview)
+        #expect(coordinator.page == .profile)
         #expect(settingsOpens == 2)
     }
 
@@ -999,67 +966,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isProfileImagePickerPresented)
     }
 
-    @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {
-        let previousWidth = UserDefaults.standard.object(forKey: WorkspaceState.chatListWidthKey)
-        defer { restoreDefault(previousWidth, forKey: WorkspaceState.chatListWidthKey) }
-        UserDefaults.standard.removeObject(forKey: WorkspaceState.chatListWidthKey)
-
-        let targetWidth = ChatListWidthPolicy.minimumExpandedWidth + 22
-        let first = WorkspaceState()
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: targetWidth,
-            storedWidth: first.chatListWidth
-        ) {
-            first.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(first.chatListWidth == targetWidth)
-
-        let recreated = WorkspaceState()
-        #expect(recreated.chatListWidth == targetWidth)
-
-        // A previously saved collapsed preference must not be overwritten when the split view
-        // reports its minimum expanded column width on initial layout or while New Chat temporarily
-        // opens the sidebar expanded, but a subsequent drag wider than the minimum must persist.
-        recreated.resizeChatListDrawer(toProposedWidth: ChatListWidthPolicy.collapsedWidth)
-        #expect(recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-
-        recreated.isNewChatComposerVisible = true
-        #expect(!recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-        recreated.isNewChatComposerVisible = false
-
-        let draggedWidth = ChatListWidthPolicy.minimumExpandedWidth + 28
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: draggedWidth,
-            storedWidth: recreated.chatListWidth
-        ) {
-            recreated.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(recreated.chatListWidth == draggedWidth)
-        #expect(!recreated.isChatListCollapsed)
-
-        let relaunched = WorkspaceState()
-        #expect(relaunched.chatListWidth == draggedWidth)
-    }
-
     @Test func removingActiveProfileWhileSwitchedToAnotherProfilePreservesNewActiveSession() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("First", forKey: WorkspaceState.activeAccountKey)
-
         let first = AccountSummaryFfi(
             label: "First",
             accountIdHex: String(repeating: "4", count: 64),
@@ -1111,58 +1018,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(workspace.isRecordingVoiceMessage)
         #expect(FileManager.default.fileExists(atPath: recordingURL.path))
         #expect(settingsOpens == 0)
-    }
-
-    @Test func coldLaunchRestoredSettingsWindowWaitsForBootstrapAndAdoptsReadyAccount() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: String(repeating: "7", count: 64),
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        try #require(workspace.phase == .bootstrapping)
-
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        window.key = true
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(!window.didClose)
-        #expect(coordinator.accountID == nil)
-
-        await workspace.bootstrap()
-        coordinator.synchronize()
-
-        let activeID = try #require(workspace.activeAccountId)
-        #expect(!window.didClose)
-        #expect(coordinator.accountID == activeID)
-        #expect(coordinator.hostsDeviceLinkSheet)
-    }
-
-    @Test func coldLaunchRestoredSettingsWindowClosesWhenStartupResolvesToOnboarding() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        try #require(workspace.phase == .bootstrapping)
-
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        var focusedMain = false
-        coordinator.installPresentationActions(showSettings: {}, showMain: { focusedMain = true })
-        let window = ShellTestWindow()
-        coordinator.register(window, sheetIsPresented: false)
-        #expect(!window.didClose)
-
-        await workspace.bootstrap()
-        coordinator.synchronize()
-
-        #expect(workspace.phase == .onboarding)
-        #expect(window.didClose)
-        #expect(coordinator.accountID == nil)
-        #expect(focusedMain)
     }
 
     @Test func settingsErrorsClearOnAccountSwitchAndDropLateErrorsFromPreviousAccount() async throws {
@@ -1321,15 +1176,10 @@ final class ShellTestWindow: NSWindow {
     var testVisible = true
     var minimized = false
     var key = false
-    var didClose = false
     var testSheet: NSWindow?
 
     override var isVisible: Bool { testVisible }
     override var isMiniaturized: Bool { minimized }
     override var isKeyWindow: Bool { key }
     override var attachedSheet: NSWindow? { testSheet }
-
-    override func close() {
-        didClose = true
-    }
 }

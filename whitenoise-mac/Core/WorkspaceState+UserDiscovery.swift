@@ -289,8 +289,6 @@ extension WorkspaceState {
     func scheduleUserDiscovery() {
         discoveryTask?.cancel()
         discoveryTask = nil
-        discoveryGeneration &+= 1
-        let generation = discoveryGeneration
         discoveredPeople = []
         discoveryResultsQuery = ""
         discoveryIsPartial = false
@@ -312,14 +310,13 @@ extension WorkspaceState {
         discoveryTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: WorkspaceState.userDiscoveryDebounce)
-                guard let self, self.ownsUserDiscovery(generation: generation) else { return }
-                // Spinner ownership is keyed on the generation ALONE, deliberately looser than the
-                // generation+query+account guard used to commit results. Every exit — terminal
-                // trigger, stream end, or abandoning a superseded search mid-stream — must clear
-                // the spinner, or editing the query while a traversal is in flight strands it at
-                // `true` (the shape of #110 and #255).
+                guard let self, !Task.isCancelled else { return }
+                // Spinner ownership is keyed on task cancellation alone, deliberately looser than
+                // `isCurrentUserDiscovery`: every exit of an uncancelled search clears the spinner
+                // even when the query changes mid-flight, while a superseded/invalidated search
+                // leaves the newer task's spinner alone (the shape of #110 and #255).
                 defer {
-                    if self.ownsUserDiscovery(generation: generation) {
+                    if !Task.isCancelled {
                         self.isSearchingPeople = false
                         self.discoveryTask = nil
                     }
@@ -336,11 +333,7 @@ extension WorkspaceState {
                     // cancels the relay traversal. Draining on to `searchCompleted` instead would
                     // keep a traversal alive for a query nobody is looking at.
                     guard !Task.isCancelled,
-                        self.isCurrentUserDiscovery(
-                            generation: generation,
-                            query: query,
-                            accountId: account.id
-                        )
+                        self.isCurrentUserDiscovery(query: query, accountId: account.id)
                     else { return }
 
                     aggregate.append(contentsOf: update.newResults.compactMap(UserDiscoveryRanking.person))
@@ -350,13 +343,13 @@ extension WorkspaceState {
                 }
                 // A stream that ends without ever delivering a result still owns the query it
                 // answered, so "no matches" replaces the spinner instead of both showing.
-                if self.isCurrentUserDiscovery(generation: generation, query: query, accountId: account.id) {
+                if !Task.isCancelled, self.isCurrentUserDiscovery(query: query, accountId: account.id) {
                     self.discoveryResultsQuery = query
                 }
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, self.ownsUserDiscovery(generation: generation) else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.discoveryDidFail = true
                 self.isSearchingPeople = false
                 self.discoveryTask = nil
@@ -367,7 +360,6 @@ extension WorkspaceState {
     func invalidateUserDiscovery() {
         discoveryTask?.cancel()
         discoveryTask = nil
-        discoveryGeneration &+= 1
         discoveredPeople = []
         discoveryResultsQuery = ""
         discoveryIsPartial = false
@@ -397,19 +389,10 @@ extension WorkspaceState {
         }
     }
 
-    /// True while `generation` still owns the discovery spinner — i.e. no newer
-    /// `scheduleUserDiscovery`/`invalidateUserDiscovery` has bumped the generation. Deliberately
-    /// looser than `isCurrentUserDiscovery`: spinner ownership must transfer cleanly even when the
-    /// query changes mid-flight, or the spinner strands at `true` (the shape of #110 and #255).
-    func ownsUserDiscovery(generation: UInt64) -> Bool {
-        discoveryGeneration == generation
-    }
-
-    /// The stricter guard used before committing results: same generation, same live query, same
-    /// account. Any mismatch means this search has been abandoned.
-    func isCurrentUserDiscovery(generation: UInt64, query: String, accountId: String) -> Bool {
-        ownsUserDiscovery(generation: generation)
-            && activeAccountId == accountId
+    /// The guard used before committing results: same live query and same account. Any mismatch
+    /// means this search has been abandoned.
+    private func isCurrentUserDiscovery(query: String, accountId: String) -> Bool {
+        activeAccountId == accountId
             && newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query
     }
 }

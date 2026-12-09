@@ -55,35 +55,192 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(DrawnText.contains("iPhone", in: drawing))
     }
 
-    @Test func deviceLinkPromptSheetUsesCheckboxTogglesAndRendersEmojiCode() {
+    @Test func deviceLinkPromptSheetProtectsScreenSharingHidesEmojiUntilVerifiedAndUsesCheckboxes() async {
+        final class RecordingSharingTypeWindow: NSWindow {
+            var assignedSharingTypes: [NSWindow.SharingType] = []
+
+            override var sharingType: NSWindow.SharingType {
+                get { super.sharingType }
+                set {
+                    assignedSharingTypes.append(newValue)
+                    super.sharingType = newValue
+                }
+            }
+        }
+
         let code = [
             ("🐶", "dog"), ("🔑", "key"), ("🌵", "cactus"), ("🚲", "bicycle"),
             ("🎸", "guitar"), ("🍋", "lemon"), ("⚓️", "anchor"),
         ].map { DeviceLinkEmojiFfi(emoji: $0.0, description: $0.1) }
 
-        let model = DeviceLinkingViewModel.preview(
-            snapshot: DeviceLinkSnapshotFfi(
-                newDevice: nil,
-                prompts: [
-                    DeviceLinkPromptFfi(
-                        promptId: "p1", slotIdHex: nil, requestedAt: 1_700_000_000,
-                        state: .comparing(code: code))
-                ],
-                moves: [],
-                deviceGroupStalled: false
-            )
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_120))
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: nil,
+            prompts: [
+                DeviceLinkPromptFfi(
+                    promptId: "p1", slotIdHex: nil, requestedAt: 1_760_000_000,
+                    state: .comparing(code: code))
+            ],
+            moves: [],
+            deviceGroupStalled: false
         )
+        let model = DeviceLinkingViewModel(
+            accountRef: "account-1",
+            accountIdHex: String(repeating: "1", count: 64),
+            runtime: runtime,
+            requestLedger: DeviceLinkRequestLedger(defaults: EphemeralUserDefaults()),
+            ownerAuthenticator: FakeDeviceOwnerAuthenticator(result: .authenticated),
+            now: { clock.now },
+            linkApprovalDelay: {}
+        )
+        await model.refreshAll()
+        model.showPrompt("p1")
 
-        let host = NSHostingView(
+        let host = HostedViewWindow(Color.clear, size: CGSize(width: 480, height: 760))
+        defer { host.close() }
+        #expect(host.window.sharingType == .readOnly)
+
+        host.window.contentView = NSHostingView(
+            rootView: DeviceLinkPromptSheet(model: model, promptId: "p1", profileName: "Alice")
+                .background(WNColor.backgroundPrimary)
+                .environment(\.colorScheme, .light)
+        )
+        host.window.contentView?.layoutSubtreeIfNeeded()
+        #expect(await host.settle { host.window.sharingType == .none })
+
+        // Pre-emoji stage: shows profile name, request time, anti-scam copy, and 3 choices; hides emoji.
+        if let preDrawing = await host.settleDrawing(until: {
+            DrawnText.contains("The new device is with me", in: $0)
+        }) {
+            #expect(DrawnText.contains("Alice", in: preDrawing))
+            #expect(DrawnText.contains("Requested", in: preDrawing))
+            #expect(DrawnText.contains("White Noise never contacts you", in: preDrawing))
+            #expect(DrawnText.contains("I didn't start this", in: preDrawing))
+            #expect(DrawnText.contains("Someone asked me to do this", in: preDrawing))
+            #expect(!DrawnText.contains("cactus", in: preDrawing))
+        } else {
+            Issue.record("Expected pre-emoji confirmation step on DeviceLinkPromptSheet")
+        }
+
+        // After confirming "The new device is with me" + LocalAuthentication: emoji and checkbox options appear.
+        #expect(await model.confirmNewDeviceIsWithMe(promptId: "p1"))
+        if let verifiedDrawing = await host.settleDrawing(until: {
+            DrawnText.contains("cactus", in: $0)
+        }) {
+            #expect(DrawnText.contains("Alice", in: verifiedDrawing))
+            #expect(DrawnText.contains("Requested", in: verifiedDrawing))
+            #expect(DrawnText.contains("Add to all my chats", in: verifiedDrawing))
+            #expect(
+                Self.descendants(of: host.window.contentView!, as: NSSwitch.self).isEmpty,
+                "Device link prompt options should use checkbox toggles rather than NSSwitch")
+        } else {
+            Issue.record("Expected verified emoji view on DeviceLinkPromptSheet")
+        }
+
+        // Verify the screen-capture modifier acquires `.none` on attach and writes back the saved
+        // prior `sharingType` on detach (even on macOS releases where WindowServer latches `.none`
+        // once applied to a realized window).
+        let recordingWindow = RecordingSharingTypeWindow(
+            contentRect: CGRect(x: -10_000, y: -10_000, width: 320, height: 240),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        recordingWindow.isReleasedWhenClosed = false
+        recordingWindow.animationBehavior = .none
+        defer { recordingWindow.close() }
+        let originalSharingType = recordingWindow.sharingType
+        recordingWindow.contentView = NSHostingView(
             rootView: DeviceLinkPromptSheet(model: model, promptId: "p1", profileName: "Alice")
         )
-        host.frame = CGRect(x: 0, y: 0, width: 460, height: 600)
-        host.layoutSubtreeIfNeeded()
+        recordingWindow.contentView?.layoutSubtreeIfNeeded()
+        #expect(recordingWindow.assignedSharingTypes == [.none])
+        recordingWindow.contentView = NSHostingView(rootView: Color.clear)
+        recordingWindow.contentView?.layoutSubtreeIfNeeded()
+        #expect(recordingWindow.assignedSharingTypes == [.none, originalSharingType])
+    }
 
-        #expect(host.fittingSize.height > 200)
-        #expect(
-            Self.descendants(of: host, as: NSSwitch.self).isEmpty,
-            "Device link prompt options should use checkbox toggles rather than NSSwitch")
+    @Test func deviceLinkSidebarNoticesRenderIncomingRepeatedOtherProfileAndRecentlyLinkedStates() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let founderSlot = String(repeating: "a", count: 64)
+        let newSlot = String(repeating: "b", count: 64)
+        let ledger = DeviceLinkRequestLedger(defaults: EphemeralUserDefaults())
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: nil,
+            prompts: [
+                DeviceLinkPromptFfi(promptId: "p1", slotIdHex: nil, requestedAt: 1_760_000_000, state: .preparing)
+            ],
+            moves: [],
+            deviceGroupStalled: false
+        )
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: founderSlot, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 1_759_000_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: newSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+        ]
+        let model = DeviceLinkingViewModel(
+            accountRef: "account-1",
+            accountIdHex: String(repeating: "1", count: 64),
+            runtime: runtime,
+            requestLedger: ledger,
+            ownerAuthenticator: FakeDeviceOwnerAuthenticator(result: .authenticated),
+            now: { clock.now },
+            linkApprovalDelay: {}
+        )
+        await model.refreshAll()
+
+        let host = HostedViewWindow(
+            DeviceLinkSidebarNoticesView(
+                model: model,
+                otherProfileRequests: [
+                    ProfileLinkRequestsMonitor.Request(accountIdHex: "other", profileName: "Work")
+                ]
+            )
+            .frame(width: 300, height: 520, alignment: .top),
+            size: CGSize(width: 300, height: 520)
+        )
+        defer { host.close() }
+
+        if let drawing = await host.settleDrawing(until: {
+            DrawnText.contains("New device linked: iPhone", in: $0)
+        }) {
+            #expect(DrawnText.contains("Link a New Device?", in: drawing))
+            #expect(DrawnText.contains("A device wants to link Work.", in: drawing))
+        } else {
+            Issue.record("Expected incoming, other-profile, and newly linked notices in sidebar")
+        }
+
+        // Two declined/unanswered requests within 1 hour replace the incoming notice with the consolidated warning.
+        runtime.deviceLinking.snapshot.prompts = [
+            DeviceLinkPromptFfi(
+                promptId: "p1", slotIdHex: nil, requestedAt: 1_760_000_000, state: .ended(reason: .timedOut)),
+            DeviceLinkPromptFfi(
+                promptId: "p2", slotIdHex: nil, requestedAt: 1_760_000_060, state: .ended(reason: .timedOut)),
+        ]
+        await model.refreshAll()
+
+        if let repeatedDrawing = await host.settleDrawing(until: {
+            DrawnText.contains("Repeated link requests", in: $0)
+                && DrawnText.contains("start this", in: $0)
+        }) {
+            #expect(DrawnText.contains("someone may have your key", in: repeatedDrawing))
+            #expect(DrawnText.contains("Decline any requests", in: repeatedDrawing))
+            #expect(DrawnText.contains("start this", in: repeatedDrawing))
+        } else {
+            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected consolidated repeated link requests notice in sidebar; saw: \(text)")
+        }
     }
 
     @Test func linkedDeviceSheetRendersDetailsAndMissingDeviceFallback() {
@@ -101,6 +258,84 @@ struct SettingsDevicesStorageRelaysViewTests {
         let missing = Self.hostedSize(
             LinkedDeviceSheet(model: model, slotIdHex: "nonexistent", profileName: "Alice"))
         #expect(missing.height > 40)
+    }
+
+    @Test func aRefusedRenameKeepsTheEditedDeviceNameForRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slot, isThisDevice: false, label: "Phone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_100_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: false, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        await model.refreshAll()
+        let host = HostedViewWindow(
+            LinkedDeviceSheet(model: model, slotIdHex: slot, profileName: "Alice"),
+            size: CGSize(width: 460, height: 550))
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func nameField() -> NSTextField? {
+            Self.descendants(of: content, as: NSTextField.self).first { $0.isEditable }
+        }
+        try #require(await host.settle { nameField()?.stringValue == "Phone" })
+        let field = try #require(nameField())
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("Travel phone", replacementRange: editor.selectedRange())
+
+        runtime.deviceLinking.renameError = MarmotKitError.Runtime(details: "rename refused")
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { model.actionError != nil && nameField()?.isEnabled == true })
+        _ = await host.steadyDrawing()
+        #expect(model.device(slotIdHex: slot)?.label == "Phone")
+        #expect(nameField()?.stringValue == "Travel phone")
+        runtime.deviceLinking.renameError = nil
+        let refresh = runtime.deviceLinking.devicesReadGate
+        refresh.isEnabled = true
+        defer { refresh.release() }
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { refresh.didReach && !runtime.deviceLinking.renames.isEmpty })
+        // The rename succeeded, but Done still awaits the roster before closing the sheet.
+        _ = await host.steadyDrawing()
+        #expect(nameField()?.isEnabled != true)
+        refresh.release()
+        try #require(await host.settle { model.device(slotIdHex: slot)?.label == "Travel phone" })
+        #expect(runtime.deviceLinking.renames.map(\.slotIdHex) == [slot])
+    }
+
+    @Test func deferringASignInKeepsTheSeparateDeviceWarning() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "e", count: 64)
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: slot, client: "whitenoise", appearedAt: 1_760_000_000, lastSeenAt: 1_760_000_000,
+                beforeThisDevice: false, signedIn: true, state: .prompt, linkedBySlotIdHex: nil,
+                previouslyLinkedHere: true)
+        ]
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn, slotIdHex: String(repeating: "c", count: 64), keyPackageRefHex: nil,
+                occurredAt: 1_760_000_000)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        let host = HostedViewWindow(
+            DevicesSettingsView(model: model, profileName: "Alice").frame(width: 760, height: 980),
+            size: CGSize(width: 760, height: 980))
+        defer { host.close() }
+
+        try #require(await host.clickLabel("Not Now"))
+        try #require(await host.settle { model.signIns.first?.state == .notNow })
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+        #expect(runtime.deviceLinking.answers.first?.response == .notNow)
+        #expect(runtime.deviceLinking.compromiseDismissCount == 0)
+        #expect(
+            await host.settleDrawing { DrawnText.contains("Someone Else May Have Your Private Key", in: $0) } != nil)
     }
 
     @Test func groupLinkedDevicesStatusSectionRendersAutomaticActivationShortcutAndBlockers() async {
@@ -191,22 +426,27 @@ struct SettingsDevicesStorageRelaysViewTests {
             accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
         await model.refreshAll()
 
-        let host = HostedViewWindow(
-            PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})
-                .frame(width: 320),
-            size: CGSize(width: 320, height: 180)
-        )
+        var openedDevices = false
+        let banner = PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: { openedDevices = true })
+            .frame(width: 320)
+        let bannerSize = Self.hostedSize(banner)
+        let host = HostedViewWindow(banner, size: bannerSize)
         defer { host.close() }
         #expect(await host.settle { model.showsPostLinkChatsNotice })
         if let drawing = host.snapshot() {
             #expect(DrawnText.contains("Missing older chats?", in: drawing))
-            #expect(DrawnText.contains("Got It", in: drawing))
         } else {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
 
-        model.dismissPostLinkChatsNotice()
-        #expect(!model.showsPostLinkChatsNotice)
+        // Open Devices is the last line of the card, below the wrapping explanation.
+        host.click(at: CGPoint(x: 65, y: bannerSize.height - 23))
+        #expect(await host.settle { openedDevices })
+        #expect(model.showsPostLinkChatsNotice)
+
+        // The 18 pt dismiss control is inside the callout’s top trailing padding.
+        host.click(at: CGPoint(x: 303, y: 25))
+        #expect(await host.settle { !model.showsPostLinkChatsNotice })
         #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
 
         // When MDK reports live chat progress with closed chats, the banner shows the exact counts.
@@ -327,10 +567,12 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let windowHeight: CGFloat = 640
         let host = HostedViewWindow(
-            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
-                .environment(workspace)
-                .environment(session)
-                .frame(width: 1040, height: windowHeight),
+            MessengerShellView(
+                settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel()
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 1040, height: windowHeight),
             size: CGSize(width: 1040, height: windowHeight)
         )
         defer { host.close() }
@@ -364,7 +606,7 @@ struct SettingsDevicesStorageRelaysViewTests {
                 safetyModel: scope.safetyModel(groupIdHex: chatId),
                 disbandModel: scope.disbandModel(groupIdHex: chatId),
                 accountDevicesModel: accountDevices,
-                isBlocked: { _ in false },
+                blockedUsersModel: scope.blockedUsers,
                 onOpenSharedMediaLibrary: {},
                 onOpenSharedMediaViewer: { _ in }
             )
@@ -406,8 +648,8 @@ struct SettingsDevicesStorageRelaysViewTests {
             DrawnText.contains("Missing older chats?", in: $0)
         }) {
             #expect(DrawnText.contains("updates White Noise", in: sidebarDrawing))
-            #expect(DrawnText.contains("Got It", in: sidebarDrawing))
-            #expect(DrawnText.contains("Devices", in: sidebarDrawing))
+            // Dismissal is the × in the notice's corner, which draws no text.
+            #expect(DrawnText.contains("Open Devices", in: sidebarDrawing))
         } else {
             let text = sidebarHost.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
             Issue.record("Expected untruncated PostLinkChatsNoticeBanner in ChatListDrawerView; saw: \(text)")
@@ -554,7 +796,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         await model.load()
 
         let host = HostedViewWindow(
-            ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {}
+            ManageStorageLargestAttachmentsView(model: model, nicknames: .none)
                 .environment(WorkspaceState.preview())
                 .frame(width: 760, height: 520),
             size: CGSize(width: 760, height: 520)
@@ -607,7 +849,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let sheetSize = Self.hostedSize(AddRelaySheet(model: model))
         #expect(sheetSize.width >= 440)
-        #expect(sheetSize.height >= 360)
+        // Title, the URL field with its helper, and the footer: no longer the Use For group.
+        #expect(sheetSize.height >= 140)
     }
 
     @Test func developerModeKeyPackagesQuarantinedGroupsAndAIAgentsRenderCleanly() async {
@@ -615,6 +858,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         runtime.quarantinedGroupRecords = [
             AppQuarantinedGroupFfi(groupIdHex: String(repeating: "a", count: 64), reason: .openMlsLoadFailed),
             AppQuarantinedGroupFfi(groupIdHex: String(repeating: "b", count: 64), reason: .rewindRestoreFailed),
+            AppQuarantinedGroupFfi(groupIdHex: String(repeating: "c", count: 64), reason: .unsupportedCiphersuite),
         ]
 
         let workspace = WorkspaceState.preview()
@@ -643,9 +887,10 @@ struct SettingsDevicesStorageRelaysViewTests {
             size: CGSize(width: 760, height: 640)
         )
         defer { quarantinedHost.close() }
-        #expect(await quarantinedHost.settle { quarantinedModel.groups.count == 2 })
+        #expect(await quarantinedHost.settle { quarantinedModel.groups.count == 3 })
         #expect(QuarantinedGroupReason.canRetry(.openMlsLoadFailed))
         #expect(!QuarantinedGroupReason.canRetry(.rewindRestoreFailed))
+        #expect(!QuarantinedGroupReason.canRetry(.unsupportedCiphersuite))
 
         let agentsWithAccount = Self.hostedSize(
             AIAgentsSettingsView(model: .preview())
