@@ -538,6 +538,45 @@ struct PureValueTests {
     }
 
     @MainActor
+    @Test func arrowsTabReturnAndEscapeControlSlashCommandPickerOnlyWhileSlashTokenIsOpen() {
+        var slashCommands: [ComposerMentionCommand] = []
+        var sentCount = 0
+        var measuredHeight: CGFloat = 20
+        var boundText = "/new"
+        var boundSelections: [ComposerMentionSelection] = []
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            measuredHeight: Binding(get: { measuredHeight }, set: { measuredHeight = $0 }),
+            mentionSelections: Binding(get: { boundSelections }, set: { boundSelections = $0 }),
+            mentionContextScope: WorkspaceState.ComposerDraftKey(accountId: "account", chatId: "chat"),
+            onPasteMedia: { _ in },
+            onSend: { sentCount += 1 },
+            onSlashCommand: { command in
+                slashCommands.append(command)
+                return true
+            }
+        )
+        let textView = NSTextView()
+        textView.string = "/new"
+        textView.setSelectedRange(NSRange(location: 4, length: 0))
+
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveUp(_:))))
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        coordinator.handleReturnKeySend(in: textView)
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        #expect(slashCommands == [.moveDown, .moveUp, .accept, .accept, .dismiss])
+        #expect(sentCount == 0)
+
+        // After a trailing space, the slash token is closed so arrows and Return behave normally.
+        textView.string = "/new "
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(!coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        coordinator.handleReturnKeySend(in: textView)
+        #expect(sentCount == 1)
+    }
+
+    @MainActor
     @Test func upInAnEmptyComposerAsksToEditTheLastMessage() {
         var edits: [ComposerEditCommand] = []
         func coordinator(text: String, handles: Bool) -> (ComposerMessageTextViewRepresentable.Coordinator, NSTextView)

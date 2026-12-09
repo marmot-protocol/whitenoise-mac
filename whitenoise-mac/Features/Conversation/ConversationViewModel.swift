@@ -135,6 +135,7 @@ final class ConversationViewModel {
     @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
+    @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
 
     init(
         account: AccountItem,
@@ -213,6 +214,7 @@ final class ConversationViewModel {
         isLoading = snapshot == nil
         unreadDivider = nil
         capturesUnreadDivider = true
+        agentAutoExpand = AgentAutoExpandTracker()
         let timing = productAnalytics?.beginTiming()
         subscriptionTask = Task { [weak self] in
             await self?.runSubscription(
@@ -308,7 +310,8 @@ final class ConversationViewModel {
                             messageIdHex: visibleAnchorMessageIdHex,
                             timeoutMs: 0
                         ),
-                        presents: false
+                        presents: false,
+                        isHistoryNavigation: true
                     )
                 }
                 guard let revision = snapshot?.revision else { return }
@@ -318,7 +321,9 @@ final class ConversationViewModel {
                         direction: direction,
                         count: count,
                         timeoutMs: 0
-                    ))
+                    ),
+                    isHistoryNavigation: direction == .older
+                )
                 return
             } catch is CancellationError {
                 return
@@ -354,7 +359,9 @@ final class ConversationViewModel {
                         revision: revision,
                         messageIdHex: messageIdHex,
                         timeoutMs: 0
-                    ))
+                    ),
+                    isHistoryNavigation: true
+                )
                 return .landed
             } catch is CancellationError {
                 return .failed
@@ -620,7 +627,11 @@ final class ConversationViewModel {
         }
     }
 
-    private func install(_ replacement: ConversationWindowSnapshotFfi, presents: Bool = true) async {
+    private func install(
+        _ replacement: ConversationWindowSnapshotFfi,
+        presents: Bool = true,
+        isHistoryNavigation: Bool = false
+    ) async {
         // MarmotKit delivers a command's result both as its reply and as a stream echo, in either
         // order; ignore an equal or older sequence within the generation, so each window is
         // mapped and presented once rather than twice.
@@ -633,6 +644,14 @@ final class ConversationViewModel {
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
+        }
+        let autoExpandedIds = agentAutoExpand.messageIdsToExpand(
+            from: replacement,
+            localAccountIdHex: account.accountIdHex,
+            isHistoryNavigation: isHistoryNavigation
+        )
+        for messageIdHex in autoExpandedIds {
+            expandedBodies.insert(messageIdHex)
         }
         scheduleRetentionExpiry(for: replacement)
         clearProjectedPollSelections(in: replacement)
@@ -738,5 +757,104 @@ extension ConversationViewModel {
 
     func dismissVoiceRecordingNotice() {
         voiceRecordingNotice = nil
+    }
+}
+
+/// Decides which long agent responses stay unfolded ("Read more" bypassed) for one open of a
+/// conversation:
+/// - On opening a chat, unread agent responses (`readState`) start unfolded while already-viewed
+///   responses stay folded.
+/// - While the chat stays open, newly arriving agent responses at the tail (live arrivals or
+///   paging newer) start unfolded, while older rows loaded by paging up or jumping to history stay
+///   folded.
+/// - Returning to the chat opens a fresh `ConversationViewModel` whose `readState` has those rows
+///   marked read, so everything previously viewed folds automatically.
+nonisolated struct AgentAutoExpandTracker {
+    private var hasObservedInitialSnapshot = false
+    private var agentAccountIds: Set<String> = []
+    private var seenMessageIds: Set<String> = []
+
+    mutating func messageIdsToExpand(
+        from snapshot: ConversationWindowSnapshotFfi,
+        localAccountIdHex: String,
+        isHistoryNavigation: Bool
+    ) -> [String] {
+        let localKey = localAccountIdHex.lowercased()
+        let records = snapshot.messages.map(\.timeline)
+
+        // Recognise any agent in this window (`D-175`: any sender of kind 1201 items or tagged
+        // agent words).
+        for record in records {
+            let senderKey = record.sender.lowercased()
+            guard senderKey != localKey else { continue }
+            if record.kind == AgentItem.itemKind || record.agentItem != nil
+                || MessageAgentContext.make(record: record)?.isAgentWords == true
+            {
+                agentAccountIds.insert(senderKey)
+            }
+        }
+
+        func isAgentResponse(_ record: TimelineMessageRecordFfi) -> Bool {
+            guard !record.deleted,
+                record.kind != AgentItem.itemKind,
+                record.kind != AgentItem.requestKind,
+                record.agentItem == nil
+            else { return false }
+            let senderKey = record.sender.lowercased()
+            guard senderKey != localKey else { return false }
+            return agentAccountIds.contains(senderKey)
+                || MessageAgentContext.make(record: record)?.isAgentWords == true
+        }
+
+        var expanded: [String] = []
+        if !hasObservedInitialSnapshot {
+            hasObservedInitialSnapshot = true
+            if snapshot.readState.unreadCount > 0 {
+                let firstUnreadKey = snapshot.readState.firstUnreadMessageIdHex?.lowercased()
+                let lastReadKey = snapshot.readState.lastReadMessageIdHex?.lowercased()
+                let firstUnreadIndex = firstUnreadKey.flatMap { id in
+                    records.firstIndex { $0.messageIdHex.lowercased() == id }
+                }
+                let lastReadIndex = lastReadKey.flatMap { id in
+                    records.firstIndex { $0.messageIdHex.lowercased() == id }
+                }
+                for (index, record) in records.enumerated() where isAgentResponse(record) {
+                    let isUnread: Bool
+                    if let firstUnreadIndex {
+                        isUnread = index >= firstUnreadIndex
+                    } else if let lastReadIndex {
+                        isUnread = index > lastReadIndex
+                    } else if let lastReadTimelineAt = snapshot.readState.lastReadTimelineAt {
+                        isUnread =
+                            record.timelineAt >= lastReadTimelineAt
+                            && record.messageIdHex.lowercased() != lastReadKey
+                    } else {
+                        isUnread = !snapshot.readState.initialized && !snapshot.readState.manuallyMarkedUnread
+                    }
+                    if isUnread {
+                        expanded.append(record.messageIdHex)
+                    }
+                }
+            }
+        } else if !isHistoryNavigation {
+            let firstSeenIndex = records.firstIndex { seenMessageIds.contains($0.messageIdHex) }
+            for (index, record) in records.enumerated()
+            where !seenMessageIds.contains(record.messageIdHex) && isAgentResponse(record) {
+                // Any newly arriving message that sits after at least one already-seen row
+                // (rather than being prepended above the oldest seen row) is a live or newer-page
+                // arrival, regardless of 1-second `timelineAt` ties, clock skew, or local pending
+                // id replacement.
+                let isPrependedOlderRow = firstSeenIndex.map { index < $0 } ?? false
+                if !isPrependedOlderRow {
+                    expanded.append(record.messageIdHex)
+                }
+            }
+        }
+
+        for record in records {
+            seenMessageIds.insert(record.messageIdHex)
+        }
+
+        return expanded
     }
 }

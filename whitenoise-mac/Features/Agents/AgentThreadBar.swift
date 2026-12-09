@@ -29,7 +29,7 @@ struct AgentThreadBar: View {
                 Spacer()
                 if let item = task?.agent?.item {
                     AgentStateBadge(state: item.state)
-                    if item.state == .running {
+                    if item.state == .running, actions.canInterrupt(item.agentAccountIdHex) {
                         AgentStopButton(item: item, actions: actions)
                     }
                 }

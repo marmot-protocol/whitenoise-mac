@@ -340,6 +340,9 @@ struct ConversationMessageRow: View {
                 actions: conversationModel.agents.actions(
                     memberCount: conversationModel.snapshot?.header.memberCount,
                     isDirect: isDirect,
+                    localAccountIdHex: conversationModel.account.accountIdHex,
+                    navigateToMessage: onNavigateToMessage,
+                    insertCommand: { workspace.insertSlashCommand($0) },
                     copyText: { workspace.copyText($0) }
                 )
             )

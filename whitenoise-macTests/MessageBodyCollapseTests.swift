@@ -1,4 +1,5 @@
 import Foundation
+import MarmotKit
 import Testing
 
 @testable import whitenoise_mac
@@ -253,6 +254,217 @@ import Testing
             return isBodyExpanded
         }
         #expect(expanded == [true, true, false])
+    }
+
+    @Test func agentResponsesAutoExpandWhenUnreadOrArrivingLiveAndFoldWhenRevisited() {
+        let local = AgentPreviewFixtures.person
+        let agent = AgentPreviewFixtures.agent
+        let human = String(repeating: "cc", count: 32)
+        let session = AgentPreviewFixtures.record(
+            id: AgentPreviewFixtures.eventId(1),
+            event: ["type": "session", "state": "running", "title": "Session", "body": [:]],
+            sender: agent,
+            at: 10
+        )
+        let olderAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(2), text: "old", at: 20)
+        let unreadHuman = timelineMessage(
+            id: AgentPreviewFixtures.eventId(3),
+            groupIdHex: AgentPreviewFixtures.groupIdHex,
+            sender: human,
+            plaintext: "human message",
+            recordedAt: 30
+        )
+        let unreadAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(4), text: "unread", at: 40)
+
+        // 1. Opening with unread messages expands only the unread agent response, not older
+        //    already-viewed agent responses or human messages.
+        var tracker = AgentAutoExpandTracker()
+        let initial = Self.snapshot(
+            sequence: 1,
+            records: [session, olderAgent, unreadHuman, unreadAgent],
+            unreadCount: 2,
+            firstUnreadMessageIdHex: unreadHuman.messageIdHex
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: initial, localAccountIdHex: local, isHistoryNavigation: false)
+                == [unreadAgent.messageIdHex]
+        )
+
+        // 2. While open, a live agent response at the tail expands automatically; a live human
+        //    message does not.
+        let liveHuman = timelineMessage(
+            id: AgentPreviewFixtures.eventId(5),
+            groupIdHex: AgentPreviewFixtures.groupIdHex,
+            sender: human,
+            plaintext: "another human",
+            recordedAt: 50
+        )
+        let liveAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(6), text: "live", at: 60)
+        let afterLive = Self.snapshot(
+            sequence: 2,
+            records: [session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: afterLive, localAccountIdHex: local, isHistoryNavigation: false)
+                == [liveAgent.messageIdHex]
+        )
+
+        // 3. Same-second tie (response sorting before an already-seen reasoning item), clock skew,
+        //    and local pending prompt replacement still expand live agent responses, while a row
+        //    prepended above the oldest seen row stays folded.
+        let pendingPrompt = timelineMessage(
+            id: "local-pending-prompt",
+            groupIdHex: AgentPreviewFixtures.groupIdHex,
+            sender: local,
+            plaintext: "write something long",
+            recordedAt: 70
+        )
+        let reasoning = AgentPreviewFixtures.record(
+            id: String(repeating: "ff", count: 32),
+            event: ["type": "reasoning", "state": "done", "title": "Thinking", "text": "hmm", "body": [:]],
+            sender: agent,
+            at: 71
+        )
+        let afterPromptAndReasoning = Self.snapshot(
+            sequence: 3,
+            records: [session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent, pendingPrompt, reasoning],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil
+        )
+        #expect(
+            tracker.messageIdsToExpand(
+                from: afterPromptAndReasoning, localAccountIdHex: local, isHistoryNavigation: false
+            ).isEmpty
+        )
+        let convergedPrompt = timelineMessage(
+            id: AgentPreviewFixtures.eventId(8),
+            groupIdHex: AgentPreviewFixtures.groupIdHex,
+            sender: local,
+            plaintext: "write something long",
+            recordedAt: 70
+        )
+        let sameSecondReply = AgentPreviewFixtures.words(
+            id: String(repeating: "11", count: 32), text: "same-second reply", at: 71)
+        let skewedReply = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(9), text: "clock-skewed reply", at: 69)
+        let backfilledOlder = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(10), text: "backfilled older", at: 5)
+        let afterReplyBurst = Self.snapshot(
+            sequence: 4,
+            records: [
+                backfilledOlder, session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent,
+                skewedReply, convergedPrompt, sameSecondReply, reasoning,
+            ],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: afterReplyBurst, localAccountIdHex: local, isHistoryNavigation: false)
+                == [skewedReply.messageIdHex, sameSecondReply.messageIdHex]
+        )
+
+        // 4. Paging older history does not auto-expand previously viewed older agent messages.
+        let ancientAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(7), text: "ancient", at: 1)
+        let afterOlderPage = Self.snapshot(
+            sequence: 5,
+            records: [ancientAgent, session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: afterOlderPage, localAccountIdHex: local, isHistoryNavigation: true)
+                .isEmpty
+        )
+
+        // 5. Returning to the chat once everything has been read opens a fresh tracker with
+        //    unreadCount == 0, so everything previously viewed folds automatically.
+        var revisitTracker = AgentAutoExpandTracker()
+        #expect(
+            revisitTracker.messageIdsToExpand(from: afterLive, localAccountIdHex: local, isHistoryNavigation: false)
+                .isEmpty
+        )
+    }
+
+    private static func snapshot(
+        sequence: UInt64,
+        records: [TimelineMessageRecordFfi],
+        unreadCount: UInt64,
+        firstUnreadMessageIdHex: String?
+    ) -> ConversationWindowSnapshotFfi {
+        let messages = records.map { record in
+            ConversationMessageFfi(
+                timeline: record,
+                references: ConversationMessageReferencesFfi(
+                    messageIdHex: record.messageIdHex,
+                    sender: record.sender,
+                    replyAuthor: nil,
+                    mentions: [],
+                    mentionsTruncated: false,
+                    replyMentions: [],
+                    replyMentionsTruncated: false,
+                    system: nil,
+                    reactions: ConversationReactionsFfi(totalCount: 0, totalKinds: 0, items: [], omittedKinds: 0)
+                )
+            )
+        }
+        let presentation = ConversationPresentationFfi(
+            title: .literal(text: "Agent"),
+            avatar: .placeholder(stableSeed: AgentPreviewFixtures.groupIdHex, source: .groupFallback),
+            titleSource: .group,
+            avatarSource: .groupFallback,
+            peerId: nil,
+            resolution: .cached
+        )
+        return ConversationWindowSnapshotFfi(
+            revision: ConversationWindowRevisionFfi(generation: "g1", sequence: sequence),
+            header: ConversationHeaderFfi(
+                selected: presentation,
+                memberCount: 3,
+                archived: false,
+                epoch: 1,
+                lifecycle: .stable,
+                disbanding: false,
+                unrecoverable: false,
+                capabilities: ConversationCapabilitiesFfi(
+                    participation: .active,
+                    isSelfAdmin: false,
+                    isLastAdmin: false,
+                    canSend: true,
+                    canInvite: false,
+                    canEditGroup: false,
+                    canLeave: true,
+                    requiresSelfDemoteBeforeLeave: false,
+                    canCancelLeave: false,
+                    canEnableDisbanding: false,
+                    canDisband: false
+                ),
+                avatarAsset: nil
+            ),
+            messages: messages,
+            identities: [],
+            readState: ConversationOpenReadStateFfi(
+                initialized: true,
+                lastReadMessageIdHex: nil,
+                lastReadTimelineAt: nil,
+                manuallyMarkedUnread: false,
+                unreadCount: unreadCount,
+                unreadMentionCount: 0,
+                firstUnreadMessageIdHex: firstUnreadMessageIdHex
+            ),
+            draft: SelectedMessageDraftFfi(
+                revision: MessageDraftRevisionFfi(noPointer: .init()),
+                draft: nil
+            ),
+            pendingConfirmation: false,
+            anchor: ConversationAnchorOutcomeFfi(
+                kind: firstUnreadMessageIdHex == nil ? .latest : .firstUnread,
+                index: nil
+            ),
+            hasMoreBefore: false,
+            hasMoreAfter: false
+        )
     }
 
     private static func rows(

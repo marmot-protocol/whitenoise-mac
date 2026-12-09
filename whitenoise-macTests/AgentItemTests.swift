@@ -321,11 +321,90 @@ struct AgentItemTests {
             idHex: "s1", groupIdHex: F.groupIdHex, targetEventIdHex: F.eventId(2), agentAccountIdHex: F.agent,
             label: "Stop", sentAt: Date())
         let transcript = Self.transcript(
-            [F.record(id: F.eventId(2), event: Self.event(Self.approvalAllowed[4]), version: 2, settles: ["s1"])],
+            [
+                F.record(
+                    id: F.eventId(2),
+                    event: [
+                        "type": "turn", "state": "failed", "title": "Failed", "turn": "t1",
+                        "body": ["started_by": "user"],
+                    ],
+                    version: 2, settles: ["s1"])
+            ],
             sends: [stop])
         let turn = try #require(transcript.mainItems.first?.message.agent)
         #expect(turn.requests.map(\.isSettled) == [true])
         #expect(turn.answeredBy == nil)
+    }
+
+    /// Running and finished turns live in the bottom activity bar rather than cluttering the
+    /// transcript as bubbles, carrying day dividers forward; failed turns stay visible because
+    /// they require attention.
+    @Test func nonFailedTurnsStayOutOfMainChatWhileFailedTurnsRemainVisible() {
+        let running = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "turn", "state": "running", "title": "Working", "turn": "t1", "body": ["started_by": "user"],
+            ],
+            at: 1)
+        let done = F.record(
+            id: F.eventId(2),
+            event: [
+                "type": "turn", "state": "done", "title": "Finished", "turn": "t2", "body": ["started_by": "user"],
+            ],
+            at: 2)
+        let failed = F.record(
+            id: F.eventId(3),
+            event: [
+                "type": "turn", "state": "failed", "title": "Failed", "turn": "t3", "body": ["started_by": "user"],
+            ],
+            at: 3)
+        let words = F.words(id: F.eventId(4), text: "Here is the answer", turn: "t2", at: 4)
+        let rows = [
+            TimelineMessageDisplayItem(message: Self.items([running])[0], dayLabel: "Yesterday"),
+            TimelineMessageDisplayItem(message: Self.items([done])[0], dayLabel: nil),
+            TimelineMessageDisplayItem(message: Self.items([words])[0], dayLabel: nil),
+            TimelineMessageDisplayItem(message: Self.items([failed])[0], dayLabel: "Today"),
+        ]
+        let transcript = AgentTranscript.build(
+            displayItems: rows, localAccountIdHex: F.person, sends: { _ in [] }, requestSender: { _ in nil })
+        #expect(transcript.mainItems.map(\.id) == [F.eventId(4), F.eventId(3)])
+        #expect(transcript.mainItems.map(\.dayLabel) == ["Yesterday", "Today"])
+    }
+
+    /// Join-time and active `session` items live in the bottom activity bar rather than cluttering
+    /// the transcript as duplicate bubbles, while still carrying day dividers forward and tracking
+    /// the latest session per agent.
+    @Test func sessionItemsStayOutOfMainChatAndTrackLatestSession() {
+        let joinSession = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "session", "state": "done", "title": "Session",
+                "body": ["harness_version": "0.175.0"],
+            ],
+            at: 1)
+        let activeSession = F.record(
+            id: F.eventId(2),
+            event: [
+                "type": "session", "state": "running", "title": "Session", "session": "s1",
+                "body": [
+                    "harness_version": "0.175.0",
+                    "settings": [["id": "model", "label": "Model", "value": "gpt-6.1-sol"]],
+                ],
+            ],
+            at: 2)
+        let words = F.words(id: F.eventId(3), text: "Morning!", at: 3)
+        let rows = [
+            TimelineMessageDisplayItem(message: Self.items([joinSession])[0], dayLabel: "Today"),
+            TimelineMessageDisplayItem(message: Self.items([activeSession])[0], dayLabel: nil),
+            TimelineMessageDisplayItem(message: Self.items([words])[0], dayLabel: nil),
+        ]
+        let transcript = AgentTranscript.build(
+            displayItems: rows, localAccountIdHex: F.person, sends: { _ in [] }, requestSender: { _ in nil })
+        #expect(transcript.mainItems.map(\.id) == [F.eventId(3)])
+        #expect(transcript.mainItems.map(\.dayLabel) == ["Today"])
+        #expect(transcript.session?.firstEventIdHex == F.eventId(2))
+        #expect(transcript.agents.first?.session?.firstEventIdHex == F.eventId(2))
+        #expect(transcript.agents.first?.sessionBody?.modelValue == "gpt-6.1-sol")
     }
 
     /// A day's divider rides on its first row; when that row moves into a subagent's thread, the
@@ -537,7 +616,11 @@ struct AgentItemTests {
             ],
             sends: [setting])
         #expect(transcript.session?.firstEventIdHex == F.eventId(2))
-        #expect(transcript.mainItems.last?.message.agent?.requests.isEmpty == true)
+        #expect(transcript.mainItems.isEmpty)
+        let firstAgent = transcript.agents.first { $0.agentAccountIdHex == F.agent.lowercased() }
+        let otherAgent = transcript.agents.first { $0.agentAccountIdHex == other.lowercased() }
+        #expect(firstAgent?.sessionRequests.map(\.idHex) == ["c1"])
+        #expect(otherAgent?.sessionRequests.isEmpty == true)
     }
 
     /// While one answer to an approval is on its way, every other choice for it waits: a tap on
@@ -840,6 +923,317 @@ struct AgentItemTests {
         let summary = try #require(AgentItemPresentation.turnSummary(item: item, turn: turn))
         #expect(summary.contains(L10n.string("Finished")))
         #expect(turn.usage?.input_tokens == 31085)
+    }
+
+    // MARK: v0.1.0-rc.1 additions and contract rules
+
+    @Test func sessionBodyDecodesV010FieldsAndStaysResilientToUnknownValues() throws {
+        let rich = Self.items([
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": [
+                        "harness_version": "0.170.0",
+                        "title": "Refactor parser",
+                        "label": "studio-mac",
+                        "owner": F.person,
+                        "rights": ["prompt": "everyone", "approve": [F.person]],
+                        "capabilities": ["interrupt": false, "mid_turn": "restart", "files_in": "any"],
+                        "context": ["used": 120_000, "size": 200_000],
+                        "settings": [
+                            ["id": "model", "label": "Model", "value": "claude-opus", "options": ["claude-opus"]],
+                            [
+                                "id": "prompt", "label": "Who may prompt", "value": "everyone",
+                                "options": ["default", "owner", "everyone"], "approve": true,
+                            ],
+                            [
+                                "id": "approve", "label": "Who may approve", "value": "owner",
+                                "options": ["default", "owner", "everyone"], "approve": true,
+                            ],
+                        ],
+                    ],
+                ])
+        ])
+        guard case .session(let session) = try #require(rich.first?.agent?.item).body else {
+            throw Failure("session")
+        }
+        #expect(session.title == "Refactor parser")
+        #expect(session.label == "studio-mac")
+        #expect(session.owner == F.person)
+        #expect(session.rights?.prompt == .everyone)
+        #expect(session.rights?.approve == .members([F.person]))
+        #expect(session.capabilities?.interrupt == false)
+        #expect(session.capabilities?.canInterrupt == false)
+        #expect(session.capabilities?.mid_turn == "restart")
+        #expect(session.capabilities?.files_in == "any")
+        #expect(session.context?.used == 120_000)
+        #expect(session.context?.size == 200_000)
+        #expect(session.context?.fillPercent == 60)
+        #expect(session.modelValue == "claude-opus")
+        #expect(session.standardSettings.map(\.id) == ["model"])
+        #expect(session.permissionSettings.map(\.id) == ["prompt", "approve"])
+
+        // Unexpected shapes in optional v0.1.0 subfields must not degrade the whole session item.
+        let tolerant = Self.items([
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "session", "state": "done", "title": "Session",
+                    "body": [
+                        "harness_version": "1.0.0",
+                        "rights": ["prompt": 42],
+                        "context": "not-an-object",
+                        "capabilities": ["mid_turn": "future_mode"],
+                    ],
+                ])
+        ])
+        guard case .session(let fallback) = try #require(tolerant.first?.agent?.item).body else {
+            throw Failure("tolerant session")
+        }
+        #expect(fallback.harness_version == "1.0.0")
+        #expect(fallback.rights?.prompt == .unknown)
+        #expect(fallback.context == nil)
+        #expect(fallback.capabilities?.canInterrupt == true)
+    }
+
+    @Test func livenessStatusNoticeComputesRunningStaleAndStoppedAndStaysOutOfMainChat() throws {
+        let base: UInt64 = 1_800_000_000
+        let running = AgentLiveness(status: "running", updated_at: base, heartbeat_secs: 900)
+        #expect(running.effectiveState(at: Date(timeIntervalSince1970: TimeInterval(base + 600))) == .running)
+        #expect(running.effectiveState(at: Date(timeIntervalSince1970: TimeInterval(base + 1_020))) == .running)
+        #expect(running.effectiveState(at: Date(timeIntervalSince1970: TimeInterval(base + 1_021))) == .stale)
+
+        let stopped = AgentLiveness(status: "stopped", updated_at: base, heartbeat_secs: 900)
+        #expect(stopped.effectiveState(at: Date(timeIntervalSince1970: TimeInterval(base + 10))) == .stopped)
+
+        let statusRecord = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "notice", "state": "done", "title": "Agent status", "text": "Running",
+                "body": [
+                    "kind": "status",
+                    "liveness": ["status": "running", "updated_at": base, "heartbeat_secs": 900],
+                ],
+            ],
+            at: base
+        )
+        let rows = [
+            TimelineMessageDisplayItem(message: Self.items([statusRecord])[0], dayLabel: "Today"),
+            TimelineMessageDisplayItem(
+                message: Self.items([F.words(id: F.eventId(2), text: "Ready")])[0], dayLabel: nil),
+        ]
+        let transcript = AgentTranscript.build(
+            displayItems: rows, localAccountIdHex: F.person, sends: { _ in [] }, requestSender: { _ in nil })
+        #expect(transcript.livenessNotice?.firstEventIdHex == F.eventId(1))
+        #expect(transcript.agents.first?.liveness == running)
+        #expect(transcript.mainItems.map(\.id) == [F.eventId(2)])
+        #expect(transcript.mainItems.first?.dayLabel == "Today")
+    }
+
+    @Test func kind9WordsSettleRequestsAndRejectRepeatedSingleTags() throws {
+        let press = AgentSentRequest(
+            idHex: "req-words", groupIdHex: F.groupIdHex, targetEventIdHex: F.eventId(1),
+            agentAccountIdHex: F.agent, label: "New session", sentAt: Date())
+        let sessionRecord = F.record(
+            id: F.eventId(1), event: ["type": "session", "state": "running", "title": "Session", "body": [:]])
+        let wordsRecord = F.words(
+            id: F.eventId(2), text: "Started a fresh session.", settles: ["REQ-WORDS"])
+        let transcript = Self.transcript([sessionRecord, wordsRecord], sends: [press])
+        #expect(transcript.mainItems.map(\.id) == [F.eventId(2)])
+        #expect(transcript.agents.first?.sessionRequests.map(\.isSettled) == [true])
+        #expect(transcript.agents.first?.hasPendingSessionRequests == false)
+
+        // Spec §Common rules: repeated `turn` or `phase` on kind 9 ignores both copies.
+        let repeated = Self.items([
+            F.words(
+                id: F.eventId(3),
+                text: "Normal text",
+                turn: "t1",
+                commentary: true,
+                extraTags: [["turn", "t2"], ["phase", "final"]]
+            )
+        ])
+        let context = repeated.first?.agent
+        #expect(context?.wordsTurn == nil)
+        #expect(context?.isCommentary != true)
+    }
+
+    @Test func settlesOnlyAppliesWhenFromTheTargetAgent() throws {
+        let otherAgent = String(repeating: "dd", count: 32)
+        let approvalId = F.eventId(5)
+        let press = AgentSentRequest(
+            idHex: "req-1", groupIdHex: F.groupIdHex, targetEventIdHex: approvalId,
+            agentAccountIdHex: F.agent, label: "Allow once", sentAt: Date())
+
+        // A forged/unrelated `settles` from another member MUST NOT settle a request for `F.agent`.
+        let forged = Self.transcript(
+            [
+                F.record(id: approvalId, event: Self.event(Self.approvalAllowed[1]), sender: F.agent),
+                F.record(
+                    id: F.eventId(6),
+                    event: ["type": "notice", "state": "done", "title": "Notice", "body": ["kind": "warning"]],
+                    sender: otherAgent,
+                    settles: ["req-1"]),
+            ],
+            sends: [press]
+        )
+        let pendingRow = try #require(forged.mainItems.first?.message.agent)
+        #expect(pendingRow.requests.map(\.isSettled) == [false])
+
+        // Once `F.agent` itself names `req-1` in `settles`, it settles.
+        let genuine = Self.transcript(
+            [
+                F.record(
+                    id: approvalId, event: Self.event(Self.approvalAllowed[2]), version: 2,
+                    sender: F.agent, settles: ["req-1"])
+            ],
+            sends: [press]
+        )
+        let settledRow = try #require(genuine.mainItems.first?.message.agent)
+        #expect(settledRow.requests.map(\.isSettled) == [true])
+    }
+
+    @Test func finishedNewerTurnClearsEarlierStuckRunningTurn() {
+        let transcript = Self.transcript([
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "turn", "state": "running", "title": "Working", "turn": "t1",
+                    "body": ["started_by": "user"],
+                ],
+                at: 1),
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "turn", "state": "done", "title": "Finished", "turn": "t2", "body": ["started_by": "user"],
+                ],
+                at: 2),
+        ])
+        #expect(transcript.runningTurn == nil)
+        #expect(transcript.agents.first?.runningTurn == nil)
+    }
+
+    @Test func multiAgentGroupTracksPerAgentSessionsTurnsAndCapabilities() throws {
+        let other = String(repeating: "dd", count: 32)
+        let transcript = Self.transcript([
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Codex",
+                    "body": ["capabilities": ["interrupt": true, "mid_turn": "fold"]],
+                ],
+                sender: F.agent, at: 1),
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "session", "state": "running", "title": "Hermes",
+                    "body": ["capabilities": ["interrupt": false, "mid_turn": "restart"]],
+                ],
+                sender: other, at: 2),
+            F.record(
+                id: F.eventId(3),
+                event: [
+                    "type": "turn", "state": "running", "title": "Working", "turn": "t2",
+                    "body": ["started_by": "user"],
+                ],
+                sender: other, at: 3),
+        ])
+        #expect(transcript.agents.count == 2)
+        #expect(transcript.canInterrupt(agentAccountIdHex: F.agent) == true)
+        #expect(transcript.canInterrupt(agentAccountIdHex: other) == false)
+        let otherParticipant = try #require(transcript.agents.first { $0.agentAccountIdHex == other })
+        #expect(otherParticipant.runningTurn?.firstEventIdHex == F.eventId(3))
+        #expect(otherParticipant.canInterrupt == false)
+    }
+
+    @Test func startedByAndTurnGroupingLinkMessagesAndRightsHintsInWindow() throws {
+        let promptId = F.eventId(1)
+        let sessionId = F.eventId(2)
+        let turnId = F.eventId(3)
+        let wordsId = F.eventId(4)
+        let approvalId = F.eventId(5)
+        let transcript = Self.transcript([
+            timelineMessage(
+                id: promptId, groupIdHex: F.groupIdHex, sender: F.person, plaintext: "Please fix greet.py",
+                recordedAt: 1),
+            F.record(
+                id: sessionId,
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": ["rights": ["prompt": "everyone", "approve": [F.person]]],
+                ],
+                at: 2),
+            F.record(
+                id: turnId,
+                event: [
+                    "type": "turn", "state": "failed", "title": "Failed", "turn": "t1",
+                    "body": ["started_by": "user"],
+                ],
+                at: 3,
+                startedByMessageIdHex: promptId),
+            F.words(id: wordsId, text: "Checking greet.py now.", turn: "t1", commentary: true, at: 4),
+            F.record(
+                id: approvalId,
+                event: Self.event(Self.approvalAllowed[1]),
+                at: 5),
+        ])
+
+        let turnRow = try #require(transcript.mainItems.first { $0.id == turnId }?.message.agent)
+        #expect(turnRow.startedByPreview?.targetMessageId == promptId)
+        #expect(turnRow.startedByPreview?.body == "Please fix greet.py")
+        #expect(transcript.turnGroups[turnId] == [wordsId, approvalId])
+
+        let wordsRow = try #require(transcript.mainItems.first { $0.id == wordsId }?.message.agent)
+        #expect(wordsRow.turnItemIdHex == turnId)
+
+        let approvalRow = try #require(transcript.mainItems.first { $0.id == approvalId }?.message.agent)
+        #expect(approvalRow.waitingForText == String(format: L10n.string("Waiting for %@"), L10n.string("You")))
+    }
+
+    @Test func slashCommandQueryActivatesAtLeadingTokenAndRanksMatches() throws {
+        // Active at "/" and while typing the command name before whitespace.
+        let bare = try #require(AgentSlashCommandQuery.active(in: "/", upTo: "/".endIndex))
+        #expect(bare.query == "")
+        #expect(bare.followedByWhitespace == false)
+
+        let partial = try #require(AgentSlashCommandQuery.active(in: "/rev", upTo: "/rev".endIndex))
+        #expect(partial.query == "rev")
+        #expect(String("/rev"[partial.tokenRange]) == "/rev")
+
+        // Closes once a space starts command arguments, and never fires on non-leading "/".
+        #expect(AgentSlashCommandQuery.active(in: "/review file.swift", upTo: "/review file.swift".endIndex) == nil)
+        #expect(AgentSlashCommandQuery.active(in: "see /review", upTo: "see /review".endIndex) == nil)
+
+        // Mid-token edit preserves following space without inserting a duplicate.
+        let midDraft = "/rev src/app.swift"
+        let midCaret = midDraft.index(midDraft.startIndex, offsetBy: 4)
+        let midSession = try #require(AgentSlashCommandQuery.active(in: midDraft, upTo: midCaret))
+        #expect(midSession.query == "rev")
+        #expect(midSession.followedByWhitespace == true)
+
+        let candidates = [
+            AgentSlashCommandCandidate(
+                id: "1", command: AgentCommand(name: "clear", description: "Clear history", hint: ""), agentName: nil),
+            AgentSlashCommandCandidate(
+                id: "2", command: AgentCommand(name: "compact", description: "Compact context", hint: ""),
+                agentName: nil),
+            AgentSlashCommandCandidate(
+                id: "3", command: AgentCommand(name: "review", description: "Review local diff", hint: "[path]"),
+                agentName: nil),
+            AgentSlashCommandCandidate(
+                id: "4", command: AgentCommand(name: "uncompact", description: "Expand context", hint: ""),
+                agentName: nil),
+        ]
+        #expect(AgentSlashCommandQuery.filter(candidates, matching: "").count == 4)
+        #expect(
+            AgentSlashCommandQuery.filter(candidates, matching: "comp").map(\.command.name)
+                == ["compact", "uncompact"])
+        #expect(
+            AgentSlashCommandQuery.filter(candidates, matching: "diff").map(\.command.name)
+                == ["review"])
+        #expect(candidates[2].insertionText(followedByWhitespace: false) == "/review ")
+        #expect(candidates[2].insertionText(followedByWhitespace: true) == "/review")
     }
 }
 

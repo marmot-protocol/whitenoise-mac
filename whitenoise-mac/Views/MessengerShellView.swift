@@ -1109,9 +1109,21 @@ private struct ConversationView: View {
         let displayItems = agentTranscript.mainItems
         // A subagent's thread fills the pane in the main chat's place (`AgentThreadBar`).
         let openThreadId = model.agents.threadPath.last
+        let agentSlashCommands = AgentSlashCommandQuery.candidates(from: agentTranscript.agents)
         let agentActions = model.agents.actions(
-            memberCount: model.snapshot?.header.memberCount, isDirect: chat.isDirect,
-            copyText: { workspace.copyText($0) })
+            memberCount: model.snapshot?.header.memberCount,
+            isDirect: chat.isDirect,
+            localAccountIdHex: model.account.accountIdHex,
+            canInterrupt: { agentId in agentTranscript.canInterrupt(agentAccountIdHex: agentId) },
+            navigateToMessage: { targetMessageId in
+                Task { await revealMessage(targetMessageId) }
+            },
+            insertCommand: { name in
+                workspace.insertSlashCommand(name)
+                composerFocusRequester.request()
+            },
+            copyText: { workspace.copyText($0) }
+        )
         let messageIDs = workspace.selectedMessageIDs
         let paging = workspace.selectedTimelinePaging
         let isLoadingInitialPage = workspace.selectedTimelineIsLoadingInitialPage
@@ -1176,11 +1188,28 @@ private struct ConversationView: View {
                 )
                 : nil,
             composer: {
+                if isShowingThread {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.caption)
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                        Text(L10n.string("Viewing a subagent’s thread. Messages sent here go to the main chat."))
+                            .font(.caption)
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        Button(L10n.string("Back to Main Chat")) {
+                            model.agents.scroll(TranscriptScrollRequest(target: .bottom), inThreads: [])
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background { GlassCapsuleBackground() }
+                }
                 if agentTranscript.hasAgentActivity || model.agents.failure != nil {
                     AgentActivityBar(
-                        runningTurn: agentTranscript.runningTurn,
-                        session: agentTranscript.session,
-                        waitingCount: agentTranscript.waiting.count,
+                        transcript: agentTranscript,
                         failure: model.agents.failure,
                         actions: agentActions,
                         onDismissFailure: model.agents.dismissFailure
@@ -1202,7 +1231,8 @@ private struct ConversationView: View {
                     panels: composerPanels,
                     blockedUsersModel: blockedUsersModel,
                     composerOwnsEscape: composerOwnsEscape,
-                    canShowEmojiPicker: canShowEmojiPicker
+                    canShowEmojiPicker: canShowEmojiPicker,
+                    agentSlashCommands: agentSlashCommands
                 )
                 .background {
                     SidebarSelectionComposerSurface().frame(width: 0, height: 0)
@@ -1543,6 +1573,7 @@ private struct ConversationView: View {
                         floatingComposerHeight: floatingComposerHeight,
                         canShowEmojiPicker: canShowEmojiPicker,
                         canShowAttachmentMenu: canShowAttachmentMenu,
+                        agentSlashCommands: agentSlashCommands,
                         openPreferences: openPreferences
                     )
                 )
@@ -2304,6 +2335,9 @@ final class ComposerPanelState {
     /// The picker row Tab or Return would take. Back to the top whenever the "@query" changes.
     var mentionHighlightIndex = 0
     var composerMentionInsertion: ComposerMentionInsertion?
+    var composerSlashContext: ComposerSlashCommandContext?
+    /// The slash-command row Tab or Return would take. Resets whenever the "/query" changes.
+    var slashHighlightIndex = 0
     /// Whether the emoji panel opened from the + menu's Custom Emoji, scrolled to them.
     var composerEmojiPickerStartsAtCustom = false
     var emojiButtonAnchor = ComposerControlAnchor()
@@ -2323,6 +2357,9 @@ final class ComposerPanelState {
     var attachmentMenuOptions: [ComposerAttachmentOption]?
     var attachmentMenuHighlight: ComposerAttachmentOption?
     var attachmentMenuChoice: ComposerAttachmentOption?
+    /// Measured height of the composer input row (excluding `AgentActivityBar` and upper notices),
+    /// so completion pickers float directly above the text input.
+    var composerFieldHeight: CGFloat = MessagesLayout.composerControlSize
     /// Where the field's caret is, read when dictation starts. Not observed: it changes with every
     /// caret move and nothing redraws from it.
     @ObservationIgnored let composerCaret = ComposerCaretTracker()
@@ -2360,6 +2397,8 @@ final class ComposerPanelState {
         dismissAttachmentMenu()
         composerMentionContext = nil
         composerMentionInsertion = nil
+        composerSlashContext = nil
+        slashHighlightIndex = 0
     }
 
     func mentionCandidates(
@@ -2377,6 +2416,28 @@ final class ComposerPanelState {
 
     func highlightedMentionIndex(in candidates: [ComposerMentionCandidate]) -> Int {
         min(mentionHighlightIndex, max(candidates.count - 1, 0))
+    }
+
+    func highlightedSlashIndex(in candidates: [AgentSlashCommandCandidate]) -> Int {
+        min(slashHighlightIndex, max(candidates.count - 1, 0))
+    }
+
+    @discardableResult
+    func insertSlashCommand(
+        _ candidate: AgentSlashCommandCandidate,
+        for context: ComposerSlashCommandContext,
+        in workspace: WorkspaceState
+    ) -> Bool {
+        guard workspace.selectedComposerDraftKey != nil else { return false }
+        var insertion = makeInsertion(
+            emoji: candidate.insertionText(followedByWhitespace: context.followedByWhitespace),
+            range: context.tokenRange,
+            in: workspace
+        )
+        insertion.requestsFocus = true
+        composerEmojiInsertion = insertion
+        composerSlashContext = nil
+        return true
     }
 
     @discardableResult
@@ -2535,41 +2596,64 @@ private struct ConversationComposerOverlays: ViewModifier {
     let floatingComposerHeight: CGFloat
     let canShowEmojiPicker: Bool
     let canShowAttachmentMenu: Bool
+    let agentSlashCommands: [AgentSlashCommandCandidate]
     let openPreferences: () -> Void
 
     func body(content: Content) -> some View {
         @Bindable var panels = panels
 
+        let canShowCompletion =
+            !workspace.isTimelineSelectionMode
+            && !workspace.isRecordingVoiceMessage
+            && workspace.stagedVoiceMessage == nil
+            && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+        let mentionCandidates: [ComposerMentionCandidate] =
+            canShowCompletion
+            ? (panels.composerMentionContext.map {
+                panels.mentionCandidates(for: $0, in: workspace, model: model, avatarAssets: avatarAssets)
+            } ?? [])
+            : []
+        let slashCandidates: [AgentSlashCommandCandidate] =
+            canShowCompletion && mentionCandidates.isEmpty && !agentSlashCommands.isEmpty
+            ? (panels.composerSlashContext.map {
+                AgentSlashCommandQuery.filter(agentSlashCommands, matching: $0.query)
+            } ?? [])
+            : []
+        let pickerLeadingInset =
+            ConversationFooterLayout.horizontalInset + ComposerFieldLayout.textColumn
+            + (workspace.editingMessageContext == nil
+                ? ComposerFieldLayout.fieldLeadingWithAttachmentButton : 0)
+        let inputPickerBottomInset =
+            ConversationFooterLayout.bottomInset + panels.composerFieldHeight + 6
+
         content
             .overlay(alignment: .bottomLeading) {
-                // Floats just above the footer rather than inside it, so opening it never
-                // changes the footer's measured height and the transcript stays put. It sits
-                // on the field's text column, where the "@" was typed; the caret stays in the
-                // field, which keeps the arrows, Tab, Return and Escape.
-                if let context = panels.composerMentionContext, !workspace.isTimelineSelectionMode,
-                    !workspace.isRecordingVoiceMessage,
-                    workspace.stagedVoiceMessage == nil,
-                    ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
-                {
-                    let candidates = panels.mentionCandidates(
-                        for: context, in: workspace, model: model, avatarAssets: avatarAssets)
-                    if !candidates.isEmpty {
-                        ComposerMentionPicker(
-                            candidates: candidates,
-                            highlightedIndex: panels.highlightedMentionIndex(in: candidates),
-                            onHighlight: { panels.mentionHighlightIndex = $0 }
-                        ) { candidate in
-                            panels.insertMention(candidate, for: context, in: workspace)
-                        }
-                        .padding(
-                            .leading,
-                            ConversationFooterLayout.horizontalInset + ComposerFieldLayout.textColumn
-                                + (workspace.editingMessageContext == nil
-                                    ? ComposerFieldLayout.fieldLeadingWithAttachmentButton : 0)
-                        )
-                        .padding(.trailing, ConversationFooterLayout.horizontalInset)
-                        .padding(.bottom, floatingComposerHeight + 6)
+                // Floats directly above the composer input rather than inside the footer, so
+                // opening it never changes the footer's measured height and the transcript stays
+                // put. It sits on the field's text column, where the "@" or "/" was typed; the
+                // caret stays in the field, which keeps the arrows, Tab, Return and Escape.
+                if let context = panels.composerMentionContext, !mentionCandidates.isEmpty {
+                    ComposerMentionPicker(
+                        candidates: mentionCandidates,
+                        highlightedIndex: panels.highlightedMentionIndex(in: mentionCandidates),
+                        onHighlight: { panels.mentionHighlightIndex = $0 }
+                    ) { candidate in
+                        panels.insertMention(candidate, for: context, in: workspace)
                     }
+                    .padding(.leading, pickerLeadingInset)
+                    .padding(.trailing, ConversationFooterLayout.horizontalInset)
+                    .padding(.bottom, inputPickerBottomInset)
+                } else if let context = panels.composerSlashContext, !slashCandidates.isEmpty {
+                    ComposerSlashCommandPicker(
+                        candidates: slashCandidates,
+                        highlightedIndex: panels.highlightedSlashIndex(in: slashCandidates),
+                        onHighlight: { panels.slashHighlightIndex = $0 }
+                    ) { candidate in
+                        panels.insertSlashCommand(candidate, for: context, in: workspace)
+                    }
+                    .padding(.leading, pickerLeadingInset)
+                    .padding(.trailing, ConversationFooterLayout.horizontalInset)
+                    .padding(.bottom, inputPickerBottomInset)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -2579,14 +2663,10 @@ private struct ConversationComposerOverlays: ViewModifier {
                 // its top edge; centred on the field, which starts after the `+`. Its click area
                 // reaches down to the field, so the pointer never crosses a gap to reach it.
                 if panels.isExpandPillShown, panels.composerTextScroll.exceedsCollapsedHeight,
-                    panels.composerMentionContext.map({
-                        panels.mentionCandidates(for: $0, in: workspace, model: model, avatarAssets: avatarAssets)
-                            .isEmpty
-                    }) ?? true,
+                    mentionCandidates.isEmpty,
+                    slashCandidates.isEmpty,
                     panels.attachmentMenuOptions == nil,
-                    !workspace.isTimelineSelectionMode,
-                    !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
-                    ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+                    canShowCompletion
                 {
                     ComposerExpandPill(
                         isExpanded: panels.isComposerExpanded,
@@ -2709,6 +2789,7 @@ struct ConversationComposerControls: View {
     var blockedUsersModel: BlockedUsersViewModel? = nil
     var composerOwnsEscape: Bool = true
     var canShowEmojiPicker: Bool = true
+    var agentSlashCommands: [AgentSlashCommandCandidate] = []
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -2872,6 +2953,34 @@ struct ConversationComposerControls: View {
                                     // The arrows stay consumed at either end, so the caret never jumps
                                     // while the picker is showing.
                                     panels.mentionHighlightIndex = command.movingHighlight(
+                                        index, among: candidates.count)
+                                    return true
+                                },
+                                onSlashContextChange: { context in
+                                    if context != panels.composerSlashContext {
+                                        panels.slashHighlightIndex = 0
+                                    }
+                                    panels.composerSlashContext = context
+                                },
+                                onSlashCommand: { command in
+                                    guard !agentSlashCommands.isEmpty,
+                                        let context = panels.composerSlashContext
+                                    else { return false }
+                                    let candidates = AgentSlashCommandQuery.filter(
+                                        agentSlashCommands, matching: context.query)
+                                    guard !candidates.isEmpty else { return false }
+                                    let index = panels.highlightedSlashIndex(in: candidates)
+                                    switch command {
+                                    case .accept:
+                                        return panels.insertSlashCommand(
+                                            candidates[index], for: context, in: workspace)
+                                    case .dismiss:
+                                        panels.composerSlashContext = nil
+                                        return true
+                                    case .moveUp, .moveDown:
+                                        break
+                                    }
+                                    panels.slashHighlightIndex = command.movingHighlight(
                                         index, among: candidates.count)
                                     return true
                                 },
@@ -3052,6 +3161,12 @@ struct ConversationComposerControls: View {
                     panels.composerEmojiInsertion = nil
                     panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                ceil(proxy.size.height)
+            } action: { newHeight in
+                guard newHeight > 0, abs(newHeight - panels.composerFieldHeight) > 1 else { return }
+                panels.composerFieldHeight = newHeight
             }
         }
 
