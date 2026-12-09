@@ -2,6 +2,22 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.09
+
+### Added
+- Native macOS UI redesign across the shell, chat list, transcript, composer, inspector, Settings, and onboarding.
+- Marmot agents-in-chats v0.1.0-rc.1/rc.2 support and composer polish.
+- Notifications and recovery guidance for unknown account sign-ins and compromise next steps.
+- Upgraded to Stable MarmotKit 0.23.0 with external ratchet-tree references, Recovery Key v2, NIP-13 proof-of-work Welcome delivery, and multi-suite ciphersuite support.
+
+### Fixed
+- Harden device-link approval flows, stop auto-opening sheets, and keep the Chat Info panel open for its own sheets.
+- Report attachment downloads in a toast with Show in Finder regardless of the selected chat, and let single-edit messages open their edit history.
+- Name mentioned people in notification banners, apply nicknames across chat-list system previews, and show unnamed accounts as shortened npubs rather than hex IDs.
+- Publish profiles via MDK account relays, load profile pictures through MDK only, and close decoded-cache and async task cancellation races.
+- Isolate SwiftUI observation in conversations and rows, guard chat list and GIF view lifecycle races, and keep New Chat visible within sidebar width bounds.
+- Localize the admin Reports sheet in the app language, open email support from Settings, and take Return off Sign Out.
+
 ## 2026.12.06
 
 ### Added
