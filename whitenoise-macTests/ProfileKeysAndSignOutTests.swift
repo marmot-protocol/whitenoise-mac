@@ -16,6 +16,9 @@ import UniformTypeIdentifiers
 
 @Suite
 struct AccountWipeConfirmationTests {
+    private let hex = "93f7d85ef9279a03e21b7a0f0716db579d45bbab0a664707d0af6c2e2d25aa11"
+    private let npub = "npub1" + String(repeating: "q", count: 58)
+
     @Test func theChallengeIsTheAccountName() {
         // The common shape: the core reports a label, and `AccountItem` uses it as both the ref and
         // the display name. `DisplayText.short` returns a short string unchanged, so this name is
@@ -25,12 +28,16 @@ struct AccountWipeConfirmationTests {
             AccountWipeConfirmation.challenge(
                 displayName: "Marmota",
                 accountRef: "Marmota",
+                accountIdHex: hex,
+                npub: nil,
                 fallback: "WIPE"
             ) == "Marmota")
         #expect(
             AccountWipeConfirmation.challenge(
                 displayName: "Marmota",
                 accountRef: String(repeating: "a", count: 64),
+                accountIdHex: hex,
+                npub: nil,
                 fallback: "WIPE"
             ) == "Marmota")
     }
@@ -48,8 +55,50 @@ struct AccountWipeConfirmationTests {
             AccountWipeConfirmation.challenge(
                 displayName: placeholder,
                 accountRef: accountRef,
+                accountIdHex: hex,
+                npub: nil,
                 fallback: "WIPE"
             ) == "WIPE")
+    }
+
+    @Test func theChallengeFallsBackWhenTheNameIsTheShortenedNpub() {
+        // An unnamed account shows as `AccountDisplayName.shortKey` — a shortened npub (or hex id
+        // when the npub is unknown) — which nobody can type, so the wipe asks for the word.
+        let shortNpub = AccountDisplayName.shortKey(accountIdHex: hex, npub: npub)
+        #expect(shortNpub.contains("..."))
+        #expect(
+            AccountWipeConfirmation.challenge(
+                displayName: shortNpub, accountRef: hex, accountIdHex: hex, npub: npub, fallback: "WIPE")
+                == "WIPE")
+        let shortHex = AccountDisplayName.shortKey(accountIdHex: hex, npub: nil)
+        #expect(
+            AccountWipeConfirmation.challenge(
+                displayName: shortHex, accountRef: hex, accountIdHex: hex, npub: npub, fallback: "WIPE")
+                == "WIPE")
+        // The account as the roster builds it, end to end.
+        let account = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.resolve(candidates: [nil, "", hex], accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        #expect(AccountWipeConfirmation.challenge(for: account, fallback: "WIPE") == "WIPE")
+    }
+
+    @Test func theChallengeFallsBackWhenTheNameIsAFullKey() {
+        for name in [hex, npub] {
+            #expect(
+                AccountWipeConfirmation.challenge(
+                    displayName: name, accountRef: "label", accountIdHex: hex, npub: npub, fallback: "WIPE")
+                    == "WIPE")
+        }
+    }
+
+    @Test func aNamedAccountStillGetsItsName() {
+        let account = AccountItem(
+            id: hex, accountRef: hex, displayName: "Marmota", accountIdHex: hex, npub: npub)
+        #expect(AccountWipeConfirmation.challenge(for: account, fallback: "WIPE") == "Marmota")
     }
 
     @Test func theChallengeFallsBackWhenTheNameIsBlank() {
@@ -58,6 +107,8 @@ struct AccountWipeConfirmationTests {
                 AccountWipeConfirmation.challenge(
                     displayName: name,
                     accountRef: "label",
+                    accountIdHex: hex,
+                    npub: nil,
                     fallback: "WIPE"
                 ) == "WIPE")
         }
@@ -68,6 +119,8 @@ struct AccountWipeConfirmationTests {
             AccountWipeConfirmation.challenge(
                 displayName: "  Open Circuit  ",
                 accountRef: "label",
+                accountIdHex: hex,
+                npub: nil,
                 fallback: "WIPE"
             ) == "Open Circuit")
     }

@@ -37,11 +37,7 @@ struct SignOutSheet: View {
     @State private var stage: Stage?
 
     private var challenge: String {
-        AccountWipeConfirmation.challenge(
-            displayName: account.displayName,
-            accountRef: account.accountRef,
-            fallback: L10n.string("WIPE")
-        )
+        AccountWipeConfirmation.challenge(for: account, fallback: L10n.string("WIPE"))
     }
 
     private var isConfirmed: Bool {

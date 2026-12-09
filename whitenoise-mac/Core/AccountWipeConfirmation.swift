@@ -17,27 +17,50 @@ nonisolated enum AccountWipeConfirmation {
     /// The phrase to ask for: the account's own name when it has one, and `fallback` when it
     /// does not.
     ///
-    /// `AccountItem.displayName` is not always a name. With no profile metadata and no label,
-    /// `AccountItem(summary:)` leaves it as `DisplayText.short(accountRef)` — and in exactly that
-    /// case `accountRef` is the 64-character `accountIdHex`, so what the reader sees is a truncated
-    /// hex id with an ellipsis in the middle. Nobody can type that, and asking for it would lock
-    /// someone out of a flow they are entitled to complete.
+    /// `AccountItem.displayName` is not always a name. An account nobody has named shows as a
+    /// key-shaped placeholder: `AccountDisplayName.shortKey` — a shortened npub, or a shortened hex
+    /// id when the npub is unknown — and, from older summaries, `DisplayText.short(accountRef)`.
+    /// Each has an ellipsis in the middle. Nobody can type that, and asking for it would lock
+    /// someone out of a flow they are entitled to complete, so the challenge is the fallback word.
     ///
-    /// The placeholder is *derived*, so this recognises it by recomputing it rather than by
-    /// guessing at hex-shaped strings — and it only counts as a placeholder when the ref was
-    /// actually truncated. `DisplayText.short` returns short input unchanged, so a legitimate
-    /// account label of "Pepi" equals its own "shortened" form; without that second half, every
-    /// account whose label is its name and is under 18 characters would be asked for the fallback.
+    /// The placeholders are *derived*, so this recognises them by recomputing them rather than by
+    /// guessing at key-shaped strings — and `DisplayText.short(accountRef)` only counts when the
+    /// ref was actually truncated. `DisplayText.short` returns short input unchanged, so a
+    /// legitimate account label of "Pepi" equals its own "shortened" form; without that second
+    /// half, every account whose label is its name and is under 18 characters would be asked for
+    /// the fallback. A full key (hex id or npub) is never a name either.
     ///
     /// The `fallback` is passed in rather than localized here so this stays a pure value; callers
     /// hand it `L10n.string("WIPE")`.
-    static func challenge(displayName: String, accountRef: String, fallback: String) -> String {
+    static func challenge(
+        displayName: String,
+        accountRef: String,
+        accountIdHex: String,
+        npub: String?,
+        fallback: String
+    ) -> String {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return fallback }
 
-        let shortened = DisplayText.short(accountRef)
-        let isDerivedPlaceholder = shortened != accountRef && trimmed == shortened
-        return isDerivedPlaceholder ? fallback : trimmed
+        let shortenedRef = DisplayText.short(accountRef)
+        let isRefPlaceholder = shortenedRef != accountRef && trimmed == shortenedRef
+        let isKeyPlaceholder =
+            trimmed == AccountDisplayName.shortKey(accountIdHex: accountIdHex, npub: npub)
+            || (!accountIdHex.isEmpty && trimmed == AccountDisplayName.shortKey(accountIdHex: accountIdHex, npub: nil))
+        let isKey = AccountDisplayName.isAccountKey(trimmed, accountIdHex: accountIdHex, npub: npub)
+        return isRefPlaceholder || isKeyPlaceholder || isKey ? fallback : trimmed
+    }
+
+    /// `challenge(displayName:accountRef:accountIdHex:npub:fallback:)` for one of this Mac's
+    /// accounts.
+    static func challenge(for account: AccountItem, fallback: String) -> String {
+        challenge(
+            displayName: account.displayName,
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            npub: account.npub,
+            fallback: fallback
+        )
     }
 
     /// Whether `input` clears the gate.

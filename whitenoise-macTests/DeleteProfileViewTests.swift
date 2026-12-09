@@ -14,11 +14,7 @@ struct DeleteProfileViewTests {
     private let account = AccountItem.samples[0]
 
     private var challenge: String {
-        AccountWipeConfirmation.challenge(
-            displayName: account.displayName,
-            accountRef: account.accountRef,
-            fallback: L10n.string("WIPE")
-        )
+        AccountWipeConfirmation.challenge(for: account, fallback: L10n.string("WIPE"))
     }
 
     /// An empty field must not look filled in: its placeholder asks for the profile name in a
