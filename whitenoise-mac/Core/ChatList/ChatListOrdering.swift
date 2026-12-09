@@ -78,6 +78,7 @@ nonisolated enum ChatListOrdering {
             previewSystemEvent: chat.previewSystemEvent,
             updatedAt: chat.updatedAt,
             lastMessageAt: chat.lastMessageAt,
+            lastMessageIdHex: chat.lastMessageIdHex,
             avatarSeed: current.avatarSeed,
             directPeerAccountIdHex: current.directPeerAccountIdHex,
             pictureURL: current.pictureURL,

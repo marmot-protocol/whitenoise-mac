@@ -8,6 +8,9 @@ import SwiftUI
 /// is where older media, files, and paging live.
 struct RetainedSharedMediaSection: View {
     let model: AttachmentViewModel
+    /// The chat's last message (`ChatItem.lastMessageIdHex`). A new one reloads the strip, so an
+    /// attachment sent or received while chat info is open appears without switching chats.
+    var latestMessageIdHex: String? = nil
     let onOpenLibrary: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
 
@@ -45,15 +48,20 @@ struct RetainedSharedMediaSection: View {
                 )
             }
         }
-        .task(id: model.groupIdHex) {
-            if model.items.isEmpty {
-                await model.refreshHistory()
-            } else {
-                await model.refreshLocalAssets()
-            }
+        // The model outlives this section (it lasts as long as the chat), so what it loaded the
+        // last time chat info was up may be stale: read the newest page every time the section
+        // appears and whenever the chat's last message changes.
+        .task(id: SharedMediaHistoryKey(groupIdHex: model.groupIdHex, latestMessageIdHex: latestMessageIdHex)) {
+            await model.refreshHistory()
         }
         .retainedAttachmentTransferObservation(model)
     }
+}
+
+/// What the shared-media surfaces reload their history on: the chat, and its last message.
+struct SharedMediaHistoryKey: Hashable {
+    let groupIdHex: String
+    let latestMessageIdHex: String?
 }
 
 /// One row of square tiles that scrolls sideways instead of wrapping.

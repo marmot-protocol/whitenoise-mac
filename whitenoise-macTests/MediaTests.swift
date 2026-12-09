@@ -7258,3 +7258,168 @@ struct MediaTests: WorkspaceTestSupport {
         return (representation.pixelsWide, representation.pixelsHigh)
     }
 }
+
+// MARK: - Shared Media refresh
+
+/// Chat info's `AttachmentViewModel` lives as long as the chat, so the strip and the library must
+/// read the newest page again rather than trust what they loaded last time.
+extension MediaTests {
+    @MainActor
+    @Test func sharedMediaRefreshShowsANewAttachmentExactlyOnce() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let older = Self.sharedMediaEntry(messageId: "older", timelineAt: 100)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([older])
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        await model.refreshHistory()
+        #expect(model.items.map(\.messageIdHex) == ["older"])
+
+        // An attachment arrives while the chat stays open.
+        let newer = Self.sharedMediaEntry(messageId: "newer", timelineAt: 200)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([newer, older])
+        await model.refreshHistory()
+        #expect(model.items.map(\.messageIdHex) == ["newer", "older"])
+
+        // A second refresh replaces page 1 instead of appending it again.
+        await model.refreshHistory()
+        #expect(model.items.map(\.messageIdHex) == ["newer", "older"])
+    }
+
+    @MainActor
+    @Test func sharedMediaRefreshReplacesPagesLoadedBeyondTheFirst() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let first = Self.sharedMediaEntry(messageId: "first", timelineAt: 200)
+        let second = Self.sharedMediaEntry(messageId: "second", timelineAt: 100)
+        runtime.attachmentHistoryPageQueue = [
+            Self.sharedMediaPage([first], hasMore: true), Self.sharedMediaPage([second]),
+        ]
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        await model.refreshHistory()
+        await model.loadMore()
+        #expect(model.items.map(\.messageIdHex) == ["first", "second"])
+
+        let newest = Self.sharedMediaEntry(messageId: "newest", timelineAt: 300)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([newest, first], hasMore: true)
+        await model.refreshHistory()
+        #expect(model.items.map(\.messageIdHex) == ["newest", "first"])
+        #expect(model.hasMore)
+    }
+
+    @MainActor
+    @Test func sharedMediaRefreshKeepsLoadedItemsVisibleUntilTheNewPageLands() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let older = Self.sharedMediaEntry(messageId: "older", timelineAt: 100)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([older])
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        await model.refreshHistory()
+
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        runtime.attachmentHistoryPageHook = {
+            entered.continuation.yield(())
+            var iterator = release.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let newer = Self.sharedMediaEntry(messageId: "newer", timelineAt: 200)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([newer, older])
+        let refresh = Task { await model.refreshHistory() }
+        var enteredIterator = entered.stream.makeAsyncIterator()
+        _ = await enteredIterator.next()
+        // The strip shows a spinner only while nothing is loaded; a refresh must not blank it.
+        #expect(model.items.map(\.messageIdHex) == ["older"])
+
+        release.continuation.yield(())
+        await refresh.value
+        runtime.attachmentHistoryPageHook = nil
+        #expect(model.items.map(\.messageIdHex) == ["newer", "older"])
+    }
+
+    @MainActor
+    @Test func sharedMediaStripReloadsWhenTheChatsLastMessageChanges() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let older = Self.sharedMediaEntry(messageId: "older", timelineAt: 100)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([older])
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        // Chat info was open before: the model already holds a page when the section appears.
+        await model.refreshHistory()
+        defer { model.stopTransferObservation() }
+
+        let newer = Self.sharedMediaEntry(messageId: "newer", timelineAt: 200)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([newer, older])
+        let lastMessage = SharedMediaLastMessageBox(idHex: "older")
+        let host = HostedViewWindow(
+            SharedMediaStripFixture(model: model, lastMessage: lastMessage),
+            size: CGSize(width: 400, height: 300))
+        defer { host.close() }
+        // Reappearing reads the newest page even though the model was not empty.
+        #expect(await host.settle { model.items.map(\.messageIdHex) == ["newer", "older"] && !model.isLoading })
+
+        // While the section stays up, a new last message reloads it.
+        let newest = Self.sharedMediaEntry(messageId: "newest", timelineAt: 300)
+        runtime.attachmentHistoryPageResult = Self.sharedMediaPage([newest, newer, older])
+        lastMessage.idHex = "newest"
+        #expect(
+            await host.settle {
+                model.items.map(\.messageIdHex) == ["newest", "newer", "older"] && !model.isLoading
+            })
+    }
+
+    fileprivate static func sharedMediaPage(_ entries: [AttachmentEntryFfi], hasMore: Bool = false)
+        -> AttachmentPageReadFfi
+    {
+        .page(
+            page: AttachmentPageFfi(
+                entries: entries,
+                version: AttachmentHistoryVersion(noPointer: .init()),
+                nextCursor: hasMore ? AttachmentHistoryCursor(noPointer: .init()) : nil,
+                hasMore: hasMore))
+    }
+
+    fileprivate static func sharedMediaEntry(messageId: String, timelineAt: UInt64) -> AttachmentEntryFfi {
+        AttachmentEntryFfi(
+            messageIdHex: messageId,
+            sourceMessageIdHex: messageId,
+            sender: "alice",
+            timelineAt: timelineAt,
+            receivedAt: timelineAt,
+            sourceEpoch: 1,
+            category: .image,
+            role: .shared,
+            attachment: .accepted(
+                attachmentIndex: 0,
+                reference: MediaAttachmentReferenceFfi(
+                    locators: [],
+                    ciphertextSha256: "ciphertext-\(messageId)",
+                    plaintextSha256: "plaintext-\(messageId)",
+                    nonceHex: "nonce-\(messageId)",
+                    fileName: "\(messageId).png",
+                    mediaType: "image/png",
+                    version: .v2,
+                    sourceEpoch: 1,
+                    dim: nil,
+                    thumbhash: nil
+                )
+            )
+        )
+    }
+}
+
+@MainActor
+@Observable
+private final class SharedMediaLastMessageBox {
+    var idHex: String?
+    init(idHex: String?) { self.idHex = idHex }
+}
+
+/// Chat info's shared-media section, reading the chat's last message the way `GroupDetailsSheet`
+/// reads it from the chat row.
+private struct SharedMediaStripFixture: View {
+    let model: AttachmentViewModel
+    let lastMessage: SharedMediaLastMessageBox
+
+    var body: some View {
+        Form {
+            RetainedSharedMediaSection(
+                model: model, latestMessageIdHex: lastMessage.idHex, onOpenLibrary: {}, onOpenMedia: { _ in })
+        }
+    }
+}

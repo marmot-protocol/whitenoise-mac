@@ -89,12 +89,13 @@ final class AttachmentViewModel {
         self.runtime = runtime
     }
 
+    /// Reads the newest page again and puts it in place of everything loaded so far.
+    ///
+    /// What is on screen stays until the new page lands, so a refresh while the strip is up does
+    /// not flash back to a spinner, and the cursor moves only with that page: a refresh that fails
+    /// leaves the old cursor behind, so a later `loadMore()` cannot append the first page again.
     func refreshHistory(limit: UInt32 = 50) async {
         guard !isLoading else { return }
-        cursor = nil
-        version = nil
-        entries = []
-        hasMore = false
         await loadPage(limit: limit, restarting: true)
     }
 

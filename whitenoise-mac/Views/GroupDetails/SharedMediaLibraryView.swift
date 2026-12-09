@@ -30,6 +30,8 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
+    /// The chat's last message (`ChatItem.lastMessageIdHex`); a new one reloads the library.
+    var latestMessageIdHex: String? = nil
     /// Escape acts on the focused page when no viewer or other control owns the key.
     let onEscape: (() -> Void)?
     let viewerOrigin: SharedMediaViewerPresentation.Origin?
@@ -103,14 +105,11 @@ struct SharedMediaLibraryView: View {
             SharedMediaLibraryHeader(category: $category, isLoading: model.isLoading && !model.items.isEmpty)
         }
         .onExitCommand(perform: onEscape)
-        .task(id: model.groupIdHex) {
-            // Group info has normally loaded the first page already; picking it up again only
-            // restarts the transfer subscription that group info's disappearance stopped.
-            if model.items.isEmpty {
-                await model.refreshHistory()
-            } else {
-                await model.refreshLocalAssets()
-            }
+        // The model outlives the page, so what it holds may predate attachments sent or received
+        // since: read the newest page on every appearance and whenever the chat's last message
+        // changes. The refresh replaces what is loaded; it never appends the first page again.
+        .task(id: SharedMediaHistoryKey(groupIdHex: model.groupIdHex, latestMessageIdHex: latestMessageIdHex)) {
+            await model.refreshHistory()
         }
         .retainedAttachmentTransferObservation(model)
     }

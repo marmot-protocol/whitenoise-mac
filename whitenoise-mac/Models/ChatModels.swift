@@ -103,6 +103,10 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// time label prefers it, so chats brought over by device linking show when their last
     /// message was sent rather than when the history arrived.
     let lastMessageAt: Date?
+    /// The last message's id, if the chat has one. Travels with `preview`. Chat info keys its
+    /// shared-media reload on it, so an attachment sent or received while the chat stays open
+    /// shows up without switching chats.
+    let lastMessageIdHex: String?
     /// Only a seed for the placeholder avatar's color and initials. A direct chat seeds it with the
     /// peer's hex, so its color matches that person everywhere else they appear; a group, a named
     /// two-member one included, seeds it with its group id. `ChatItem.init(row:…)` is the single
@@ -392,6 +396,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         previewSystemEvent: ChatPreviewSystemEvent? = nil,
         updatedAt: Date?,
         lastMessageAt: Date? = nil,
+        lastMessageIdHex: String? = nil,
         avatarSeed: String,
         // Required whenever a direct row's `avatarSeed` is not the peer's hex. Omitted, a direct
         // row takes its seed as the peer unless the seed is the chat's own id.
@@ -427,6 +432,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.previewSystemEvent = previewSystemEvent
         self.updatedAt = updatedAt
         self.lastMessageAt = lastMessageAt
+        self.lastMessageIdHex = lastMessageIdHex
         self.avatarSeed = avatarSeed
         // A hand-built direct row passes the peer's hex as its seed, so that is the fallback;
         // the group id is what a peerless one passes, and names nobody.

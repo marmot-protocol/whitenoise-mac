@@ -250,6 +250,7 @@ struct GroupDetailsSheet: View {
                     if !snapshot.pendingConfirmation {
                         RetainedSharedMediaSection(
                             model: attachmentModel,
+                            latestMessageIdHex: chat.lastMessageIdHex,
                             onOpenLibrary: onOpenSharedMediaLibrary,
                             onOpenMedia: onOpenSharedMediaViewer
                         )

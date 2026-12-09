@@ -697,6 +697,7 @@ extension WorkspaceState {
             previewSystemEvent: current.previewSystemEvent,
             updatedAt: current.updatedAt,
             lastMessageAt: current.lastMessageAt,
+            lastMessageIdHex: current.lastMessageIdHex,
             avatarSeed: enrichedItem.avatarSeed,
             directPeerAccountIdHex: enrichedItem.directPeerAccountIdHex,
             pictureURL: enrichedItem.pictureURL ?? current.pictureURL,

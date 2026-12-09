@@ -336,6 +336,7 @@ extension ChatItem {
             previewSystemEvent: preview?.systemEvent,
             updatedAt: updatedAt,
             lastMessageAt: lastMessageAt,
+            lastMessageIdHex: row.lastMessage?.messageIdHex,
             avatarSeed: peer?.accountIdHex ?? row.groupIdHex,
             directPeerAccountIdHex: peer?.accountIdHex,
             pictureURL: peer?.pictureURL ?? groupAvatarURL,

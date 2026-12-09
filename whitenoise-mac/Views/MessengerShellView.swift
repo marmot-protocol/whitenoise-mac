@@ -3399,6 +3399,7 @@ private struct GroupDetailsPane: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
+                    latestMessageIdHex: chat.lastMessageIdHex,
                     onEscape: libraryEscapeAction,
                     viewerOrigin: viewerOrigin,
                     allowsEntryFocus: allowsEntryFocus,
