@@ -71,9 +71,9 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
         #expect(ConversationFindCommandPolicy.canUseConversation(messenger: messenger, conversation: command))
 
-        // Starts on newest match ("m3"): Find Previous (⇧⌘G -> older) is enabled, Find Next (⌘G -> newer) is disabled.
+        // Starts on newest match ("m3"): Find Previous (⇧⌘G -> older) and Find Next (⌘G -> newer, wrapping) are enabled.
         #expect(ConversationFindCommandPolicy.canFindPrevious(messenger: messenger, conversation: command))
-        #expect(!ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
+        #expect(ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
 
         // Stepping previous moves to "m2", where both directions are enabled.
         ConversationFindCommandPolicy.findPrevious(messenger: messenger, conversation: command)
@@ -81,10 +81,10 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(ConversationFindCommandPolicy.canFindPrevious(messenger: messenger, conversation: command))
         #expect(ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
 
-        // Stepping next returns to "m3", where Find Next disables at the newest boundary.
+        // Stepping next returns to "m3"; Find Next stays enabled there because it wraps.
         ConversationFindCommandPolicy.findNext(messenger: messenger, conversation: command)
         #expect(searchModel.currentMatchMessageId == "m3")
-        #expect(!ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
+        #expect(ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
 
         // Use Selection for Find (⌘E) routes the live selection and disables immediately when focus leaves.
         #expect(
@@ -113,6 +113,53 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             isMessengerWindowTarget: { false }
         )
         #expect(!ConversationFindCommandPolicy.canUseConversation(messenger: inactiveWindow, conversation: command))
+    }
+
+    /// A fresh query lands on the newest match. `⌘G` (Find Next, newer) must not be greyed out
+    /// there: it wraps to the oldest match, and `⇧⌘G` wraps back from the oldest to the newest.
+    @Test func findNextIsEnabledRightAfterTheFirstQuery() async throws {
+        let workspace = WorkspaceState.preview()
+        let activeAccountId = try #require(workspace.activeAccountId)
+        let selectedChat = try #require(workspace.selectedChat)
+
+        let entries = ["m1", "m2", "m3"].map {
+            ConversationSearchEntry(
+                messageId: $0, sender: "peer", searchableText: GlobalMessageSearchText.searchableText("lunch \($0)"))
+        }
+        let searchModel = ConversationSearchViewModel(
+            loadCorpus: { _ in entries },
+            queryDebounce: .zero,
+            refreshDebounce: .zero
+        )
+        let messenger = MessengerCommandContext(
+            workspace: workspace,
+            accountID: activeAccountId,
+            isMessengerWindowTarget: { true }
+        )
+        let command = ConversationSearchCommand(
+            accountID: activeAccountId,
+            chatID: selectedChat.id,
+            model: searchModel,
+            open: {}
+        )
+
+        searchModel.activate()
+        searchModel.query = "lunch"
+        let deadline = ContinuousClock.now + .seconds(5)
+        while searchModel.navigation == nil && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(searchModel.currentMatchMessageId == "m3")
+
+        #expect(ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: command))
+        ConversationFindCommandPolicy.findNext(messenger: messenger, conversation: command)
+        #expect(searchModel.currentMatchMessageId == "m1")
+        #expect(searchModel.displayPosition == 1)
+
+        #expect(ConversationFindCommandPolicy.canFindPrevious(messenger: messenger, conversation: command))
+        ConversationFindCommandPolicy.findPrevious(messenger: messenger, conversation: command)
+        #expect(searchModel.currentMatchMessageId == "m3")
+        #expect(searchModel.displayPosition == 3)
     }
 
     @Test func openSidebarGlobalSearchPreservesNewGroupDraft() throws {

@@ -79,21 +79,25 @@ private func waitUntil(
 struct ConversationSearchTests {
     // MARK: Engine
 
-    @Test func cursorStartsOnTheNewestMatchAndStopsAtBoundaries() {
+    @Test func cursorStartsOnTheNewestMatchAndWrapsAtTheEnds() {
         #expect(ConversationSearchEngine.initialIndex(matchCount: 0) == nil)
         #expect(ConversationSearchEngine.initialIndex(matchCount: 3) == 2)
 
         #expect(ConversationSearchEngine.olderIndex(from: 2, matchCount: 3) == 1)
         #expect(ConversationSearchEngine.olderIndex(from: 1, matchCount: 3) == 0)
-        #expect(ConversationSearchEngine.olderIndex(from: 0, matchCount: 3) == nil)
+        #expect(ConversationSearchEngine.olderIndex(from: 0, matchCount: 3) == 2)
         #expect(ConversationSearchEngine.olderIndex(from: nil, matchCount: 3) == 2)
         #expect(ConversationSearchEngine.olderIndex(from: nil, matchCount: 0) == nil)
 
         #expect(ConversationSearchEngine.newerIndex(from: 0, matchCount: 3) == 1)
         #expect(ConversationSearchEngine.newerIndex(from: 1, matchCount: 3) == 2)
-        #expect(ConversationSearchEngine.newerIndex(from: 2, matchCount: 3) == nil)
+        #expect(ConversationSearchEngine.newerIndex(from: 2, matchCount: 3) == 0)
         #expect(ConversationSearchEngine.newerIndex(from: nil, matchCount: 3) == 2)
         #expect(ConversationSearchEngine.newerIndex(from: 7, matchCount: 3) == 2)
+        #expect(ConversationSearchEngine.newerIndex(from: nil, matchCount: 0) == nil)
+        // A single match wraps onto itself, so stepping re-reveals it rather than disabling.
+        #expect(ConversationSearchEngine.newerIndex(from: 0, matchCount: 1) == 0)
+        #expect(ConversationSearchEngine.olderIndex(from: 0, matchCount: 1) == 0)
 
         #expect(ConversationSearchEngine.displayPosition(index: 2, matchCount: 3) == 3)
         #expect(ConversationSearchEngine.displayPosition(index: 0, matchCount: 3) == 1)
@@ -186,7 +190,7 @@ struct ConversationSearchTests {
     // MARK: View model
 
     @MainActor
-    @Test func typingLandsOnTheNewestMatchAndSteppingStopsAtBoundaries() async {
+    @Test func typingLandsOnTheNewestMatchAndSteppingWrapsAtTheEnds() async {
         let corpus = MutableCorpus([
             entry("m1", "pizza tonight?"),
             entry("m2", "no"),
@@ -203,7 +207,8 @@ struct ConversationSearchTests {
         #expect(search.displayPosition == 3)
         #expect(search.navigation?.messageId == "m4")
         #expect(search.canGoToOlderMatch)
-        #expect(!search.canGoToNewerMatch)
+        // Find Next (⌘G) is live on the first match: it wraps rather than waiting for a step older.
+        #expect(search.canGoToNewerMatch)
         #expect(!search.isSearching)
 
         search.goToOlderMatch()
@@ -215,26 +220,25 @@ struct ConversationSearchTests {
         search.goToOlderMatch()
         #expect(search.navigation?.messageId == "m1")
         #expect(search.displayPosition == 1)
-        #expect(!search.canGoToOlderMatch)
+        #expect(search.canGoToOlderMatch)
         #expect(search.canGoToNewerMatch)
 
-        // At the oldest boundary, stepping older is a no-op (no silent wrap).
+        // At the oldest match, stepping older wraps to the newest.
         let oldestNav = search.navigation
         search.goToOlderMatch()
-        #expect(search.navigation == oldestNav)
-        #expect(search.currentMatchMessageId == "m1")
+        #expect(search.navigation != oldestNav)
+        #expect(search.navigation?.messageId == "m4")
+        #expect(search.displayPosition == 3)
 
+        // At the newest match, stepping newer wraps to the oldest.
+        search.goToNewerMatch()
+        #expect(search.navigation?.messageId == "m1")
+        #expect(search.displayPosition == 1)
         search.goToNewerMatch()
         #expect(search.navigation?.messageId == "m3")
         search.goToNewerMatch()
         #expect(search.navigation?.messageId == "m4")
-        #expect(!search.canGoToNewerMatch)
-
-        // At the newest boundary, stepping newer is a no-op (no silent wrap).
-        let newestNav = search.navigation
-        search.goToNewerMatch()
-        #expect(search.navigation == newestNav)
-        #expect(search.currentMatchMessageId == "m4")
+        #expect(search.canGoToNewerMatch)
         #expect(corpus.loadCount == 1)
     }
 

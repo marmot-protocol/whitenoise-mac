@@ -114,20 +114,23 @@ nonisolated enum ConversationSearchEngine {
         matchCount > 0 ? matchCount - 1 : nil
     }
 
-    /// One step toward older matches (up in the transcript / Find Previous, `⇧⌘G`), stopping at the
-    /// oldest boundary. Without a cursor the step lands on the newest match.
+    /// One step toward older matches (up in the transcript / Find Previous, `⇧⌘G`), wrapping from
+    /// the oldest back to the newest, as Find Previous does in other Mac apps. Without a cursor the
+    /// step lands on the newest match.
     static func olderIndex(from current: Int?, matchCount: Int) -> Int? {
         guard matchCount > 0 else { return nil }
         guard let current, current >= 0, current < matchCount else { return matchCount - 1 }
-        return current > 0 ? current - 1 : nil
+        return current > 0 ? current - 1 : matchCount - 1
     }
 
-    /// One step toward newer matches (down in the transcript / Find Next, `⌘G`), stopping at the
-    /// newest boundary. Without a cursor the step lands on the newest match.
+    /// One step toward newer matches (down in the transcript / Find Next, `⌘G`), wrapping from the
+    /// newest back to the oldest. A fresh query starts on the newest match, so without the wrap
+    /// `⌘G` would be disabled until the reader first stepped older. Without a cursor the step
+    /// lands on the newest match.
     static func newerIndex(from current: Int?, matchCount: Int) -> Int? {
         guard matchCount > 0 else { return nil }
         guard let current, current >= 0, current < matchCount else { return matchCount - 1 }
-        return current < matchCount - 1 ? current + 1 : nil
+        return current < matchCount - 1 ? current + 1 : 0
     }
 
     /// After the matches are recomputed, find the cursor's message again by id.

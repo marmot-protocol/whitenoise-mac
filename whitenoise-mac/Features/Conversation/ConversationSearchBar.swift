@@ -10,8 +10,8 @@ import SwiftUI
 ///
 /// The ✕ circle closes Find; the small ✕ inside the field only clears the query. Return and
 /// `⇧⌘G` / ↑ step to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
-/// lower) match, both disabling at their boundaries (and with no matches), and the ✕ circle or
-/// Escape closes.
+/// lower) match, both wrapping at the ends and disabling only with no matches, and the ✕ circle
+/// or Escape closes.
 struct ConversationSearchBar: View {
     @Environment(\.locale) private var locale
     @Bindable var model: ConversationSearchViewModel
@@ -42,8 +42,8 @@ struct ConversationSearchBar: View {
             // Ahead of the spacer, so the field reaches its width before any space is left over.
             .layoutPriority(1)
             .onSubmit(submitSearch)
-            // ↑ / ↓ step like the chevrons beside the field. The field is one line, so the caret
-            // loses nothing; at boundaries or with no matches the keys fall through to it.
+            // ↑ / ↓ step like the chevrons beside the field, wrapping at the ends. The field is one
+            // line, so the caret loses nothing; with no matches the keys fall through to it.
             .onKeyPress(.upArrow) { step(canStep: model.canGoToOlderMatch, model.goToOlderMatch) }
             .onKeyPress(.downArrow) { step(canStep: model.canGoToNewerMatch, model.goToNewerMatch) }
             .onExitCommand(perform: onClose)
@@ -57,8 +57,8 @@ struct ConversationSearchBar: View {
         .accessibilityIdentifier("conversation.search")
     }
 
-    /// Return keeps walking back through history, as the up arrow does, and stops at the oldest
-    /// match rather than turning around; the next arrow and `⌘G` go newer.
+    /// Return keeps walking back through history, as the up arrow does, wrapping from the oldest
+    /// match to the newest; the next arrow and `⌘G` go newer.
     private func submitSearch() {
         guard model.canGoToOlderMatch else { return }
         model.goToOlderMatch()
@@ -136,8 +136,8 @@ private struct ConversationSearchCloseButton: View {
     }
 }
 
-/// Previous and next match as one glass capsule at the field's height, split by a hairline; each
-/// half disables at its boundary, so both are off when there are no matches.
+/// Previous and next match as one glass capsule at the field's height, split by a hairline. Both
+/// wrap at the ends, so both are off only when there are no matches.
 private struct ConversationSearchStepControls: View {
     @Environment(\.locale) private var locale
     let model: ConversationSearchViewModel

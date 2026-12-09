@@ -105,12 +105,14 @@ final class ConversationSearchViewModel {
         return ConversationSearchEngine.displayPosition(index: currentIndex, matchCount: matches.count)
     }
 
-    /// Whether Find Previous (`⇧⌘G` / ↑, older in transcript) can step without hitting the oldest boundary.
+    /// Whether Find Previous (`⇧⌘G` / ↑, older in transcript) can step; it wraps at the oldest match,
+    /// so this is true whenever the search is open with matches.
     var canGoToOlderMatch: Bool {
         isActive && ConversationSearchEngine.olderIndex(from: currentIndex, matchCount: matches.count) != nil
     }
 
-    /// Whether Find Next (`⌘G` / ↓, newer in transcript) can step without hitting the newest boundary.
+    /// Whether Find Next (`⌘G` / ↓, newer in transcript) can step; it wraps at the newest match, so
+    /// this is true right after a fresh query lands there.
     var canGoToNewerMatch: Bool {
         isActive && ConversationSearchEngine.newerIndex(from: currentIndex, matchCount: matches.count) != nil
     }
