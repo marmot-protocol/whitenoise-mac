@@ -124,6 +124,20 @@ struct SupportLinksSettingsView: View {
 nonisolated enum SupportLinks {
     static let website = URL(string: "https://whitenoise.chat")!
     static let email = URL(string: "mailto:support@whitenoise.chat")!
+
+    /// Destinations the app itself writes into Settings. They bypass the untrusted-Markdown
+    /// policy, which drops every `mailto:` link, so Email Support can open Mail.
+    static let appAuthored: Set<URL> = [website, email]
+
+    /// The Settings window's link handler: an app-authored destination goes to the system, and
+    /// anything else (peer-controlled text the window may show) through `messageLink`.
+    @MainActor
+    static func openInSettingsWindow(
+        _ url: URL,
+        messageLink: (URL) -> OpenURLAction.Result
+    ) -> OpenURLAction.Result {
+        appAuthored.contains(url) ? .systemAction : messageLink(url)
+    }
 }
 
 private extension SupportChatSource {

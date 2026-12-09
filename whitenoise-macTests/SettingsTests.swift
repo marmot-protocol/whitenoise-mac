@@ -25,6 +25,28 @@ import UserNotifications
 @testable import whitenoise_mac
 
 struct SettingsTests: WorkspaceTestSupport {
+    /// Email Support is a `mailto:` link, which the untrusted-Markdown policy drops. The Settings
+    /// window's link handler must still hand it, and the website, to the system, while every other
+    /// link keeps going through that policy.
+    @MainActor
+    @Test func settingsWindowOpensItsOwnSupportLinks() {
+        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        let discarded = String(describing: OpenURLAction.Result.discarded)
+        let systemAction = String(describing: OpenURLAction.Result.systemAction)
+        func open(_ url: URL) -> String {
+            String(describing: SupportLinks.openInSettingsWindow(url, messageLink: state.handleMessageLinkOpen))
+        }
+
+        // The precondition the fix answers: the message policy alone discards Email Support.
+        #expect(String(describing: state.handleMessageLinkOpen(SupportLinks.email)) == discarded)
+
+        #expect(open(SupportLinks.email) == systemAction)
+        #expect(open(SupportLinks.website) == systemAction)
+        // A peer-controlled mailto (or any other scheme) is still dropped.
+        #expect(open(URL(string: "mailto:someone@example.com")!) == discarded)
+        #expect(open(URL(string: "file:///etc/passwd")!) == discarded)
+    }
+
     /// The active profile's avatar matches the app's other identity rows rather than shrinking
     /// below the chat list's identity size.
     @MainActor
