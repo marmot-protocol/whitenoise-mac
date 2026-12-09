@@ -1374,6 +1374,127 @@ struct AgentItemTests {
         #expect(wireA == "@\(npubA) /review ")
         #expect(wireB == "@\(npubB) /review ")
     }
+
+    /// `Setting.option_labels` (`D-201`) maps raw wire option values to display labels, defaults
+    /// to empty when omitted, parses Cursor-style `name[k=v,k2=v2]` parameter suffixes cleanly, and
+    /// always sends the raw wire string in `kind 1202` `set` requests.
+    @Test func sessionSettingOptionLabelsAndBracketedParameters() throws {
+        let rawGrokHigh = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
+        let rawGrokLow = "grok-4.7[context=128k,reasoning_effort=low,fast=false]"
+        let rawAuto = "default[]"
+
+        let withLabels = try #require(
+            Self.items([
+                F.record(
+                    id: F.eventId(1),
+                    event: [
+                        "type": "session", "state": "running", "title": "Cursor",
+                        "body": [
+                            "settings": [
+                                [
+                                    "id": "model",
+                                    "label": "Model",
+                                    "value": rawGrokHigh,
+                                    "options": [rawAuto, rawGrokHigh, rawGrokLow],
+                                    "option_labels": [
+                                        rawAuto: "Auto",
+                                        rawGrokHigh: "grok-4.7",
+                                        rawGrokLow: "grok-4.7",
+                                    ],
+                                    "approve": false,
+                                ],
+                                [
+                                    "id": "mode",
+                                    "label": "Mode",
+                                    "value": "agent",
+                                    "options": ["agent", "ask"],
+                                ],
+                            ]
+                        ],
+                    ])
+            ]).first?.agent?.item)
+        guard case .session(let session) = withLabels.body else {
+            Issue.record("expected session body")
+            return
+        }
+        let modelSetting = try #require(session.settings?.first { $0.id == "model" })
+        let modeSetting = try #require(session.settings?.first { $0.id == "mode" })
+
+        #expect(modelSetting.option_labels[rawAuto] == "Auto")
+        #expect(modelSetting.option_labels[rawGrokHigh] == "grok-4.7")
+        #expect(modeSetting.option_labels.isEmpty)
+
+        // Session header model label uses the display label, with parameter suffix separated.
+        #expect(session.modelValue == "grok-4.7")
+        #expect(
+            session.modelDisplay
+                == AgentSettingOptionDisplay(
+                    title: "grok-4.7",
+                    parameterSubtitle: "context=256k · reasoning_effort=high · fast=true"
+                ))
+
+        // Option picker rows resolve `option_labels` and keep shared names distinguishable by subtitle.
+        #expect(
+            AgentItemPresentation.settingOptionDisplay(setting: modelSetting, value: rawAuto)
+                == AgentSettingOptionDisplay(title: "Auto", parameterSubtitle: nil)
+        )
+        #expect(
+            AgentItemPresentation.settingOptionDisplay(setting: modelSetting, value: rawGrokHigh)
+                == AgentSettingOptionDisplay(
+                    title: "grok-4.7",
+                    parameterSubtitle: "context=256k · reasoning_effort=high · fast=true"
+                )
+        )
+        #expect(
+            AgentItemPresentation.settingOptionDisplay(setting: modelSetting, value: rawGrokLow)
+                == AgentSettingOptionDisplay(
+                    title: "grok-4.7",
+                    parameterSubtitle: "context=128k · reasoning_effort=low · fast=false"
+                )
+        )
+
+        // Sending `set` always transmits the raw wire string, never the display label.
+        let setAuto = AgentItemPresentation.setSettingRequest(
+            item: withLabels, setting: modelSetting, rawValue: rawAuto)
+        #expect(setAuto.action == .set(setting: "model", value: rawAuto))
+        #expect(setAuto.content == "Model: Auto")
+        let autoJSON = try #require(
+            try JSONSerialization.jsonObject(with: Data(setAuto.detailsJSON.utf8)) as? [String: String])
+        #expect(autoJSON == ["action": "set", "setting": "model", "value": rawAuto])
+
+        let setGrok = AgentItemPresentation.setSettingRequest(
+            item: withLabels, setting: modelSetting, rawValue: rawGrokHigh)
+        #expect(setGrok.action == .set(setting: "model", value: rawGrokHigh))
+        #expect(setGrok.content == "Model: grok-4.7")
+        let grokJSON = try #require(
+            try JSONSerialization.jsonObject(with: Data(setGrok.detailsJSON.utf8)) as? [String: String])
+        #expect(grokJSON == ["action": "set", "setting": "model", "value": rawGrokHigh])
+
+        // When `option_labels` is omitted (e.g. trimmed under the 64 KB cap), fallback still splits
+        // Cursor `name[k=v]` suffixes while leaving empty brackets and non-k=v strings intact.
+        let trimmedSetting = AgentSetting(
+            id: "model",
+            label: "Model",
+            value: rawGrokHigh,
+            options: [rawAuto, rawGrokHigh, "model[beta]"]
+        )
+        #expect(trimmedSetting.option_labels.isEmpty)
+        #expect(
+            trimmedSetting.optionDisplay(for: rawGrokHigh)
+                == AgentSettingOptionDisplay(
+                    title: "grok-4.7",
+                    parameterSubtitle: "context=256k · reasoning_effort=high · fast=true"
+                )
+        )
+        #expect(
+            trimmedSetting.optionDisplay(for: rawAuto)
+                == AgentSettingOptionDisplay(title: rawAuto, parameterSubtitle: nil)
+        )
+        #expect(
+            trimmedSetting.optionDisplay(for: "model[beta]")
+                == AgentSettingOptionDisplay(title: "model[beta]", parameterSubtitle: nil)
+        )
+    }
 }
 
 private struct Failure: Error {

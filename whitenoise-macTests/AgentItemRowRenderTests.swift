@@ -535,6 +535,79 @@ import Vision
         #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
     }
 
+    @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {
+        let rawGrok = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
+        let rawAuto = "default[]"
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Cursor",
+                    "body": [
+                        "settings": [
+                            [
+                                "id": "model",
+                                "label": "Model",
+                                "value": rawGrok,
+                                "options": [rawAuto, rawGrok],
+                                "option_labels": [
+                                    rawAuto: "Auto",
+                                    rawGrok: "grok-4.7",
+                                ],
+                                "approve": false,
+                            ]
+                        ]
+                    ],
+                ])
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+
+        // Bottom bar shows the clean display label (`grok-4.7`), never the raw bracketed suffix.
+        let barWindow = Self.host(
+            AgentActivityBar(
+                transcript: transcript,
+                failure: nil,
+                actions: .inert,
+                onDismissFailure: {}
+            ))
+        defer { barWindow.close() }
+        let barDrawing = try #require(
+            await barWindow.settleDrawing { rep in
+                DrawnText.contains("grok-4.7", in: rep)
+            })
+        #expect(!DrawnText.contains("reasoning_effort", in: barDrawing))
+
+        // Session controls show `Model: grok-4.7` on the chip and the parameters as a secondary subtitle.
+        let sessionItem = try #require(transcript.session)
+        guard case .session(let sessionBody) = sessionItem.body else {
+            Issue.record("expected session body")
+            return
+        }
+        let controlsWindow = Self.host(
+            AgentSessionControls(item: sessionItem, session: sessionBody, actions: .inert)
+                .padding()
+                .frame(width: 380, alignment: .leading)
+        )
+        defer { controlsWindow.close() }
+        let controlsDrawing = try #require(
+            await controlsWindow.settleDrawing { rep in
+                DrawnText.contains("Model: grok-4.7", in: rep)
+                    && DrawnText.contains("context=256k", in: rep)
+            })
+        #expect(DrawnText.contains("Model: grok-4.7", in: controlsDrawing))
+        #expect(DrawnText.contains("context=256k", in: controlsDrawing))
+        #expect(!DrawnText.contains("[context=", in: controlsDrawing))
+    }
+
     private static func boundsOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGRect? {
         for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
             for observation in DrawnText.observations(in: rep, level: level) {

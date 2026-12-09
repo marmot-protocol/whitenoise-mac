@@ -473,12 +473,96 @@ nonisolated struct AgentErrorBody: Codable, Hashable, Sendable {
     var will_retry: Bool?
 }
 
+/// Display representation of a setting's option or active value (`D-201`).
+/// The raw wire value is kept separately and always sent verbatim in `kind 1202` `set` requests.
+nonisolated struct AgentSettingOptionDisplay: Equatable, Sendable {
+    let title: String
+    let parameterSubtitle: String?
+}
+
 nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
     var id: String
     var label: String
     var value: String?
     var options: [String]?
+    /// Optional human-readable display labels keyed by raw wire value (`D-201`).
+    /// Omitted on the wire when empty or trimmed under the 64 KB cap; defaults to `[:]`.
+    var option_labels: [String: String]
     var approve: Bool?
+
+    nonisolated enum CodingKeys: String, CodingKey {
+        case id, label, value, options, option_labels, approve
+    }
+
+    init(
+        id: String,
+        label: String,
+        value: String? = nil,
+        options: [String]? = nil,
+        option_labels: [String: String] = [:],
+        approve: Bool? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.value = value
+        self.options = options
+        self.option_labels = option_labels
+        self.approve = approve
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.label = try container.decode(String.self, forKey: .label)
+        self.value = try? container.decodeIfPresent(String.self, forKey: .value)
+        self.options = try? container.decodeIfPresent([String].self, forKey: .options)
+        self.option_labels = (try? container.decodeIfPresent([String: String].self, forKey: .option_labels)) ?? [:]
+        self.approve = try? container.decodeIfPresent(Bool.self, forKey: .approve)
+    }
+
+    /// Resolves the human-readable display title and optional Cursor-style parameter subtitle
+    /// (`name[k=v,k2=v2]`) for a raw wire value (`D-201`).
+    func optionDisplay(for rawValue: String) -> AgentSettingOptionDisplay {
+        let parsed = Self.parseBracketedParameters(rawValue)
+        let mapped = option_labels[rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String
+        if let mapped, !mapped.isEmpty, mapped != rawValue {
+            title = mapped
+        } else if let parsed {
+            title = parsed.base
+        } else {
+            title = rawValue
+        }
+        let subtitle = parsed.map { $0.parameters.joined(separator: " · ") }
+        return AgentSettingOptionDisplay(title: title, parameterSubtitle: subtitle)
+    }
+
+    /// Parses Cursor-style `name[k=v,k2=v2]` wire values into a base name and `key=value` entries.
+    /// Returns `nil` when there is no bracketed suffix, the suffix is empty (`default[]`), or any
+    /// entry is not a `key=value` pair.
+    static func parseBracketedParameters(_ rawValue: String) -> (base: String, parameters: [String])? {
+        guard rawValue.hasSuffix("]"),
+            let openBracket = rawValue.firstIndex(of: "[")
+        else { return nil }
+        let base = rawValue[..<openBracket].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return nil }
+        let innerStart = rawValue.index(after: openBracket)
+        let innerEnd = rawValue.index(before: rawValue.endIndex)
+        guard innerStart < innerEnd else { return nil }
+        let inner = rawValue[innerStart..<innerEnd]
+        guard !inner.contains("["), !inner.contains("]") else { return nil }
+        let parts = inner.split(separator: ",", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !parts.isEmpty else { return nil }
+        for part in parts {
+            guard let equals = part.firstIndex(of: "=") else { return nil }
+            let key = part[..<equals]
+            let value = part[part.index(after: equals)...]
+            guard !key.isEmpty, !value.isEmpty, !key.contains(where: \.isWhitespace) else { return nil }
+        }
+        return (base: base, parameters: parts)
+    }
 }
 
 nonisolated struct AgentAction: Codable, Hashable, Sendable, Identifiable {
@@ -576,10 +660,17 @@ nonisolated struct AgentSessionBody: Decodable, Hashable, Sendable {
         (settings ?? []).filter { Self.permissionSettingIds.contains($0.id) }
     }
 
+    var modelDisplay: AgentSettingOptionDisplay? {
+        guard let setting = settings?.first(where: { $0.id == "model" }),
+            let rawValue = setting.value
+        else { return nil }
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return setting.optionDisplay(for: rawValue)
+    }
+
     var modelValue: String? {
-        guard let value = settings?.first(where: { $0.id == "model" })?.value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        modelDisplay?.title
     }
 
     nonisolated enum CodingKeys: String, CodingKey {

@@ -253,6 +253,35 @@ nonisolated enum AgentItemPresentation {
         }
     }
 
+    /// Builds the `kind 1202` `set` control for `setting`: always sends `rawValue` on the wire
+    /// while rendering the human-readable display title in the plain-text fallback `content`.
+    static func setSettingRequest(item: AgentItem, setting: AgentSetting, rawValue: String) -> AgentRequest {
+        let display = settingOptionDisplay(setting: setting, value: rawValue)
+        return AgentRequest(
+            agentAccountIdHex: item.agentAccountIdHex,
+            targetEventIdHex: nil,
+            action: .set(setting: setting.id, value: rawValue),
+            content: "\(setting.label): \(display.title)"
+        )
+    }
+
+    /// Human-readable display title and optional parameter subtitle for a setting option value
+    /// (`D-201`); wire value stays unchanged when sending `kind 1202` `set` requests.
+    static func settingOptionDisplay(setting: AgentSetting, value: String) -> AgentSettingOptionDisplay {
+        if let mapped = setting.option_labels[value]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !mapped.isEmpty
+        {
+            return setting.optionDisplay(for: value)
+        }
+        if AgentSessionBody.permissionSettingIds.contains(setting.id) {
+            return AgentSettingOptionDisplay(
+                title: settingOptionLabel(settingId: setting.id, value: value),
+                parameterSubtitle: nil
+            )
+        }
+        return setting.optionDisplay(for: value)
+    }
+
     /// Human-readable display label for a setting option value (wire value stays unchanged).
     static func settingOptionLabel(settingId: String, value: String) -> String {
         guard AgentSessionBody.permissionSettingIds.contains(settingId) else { return value }

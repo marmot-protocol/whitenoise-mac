@@ -89,6 +89,13 @@ struct AgentActivityBar: View {
         return L10n.string("Agent Session")
     }
 
+    private var sessionButtonHelp: String {
+        guard let model = selection.sessionBody?.modelDisplay,
+            let subtitle = model.parameterSubtitle
+        else { return "" }
+        return "\(model.title) — \(subtitle)"
+    }
+
     var body: some View {
         let current = selection
         VStack(alignment: .leading, spacing: 6) {
@@ -199,6 +206,7 @@ struct AgentActivityBar: View {
                         }
                     }
                     .controlSize(.small)
+                    .help(sessionButtonHelp)
                     .popover(isPresented: $isSessionPresented, arrowEdge: .top) {
                         AgentSessionPopover(
                             agents: agents,

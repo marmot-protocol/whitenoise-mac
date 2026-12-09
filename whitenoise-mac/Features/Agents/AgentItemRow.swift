@@ -1209,60 +1209,83 @@ private struct AgentSettingMenu: View {
     @State private var isEditing = false
     @State private var draft = ""
 
+    private var activeDisplay: AgentSettingOptionDisplay? {
+        setting.value.map { AgentItemPresentation.settingOptionDisplay(setting: setting, value: $0) }
+    }
+
+    private var helpText: String {
+        var parts: [String] = []
+        if let subtitle = activeDisplay?.parameterSubtitle {
+            parts.append(subtitle)
+        }
+        if setting.approve == true {
+            parts.append(L10n.string("Changing this needs the right to approve"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
-        let displayedValue =
-            setting.value.map {
-                AgentItemPresentation.settingOptionLabel(settingId: setting.id, value: $0)
-            } ?? "—"
-        let title = "\(setting.label): \(displayedValue)"
-        Group {
-            if let options = setting.options, !options.isEmpty {
-                Menu {
-                    ForEach(options, id: \.self) { option in
-                        let optionLabel = AgentItemPresentation.settingOptionLabel(
-                            settingId: setting.id, value: option)
-                        Button {
-                            send(option)
-                        } label: {
-                            if option == setting.value {
-                                Label(optionLabel, systemImage: "checkmark")
-                            } else {
-                                Text(verbatim: optionLabel)
+        let title = "\(setting.label): \(activeDisplay?.title ?? "—")"
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if let options = setting.options, !options.isEmpty {
+                    Menu {
+                        ForEach(options, id: \.self) { option in
+                            let display = AgentItemPresentation.settingOptionDisplay(setting: setting, value: option)
+                            Toggle(
+                                isOn: Binding(
+                                    get: { option == setting.value },
+                                    set: { _ in send(option) }
+                                )
+                            ) {
+                                Text(verbatim: display.title)
+                                if let subtitle = display.parameterSubtitle {
+                                    Text(verbatim: subtitle)
+                                }
                             }
                         }
+                    } label: {
+                        Text(verbatim: title)
                     }
-                } label: {
-                    Text(verbatim: title)
-                }
-                .menuStyle(.button)
-            } else {
-                Button {
-                    draft = setting.value ?? ""
-                    isEditing = true
-                } label: {
-                    Text(verbatim: title)
-                }
-                .popover(isPresented: $isEditing) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: setting.label).font(.headline)
-                        TextField(setting.label, text: $draft)
-                            .wnRoundedField()
-                            .frame(minWidth: 220)
-                            .onSubmit(submitDraft)
-                        HStack {
-                            Spacer()
-                            Button(L10n.string("Cancel")) { isEditing = false }
-                            Button(L10n.string("Set"), action: submitDraft)
-                                .keyboardShortcut(.defaultAction)
-                                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .menuStyle(.button)
+                } else {
+                    Button {
+                        draft = setting.value ?? ""
+                        isEditing = true
+                    } label: {
+                        Text(verbatim: title)
+                    }
+                    .popover(isPresented: $isEditing) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(verbatim: setting.label).font(.headline)
+                            TextField(setting.label, text: $draft)
+                                .wnRoundedField()
+                                .frame(minWidth: 220)
+                                .onSubmit(submitDraft)
+                            HStack {
+                                Spacer()
+                                Button(L10n.string("Cancel")) { isEditing = false }
+                                Button(L10n.string("Set"), action: submitDraft)
+                                    .keyboardShortcut(.defaultAction)
+                                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
                         }
+                        .padding(12)
                     }
-                    .padding(12)
                 }
             }
+            .controlSize(.small)
+            .help(helpText)
+
+            if let subtitle = activeDisplay?.parameterSubtitle {
+                Text(verbatim: subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(WNColor.backgroundContentTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, 2)
+            }
         }
-        .controlSize(.small)
-        .help(setting.approve == true ? L10n.string("Changing this needs the right to approve") : "")
     }
 
     private func submitDraft() {
@@ -1273,14 +1296,7 @@ private struct AgentSettingMenu: View {
     }
 
     private func send(_ value: String) {
-        let displayedValue = AgentItemPresentation.settingOptionLabel(settingId: setting.id, value: value)
-        actions.send(
-            AgentRequest(
-                agentAccountIdHex: item.agentAccountIdHex,
-                targetEventIdHex: nil,
-                action: .set(setting: setting.id, value: value),
-                content: "\(setting.label): \(displayedValue)"
-            ))
+        actions.send(AgentItemPresentation.setSettingRequest(item: item, setting: setting, rawValue: value))
     }
 }
 
