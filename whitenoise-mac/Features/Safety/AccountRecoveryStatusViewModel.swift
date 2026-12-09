@@ -44,6 +44,12 @@ final class AccountRecoveryStatusViewModel {
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var readRequested = false
+    /// Generation bumped on `stop()`. Cancellation alone is not enough: `readTask` is an
+    /// unstructured task, so if a coalesced `refresh()` resumes from `await readTask.value` after
+    /// `stop()`, or a cancelled older `readTask` unwinds after a fresh `refresh()` replaces
+    /// `readTask`, an unguarded `readRequested` or `self?.readTask = nil` would restart reads after
+    /// stop or drop the replacement task handle.
+    @ObservationIgnored private var readGeneration: UInt64 = 0
 
     init(
         accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
@@ -76,14 +82,18 @@ final class AccountRecoveryStatusViewModel {
     /// Subscribes before the first read, so a change between the two still arrives.
     func start() {
         guard eventsTask == nil, let runtime else { return }
+        let generation = readGeneration
         let subscription = runtime.subscribeEvents()
         eventsTask = Task { [weak self] in
             await self?.refresh()
-            await self?.observe(subscription)
+            guard !Task.isCancelled else { return }
+            await self?.observe(subscription, generation: generation)
         }
     }
 
     func stop() {
+        readGeneration &+= 1
+        readRequested = false
         eventsTask?.cancel()
         eventsTask = nil
         readTask?.cancel()
@@ -95,27 +105,32 @@ final class AccountRecoveryStatusViewModel {
     /// Re-reads the status. Reads never overlap: a request made while one is in flight runs once
     /// more after it, so the last status installed is always the newest read.
     func refresh() async {
+        guard !Task.isCancelled else { return }
+        let startGeneration = readGeneration
         readRequested = true
-        while readRequested {
+        while readRequested && !Task.isCancelled && readGeneration == startGeneration {
             if let readTask {
                 await readTask.value
                 continue
             }
             readRequested = false
             let task = Task { [weak self] in
-                await self?.readOnce()
-                self?.readTask = nil
+                await self?.readOnce(generation: startGeneration)
+                if let self, self.readGeneration == startGeneration {
+                    self.readTask = nil
+                }
             }
             readTask = task
             await task.value
         }
     }
 
-    private func readOnce() async {
+    private func readOnce(generation: UInt64) async {
         guard let runtime else { return }
         do {
             let status = try await runtime.accountRecoveryStatus(accountRef: accountRef)
             try Task.checkCancellation()
+            guard readGeneration == generation else { return }
             install(groupIds: Set(status.catchingUpGroupIdsHex.map { $0.lowercased() }), inbox: status.inboxCatchingUp)
         } catch is CancellationError {
             return
@@ -167,16 +182,16 @@ final class AccountRecoveryStatusViewModel {
         }
     }
 
-    private func observe(_ subscription: EventsSubscription) async {
+    private func observe(_ subscription: EventsSubscription, generation: UInt64) async {
         guard let runtime else { return }
-        while !Task.isCancelled {
+        while !Task.isCancelled && readGeneration == generation {
             let event: MarmotEventFfi?
             do {
                 event = try await runtime.nextEvent(subscription: subscription)
             } catch {
                 return
             }
-            guard let event else { return }
+            guard !Task.isCancelled, readGeneration == generation, let event else { return }
             if case .recoveryStatusChanged(let changedAccountIdHex, _) = event,
                 changedAccountIdHex.lowercased() == accountIdHex
             {

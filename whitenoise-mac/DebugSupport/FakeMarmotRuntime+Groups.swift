@@ -144,7 +144,13 @@
             return true
         }
         func accountRecoveryStatus(accountRef: String) async throws -> AccountRecoveryStatusFfi {
-            accountRecoveryStatusCallCount += 1
+            let callIndex = recordedStateLock.withLock {
+                _accountRecoveryStatusCallCount += 1
+                return _accountRecoveryStatusCallCount
+            }
+            if let handler = accountRecoveryStatusHandler {
+                return try await handler(callIndex)
+            }
             if let accountRecoveryStatusError { throw accountRecoveryStatusError }
             return AccountRecoveryStatusFfi(
                 catchingUpGroupIdsHex: catchingUpGroupIds, inboxCatchingUp: inboxCatchingUp,
