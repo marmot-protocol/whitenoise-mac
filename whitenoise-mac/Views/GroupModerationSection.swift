@@ -14,7 +14,7 @@ struct GroupModerationSection: View {
         let openCount = model.openReports.count
         guard openCount > 0 else { return "" }
         let count = openCount.formatted()
-        return model.nextReportCursor == nil ? count : String(format: L10n.string("%@+"), count)
+        return model.nextReportCursor == nil ? count : String(format: L10n.string("%@+", locale: locale), count)
     }
 
     var body: some View {
@@ -28,7 +28,10 @@ struct GroupModerationSection: View {
             }
         }
         .sheet(isPresented: $isPresented) {
+            // A sheet's window starts from the system locale, not the app language the presenter
+            // was given, and every string in the sheet reads `\.locale`.
             GroupModerationSheet(model: model, dismiss: { isPresented = false })
+                .environment(\.locale, locale)
         }
     }
 }
