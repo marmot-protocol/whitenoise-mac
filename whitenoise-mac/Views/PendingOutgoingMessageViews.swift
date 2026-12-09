@@ -40,6 +40,9 @@ struct PendingOutgoingMessageBubble: View {
     let message: PendingOutgoingMediaMessage
     let timestampReferenceDate: Date
     let timestampLocale: Locale
+    /// Opens the message this one replies to, as the committed row's quote does. Inert by default
+    /// (previews, tests that do not need it).
+    var onNavigateToMessage: (String) -> Void = { _ in }
 
     private let maxContentWidth: CGFloat = 660
     private let bubbleGutter = MessageBubble.openSideReserve
@@ -109,6 +112,13 @@ struct PendingOutgoingMessageBubble: View {
                 MessageBubbleColumn(
                     spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
                 ) {
+                    if let replyContext = message.replyContext {
+                        // Spans the shell, never widens it: the column offers it the widest card's
+                        // width, as on the committed row.
+                        replyQuote(replyContext)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
                     ForEach(message.nonvisualAttachments) { attachment in
                         PendingOutgoingMediaAttachmentRow(attachment: attachment)
                             // The committed card's width rule, so the bubble keeps its width when the send lands.
@@ -136,6 +146,13 @@ struct PendingOutgoingMessageBubble: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                    // Above the media at the media's inset, as the committed row draws it; the
+                    // shell's fixed width below keeps a caption-less bubble at the media's width.
+                    if let replyContext = message.replyContext {
+                        replyQuote(replyContext)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                    }
+
                     if let audio = message.inlineLoadingAudioAttachment {
                         PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
                     } else {
@@ -167,6 +184,26 @@ struct PendingOutgoingMessageBubble: View {
                 .padding(.trailing, MessageRowContentStack.sideInset)
                 .padding(.top, MessageRowContentStack.footerGap - 6)
         }
+    }
+
+    /// The committed row's quote card (`MessageBubble.standardBubbleContent`), so the reply keeps
+    /// its quote while the media uploads and nothing shifts when the send lands.
+    private func replyQuote(_ context: MessageReplyContext) -> MessageReplyContextView {
+        MessageReplyContextView(
+            context: context,
+            isOutgoing: true,
+            quotesViewer: quotesViewer(context),
+            fillsWidth: true,
+            onOpen: { onNavigateToMessage(context.targetMessageId) }
+        )
+    }
+
+    /// As `MessageBubble.quotesViewer`: a quote of the viewer's own message names "You".
+    private func quotesViewer(_ context: MessageReplyContext) -> Bool {
+        guard let author = context.senderAccountIdHex?.lowercased(), !author.isEmpty,
+            let viewer = workspace.activeAccount?.accountIdHex.lowercased()
+        else { return false }
+        return author == viewer
     }
 
     private var dimsForSend: Bool {
@@ -266,6 +303,47 @@ private struct PendingOutgoingUploadIndicator: View {
             .background(Color.black.opacity(0.55), in: Circle())
             .accessibilityLabel(L10n.string("Sending"))
     }
+}
+
+#Preview("Pending media reply") {
+    let image = NSImage(size: NSSize(width: 320, height: 200), flipped: false) { rect in
+        NSColor.systemTeal.setFill()
+        rect.fill()
+        return true
+    }
+    let png =
+        NSBitmapImageRep(data: image.tiffRepresentation ?? Data())?
+        .representation(using: .png, properties: [:]) ?? Data()
+    let reply = MessageReplyContext(
+        targetMessageId: "preview-target", senderName: "Alice", body: "Can you send the photo from yesterday?")
+    VStack(alignment: .trailing, spacing: 16) {
+        PendingOutgoingMessageBubble(
+            message: PendingOutgoingMediaMessage(
+                attachments: [
+                    PendingMediaAttachment(fileName: "photo.png", mediaType: "image/png", data: png, dim: "320x200")
+                ],
+                caption: "",
+                replyContext: reply
+            ),
+            timestampReferenceDate: Date(),
+            timestampLocale: .current
+        )
+        PendingOutgoingMessageBubble(
+            message: PendingOutgoingMediaMessage(
+                attachments: [
+                    PendingMediaAttachment(fileName: "notes.pdf", mediaType: "application/pdf", data: Data(), dim: nil)
+                ],
+                caption: "",
+                replyContext: reply,
+                state: .failed
+            ),
+            timestampReferenceDate: Date(),
+            timestampLocale: .current
+        )
+    }
+    .padding()
+    .frame(width: 600)
+    .environment(WorkspaceState.preview())
 }
 
 #Preview("Upload indicator") {

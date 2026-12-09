@@ -5848,6 +5848,65 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test(arguments: [PendingOutgoingMediaMessageState.uploading, .failed])
+    func aPendingMediaReplyDrawsItsQuoteAboveTheMediaWithoutWideningTheBubble(
+        state: PendingOutgoingMediaMessageState
+    ) async throws {
+        // Only the committed row used to draw the quote, so a reply's quote vanished while its
+        // media uploaded (and stayed gone on a failed send) and popped in when the send landed.
+        let photo = PendingMediaAttachment(
+            fileName: "photo.png", mediaType: "image/png", data: try #require(DrawnPixels.fixturePNG()),
+            dim: "320x200")
+        let reply = MessageReplyContext(
+            targetMessageId: "target", senderName: "Alice", body: "Quoted words from earlier")
+        let size = CGSize(width: 600, height: 420)
+        let workspace = WorkspaceState.preview()
+
+        func drawing(replyContext: MessageReplyContext?) async throws -> NSBitmapImageRep {
+            let message = PendingOutgoingMediaMessage(
+                attachments: [photo], caption: "", replyContext: replyContext, state: state)
+            let host = HostedViewWindow(
+                PendingOutgoingMessageBubble(
+                    message: message, timestampReferenceDate: message.createdAt,
+                    timestampLocale: Locale(identifier: "en")
+                )
+                .environment(workspace)
+                .frame(width: size.width, height: size.height, alignment: .bottomTrailing),
+                size: size)
+            defer { host.close() }
+            // An uploading send dims its media, so the fixture's full-strength magenta never
+            // shows; wait for the drawing to stop changing instead.
+            if state.isInFlight { return try #require(await host.steadyDrawing()) }
+            return try #require(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 })
+        }
+
+        let plain = try await drawing(replyContext: nil)
+        let replying = try await drawing(replyContext: reply)
+
+        #expect(DrawnPixels.inkedRows(replying) > DrawnPixels.inkedRows(plain))
+        #expect(DrawnText.contains("Quoted words from earlier", in: replying))
+        // The quote spans the media's width and no more: a caption-less bubble keeps its edge.
+        let plainEdge = try #require(Self.leftmostInkedColumn(plain))
+        let replyingEdge = try #require(Self.leftmostInkedColumn(replying))
+        #expect(abs(plainEdge - replyingEdge) <= 2)
+        #expect(DrawnPixels.isAbout(DrawnPixels.fixturePixels(in: replying), DrawnPixels.fixturePixels(in: plain)))
+    }
+
+    /// The leftmost pixel column drawing anything besides the ground (read at the top-left
+    /// corner): where a trailing-aligned bubble's leading edge is.
+    private static func leftmostInkedColumn(_ rep: NSBitmapImageRep) -> Int? {
+        guard let data = rep.bitmapData, rep.samplesPerPixel == 4, !rep.isPlanar else { return nil }
+        func brightness(_ x: Int, _ y: Int) -> Int {
+            let offset = y * rep.bytesPerRow + x * 4
+            return Int(max(data[offset], data[offset + 1], data[offset + 2]))
+        }
+        let ground = brightness(1, 1)
+        return (0..<rep.pixelsWide).first { x in
+            stride(from: 0, to: rep.pixelsHigh, by: 2).contains { abs(brightness(x, $0) - ground) > 20 }
+        }
+    }
+
+    @MainActor
     @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() async throws {
         let audio = PendingMediaAttachment(fileName: "voice.m4a", mediaType: "audio/mp4", data: Data(), dim: nil)
         let message = PendingOutgoingMediaMessage(id: UUID(), attachments: [audio], caption: "")
