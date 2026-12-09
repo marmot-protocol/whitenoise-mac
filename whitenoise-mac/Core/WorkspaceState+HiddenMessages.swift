@@ -73,19 +73,25 @@ extension WorkspaceState {
         hiddenMessageIdsByChat[hiddenMessagesScope(accountId: accountId, groupIdHex: groupIdHex)] ?? []
     }
 
-    /// Hide `messageId` locally: record it, persist, and drop it from the live window immediately.
-    func hideMessageLocally(accountId: String, groupIdHex: String, messageId: String) {
+    /// Hide `messageIds` of one chat locally: record them, persist, and drop them from the live
+    /// window immediately. A selection takes one write of the hidden set and one transcript
+    /// projection, not one per message.
+    func hideMessageLocally(accountId: String, groupIdHex: String, messageIds: some Collection<String>) {
         let scope = hiddenMessagesScope(accountId: accountId, groupIdHex: groupIdHex)
         var ids = hiddenMessageIdsByChat[scope] ?? []
-        guard ids.insert(messageId).inserted else { return }
+        let newlyHidden = Set(messageIds.filter { ids.insert($0).inserted })
+        guard !newlyHidden.isEmpty else { return }
         hiddenMessageIdsByChat[scope] = ids
         persistHiddenMessages(for: scope)
 
-        guard let store = messageTimelineStores[groupIdHex] else { return }
+        // The hide is this account's for good, but the open transcript is only its own while it is
+        // still active: a bulk delete hides after awaiting its retractions, and another account
+        // switched to in the meantime may have the same group open.
+        guard activeAccountId == accountId, let store = messageTimelineStores[groupIdHex] else { return }
         let paging = timelinePagingByChat[groupIdHex] ?? .empty
         _ = store.applyProjection(
             upserts: [],
-            removals: [messageId],
+            removals: newlyHidden,
             editMutations: [],
             anchoredToNewest: !paging.hasMoreAfter,
             windowLimit: Self.timelineWindowLimit

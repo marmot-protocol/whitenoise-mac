@@ -248,6 +248,12 @@ nonisolated struct MessageDeletionCapability: Equatable {
     }
 }
 
+/// Which of the two deletions the user chose: hide on this device, or remove for every member.
+nonisolated enum MessageDeletionScope: Equatable {
+    case forMe
+    case forEveryone
+}
+
 /// Immutable account/conversation scope captured when a deletion action is opened. Confirmation
 /// and async mutation paths use this instead of consulting the workspace's mutable selection.
 nonisolated struct MessageDeletionTarget: Hashable {

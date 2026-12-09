@@ -9110,313 +9110,6 @@
         }
       }
     },
-    "%lld other selected messages will stay." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld weitere ausgewählte Nachricht bleibt erhalten."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld weitere ausgewählte Nachrichten bleiben erhalten."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld other selected message will stay."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld other selected messages will stay."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld mensaje seleccionado restante se conservará."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld mensajes seleccionados restantes se conservarán."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld muu valittu viesti säilyy."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld muuta valittua viestiä säilyy."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld autre message sélectionné sera conservé."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld autres messages sélectionnés seront conservés."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld altro messaggio selezionato resterà."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Altri %lld messaggi selezionati resteranno."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%lld outra mensagem selecionada será mantida."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Outras %lld mensagens selecionadas serão mantidas."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "few" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Ещё %lld выбранных сообщения останутся."
-                    }
-                  },
-                  "many" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Ещё %lld выбранных сообщений останутся."
-                    }
-                  },
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Ещё %lld выбранное сообщение останется."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Ещё %lld выбранного сообщения останутся."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "Seçilen diğer %lld mesaj kalacak."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "其他 %lld 条所选消息将保留。"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "其他 %lld 則所選訊息將保留。"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld people here aren't on White Noise yet, so they can't be added." : {
       "comment" : "Headline of the group-draft invite notice when several members were refused.",
       "extractionState" : "manual",
@@ -44631,7 +44324,7 @@
         }
       }
     },
-    "Delete %lld Messages for Everyone?" : {
+    "Delete %lld Messages?" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -44648,13 +44341,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%lld Nachricht für alle löschen?"
+                      "value" : "%lld Nachricht löschen?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%lld Nachrichten für alle löschen?"
+                      "value" : "%lld Nachrichten löschen?"
                     }
                   }
                 }
@@ -44676,13 +44369,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Delete %lld Message for Everyone?"
+                      "value" : "Delete %lld Message?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Delete %lld Messages for Everyone?"
+                      "value" : "Delete %lld Messages?"
                     }
                   }
                 }
@@ -44704,13 +44397,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "¿Eliminar %lld mensaje para todos?"
+                      "value" : "¿Eliminar %lld mensaje?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "¿Eliminar %lld mensajes para todos?"
+                      "value" : "¿Eliminar %lld mensajes?"
                     }
                   }
                 }
@@ -44732,13 +44425,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Poistetaanko %lld viesti kaikilta?"
+                      "value" : "Poistetaanko %lld viesti?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Poistetaanko %lld viestiä kaikilta?"
+                      "value" : "Poistetaanko %lld viestiä?"
                     }
                   }
                 }
@@ -44760,13 +44453,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Supprimer %lld message pour tout le monde ?"
+                      "value" : "Supprimer %lld message ?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Supprimer %lld messages pour tout le monde ?"
+                      "value" : "Supprimer %lld messages ?"
                     }
                   }
                 }
@@ -44788,13 +44481,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Eliminare %lld messaggio per tutti?"
+                      "value" : "Eliminare %lld messaggio?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Eliminare %lld messaggi per tutti?"
+                      "value" : "Eliminare %lld messaggi?"
                     }
                   }
                 }
@@ -44816,13 +44509,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Excluir %lld mensagem para todos?"
+                      "value" : "Excluir %lld mensagem?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Excluir %lld mensagens para todos?"
+                      "value" : "Excluir %lld mensagens?"
                     }
                   }
                 }
@@ -44844,25 +44537,25 @@
                   "few" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Удалить %lld сообщения у всех?"
+                      "value" : "Удалить %lld сообщения?"
                     }
                   },
                   "many" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Удалить %lld сообщений у всех?"
+                      "value" : "Удалить %lld сообщений?"
                     }
                   },
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Удалить %lld сообщение у всех?"
+                      "value" : "Удалить %lld сообщение?"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "Удалить %lld сообщения у всех?"
+                      "value" : "Удалить %lld сообщения?"
                     }
                   }
                 }
@@ -44884,7 +44577,7 @@
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%lld mesaj herkesten silinsin mi?"
+                      "value" : "%lld mesaj silinsin mi?"
                     }
                   }
                 }
@@ -44906,7 +44599,7 @@
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "要为所有人删除 %lld 条消息吗？"
+                      "value" : "要删除 %lld 条消息吗？"
                     }
                   }
                 }
@@ -44928,7 +44621,7 @@
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "要為所有人刪除 %lld 則訊息嗎？"
+                      "value" : "要刪除 %lld 則訊息嗎？"
                     }
                   }
                 }
@@ -46276,6 +45969,526 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會為所有成員刪除該訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in diesem Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» lo oculta solo en este Mac. «Eliminar para todos» lo elimina para todos en este chat."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestin vain tällä Macilla. ”Poista kaikilta” poistaa sen kaikilta tässä keskustelussa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » le masque uniquement sur ce Mac. « Supprimer pour tout le monde » le supprime pour tout le monde dans ce chat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» lo nasconde solo su questo Mac. «Elimina per tutti» lo elimina per tutti in questa chat."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” a oculta apenas neste Mac. “Excluir para todos” a remove para todos neste bate-papo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщение только на этом Mac. «Удалить у всех» удаляет его у всех в этом чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajı yalnızca bu Mac’te gizler. “Herkesten sil” mesajı bu sohbetteki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏该消息。“为所有人删除”会从此聊天中为所有人删除该消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會從此聊天中為所有人刪除該訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this group." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in dieser Gruppe."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» lo oculta solo en este Mac. «Eliminar para todos» lo elimina para todos en este grupo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestin vain tällä Macilla. ”Poista kaikilta” poistaa sen kaikilta tässä ryhmässä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » le masque uniquement sur ce Mac. « Supprimer pour tout le monde » le supprime pour tout le monde dans ce groupe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» lo nasconde solo su questo Mac. «Elimina per tutti» lo elimina per tutti in questo gruppo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” a oculta apenas neste Mac. “Excluir para todos” a remove para todos neste grupo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщение только на этом Mac. «Удалить у всех» удаляет его у всех в этой группе."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajı yalnızca bu Mac’te gizler. “Herkesten sil” mesajı bu gruptaki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏该消息。“为所有人删除”会从这个群中为所有人删除该消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會從這個群中為所有人刪除該訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in “%@”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in „%@“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» lo oculta solo en este Mac. «Eliminar para todos» lo elimina para todos en «%@»."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestin vain tällä Macilla. ”Poista kaikilta” poistaa sen kaikilta keskustelussa ”%@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » le masque uniquement sur ce Mac. « Supprimer pour tout le monde » le supprime pour tout le monde dans « %@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» lo nasconde solo su questo Mac. «Elimina per tutti» lo elimina per tutti in “%@”."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” a oculta apenas neste Mac. “Excluir para todos” a remove para todos em “%@”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщение только на этом Mac. «Удалить у всех» удаляет его у всех в «%@»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajı yalnızca bu Mac’te gizler. “Herkesten sil” mesajı “%@” sohbetindeki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏该消息。“为所有人删除”会从“%@”中为所有人删除该消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會從「%@」中為所有人刪除該訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides it only on this Mac. Delete for Everyone removes it for you and %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für dich und %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» lo oculta solo en este Mac. «Eliminar para todos» lo elimina para ti y %@."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestin vain tällä Macilla. ”Poista kaikilta” poistaa sen sinulta ja käyttäjältä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » le masque uniquement sur ce Mac. « Supprimer pour tout le monde » le supprime pour vous et %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» lo nasconde solo su questo Mac. «Elimina per tutti» lo elimina per te e %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” a oculta apenas neste Mac. “Excluir para todos” a remove para você e %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщение только на этом Mac. «Удалить у всех» удаляет его у вас и у пользователя %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajı yalnızca bu Mac’te gizler. “Herkesten sil” mesajı sizden ve %@ kişisinden kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏该消息。“为所有人删除”会为你和 %@ 删除该消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會為你和 %@ 刪除該訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachrichten nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in diesem Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» los oculta solo en este Mac. «Eliminar para todos» los elimina para todos en este chat."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestit vain tällä Macilla. ”Poista kaikilta” poistaa ne kaikilta tässä keskustelussa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » les masque uniquement sur ce Mac. « Supprimer pour tout le monde » les supprime pour tout le monde dans ce chat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» li nasconde solo su questo Mac. «Elimina per tutti» li elimina per tutti in questa chat."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” as oculta apenas neste Mac. “Excluir para todos” as remove para todos neste bate-papo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщения только на этом Mac. «Удалить у всех» удаляет их у всех в этом чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajları yalnızca bu Mac’te gizler. “Herkesten sil” mesajları bu sohbetteki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏这些消息。“为所有人删除”会从此聊天中为所有人删除这些消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏這些訊息。「為所有人刪除」會從此聊天中為所有人刪除這些訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this group." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachrichten nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in dieser Gruppe."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» los oculta solo en este Mac. «Eliminar para todos» los elimina para todos en este grupo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestit vain tällä Macilla. ”Poista kaikilta” poistaa ne kaikilta tässä ryhmässä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » les masque uniquement sur ce Mac. « Supprimer pour tout le monde » les supprime pour tout le monde dans ce groupe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» li nasconde solo su questo Mac. «Elimina per tutti» li elimina per tutti in questo gruppo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” as oculta apenas neste Mac. “Excluir para todos” as remove para todos neste grupo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщения только на этом Mac. «Удалить у всех» удаляет их у всех в этой группе."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajları yalnızca bu Mac’te gizler. “Herkesten sil” mesajları bu gruptaki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏这些消息。“为所有人删除”会从这个群中为所有人删除这些消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏這些訊息。「為所有人刪除」會從這個群中為所有人刪除這些訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in “%@”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachrichten nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle in „%@“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» los oculta solo en este Mac. «Eliminar para todos» los elimina para todos en «%@»."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestit vain tällä Macilla. ”Poista kaikilta” poistaa ne kaikilta keskustelussa ”%@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » les masque uniquement sur ce Mac. « Supprimer pour tout le monde » les supprime pour tout le monde dans « %@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» li nasconde solo su questo Mac. «Elimina per tutti» li elimina per tutti in “%@”."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” as oculta apenas neste Mac. “Excluir para todos” as remove para todos em “%@”."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщения только на этом Mac. «Удалить у всех» удаляет их у всех в «%@»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajları yalnızca bu Mac’te gizler. “Herkesten sil” mesajları “%@” sohbetindeki herkesten kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏这些消息。“为所有人删除”会从“%@”中为所有人删除这些消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏這些訊息。「為所有人刪除」會從「%@」中為所有人刪除這些訊息。"
+          }
+        }
+      }
+    },
+    "Delete for Me hides them only on this Mac. Delete for Everyone removes them for you and %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Nur für mich löschen“ blendet die Nachrichten nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für dich und %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Eliminar solo para mí» los oculta solo en este Mac. «Eliminar para todos» los elimina para ti y %@."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Poista minulta” piilottaa viestit vain tällä Macilla. ”Poista kaikilta” poistaa ne sinulta ja käyttäjältä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Supprimer pour moi » les masque uniquement sur ce Mac. « Supprimer pour tout le monde » les supprime pour vous et %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Elimina solo per me» li nasconde solo su questo Mac. «Elimina per tutti» li elimina per te e %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Excluir só para mim” as oculta apenas neste Mac. “Excluir para todos” as remove para você e %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Удалить только у меня» скрывает сообщения только на этом Mac. «Удалить у всех» удаляет их у вас и у пользователя %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yalnızca benden sil” mesajları yalnızca bu Mac’te gizler. “Herkesten sil” mesajları sizden ve %@ kişisinden kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏这些消息。“为所有人删除”会为你和 %@ 删除这些消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏這些訊息。「為所有人刪除」會為你和 %@ 刪除這些訊息。"
           }
         }
       }
@@ -68879,266 +69092,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其中的表情符號將從選擇器中移除。已傳送的訊息會保留它們。"
-          }
-        }
-      }
-    },
-    "It’ll be removed for everyone in this chat." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie wird für alle in diesem Chat entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminará para todos en este chat."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se poistetaan kaikilta tässä keskustelussa."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il sera supprimé pour tout le monde dans ce chat."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verrà eliminato per tutti in questa chat."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ela será excluída para todos neste bate-papo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оно будет удалено у всех в этом чате."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu sohbetteki herkesten silinecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它将从此聊天中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它將從此聊天中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "It’ll be removed for everyone in this group." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie wird für alle in dieser Gruppe entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminará para todos en este grupo."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se poistetaan kaikilta tässä ryhmässä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il sera supprimé pour tout le monde dans ce groupe."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verrà eliminato per tutti in questo gruppo."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ela será excluída para todos neste grupo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оно будет удалено у всех в этой группе."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu gruptaki herkesten silinecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它将从这个群中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它將從這個群中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "It’ll be removed for everyone in “%@”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie wird für alle in „%@“ entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminará para todos en «%@»."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se poistetaan kaikilta keskustelussa ”%@”."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il sera supprimé pour tout le monde dans « %@ »."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verrà eliminato per tutti in “%@”."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ela será excluída para todos em “%@”."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оно будет удалено у всех в «%@»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” sohbetindeki herkesten silinecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它将从“%@”中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它將從「%@」中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "It’ll be removed for you and %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie wird für dich und %@ entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminará para ti y %@."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se poistetaan sinulta ja käyttäjältä %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il sera supprimé pour vous et %@."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verrà eliminato per te e %@."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ela será excluída para você e %@."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оно будет удалено у вас и у пользователя %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sizden ve %@ kişisinden silinecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它将为你和 %@ 删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它將為你和 %@ 刪除。"
           }
         }
       }
@@ -133230,6 +133183,71 @@
         }
       }
     },
+    "These messages will be hidden on this Mac only." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Nachrichten werden nur auf diesem Mac ausgeblendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos mensajes se ocultarán solo en este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nämä viestit piilotetaan vain tällä Macilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces messages seront masqués uniquement sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questi messaggi saranno nascosti solo su questo Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas mensagens serão ocultas apenas neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти сообщения будут скрыты только на этом Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu mesajlar yalnızca bu Mac’te gizlenir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些消息将仅在这台 Mac 上隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些訊息將僅在這台 Mac 上隱藏。"
+          }
+        }
+      }
+    },
     "They Don’t Match" : {
       "comment" : "Device linking: Settings → Devices and the link sheets.",
       "extractionState" : "manual",
@@ -133430,266 +133448,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對方還沒有加入 White Noise。分享這個應用程式，你們就能安全聊天了。"
-          }
-        }
-      }
-    },
-    "They’ll be removed for everyone in this chat." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie werden für alle in diesem Chat entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminarán para todos en este chat."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ne poistetaan kaikilta tässä keskustelussa."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ils seront supprimés pour tout le monde dans ce chat."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verranno eliminati per tutti in questa chat."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elas serão excluídas para todos neste bate-papo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Они будут удалены у всех в этом чате."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu sohbetteki herkesten silinecekler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它们将从此聊天中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它們將從此聊天中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "They’ll be removed for everyone in this group." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie werden für alle in dieser Gruppe entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminarán para todos en este grupo."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ne poistetaan kaikilta tässä ryhmässä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ils seront supprimés pour tout le monde dans ce groupe."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verranno eliminati per tutti in questo gruppo."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elas serão excluídas para todos neste grupo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Они будут удалены у всех в этой группе."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu gruptaki herkesten silinecekler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它们将从这个群中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它們將從這個群中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "They’ll be removed for everyone in “%@”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie werden für alle in „%@“ entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminarán para todos en «%@»."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ne poistetaan kaikilta keskustelussa ”%@”."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ils seront supprimés pour tout le monde dans « %@ »."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verranno eliminati per tutti in “%@”."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elas serão excluídas para todos em “%@”."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Они будут удалены у всех в «%@»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” sohbetindeki herkesten silinecekler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它们将从“%@”中为所有人删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它們將從「%@」中為所有人刪除。"
-          }
-        }
-      }
-    },
-    "They’ll be removed for you and %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie werden für dich und %@ entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se eliminarán para ti y %@."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ne poistetaan sinulta ja käyttäjältä %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ils seront supprimés pour vous et %@."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verranno eliminati per te e %@."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elas serão excluídas para você e %@."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Они будут удалены у вас и у пользователя %@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sizden ve %@ kişisinden silinecekler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它们将为你和 %@ 删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它們將為你和 %@ 刪除。"
           }
         }
       }
@@ -138383,67 +138141,67 @@
         }
       }
     },
-    "This message will be hidden on this device only." : {
+    "This message will be hidden on this Mac only." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Nachricht wird nur auf diesem Gerät ausgeblendet."
+            "value" : "Diese Nachricht wird nur auf diesem Mac ausgeblendet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este mensaje se ocultará solo en este dispositivo."
+            "value" : "Este mensaje se ocultará solo en este Mac."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tämä viesti piilotetaan vain tällä laitteella."
+            "value" : "Tämä viesti piilotetaan vain tällä Macilla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce message sera masqué uniquement sur cet appareil."
+            "value" : "Ce message sera masqué uniquement sur ce Mac."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo messaggio sarà nascosto solo su questo dispositivo."
+            "value" : "Questo messaggio sarà nascosto solo su questo Mac."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta mensagem será oculta apenas neste dispositivo."
+            "value" : "Esta mensagem será oculta apenas neste Mac."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это сообщение будет скрыто только на этом устройстве."
+            "value" : "Это сообщение будет скрыто только на этом Mac."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu mesaj yalnızca bu cihazda gizlenir."
+            "value" : "Bu mesaj yalnızca bu Mac’te gizlenir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此消息将仅在此设备上隐藏。"
+            "value" : "此消息将仅在这台 Mac 上隐藏。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此訊息將僅在此裝置上隱藏。"
+            "value" : "此訊息將僅在這台 Mac 上隱藏。"
           }
         }
       }

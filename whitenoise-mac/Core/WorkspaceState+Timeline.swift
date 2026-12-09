@@ -350,7 +350,7 @@ extension WorkspaceState {
         let message = target.message
         let capability = messageDeletionCapability(target)
         guard capability.canDeleteForEveryone else {
-            return L10n.string("This message will be hidden on this device only.")
+            return L10n.string("This message will be hidden on this Mac only.")
         }
         if message.isOutgoing {
             return L10n.string("Remove this message for everyone, or hide it just for you.")
@@ -358,26 +358,36 @@ extension WorkspaceState {
         return L10n.string("Remove this message for everyone in the group, or hide it just for you.")
     }
 
-    /// `discardFailedSend` takes the selected sends that never got out: nobody received them, so
-    /// they are discarded locally (MarmotKit 0.17 `discardFailedSend`) rather than deleted for
-    /// everyone, exactly as the row menu's Remove does.
-    func deleteSelectedMessages(discardFailedSend: (MessageItem) async -> Void) async {
-        // Multi-select acts only on messages the user may delete for everyone — it must not
-        // silently mix in local hides; single-message delete-for-me goes through the confirmation.
+    /// Deletes the whole selection in one `scope`, as the single-message confirmation does for one
+    /// row: Delete for Me hides each message on this device, Delete for Everyone retracts each one.
+    /// Delete for Everyone acts only when every selected message allows it, so it never quietly
+    /// turns into a local hide for some of them. `discardFailedSend` takes the selected sends that
+    /// never got out, in either scope: nobody received them, so they are discarded locally
+    /// (MarmotKit 0.17 `discardFailedSend`), exactly as the row menu's Remove does.
+    func deleteSelectedMessages(
+        scope: MessageDeletionScope,
+        discardFailedSend: (MessageItem) async -> Void
+    ) async {
         let targets = selectedTimelineMessagesForAction.compactMap { message -> MessageDeletionTarget? in
-            guard let target = messageDeletionTarget(for: message),
-                messageDeletionCapability(target).canDeleteForEveryone
+            guard let target = messageDeletionTarget(for: message), messageDeletionCapability(target).canDelete
             else { return nil }
             return target
         }
         guard !targets.isEmpty else { return }
+        if scope == .forEveryone {
+            guard targets.allSatisfy({ messageDeletionCapability($0).canDeleteForEveryone }) else { return }
+        }
+        var hiddenTargets: [MessageDeletionTarget] = []
         for target in targets {
             if target.message.isLocalPublishFailure {
                 await discardFailedSend(target.message)
-            } else {
+            } else if scope == .forEveryone {
                 await deleteForEveryone(target)
+            } else {
+                hiddenTargets.append(target)
             }
         }
+        deleteForMe(hiddenTargets)
         cancelMessageSelection()
     }
 
@@ -464,7 +474,7 @@ extension WorkspaceState {
                 groupIdHex: target.groupIdHex,
                 targetMessageId: message.id
             )
-            clearComposerContextTargeting(message.id, target: target)
+            clearComposerContextTargeting([message.id], accountId: target.accountId, groupIdHex: target.groupIdHex)
         } catch {
             lastError = UserFacingError.message(for: error)
         }
@@ -473,31 +483,34 @@ extension WorkspaceState {
     /// Delete for me: hide the message locally and persist the hidden id. Publishes nothing.
     func deleteForMe(_ message: MessageItem) {
         guard let target = messageDeletionTarget(for: message) else { return }
-        deleteForMe(target)
+        deleteForMe([target])
     }
 
-    func deleteForMe(_ target: MessageDeletionTarget) {
-        let message = target.message
-        guard messageDeletionCapability(target).canDeleteForMe else { return }
-        hideMessageLocally(accountId: target.accountId, groupIdHex: target.groupIdHex, messageId: message.id)
-        clearComposerContextTargeting(message.id, target: target)
+    /// One write of the hidden set and one transcript projection per chat, however many targets.
+    func deleteForMe(_ targets: some Collection<MessageDeletionTarget>) {
+        let allowed = targets.filter { messageDeletionCapability($0).canDeleteForMe }
+        let byChat = Dictionary(grouping: allowed) {
+            HiddenMessageScope(accountId: $0.accountId, groupIdHex: $0.groupIdHex)
+        }
+        for (chat, chatTargets) in byChat {
+            let messageIds = Set(chatTargets.map(\.message.id))
+            hideMessageLocally(accountId: chat.accountId, groupIdHex: chat.groupIdHex, messageIds: messageIds)
+            clearComposerContextTargeting(messageIds, accountId: chat.accountId, groupIdHex: chat.groupIdHex)
+        }
     }
 
     private func deleteInFlightKey(accountId: String, groupIdHex: String, messageId: String) -> String {
         "\(accountId)\u{1F}\(groupIdHex)\u{1F}\(messageId)"
     }
 
-    /// Drop any reply or in-progress edit in the selected conversation that targets `messageId`,
-    /// so a deleted message can't remain a live reply/edit target.
-    private func clearComposerContextTargeting(_ messageId: String, target: MessageDeletionTarget) {
-        let draftKey = ComposerDraftKey(accountId: target.accountId, chatId: target.groupIdHex)
+    /// Drop any reply or in-progress edit in the conversation that targets one of `messageIds`, so a
+    /// deleted message can't remain a live reply/edit target. The edit is undone first: the reply it
+    /// preserved comes back only if that reply's target is not among the deleted messages too.
+    private func clearComposerContextTargeting(_ messageIds: Set<String>, accountId: String, groupIdHex: String) {
+        let draftKey = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
         var didChangeDraft = false
-        if replyDraftContextByConversation[draftKey]?.targetMessageId == messageId {
-            replyDraftContextByConversation[draftKey] = nil
-            didChangeDraft = true
-        }
         if let edit = editingMessageContextByConversation[draftKey],
-            edit.targetMessageId == messageId
+            messageIds.contains(edit.targetMessageId)
         {
             editingMessageContextByConversation[draftKey] = nil
             draftTextByConversation[draftKey] = edit.preservedDraft.isEmpty ? nil : edit.preservedDraft
@@ -506,6 +519,10 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = edit.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 edit.preservedMediaAttachments.isEmpty ? nil : edit.preservedMediaAttachments
+        }
+        if let reply = replyDraftContextByConversation[draftKey], messageIds.contains(reply.targetMessageId) {
+            replyDraftContextByConversation[draftKey] = nil
+            didChangeDraft = true
         }
         if didChangeDraft {
             composerDraftDidChange(for: draftKey)

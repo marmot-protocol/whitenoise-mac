@@ -1815,7 +1815,7 @@ struct ChatListTests: WorkspaceTestSupport {
             )
         }
 
-        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: hiddenId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageIds: [hiddenId])
         state.searchText = query
         state.scheduleSidebarMessageSearch(scopes: [.init(groupId: target.id, title: target.title)])
 
@@ -1825,7 +1825,7 @@ struct ChatListTests: WorkspaceTestSupport {
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
         #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)
-        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: visibleId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageIds: [visibleId])
         #expect(state.sidebarMessageSearchResult(for: target) == nil)
     }
 
