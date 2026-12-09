@@ -116,7 +116,30 @@
         var avatarBytes: [AvatarBytesFfi] = []
         var requestedAvatarTargetBatches: [[String]] = []
         var readAvatarReferenceBatches: [[String]] = []
-        let readAvatarAssetsGate = AsyncFfiGate()
+        var readAvatarAssetsGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _readAvatarAssetsGate } }
+            set { recordedStateLock.withLock { _readAvatarAssetsGate = newValue } }
+        }
+        private var _readAvatarAssetsGate = AsyncFfiGate()
+        var readAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarBytesFfi])? {
+            get { recordedStateLock.withLock { _readAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _readAvatarAssetsHandler = newValue } }
+        }
+        private var _readAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarBytesFfi])?
+        var presentedChatListSubscriptionDeinitCount: Int {
+            recordedStateLock.withLock { _presentedChatListSubscriptionDeinitCount }
+        }
+        var _presentedChatListSubscriptionDeinitCount = 0
+        var chatListWindowNextCallCount: Int {
+            recordedStateLock.withLock { _chatListWindowNextCallCount }
+        }
+        var _chatListWindowNextCallCount = 0
+        var chatListWindowSubscriptions: [FakeChatListWindowSubscription] = []
+        var openChatListWindowGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _openChatListWindowGate } }
+            set { recordedStateLock.withLock { _openChatListWindowGate = newValue } }
+        }
+        private var _openChatListWindowGate = AsyncFfiGate()
         var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
@@ -1211,7 +1234,11 @@
         /// `chatListQueryErrors`.
         var openChatListQueryWindowErrors: [Error] = []
         var openPresentedChatListErrors: [Error] = []
-        let openPresentedChatListGate = AsyncFfiGate()
+        var openPresentedChatListGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _openPresentedChatListGate } }
+            set { recordedStateLock.withLock { _openPresentedChatListGate = newValue } }
+        }
+        private var _openPresentedChatListGate = AsyncFfiGate()
         /// Per-account one-shot chat lists, for the accounts the app never subscribes to. An account
         /// with no entry answers from the shared `groups`, the way `subscribeChatList` does.
         var chatListRowsByAccountRef: [String: [ChatListRowFfi]] = [:]
