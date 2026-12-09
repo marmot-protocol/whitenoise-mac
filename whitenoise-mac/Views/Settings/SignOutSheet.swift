@@ -95,6 +95,13 @@ struct SignOutSheet: View {
                             confirmationInput: $confirmationInput,
                             isDisabled: stage != nil
                         )
+                    } else {
+                        // The plain sign-out's promise, in the wipe field's place: getting back in
+                        // takes the nsec, but nothing here is lost.
+                        SettingsFooterText(
+                            L10n.string(
+                                "The account and its local data will stay on this Mac so you can sign in again later.")
+                        )
                     }
 
                     // Above the button, so the action stays the sheet's last row.
@@ -174,9 +181,10 @@ struct SignOutSheet: View {
     }
 }
 
-/// The sheet's task button. Signing out keeps this Mac's data and can be undone by signing in
-/// again, so it is a clear glass button with Return (M-136), never ink; only a wipe, which cannot
-/// be undone, turns it red and takes Return away (M-22, M-31).
+/// The sheet's task button. Signing out keeps this Mac's data, so it is a clear glass button
+/// (M-136), never ink; only a wipe, which cannot be undone, turns it red (M-22, M-31). Neither
+/// takes Return: signing back in needs the nsec, so one stray keypress must not sign a user without
+/// a backup out. Escape still closes the sheet through the header ✕.
 private struct SignOutConfirmButton: View {
     let wipesLocalData: Bool
     let isBusy: Bool
@@ -197,7 +205,6 @@ private struct SignOutConfirmButton: View {
             }
             .accessibilityValue(Text(busyLabel ?? ""))
             .modifier(SignOutSecondaryChrome())
-            .keyboardShortcut(.defaultAction)
         }
     }
 }

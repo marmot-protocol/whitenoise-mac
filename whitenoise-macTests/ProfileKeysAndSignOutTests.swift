@@ -276,6 +276,11 @@ struct ProfileKeysSourceContractTests {
         // Off by default: the promise Sign Out has always made on this app is that the account's
         // local data stays. Arming the wipe on open would quietly invert it.
         #expect(sheet.contains("@State private var wipesLocalData = false"))
+        // And it says so, while the wipe is off.
+        #expect(sheet.contains("The account and its local data will stay on this Mac so you can sign in again later."))
+        // Neither exit takes Return. Signing back in needs the nsec, so one keypress as the sheet
+        // opens must not sign out a user without a backup; Escape closes it through the header ✕.
+        #expect(!sheet.contains(".keyboardShortcut(.defaultAction)"))
         // Drawn as `WNToggle`, not a bare `Toggle`. A sheet is its own presentation and inherits
         // none of `ContentView`'s tint, so an untinted checkbox here falls back to the blue system
         // accent — the exact defect that component exists to remove, and the reason the app has
@@ -601,7 +606,15 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
                 windowNumber: sheet.windowNumber, context: nil, characters: "\r",
                 charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
 
-        #expect(sheet.performKeyEquivalent(with: submit))
+        // Return signs nobody out: getting back in takes the nsec, so the sheet's action has no
+        // default key.
+        _ = sheet.performKeyEquivalent(with: submit)
+        #expect(!(await host.settle(timeout: .milliseconds(500)) { !runtime.signedOutAccountRefs.isEmpty }))
+        #expect(runtime.signedOutAccountRefs.isEmpty)
+
+        // The button, the sheet's last row under its 20pt padding, is the way to sign out.
+        let content = try #require(sheet.contentView)
+        host.click(at: CGPoint(x: content.bounds.midX, y: content.bounds.height - 20 - 12), in: sheet)
         #expect(await host.settle { settings.lastError == SettingsReadFailed().errorDescription })
         #expect(presentation.isPresented)
         #expect(host.window.attachedSheet === sheet)
