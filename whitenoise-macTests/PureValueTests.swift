@@ -538,6 +538,94 @@ struct PureValueTests {
     }
 
     @MainActor
+    @Test func arrowsTabReturnAndEscapeControlSlashCommandPickerOnlyWhileSlashTokenIsOpen() {
+        var slashCommands: [ComposerMentionCommand] = []
+        var sentCount = 0
+        var measuredHeight: CGFloat = 20
+        var boundText = "/new"
+        var boundSelections: [ComposerMentionSelection] = []
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            measuredHeight: Binding(get: { measuredHeight }, set: { measuredHeight = $0 }),
+            mentionSelections: Binding(get: { boundSelections }, set: { boundSelections = $0 }),
+            mentionContextScope: WorkspaceState.ComposerDraftKey(accountId: "account", chatId: "chat"),
+            onPasteMedia: { _ in },
+            onSend: { sentCount += 1 },
+            onSlashCommand: { command in
+                slashCommands.append(command)
+                return true
+            }
+        )
+        let textView = NSTextView()
+        textView.string = "/new"
+        textView.setSelectedRange(NSRange(location: 4, length: 0))
+
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveUp(_:))))
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        coordinator.handleReturnKeySend(in: textView)
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        #expect(slashCommands == [.moveDown, .moveUp, .accept, .accept, .dismiss])
+        #expect(sentCount == 0)
+
+        // After a trailing space, the slash token is closed so arrows and Return behave normally.
+        textView.string = "/new "
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(!coordinator.textView(textView, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        coordinator.handleReturnKeySend(in: textView)
+        #expect(sentCount == 1)
+    }
+
+    @MainActor
+    @Test func prependingSlashCommandShiftsAndPreservesExistingMentionIdentity() async throws {
+        let aliceNpub = "npub1aliceaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let codexNpub = "npub1codexbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        var measuredHeight: CGFloat = 20
+        var boundText = "@Alice please check this"
+        let initialAlice = ComposerMentionSelection(
+            range: NSRange(location: 0, length: 6),
+            displayText: "@Alice",
+            npub: aliceNpub
+        )
+        var boundSelections: [ComposerMentionSelection] = [initialAlice]
+        var consumedId: UUID?
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            measuredHeight: Binding(get: { measuredHeight }, set: { measuredHeight = $0 }),
+            mentionSelections: Binding(get: { boundSelections }, set: { boundSelections = $0 }),
+            mentionContextScope: WorkspaceState.ComposerDraftKey(accountId: "account", chatId: "chat"),
+            onPasteMedia: { _ in },
+            onSend: {},
+            onEmojiInsertionConsumed: { consumedId = $0 }
+        )
+        let textView = NSTextView()
+        textView.string = boundText
+        ComposerMentionMarkerStore.add(initialAlice, to: textView)
+
+        let addedAgentMention = ComposerMentionSelection(
+            range: NSRange(location: 0, length: 6),
+            displayText: "@Codex",
+            npub: codexNpub
+        )
+        let insertion = ComposerEmojiInsertion(
+            emoji: "@Codex /review ",
+            range: NSRange(location: 0, length: 0),
+            requestsFocus: false,
+            addedMention: addedAgentMention
+        )
+        coordinator.scheduleEmojiInsertion(insertion, into: textView)
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(20))
+
+        #expect(consumedId == insertion.id)
+        #expect(boundText == "@Codex /review @Alice please check this")
+        #expect(boundSelections.map(\.npub) == [codexNpub, aliceNpub])
+        #expect(boundSelections.map(\.range) == [NSRange(location: 0, length: 6), NSRange(location: 15, length: 6)])
+        let wire = ComposerMentionCanonicalizer.canonicalize(boundText, selections: boundSelections, candidates: [])
+        #expect(wire == "@\(codexNpub) /review @\(aliceNpub) please check this")
+    }
+
+    @MainActor
     @Test func upInAnEmptyComposerAsksToEditTheLastMessage() {
         var edits: [ComposerEditCommand] = []
         func coordinator(text: String, handles: Bool) -> (ComposerMessageTextViewRepresentable.Coordinator, NSTextView)

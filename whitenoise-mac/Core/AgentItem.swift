@@ -24,6 +24,8 @@ nonisolated struct MessageAgentContext: Hashable, Sendable {
     /// The agent's remark made while it works (`["phase","commentary"]`): drawn quieter, and MDK
     /// never alerts for it.
     var isCommentary = false
+    /// Requests (kind-1202 event ids) settled by this chat message or thread comment (`D-183`).
+    var wordsSettles: [String] = []
     /// Where the row sits in a NIP-22 thread, as MDK placed it; nil outside threads.
     var thread: AgentThreadRef?
 
@@ -39,14 +41,22 @@ nonisolated struct MessageAgentContext: Hashable, Sendable {
     var threadSummary: AgentThreadSummary?
     /// An item in a subagent's thread whose `task` row is not loaded, so it shows in the main chat.
     var isOutsideItsThread = false
+    /// Preview of the chat message named by `item.startedByMessageIdHex` (`turn` or `refused`
+    /// notice), when that message is loaded in the window.
+    var startedByPreview: MessageReplyContext?
+    /// Display-only hint from the asking agent's `session.rights` about who can answer a waiting
+    /// approval or question (`D-176`, `D-182`). Never enforces permissions.
+    var waitingForText: String?
 
-    var isAgentWords: Bool { wordsTurn != nil || isCommentary }
+    var isAgentWords: Bool { wordsTurn != nil || isCommentary || !wordsSettles.isEmpty }
 
     static func make(record: TimelineMessageRecordFfi) -> MessageAgentContext? {
         let thread = record.thread.map {
             AgentThreadRef(root: $0.rootMessageIdHex, parent: $0.parentMessageIdHex)
         }
-        guard record.kind == AgentItem.itemKind || thread != nil || record.kind == 9 else { return nil }
+        guard record.kind == AgentItem.itemKind || thread != nil || record.kind == 9 || record.kind == 1111 else {
+            return nil
+        }
         if record.kind == AgentItem.itemKind {
             guard !record.deleted, let ffi = record.agentItem else {
                 return MessageAgentContext(item: nil, isUnreadableItem: !record.deleted, thread: thread)
@@ -62,10 +72,16 @@ nonisolated struct MessageAgentContext: Hashable, Sendable {
             return MessageAgentContext(item: item, thread: thread)
         }
         let tags = record.tags.map(\.values)
-        let turn = AgentItem.tagValue("turn", in: tags)
-        let isCommentary = tags.contains { $0.count >= 2 && $0[0] == "phase" && $0[1] == "commentary" }
-        guard turn != nil || isCommentary || thread != nil else { return nil }
-        return MessageAgentContext(wordsTurn: turn, isCommentary: isCommentary, thread: thread)
+        let rawTurn = AgentItem.singleTagValue("turn", in: tags)
+        let turn = rawTurn.flatMap { $0.isEmpty ? nil : $0 }
+        let isCommentary = AgentItem.singleTagValue("phase", in: tags) == "commentary"
+        let wordsSettles = tags.compactMap { tag -> String? in
+            guard tag.count >= 2, tag[0] == "settles", !tag[1].isEmpty else { return nil }
+            return tag[1].lowercased()
+        }
+        guard turn != nil || isCommentary || !wordsSettles.isEmpty || thread != nil else { return nil }
+        return MessageAgentContext(
+            wordsTurn: turn, isCommentary: isCommentary, wordsSettles: wordsSettles, thread: thread)
     }
 }
 
@@ -180,7 +196,8 @@ nonisolated struct AgentItem: Hashable, Sendable {
         self.settles = ffi.settles.map { $0.lowercased() }
         self.alerts = ffi.alerts
         self.firstEventMissing = firstEventMissing
-        self.subagent = Self.tagValue("subagent", in: tags)
+        let rawSubagent = Self.singleTagValue("subagent", in: tags)
+        self.subagent = rawSubagent.flatMap { $0.isEmpty ? nil : $0 }
         var cuts: [String: UInt64] = [:]
         for tag in tags where tag.count >= 3 && tag[0] == "cut" {
             if let length = UInt64(tag[2]) { cuts[tag[1]] = length }
@@ -190,6 +207,19 @@ nonisolated struct AgentItem: Hashable, Sendable {
 
     static func tagValue(_ name: String, in tags: [[String]]) -> String? {
         tags.first { $0.first == name && $0.count >= 2 }?[1]
+    }
+
+    /// Reads a single-valued tag per the Marmot agents-in-chats contract: returns its value only
+    /// when the tag appears exactly once; a repeated tag ignores all copies.
+    static func singleTagValue(_ name: String, in tags: [[String]]) -> String? {
+        var found: String?
+        var count = 0
+        for tag in tags where tag.first == name {
+            count += 1
+            if count > 1 { return nil }
+            found = tag.count >= 2 ? tag[1] : ""
+        }
+        return count == 1 ? found : nil
     }
 
     /// A `task` item for a subagent: a row with a thread under it.
@@ -370,11 +400,71 @@ nonisolated struct AgentTaskBody: Codable, Hashable, Sendable {
     var usage: AgentUsage?
 }
 
+/// Whether the agent's core is running or stopped cleanly, and how fresh that report is (`D-199`).
+nonisolated struct AgentLiveness: Codable, Hashable, Sendable {
+    /// `"running"` or `"stopped"`.
+    var status: String
+    /// Whole Unix seconds when the core wrote this update.
+    var updated_at: UInt64
+    /// Refresh interval in whole seconds while running (currently `900`).
+    var heartbeat_secs: UInt64
+
+    /// Grace window for clock skew and relay delivery beyond `heartbeat_secs`.
+    static let defaultGraceSeconds: TimeInterval = 120
+
+    nonisolated enum EffectiveState: Hashable, Sendable {
+        case running
+        case stale
+        case stopped
+    }
+
+    var updatedAtDate: Date {
+        Date(timeIntervalSince1970: TimeInterval(updated_at))
+    }
+
+    func effectiveState(
+        at now: Date = .now,
+        graceSeconds: TimeInterval = Self.defaultGraceSeconds
+    ) -> EffectiveState {
+        switch status {
+        case "stopped":
+            return .stopped
+        case "running":
+            let maxAge = TimeInterval(heartbeat_secs) + graceSeconds
+            return now.timeIntervalSince(updatedAtDate) > maxAge ? .stale : .running
+        default:
+            return .stale
+        }
+    }
+}
+
 nonisolated struct AgentNoticeBody: Codable, Hashable, Sendable {
-    /// `compaction`, `waiting`, `retry`, `warning`, `model_changed`, `command_output` or `refused`.
+    /// `compaction`, `waiting`, `retry`, `warning`, `model_changed`, `command_output`, `refused`
+    /// or `status`.
     var kind: String
     var duration_ms: UInt64?
     var reason: String?
+    /// For `status`: the core's liveness heartbeat in the owner's two-person chat (`D-199`).
+    var liveness: AgentLiveness?
+
+    nonisolated enum CodingKeys: String, CodingKey {
+        case kind, duration_ms, reason, liveness
+    }
+
+    init(kind: String, duration_ms: UInt64? = nil, reason: String? = nil, liveness: AgentLiveness? = nil) {
+        self.kind = kind
+        self.duration_ms = duration_ms
+        self.reason = reason
+        self.liveness = liveness
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try container.decode(String.self, forKey: .kind)
+        self.duration_ms = try? container.decodeIfPresent(UInt64.self, forKey: .duration_ms)
+        self.reason = try? container.decodeIfPresent(String.self, forKey: .reason)
+        self.liveness = try? container.decodeIfPresent(AgentLiveness.self, forKey: .liveness)
+    }
 }
 
 nonisolated struct AgentErrorBody: Codable, Hashable, Sendable {
@@ -383,12 +473,96 @@ nonisolated struct AgentErrorBody: Codable, Hashable, Sendable {
     var will_retry: Bool?
 }
 
+/// Display representation of a setting's option or active value (`D-201`).
+/// The raw wire value is kept separately and always sent verbatim in `kind 1202` `set` requests.
+nonisolated struct AgentSettingOptionDisplay: Equatable, Sendable {
+    let title: String
+    let parameterSubtitle: String?
+}
+
 nonisolated struct AgentSetting: Codable, Hashable, Sendable, Identifiable {
     var id: String
     var label: String
     var value: String?
     var options: [String]?
+    /// Optional human-readable display labels keyed by raw wire value (`D-201`).
+    /// Omitted on the wire when empty or trimmed under the 64 KB cap; defaults to `[:]`.
+    var option_labels: [String: String]
     var approve: Bool?
+
+    nonisolated enum CodingKeys: String, CodingKey {
+        case id, label, value, options, option_labels, approve
+    }
+
+    init(
+        id: String,
+        label: String,
+        value: String? = nil,
+        options: [String]? = nil,
+        option_labels: [String: String] = [:],
+        approve: Bool? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.value = value
+        self.options = options
+        self.option_labels = option_labels
+        self.approve = approve
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.label = try container.decode(String.self, forKey: .label)
+        self.value = try? container.decodeIfPresent(String.self, forKey: .value)
+        self.options = try? container.decodeIfPresent([String].self, forKey: .options)
+        self.option_labels = (try? container.decodeIfPresent([String: String].self, forKey: .option_labels)) ?? [:]
+        self.approve = try? container.decodeIfPresent(Bool.self, forKey: .approve)
+    }
+
+    /// Resolves the human-readable display title and optional Cursor-style parameter subtitle
+    /// (`name[k=v,k2=v2]`) for a raw wire value (`D-201`).
+    func optionDisplay(for rawValue: String) -> AgentSettingOptionDisplay {
+        let parsed = Self.parseBracketedParameters(rawValue)
+        let mapped = option_labels[rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String
+        if let mapped, !mapped.isEmpty, mapped != rawValue {
+            title = mapped
+        } else if let parsed {
+            title = parsed.base
+        } else {
+            title = rawValue
+        }
+        let subtitle = parsed.map { $0.parameters.joined(separator: " · ") }
+        return AgentSettingOptionDisplay(title: title, parameterSubtitle: subtitle)
+    }
+
+    /// Parses Cursor-style `name[k=v,k2=v2]` wire values into a base name and `key=value` entries.
+    /// Returns `nil` when there is no bracketed suffix, the suffix is empty (`default[]`), or any
+    /// entry is not a `key=value` pair.
+    static func parseBracketedParameters(_ rawValue: String) -> (base: String, parameters: [String])? {
+        guard rawValue.hasSuffix("]"),
+            let openBracket = rawValue.firstIndex(of: "[")
+        else { return nil }
+        let base = rawValue[..<openBracket].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return nil }
+        let innerStart = rawValue.index(after: openBracket)
+        let innerEnd = rawValue.index(before: rawValue.endIndex)
+        guard innerStart < innerEnd else { return nil }
+        let inner = rawValue[innerStart..<innerEnd]
+        guard !inner.contains("["), !inner.contains("]") else { return nil }
+        let parts = inner.split(separator: ",", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !parts.isEmpty else { return nil }
+        for part in parts {
+            guard let equals = part.firstIndex(of: "=") else { return nil }
+            let key = part[..<equals]
+            let value = part[part.index(after: equals)...]
+            guard !key.isEmpty, !value.isEmpty, !key.contains(where: \.isWhitespace) else { return nil }
+        }
+        return (base: base, parameters: parts)
+    }
 }
 
 nonisolated struct AgentAction: Codable, Hashable, Sendable, Identifiable {
@@ -403,11 +577,143 @@ nonisolated struct AgentCommand: Codable, Hashable, Sendable {
     var hint: String?
 }
 
-nonisolated struct AgentSessionBody: Codable, Hashable, Sendable {
+/// Who holds one right in a chat: `"everyone"`, or the keys of the chat's members who hold it
+/// (`D-176`). Display-only (`D-182`).
+nonisolated enum AgentRightHolders: Decodable, Hashable, Sendable {
+    case everyone
+    case members([String])
+    case unknown
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let word = try? container.decode(String.self) {
+            self = word == "everyone" ? .everyone : .unknown
+        } else if let list = try? container.decode([String].self) {
+            self = .members(list.map { $0.lowercased() })
+        } else {
+            self = .unknown
+        }
+    }
+}
+
+/// Who in a chat may prompt and who may approve (`D-176`). Display-only (`D-182`).
+nonisolated struct AgentRights: Decodable, Hashable, Sendable {
+    var prompt: AgentRightHolders?
+    var approve: AgentRightHolders?
+}
+
+/// What a person in the chat can do with this agent, filled by the core (`D-196`).
+nonisolated struct AgentSessionCapabilities: Codable, Hashable, Sendable {
+    /// Whether a running turn can be stopped.
+    var interrupt: Bool?
+    /// What the harness does with a prompt sent during a turn: `"fold"`, `"restart"` or `"queue"`.
+    var mid_turn: String?
+    /// Which attachments a prompt may carry: `"none"`, `"images"` or `"any"`.
+    var files_in: String?
+
+    var canInterrupt: Bool { interrupt ?? true }
+}
+
+/// How full an agent's context window is, in tokens (`D-198`).
+nonisolated struct AgentSessionContext: Codable, Hashable, Sendable {
+    var used: UInt64
+    var size: UInt64
+
+    /// Fill fraction clamped to `0...1`, or `nil` when `size == 0`.
+    var fillFraction: Double? {
+        guard size > 0 else { return nil }
+        return min(1.0, max(0.0, Double(used) / Double(size)))
+    }
+
+    /// Rounded percentage `0...100`, or `nil` when `size == 0`.
+    var fillPercent: Int? {
+        fillFraction.map { Int(($0 * 100.0).rounded()) }
+    }
+}
+
+nonisolated struct AgentSessionBody: Decodable, Hashable, Sendable {
     var harness_version: String?
     var settings: [AgentSetting]?
     var actions: [AgentAction]?
     var commands: [AgentCommand]?
+    /// The harness's own title for the session (`D-177`).
+    var title: String?
+    /// Who in this chat may prompt and approve (`D-176`); display-only (`D-182`).
+    var rights: AgentRights?
+    /// The owner's optional name for this install, such as `"laptop"` (`D-175`).
+    var label: String?
+    /// The owner's hex account key, when the owner chose to show it (`D-175`, `D-179`).
+    var owner: String?
+    /// Driver capability flags filled by the core (`D-196`).
+    var capabilities: AgentSessionCapabilities?
+    /// Context window fill in tokens (`D-198`).
+    var context: AgentSessionContext?
+
+    /// Core-owned per-chat permission override setting ids (`D-200`).
+    static let permissionSettingIds: Set<String> = ["prompt", "approve"]
+
+    var standardSettings: [AgentSetting] {
+        (settings ?? []).filter { !Self.permissionSettingIds.contains($0.id) }
+    }
+
+    var permissionSettings: [AgentSetting] {
+        (settings ?? []).filter { Self.permissionSettingIds.contains($0.id) }
+    }
+
+    var modelDisplay: AgentSettingOptionDisplay? {
+        guard let setting = settings?.first(where: { $0.id == "model" }),
+            let rawValue = setting.value
+        else { return nil }
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return setting.optionDisplay(for: rawValue)
+    }
+
+    var modelValue: String? {
+        modelDisplay?.title
+    }
+
+    nonisolated enum CodingKeys: String, CodingKey {
+        case harness_version, settings, actions, commands, title, rights, label, owner, capabilities, context
+    }
+
+    init(
+        harness_version: String? = nil,
+        settings: [AgentSetting]? = nil,
+        actions: [AgentAction]? = nil,
+        commands: [AgentCommand]? = nil,
+        title: String? = nil,
+        rights: AgentRights? = nil,
+        label: String? = nil,
+        owner: String? = nil,
+        capabilities: AgentSessionCapabilities? = nil,
+        context: AgentSessionContext? = nil
+    ) {
+        self.harness_version = harness_version
+        self.settings = settings
+        self.actions = actions
+        self.commands = commands
+        self.title = title
+        self.rights = rights
+        self.label = label
+        self.owner = owner
+        self.capabilities = capabilities
+        self.context = context
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.harness_version = try? container.decodeIfPresent(String.self, forKey: .harness_version)
+        self.settings = try? container.decodeIfPresent([AgentSetting].self, forKey: .settings)
+        self.actions = try? container.decodeIfPresent([AgentAction].self, forKey: .actions)
+        self.commands = try? container.decodeIfPresent([AgentCommand].self, forKey: .commands)
+        self.title = try? container.decodeIfPresent(String.self, forKey: .title)
+        self.rights = try? container.decodeIfPresent(AgentRights.self, forKey: .rights)
+        self.label = try? container.decodeIfPresent(String.self, forKey: .label)
+        self.owner = try? container.decodeIfPresent(String.self, forKey: .owner)
+        self.capabilities = try? container.decodeIfPresent(AgentSessionCapabilities.self, forKey: .capabilities)
+        self.context = try? container.decodeIfPresent(AgentSessionContext.self, forKey: .context)
+    }
 }
 
 // MARK: - Answers and controls (kind 1202)

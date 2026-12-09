@@ -44,6 +44,9 @@ struct ComposerEmojiInsertion: Equatable {
     var requestsFocus = true
     /// Escape reinstates selected identities together with the text it restores.
     var restoredMentions: [ComposerMentionSelection]?
+    /// An optional mention marker added inside the inserted text (its `range` is relative to the
+    /// start of `emoji`), e.g. `@Agent /command` inserted in a group chat.
+    var addedMention: ComposerMentionSelection?
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
@@ -355,6 +358,10 @@ struct ComposerMessageInputView: View {
     /// Applies a picker key to the open "@query". Returns whether it was handled, so Tab, Return
     /// and the arrows keep their ordinary meaning when there is nothing to complete.
     let onMentionCommand: (ComposerMentionCommand) -> Bool
+    /// Tracks the open leading "/query" for agent slash-command autocomplete.
+    var onSlashContextChange: (ComposerSlashCommandContext?) -> Void = { _ in }
+    /// Applies a picker key to the open "/query" when no mention picker is handling it.
+    var onSlashCommand: (ComposerMentionCommand) -> Bool = { _ in false }
     /// Applies Up in an empty composer or Escape to message editing. Returns whether it was
     /// handled, so the key keeps its ordinary meaning when there is nothing to edit or cancel.
     var onEditCommand: (ComposerEditCommand) -> Bool = { _ in false }
@@ -385,6 +392,8 @@ struct ComposerMessageInputView: View {
                 mentionContextScope: mentionContextScope,
                 onMentionContextChange: onMentionContextChange,
                 onMentionCommand: onMentionCommand,
+                onSlashContextChange: onSlashContextChange,
+                onSlashCommand: onSlashCommand,
                 onEditCommand: onEditCommand,
                 onPasteMedia: onPasteMedia,
                 onSend: onSend,
@@ -579,7 +588,7 @@ struct ComposerMentionPicker: View {
 /// The list floats over the transcript, so its glass is tinted with the window background (as the
 /// profile switcher's panel is) and bubbles behind it, dark outgoing ones included, don't read
 /// through the names.
-private struct ComposerMentionPickerSurface<S: Shape>: ViewModifier {
+struct ComposerMentionPickerSurface<S: Shape>: ViewModifier {
     let shape: S
 
     func body(content: Content) -> some View {
@@ -762,6 +771,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     /// Applies a picker key to the open "@query". Returns whether it was handled, so Tab, Return
     /// and the arrows keep their ordinary meaning when there is nothing to complete.
     let onMentionCommand: (ComposerMentionCommand) -> Bool
+    var onSlashContextChange: (ComposerSlashCommandContext?) -> Void = { _ in }
+    var onSlashCommand: (ComposerMentionCommand) -> Bool = { _ in false }
     var onEditCommand: (ComposerEditCommand) -> Bool = { _ in false }
     let onPasteMedia: ([OutgoingMediaPasteboardAttachment]) -> Void
     let onSend: () -> Void
@@ -803,6 +814,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             onSend: onSend,
             onMentionContextChange: onMentionContextChange,
             onMentionCommand: onMentionCommand,
+            onSlashContextChange: onSlashContextChange,
+            onSlashCommand: onSlashCommand,
             onEditCommand: onEditCommand
         )
     }
@@ -876,6 +889,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.mentionSelections = $mentionSelections
         context.coordinator.onMentionContextChange = onMentionContextChange
         context.coordinator.onMentionCommand = onMentionCommand
+        context.coordinator.onSlashContextChange = onSlashContextChange
+        context.coordinator.onSlashCommand = onSlashCommand
         context.coordinator.caret = caret
         caret?.textView = scrollView.documentView as? NSTextView
         context.coordinator.scroll = scroll
@@ -938,6 +953,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         var onMentionInsertionConsumed: (UUID) -> Void
         var onMentionContextChange: (ComposerMentionContext?) -> Void
         var onMentionCommand: (ComposerMentionCommand) -> Bool
+        var onSlashContextChange: (ComposerSlashCommandContext?) -> Void
+        var onSlashCommand: (ComposerMentionCommand) -> Bool
         weak var sidebarSelectionEditor: SidebarSelectionComposerEditor?
         var onEditCommand: (ComposerEditCommand) -> Bool
         var caret: ComposerCaretTracker?
@@ -952,6 +969,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         var onFocusRequestConsumed: (UUID) -> Void = { _ in }
         private var lastMentionInsertionID: UUID?
         private var lastMentionContext: ComposerMentionContext?
+        private var lastSlashContext: ComposerSlashCommandContext?
         private var mentionSynchronizationGeneration: UInt64 = 0
 
         init(
@@ -965,6 +983,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             onMentionInsertionConsumed: @escaping (UUID) -> Void = { _ in },
             onMentionContextChange: @escaping (ComposerMentionContext?) -> Void = { _ in },
             onMentionCommand: @escaping (ComposerMentionCommand) -> Bool = { _ in false },
+            onSlashContextChange: @escaping (ComposerSlashCommandContext?) -> Void = { _ in },
+            onSlashCommand: @escaping (ComposerMentionCommand) -> Bool = { _ in false },
             onEditCommand: @escaping (ComposerEditCommand) -> Bool = { _ in false }
         ) {
             self.text = text
@@ -977,6 +997,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             self.onMentionInsertionConsumed = onMentionInsertionConsumed
             self.onMentionContextChange = onMentionContextChange
             self.onMentionCommand = onMentionCommand
+            self.onSlashContextChange = onSlashContextChange
+            self.onSlashCommand = onSlashCommand
             self.onEditCommand = onEditCommand
         }
 
@@ -992,12 +1014,28 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 let selectedRange =
                     insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
                     ?? textView.selectedRange()
+                // Reset typing attributes before inserting so prepending ahead of an existing
+                // mention at location 0 never smears the mention's bold/identity attributes onto
+                // the inserted prefix.
+                textView.typingAttributes = ComposerMessageTextViewRepresentable.plainTypingAttributes
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
                 if let restored = insertion.restoredMentions {
                     ComposerMentionMarkerStore.replaceAll(with: restored, in: textView)
-                    publishMentionSelections(for: textView)
+                }
+                if let added = insertion.addedMention {
+                    let anchored = ComposerMentionSelection(
+                        range: NSRange(
+                            location: selectedRange.location + added.location,
+                            length: added.length
+                        ),
+                        displayText: added.displayText,
+                        npub: added.npub
+                    )
+                    ComposerMentionMarkerStore.add(anchored, to: textView)
+                    textView.typingAttributes = ComposerMessageTextViewRepresentable.plainTypingAttributes
                 }
                 text.wrappedValue = textView.string
+                publishMentionSelections(for: textView)
                 updateMeasuredHeight(for: textView)
                 if insertion.requestsFocus { textView.window?.makeFirstResponder(textView) }
                 onEmojiInsertionConsumed(insertion.id)
@@ -1103,12 +1141,14 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             publishMentionSelections(for: textView)
             updateMeasuredHeight(for: textView)
             publishMentionContext(for: textView)
+            publishSlashContext(for: textView)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             caret?.update(selection: textView.selectedRange(), textLength: (textView.string as NSString).length)
             publishMentionContext(for: textView)
+            publishSlashContext(for: textView)
         }
 
         private static let mentionCommands: [Selector: ComposerMentionCommand] = [
@@ -1158,8 +1198,14 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
 
         private func applyMentionCommand(_ command: ComposerMentionCommand, in textView: NSTextView) -> Bool {
             publishMentionContext(for: textView)
-            guard lastMentionContext != nil else { return false }
-            return onMentionCommand(command)
+            if lastMentionContext != nil, onMentionCommand(command) {
+                return true
+            }
+            publishSlashContext(for: textView)
+            if lastSlashContext != nil, onSlashCommand(command) {
+                return true
+            }
+            return false
         }
 
         /// Recompute the open mention query left of the caret and forward it upward when it
@@ -1171,6 +1217,14 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             onMentionContextChange(context)
         }
 
+        /// Recompute the open leading `/command` query when the caret sits inside it.
+        private func publishSlashContext(for textView: NSTextView) {
+            let context = Self.slashContext(in: textView)
+            guard context != lastSlashContext else { return }
+            lastSlashContext = context
+            onSlashContextChange(context)
+        }
+
         func synchronizeMentionContextScope(
             _ scope: WorkspaceState.ComposerDraftKey?,
             in textView: NSTextView
@@ -1178,7 +1232,23 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             guard mentionContextScope != scope else { return }
             mentionContextScope = scope
             lastMentionContext = nil
+            lastSlashContext = nil
             publishMentionContext(for: textView)
+            publishSlashContext(for: textView)
+        }
+
+        private static func slashContext(in textView: NSTextView) -> ComposerSlashCommandContext? {
+            let selection = textView.selectedRange()
+            guard selection.length == 0 else { return nil }
+            let full = textView.string
+            guard let caret = Range(NSRange(location: selection.location, length: 0), in: full)?.lowerBound,
+                let session = AgentSlashCommandQuery.active(in: full, upTo: caret)
+            else { return nil }
+            return ComposerSlashCommandContext(
+                query: session.query,
+                tokenRange: NSRange(session.tokenRange, in: full),
+                followedByWhitespace: session.followedByWhitespace
+            )
         }
 
         private static func mentionContext(in textView: NSTextView) -> ComposerMentionContext? {

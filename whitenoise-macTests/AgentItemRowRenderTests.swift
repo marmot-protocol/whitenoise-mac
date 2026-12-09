@@ -57,19 +57,34 @@ import Vision
         try await Self.draws(Self.row(13), ["The model gpt-9 does not exist."])
     }
 
-    @Test func theSessionDrawsItsSettings() async throws {
-        try await Self.draws(Self.row(1), ["Model", "gpt-6.1-sol"])
+    @Test func theSessionDrawsItsSettingsWithoutRunningBadge() async throws {
+        let message = try #require(F.messages.first { $0.id == F.eventId(1) })
+        let item = try #require(message.agent?.item)
+        let window = Self.host(AgentItemRow(message: message, item: item, timeLabel: "14:02", actions: .inert))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Model", in: rep) && DrawnText.contains("gpt-6.1-sol", in: rep)
+            })
+        #expect(!DrawnText.contains(L10n.string("Running"), in: drawing))
     }
 
     @Test func theActivityBarOffersStopForTheRunningTurn() async throws {
         let transcript = F.transcript
+        var sent: [AgentRequest] = []
+        var actions = AgentRowActions.inert
+        actions.send = { sent.append($0) }
         let window = Self.host(
             AgentActivityBar(
-                runningTurn: transcript.runningTurn, session: transcript.session,
-                waitingCount: transcript.waiting.count, failure: nil, actions: .inert, onDismissFailure: {}
+                transcript: transcript, failure: nil, actions: actions, onDismissFailure: {}
             ))
         defer { window.close() }
-        #expect(await window.settleDrawing { DrawnText.contains(L10n.string("Stop"), in: $0) } != nil)
+        let drawing = try #require(await window.settleDrawing { DrawnText.contains("Working", in: $0) })
+        // Icon-only circular Stop button: no "Stop" label text drawn, clicking beside "Working" interrupts.
+        #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
+        let workingBox = try #require(Self.boundsOfText("Working", in: drawing))
+        window.click(at: CGPoint(x: workingBox.maxX + 18, y: workingBox.midY))
+        #expect(await window.settle { sent.first?.action == .interrupt })
     }
 
     @Test func aThreadBarNamesItsSubagentAndOffersBack() async throws {
@@ -196,6 +211,421 @@ import Vision
         #expect(copied.first?.count == expectedDiff.count)
         #expect(copied.first != AgentItemPresentation.bounded(expectedDiff))
         #expect(await window.settleDrawing { DrawnText.contains(L10n.string("Copied"), in: $0) } != nil)
+    }
+
+    @Test func activityBarDrawsContextMeterSubagentsAndModelName() async throws {
+        let transcript = F.transcript
+        let window = Self.host(
+            AgentActivityBar(
+                transcript: transcript,
+                failure: nil,
+                actions: .inert,
+                onDismissFailure: {}
+            ))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Working", in: rep)
+                    && DrawnText.contains("42%", in: rep)
+                    && DrawnText.contains("gpt-6.1-sol", in: rep)
+                    && DrawnText.contains(L10n.string("1 subagent running"), in: rep)
+            })
+        #expect(DrawnText.contains("42%", in: drawing))
+        #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
+    }
+
+    @Test func activityBarHidesStopWhenInterruptUnsupportedAndShowsMidTurnHint() async throws {
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": [
+                        "capabilities": ["interrupt": false, "mid_turn": "restart", "files_in": "none"],
+                        "settings": [["id": "model", "label": "Model", "value": "claude-opus"]],
+                    ],
+                ]),
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "turn", "state": "running", "title": "Working", "turn": "t1",
+                    "body": ["started_by": "user"],
+                ]),
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        var sent: [AgentRequest] = []
+        var actions = AgentRowActions.inert
+        actions.send = { sent.append($0) }
+        let window = Self.host(
+            AgentActivityBar(transcript: transcript, failure: nil, actions: actions, onDismissFailure: {}))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Working", in: rep)
+                    && DrawnText.contains(L10n.string("Sending a message restarts this turn"), in: rep)
+            })
+        // Mid-turn hint sits inline on the same single line as "Working", with no Stop button.
+        let workingBox = try #require(Self.boundsOfText("Working", in: drawing))
+        let hintPoint = try #require(
+            Self.centerOfText(L10n.string("Sending a message restarts this turn"), in: drawing))
+        #expect(abs(workingBox.midY - hintPoint.y) < 10)
+        window.click(at: CGPoint(x: workingBox.maxX + 18, y: workingBox.midY))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(sent.isEmpty)
+    }
+
+    @Test func activityBarShowsLivenessStatusWhenIdle() async throws {
+        let nowSecs = UInt64(Date().timeIntervalSince1970)
+        let onlineRecord = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "notice", "state": "done", "title": "Agent status", "text": "Running",
+                "body": [
+                    "kind": "status",
+                    "liveness": ["status": "running", "updated_at": nowSecs, "heartbeat_secs": 900],
+                ],
+            ]
+        )
+        let onlineMessages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: [onlineRecord], hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let onlineTranscript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: onlineMessages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        let window = Self.host(
+            AgentActivityBar(transcript: onlineTranscript, failure: nil, actions: .inert, onDismissFailure: {}))
+        defer { window.close() }
+        #expect(await window.settleDrawing { DrawnText.contains(L10n.string("Online"), in: $0) } != nil)
+    }
+
+    @Test func sessionRowDrawsPermissionsSectionForGroupOverrides() async throws {
+        let record = F.record(
+            id: F.eventId(50),
+            event: [
+                "type": "session", "state": "running", "title": "Session",
+                "body": [
+                    "harness_version": "0.170.0",
+                    "rights": ["prompt": "everyone", "approve": [F.person]],
+                    "settings": [
+                        ["id": "model", "label": "Model", "value": "gpt-6.1-sol", "options": ["gpt-6.1-sol"]],
+                        [
+                            "id": "prompt", "label": "Who may prompt", "value": "everyone",
+                            "options": ["default", "owner", "everyone"], "approve": true,
+                        ],
+                        [
+                            "id": "approve", "label": "Who may approve", "value": "owner",
+                            "options": ["default", "owner", "everyone"], "approve": true,
+                        ],
+                    ],
+                ],
+            ]
+        )
+        let message = try #require(
+            MessageItem.timeline(
+                from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: F.person
+            ).first
+        )
+        try await Self.draws(
+            message,
+            [
+                L10n.string("Permissions"),
+                "Who may prompt",
+                L10n.string("Everyone"),
+                "Who may approve",
+                L10n.string("Owner"),
+            ])
+    }
+
+    @Test func turnRowDrawsStartedByQuoteAndGroupAuthor() async throws {
+        let promptId = F.eventId(60)
+        let turnId = F.eventId(61)
+        let records = [
+            timelineMessage(
+                id: promptId, groupIdHex: F.groupIdHex, sender: F.person, plaintext: "Ship the release",
+                recordedAt: 1),
+            F.record(
+                id: turnId,
+                event: [
+                    "type": "turn", "state": "failed", "title": "Failed", "turn": "t1",
+                    "body": ["started_by": "user"],
+                ],
+                at: 2,
+                startedByMessageIdHex: promptId),
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        let turnMessage = try #require(transcript.mainItems.first { $0.id == turnId }?.message)
+        let turnItem = try #require(turnMessage.agent?.item)
+        var groupActions = AgentRowActions.inert
+        groupActions.isDirectChat = false
+        let window = Self.host(
+            AgentItemRow(message: turnMessage, item: turnItem, timeLabel: "14:02", actions: groupActions))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Ship the release", in: rep)
+                    && DrawnText.contains(turnMessage.senderName, in: rep)
+            })
+        #expect(DrawnText.contains("Ship the release", in: drawing))
+    }
+
+    @Test func slashCommandPickerSelectsClickedCommands() async throws {
+        let candidates = [
+            AgentSlashCommandCandidate(
+                id: "review",
+                command: AgentCommand(name: "review", description: "Review local changes", hint: "[path]"),
+                agentName: nil
+            ),
+            AgentSlashCommandCandidate(
+                id: "compact",
+                command: AgentCommand(name: "compact", description: "Summarize context", hint: ""),
+                agentName: nil
+            ),
+        ]
+        var selected: [String] = []
+        let size = CGSize(width: 380, height: 96)
+        let window = HostedViewWindow(
+            ComposerSlashCommandPicker(
+                candidates: candidates,
+                highlightedIndex: 0,
+                onHighlight: { _ in },
+                onSelect: { selected.append($0.command.name) }
+            ),
+            size: size
+        )
+        defer { window.close() }
+        // HostedViewWindow.click uses top-down coordinates: row 0 sits at y ≈ 26, row 1 at y ≈ 70.
+        window.click(at: CGPoint(x: 90, y: 26))
+        #expect(await window.settle { selected == ["review"] })
+        window.click(at: CGPoint(x: 90, y: 70))
+        #expect(await window.settle { selected == ["review", "compact"] })
+    }
+
+    @Test func activityBarKeepsAgentSwitcherWhenRunningAgentsHaveNoLoadedSession() async throws {
+        let agentA = String(repeating: "a1", count: 32)
+        let agentB = String(repeating: "b2", count: 32)
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: ["type": "turn", "state": "running", "title": "Working A", "turn": "t1", "body": [:]],
+                sender: agentA,
+                at: 10
+            ),
+            F.record(
+                id: F.eventId(2),
+                event: ["type": "turn", "state": "running", "title": "Working B", "turn": "t2", "body": [:]],
+                sender: agentB,
+                at: 20
+            ),
+        ]
+        var messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        messages[0].senderName = "Codex"
+        messages[1].senderName = "Claude"
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        #expect(transcript.agents.count == 2)
+        #expect(transcript.agents.allSatisfy { $0.session == nil })
+        let window = Self.host(
+            AgentActivityBar(
+                transcript: transcript,
+                failure: nil,
+                actions: .inert,
+                onDismissFailure: {}
+            ))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Working B", in: rep) && DrawnText.contains("Claude", in: rep)
+            })
+        #expect(DrawnText.contains("Claude", in: drawing))
+    }
+
+    @Test func transcriptTaskRowHidesStopWhenAgentActionsForbidInterrupt() async throws {
+        let taskId = F.eventId(2)
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": ["capabilities": ["interrupt": false]],
+                ]),
+            F.record(
+                id: taskId,
+                event: [
+                    "type": "task", "state": "running", "title": "Subagent job", "text": "Checking diff",
+                    "body": [:],
+                ]),
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        let taskMessage = try #require(transcript.mainItems.first { $0.id == taskId }?.message)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let workspace = WorkspaceState.preview()
+        let conversationModel = ConversationViewModel(
+            account: AccountItem.samples[0],
+            groupIdHex: F.groupIdHex,
+            runtime: runtime
+        )
+        let safetyModel = GroupSafetyViewModel(
+            accountRef: AccountItem.samples[0].accountRef,
+            groupIdHex: F.groupIdHex,
+            runtime: runtime
+        )
+        let actions = conversationModel.agents.actions(
+            memberCount: 2,
+            isDirect: true,
+            localAccountIdHex: F.person,
+            canInterrupt: { transcript.canInterrupt(agentAccountIdHex: $0) },
+            copyText: { _ in }
+        )
+        let window = Self.host(
+            ConversationMessageRow(
+                message: taskMessage,
+                safetyModel: safetyModel,
+                conversationModel: conversationModel,
+                isDirect: true,
+                agentActions: actions,
+                onOpenImageGallery: { _ in },
+                onNavigateToMessage: { _ in }
+            )
+            .environment(workspace)
+        )
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Subagent job", in: rep)
+            })
+        #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
+    }
+
+    @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {
+        let rawGrok = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
+        let rawAuto = "default[]"
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Cursor",
+                    "body": [
+                        "settings": [
+                            [
+                                "id": "model",
+                                "label": "Model",
+                                "value": rawGrok,
+                                "options": [rawAuto, rawGrok],
+                                "option_labels": [
+                                    rawAuto: "Auto",
+                                    rawGrok: "grok-4.7",
+                                ],
+                                "approve": false,
+                            ]
+                        ]
+                    ],
+                ])
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+
+        // Bottom bar shows the clean display label (`grok-4.7`), never the raw bracketed suffix.
+        let barWindow = Self.host(
+            AgentActivityBar(
+                transcript: transcript,
+                failure: nil,
+                actions: .inert,
+                onDismissFailure: {}
+            ))
+        defer { barWindow.close() }
+        let barDrawing = try #require(
+            await barWindow.settleDrawing { rep in
+                DrawnText.contains("grok-4.7", in: rep)
+            })
+        #expect(!DrawnText.contains("reasoning_effort", in: barDrawing))
+
+        // Session controls show `Model: grok-4.7` on the chip and the parameters as a secondary subtitle.
+        let sessionItem = try #require(transcript.session)
+        guard case .session(let sessionBody) = sessionItem.body else {
+            Issue.record("expected session body")
+            return
+        }
+        let controlsWindow = Self.host(
+            AgentSessionControls(item: sessionItem, session: sessionBody, actions: .inert)
+                .padding()
+                .frame(width: 380, alignment: .leading)
+        )
+        defer { controlsWindow.close() }
+        let controlsDrawing = try #require(
+            await controlsWindow.settleDrawing { rep in
+                DrawnText.contains("Model: grok-4.7", in: rep)
+                    && DrawnText.contains("context=256k", in: rep)
+            })
+        #expect(DrawnText.contains("Model: grok-4.7", in: controlsDrawing))
+        #expect(DrawnText.contains("context=256k", in: controlsDrawing))
+        #expect(!DrawnText.contains("[context=", in: controlsDrawing))
+    }
+
+    private static func boundsOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGRect? {
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+            for observation in DrawnText.observations(in: rep, level: level) {
+                guard let candidate = observation.topCandidates(1).first,
+                    let range = candidate.string.range(of: phrase, options: .caseInsensitive)
+                else { continue }
+                let box = (try? candidate.boundingBox(for: range))?.boundingBox ?? observation.boundingBox
+                let width = CGFloat(rep.pixelsWide) / HostedViewWindow.scale
+                let height = CGFloat(rep.pixelsHigh) / HostedViewWindow.scale
+                return CGRect(
+                    x: box.minX * width,
+                    y: (1 - box.maxY) * height,
+                    width: box.width * width,
+                    height: box.height * height
+                )
+            }
+        }
+        return nil
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
