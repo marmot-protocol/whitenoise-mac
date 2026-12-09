@@ -7,7 +7,7 @@ import os
 @testable import whitenoise_mac
 
 @MainActor
-struct ProjectionMigrationTests {
+struct ProjectionMigrationTests: WorkspaceTestSupport {
     @Test func automaticAttachmentPermissionStaysDeniedUntilAccountIsReady() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.attachmentPolicy.automatic = true
@@ -3107,6 +3107,306 @@ struct ProjectionMigrationTests {
     }
 
     @MainActor
+    @Test func conversationViewModelReopeningReplacesPriorGenerationSnapshotAndDeduplicatesWithinNewGeneration()
+        async throws
+    {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let sub1 = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-1", sequence: 5, title: "First Open")
+        )
+        let sub2 = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-2", sequence: 1, title: "Reopened")
+        )
+        runtime.openConversationWindowHandler = { callIndex, _, _, _ in
+            callIndex == 1 ? sub1 : sub2
+        }
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        var presentedTitles: [String] = []
+        await model.setSnapshotObserver { snapshot in
+            if case .literal(let title) = snapshot.header.selected.title {
+                presentedTitles.append(title)
+            }
+        }
+
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { presentedTitles == ["First Open"] }
+        #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-1", sequence: 5))
+
+        // Reopening with a snapshot already loaded creates a fresh MDK window generation with
+        // sequence 1; `install` must replace the previous window rather than dropping it.
+        model.start(mode: .latest)
+        await Self.waitUntil { sub1.cancelled && presentedTitles == ["First Open", "Reopened"] }
+        #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-2", sequence: 1))
+
+        // Duplicate sequence within the reopened window still deduplicates; newer sequence installs.
+        sub2.push(Self.conversationSnapshot(generation: "gen-2", sequence: 1, title: "Duplicate Reopened"))
+        sub2.push(Self.conversationSnapshot(generation: "gen-2", sequence: 2, title: "Fresh Update"))
+        await Self.waitUntil { presentedTitles == ["First Open", "Reopened", "Fresh Update"] }
+        #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-2", sequence: 2))
+    }
+
+    @MainActor
+    @Test func conversationViewModelStopCancelsOrphanedOpenAndDropsSupersededCommandError() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let orphanOpenGate = AsyncFfiGate()
+        orphanOpenGate.isEnabled = true
+        let orphanSub = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-orphan", sequence: 1, title: "Orphan")
+        )
+        let activeSub = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-active", sequence: 1, title: "Active")
+        )
+        activeSub.jumpGate.isEnabled = true
+        let reopenedSub = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-reopened", sequence: 1, title: "Reopened")
+        )
+        defer {
+            orphanOpenGate.release()
+            activeSub.jumpGate.release()
+        }
+
+        runtime.openConversationWindowHandler = { callIndex, _, _, _ in
+            switch callIndex {
+            case 1:
+                await orphanOpenGate.passIfArmed()
+                return orphanSub
+            case 2:
+                return activeSub
+            default:
+                return reopenedSub
+            }
+        }
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        await orphanOpenGate.waitUntilReached()
+
+        // Stopping while `openConversationWindow` is suspended must cancel the late-returned
+        // subscription handle and never install it.
+        model.stop()
+        orphanOpenGate.release()
+        await Self.waitUntil { orphanSub.cancelled }
+        #expect(model.snapshot == nil)
+        #expect(model.error == nil)
+
+        // Start a healthy window, pause a jump in flight, then reopen before it fails.
+        model.start()
+        await Self.waitUntil { model.snapshot?.revision.generation == "gen-active" }
+
+        let jumpTask = Task { await model.jump(to: "missing-message") }
+        await activeSub.jumpGate.waitUntilReached()
+
+        model.start()
+        await Self.waitUntil { activeSub.cancelled && model.snapshot?.revision.generation == "gen-reopened" }
+
+        activeSub.jumpError = FakeMarmotRuntimeError.unused
+        activeSub.jumpGate.release()
+        let jumpOutcome = await jumpTask.value
+
+        #expect(jumpOutcome == .failed)
+        #expect(model.error == nil)
+        #expect(model.snapshot?.revision.generation == "gen-reopened")
+        #expect(model.snapshot?.header.selected.title == .literal(text: "Reopened"))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSuspendedOldJumpDoesNotBlockReplacementPagingOrSuppressAutoExpand()
+        async throws
+    {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let initialAgent = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(1), text: "initial", at: 10)
+        let liveAgent = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(2), text: "live", at: 20)
+
+        var gen1Initial = Self.conversationSnapshot(generation: "gen-1", sequence: 1, title: "Old Open")
+        gen1Initial.hasMoreBefore = true
+        let sub1 = FakeConversationWindowSubscription(initial: gen1Initial)
+        sub1.jumpGate.isEnabled = true
+
+        var gen2Initial = Self.conversationSnapshot(generation: "gen-2", sequence: 1, title: "Reopened")
+        gen2Initial.hasMoreBefore = true
+        gen2Initial.messages = [Self.conversationMessage(initialAgent)]
+        let sub2 = FakeConversationWindowSubscription(initial: gen2Initial)
+        defer { sub1.jumpGate.release() }
+
+        runtime.openConversationWindowHandler = { callIndex, _, _, _ in
+            callIndex == 1 ? sub1 : sub2
+        }
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot?.revision.generation == "gen-1" }
+
+        let oldJumpTask = Task { await model.jump(to: "older-message") }
+        await sub1.jumpGate.waitUntilReached()
+
+        // Reopen while generation 1's jump is still suspended on FFI.
+        model.start()
+        await Self.waitUntil { sub1.cancelled && model.snapshot?.revision.generation == "gen-2" }
+
+        // Generation 2 must neither appear paging nor have paging refused because of generation 1.
+        #expect(!model.isPaging)
+        await model.page(.older, count: 20)
+        #expect(sub2.commands == ["page:older"])
+
+        // Live arrivals on generation 2 must not be treated as history navigation because of gen 1.
+        var gen2Live = Self.conversationSnapshot(generation: "gen-2", sequence: 2, title: "Reopened")
+        gen2Live.messages = [Self.conversationMessage(initialAgent), Self.conversationMessage(liveAgent)]
+        sub2.push(gen2Live)
+        await Self.waitUntil {
+            model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-2", sequence: 2)
+        }
+        #expect(model.expandedBodies.contains(liveAgent.messageIdHex))
+
+        sub1.jumpGate.release()
+        let oldJumpOutcome = await oldJumpTask.value
+        #expect(oldJumpOutcome == .failed)
+    }
+
+    @MainActor
+    @Test func conversationViewModelCancelledJumpDoesNotInstallLateReply() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let sub = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-1", sequence: 1, title: "Initial")
+        )
+        sub.jumpGate.isEnabled = true
+        sub.jumpSnapshot = Self.conversationSnapshot(generation: "gen-1", sequence: 2, title: "Cancelled Jump")
+        defer { sub.jumpGate.release() }
+
+        runtime.openConversationWindowHandler = { _, _, _, _ in sub }
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot?.revision.sequence == 1 }
+
+        let jumpTask = Task { await model.jump(to: "target") }
+        await sub.jumpGate.waitUntilReached()
+
+        jumpTask.cancel()
+        sub.jumpGate.release()
+        let outcome = await jumpTask.value
+
+        #expect(outcome == .failed)
+        #expect(model.snapshot?.revision.sequence == 1)
+        #expect(model.snapshot?.header.selected.title == .literal(text: "Initial"))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSupersedingSnapshotObserverDuringReplayDoesNotMarkPresented() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.conversationWindowInitialSnapshots["group"] = Self.conversationSnapshot(
+            generation: "gen-1", sequence: 1, title: "Loaded"
+        )
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot != nil }
+        #expect(!model.hasPresentedWindow)
+
+        let replayGate = AsyncFfiGate()
+        replayGate.isEnabled = true
+        defer { replayGate.release() }
+
+        let replayTask = Task {
+            await model.setSnapshotObserver { _ in
+                await replayGate.passIfArmed()
+            }
+        }
+        await replayGate.waitUntilReached()
+
+        // Clear the observer while the initial replay is still suspended.
+        await model.setSnapshotObserver(nil)
+        replayGate.release()
+        await replayTask.value
+
+        #expect(!model.hasPresentedWindow)
+    }
+
+    @MainActor
+    @Test func conversationViewModelStopNotifiesIsPagingObservationWhileSupersededCommandSuspends() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let sub = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(generation: "gen-1", sequence: 1, title: "Initial")
+        )
+        sub.jumpGate.isEnabled = true
+        defer { sub.jumpGate.release() }
+        runtime.openConversationWindowHandler = { _, _, _, _ in sub }
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot?.revision.sequence == 1 }
+
+        let jumpTask = Task { await model.jump(to: "target") }
+        await sub.jumpGate.waitUntilReached()
+        #expect(model.isPaging)
+
+        let invalidated = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = model.isPaging
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+
+        // Stopping while the command is suspended bumps windowGeneration and must immediately
+        // invalidate SwiftUI/Observation trackers watching `isPaging`.
+        model.stop()
+        #expect(!model.isPaging)
+        #expect(invalidated.withLock { $0 })
+
+        sub.jumpGate.release()
+        _ = await jumpTask.value
+    }
+
+    @MainActor
     @Test func conversationSnapshotPresenterDropsOlderOverlappingInstallWhenNewerCommitsFirst() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -3408,6 +3708,7 @@ struct ProjectionMigrationTests {
     }
 
     static func conversationSnapshot(
+        generation: String = "generation",
         sequence: UInt64,
         title: String,
         unreadCount: UInt64 = 0,
@@ -3424,7 +3725,7 @@ struct ProjectionMigrationTests {
             resolution: .cached
         )
         return ConversationWindowSnapshotFfi(
-            revision: ConversationWindowRevisionFfi(generation: "generation", sequence: sequence),
+            revision: ConversationWindowRevisionFfi(generation: generation, sequence: sequence),
             header: ConversationHeaderFfi(
                 selected: presentation,
                 memberCount: 2,

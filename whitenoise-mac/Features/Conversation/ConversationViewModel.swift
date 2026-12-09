@@ -83,10 +83,12 @@ final class ConversationViewModel {
     private(set) var voiceRecordingNotice: VoiceRecordingStartFailure?
     private(set) var snapshot: ConversationWindowSnapshotFfi?
     private(set) var isLoading = false
-    /// True while a page, a jump, or a return to the latest is in flight. Each quotes the window's
-    /// current revision, so the transcript starts no page while one is outstanding.
-    var isPaging: Bool { windowCommandsInFlight > 0 }
-    private var windowCommandsInFlight = 0
+    /// True while a page, a jump, or a return to the latest is in flight in the active window
+    /// opening. Keyed by `windowGeneration` because suspended MDK commands survive caller
+    /// cancellation: a generation-blind counter would leave `isPaging == true` and block paging in
+    /// a reopened window while the superseded command unwinds.
+    var isPaging: Bool { (windowCommandsInFlightByGeneration[windowGeneration] ?? 0) > 0 }
+    private var windowCommandsInFlightByGeneration: [UInt64: Int] = [:]
     private(set) var error: ConversationFeatureError?
     /// Set from the first snapshot of an open that MarmotKit anchored on the first unread row.
     private(set) var unreadDivider: ConversationUnreadDivider?
@@ -129,17 +131,26 @@ final class ConversationViewModel {
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
     @ObservationIgnored private var subscription: ConversationWindowSubscription?
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
+    /// Incremented on every `stopWindow()` so task cancellation alone is not relied on across
+    /// suspended `openConversationWindow`, stream reads, or in-flight commands (`page`, `jump`,
+    /// `returnToLatest`). Also distinguishes a reopened subscription from the prior opening so
+    /// `install` replaces the previous generation's snapshot instead of dropping it.
+    @ObservationIgnored private var windowGeneration: UInt64 = 0
+    @ObservationIgnored private var activeSnapshotWindowGeneration: UInt64?
     /// One deadline task is sufficient because every completed sweep causes the authoritative
     /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
     /// both paging and expiry work without a separate staleness generation.
     @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
+    /// Bumped whenever `setSnapshotObserver` is called so a suspended observer replay or install
+    /// callback cannot set `hasPresentedWindow = true` after the observer is cleared or replaced.
+    @ObservationIgnored private var snapshotObserverGeneration: UInt64 = 0
     @ObservationIgnored private var capturesUnreadDivider = false
     @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
-    /// Counts in-flight history navigation commands (`page(.older)` and `jump(to:)`) so that if
-    /// MarmotKit delivers the command's subscription echo before the command reply resolves,
-    /// `install(_:)` still suppresses agent auto-expand for that historical window.
-    @ObservationIgnored private var historyNavigationCommandsInFlight = 0
+    /// Generation-scoped counts for in-flight history navigation commands (`page(.older)` and
+    /// `jump(to:)`) so a stream echo still suppresses agent auto-expand within the active opening,
+    /// while a superseded opening's suspended command never suppresses auto-expand after reopen.
+    @ObservationIgnored private var historyNavigationCommandsInFlightByGeneration: [UInt64: Int] = [:]
 
     init(
         account: AccountItem,
@@ -215,6 +226,7 @@ final class ConversationViewModel {
 
     func start(mode: ConversationOpenModeFfi = .automatic, messageIdHex: String? = nil) {
         stopWindow()
+        let generation = windowGeneration
         isLoading = snapshot == nil
         unreadDivider = nil
         capturesUnreadDivider = true
@@ -224,7 +236,8 @@ final class ConversationViewModel {
             await self?.runSubscription(
                 mode: mode,
                 messageIdHex: messageIdHex,
-                timing: timing
+                timing: timing,
+                windowGeneration: generation
             )
         }
     }
@@ -244,6 +257,11 @@ final class ConversationViewModel {
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
     private func stopWindow() {
+        windowGeneration &+= 1
+        if !windowCommandsInFlightByGeneration.isEmpty {
+            windowCommandsInFlightByGeneration.removeAll()
+        }
+        historyNavigationCommandsInFlightByGeneration.removeAll()
         subscriptionTask?.cancel()
         subscriptionTask = nil
         retentionExpiryTask?.cancel()
@@ -258,9 +276,16 @@ final class ConversationViewModel {
     func setSnapshotObserver(
         _ observer: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     ) async {
+        snapshotObserverGeneration &+= 1
+        let observerGeneration = snapshotObserverGeneration
+        let openGeneration = windowGeneration
         snapshotObserver = observer
         if let snapshot, let observer {
             await observer(snapshot)
+            guard !Task.isCancelled,
+                snapshotObserverGeneration == observerGeneration,
+                windowGeneration == openGeneration
+            else { return }
             hasPresentedWindow = true
         }
     }
@@ -291,50 +316,61 @@ final class ConversationViewModel {
         count: UInt32 = 50,
         visibleAnchorMessageIdHex: String? = nil
     ) async {
-        guard !isPaging, let subscription, snapshot != nil else { return }
-        if direction == .older, snapshot?.hasMoreBefore != true { return }
-        if direction == .newer, snapshot?.hasMoreAfter != true { return }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
+        guard !isPaging, let subscription, let initialSnapshot = snapshot else { return }
+        if direction == .older, initialSnapshot.hasMoreBefore != true { return }
+        if direction == .newer, initialSnapshot.hasMoreAfter != true { return }
+        let generation = windowGeneration
+        let streamGeneration = initialSnapshot.revision.generation
         let isOlderPage = direction == .older
-        if isOlderPage { historyNavigationCommandsInFlight += 1 }
-        defer { if isOlderPage { historyNavigationCommandsInFlight -= 1 } }
+        beginWindowCommand(generation: generation, isHistoryNavigation: isOlderPage)
+        defer { endWindowCommand(generation: generation, isHistoryNavigation: isOlderPage) }
         // Commands run while the subscription's receive loop keeps installing replacements, so
         // each step quotes the newest installed revision rather than the reply it awaited: a
         // background update that landed in between supersedes that reply. One stale reply is
         // retried from the current snapshot, unless the window was re-anchored meanwhile (the
         // reader returned to the latest): paging that window would undo the move.
-        let anchorKind = snapshot?.anchor.kind
+        let anchorKind = initialSnapshot.anchor.kind
         var remainingStaleRetries = 1
-        while true {
+        while !Task.isCancelled && windowGeneration == generation {
             do {
                 if let visibleAnchorMessageIdHex, let revision = snapshot?.revision {
                     // A viewport move over the same rows: install it for its revision, but do not
                     // re-present 200 unchanged rows — the page reply right after carries the rows.
+                    let anchorSnapshot = try await subscription.setVisibleAnchor(
+                        revision: revision,
+                        messageIdHex: visibleAnchorMessageIdHex,
+                        timeoutMs: 0
+                    )
+                    guard !Task.isCancelled, windowGeneration == generation else { return }
                     await install(
-                        try await subscription.setVisibleAnchor(
-                            revision: revision,
-                            messageIdHex: visibleAnchorMessageIdHex,
-                            timeoutMs: 0
-                        ),
+                        anchorSnapshot,
                         presents: false,
-                        isHistoryNavigation: isOlderPage
+                        isHistoryNavigation: isOlderPage,
+                        windowGeneration: generation,
+                        expectedStreamGeneration: streamGeneration
                     )
                 }
-                guard let revision = snapshot?.revision else { return }
+                guard !Task.isCancelled, windowGeneration == generation, let revision = snapshot?.revision else {
+                    return
+                }
+                let pageSnapshot = try await subscription.page(
+                    revision: revision,
+                    direction: direction,
+                    count: count,
+                    timeoutMs: 0
+                )
+                guard !Task.isCancelled, windowGeneration == generation else { return }
                 await install(
-                    try await subscription.page(
-                        revision: revision,
-                        direction: direction,
-                        count: count,
-                        timeoutMs: 0
-                    ),
-                    isHistoryNavigation: isOlderPage
+                    pageSnapshot,
+                    isHistoryNavigation: isOlderPage,
+                    windowGeneration: generation,
+                    expectedStreamGeneration: streamGeneration
                 )
                 return
             } catch is CancellationError {
                 return
             } catch MarmotKitError.ConversationWindowStale {
+                guard !Task.isCancelled, windowGeneration == generation else { return }
                 guard snapshot?.anchor.kind == anchorKind else { return }
                 guard remainingStaleRetries > 0 else {
                     self.error = .staleWindow
@@ -342,6 +378,7 @@ final class ConversationViewModel {
                 }
                 remainingStaleRetries -= 1
             } catch {
+                guard !Task.isCancelled, windowGeneration == generation else { return }
                 self.error = .unavailable(UserFacingError.message(for: error))
                 return
             }
@@ -356,31 +393,38 @@ final class ConversationViewModel {
     @discardableResult
     func jump(to messageIdHex: String) async -> ConversationJumpOutcome {
         guard let subscription else { return .failed }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
-        historyNavigationCommandsInFlight += 1
-        defer { historyNavigationCommandsInFlight -= 1 }
+        let generation = windowGeneration
+        let streamGeneration = snapshot?.revision.generation
+        beginWindowCommand(generation: generation, isHistoryNavigation: true)
+        defer { endWindowCommand(generation: generation, isHistoryNavigation: true) }
         var remainingStaleRetries = 1
-        while let revision = snapshot?.revision {
+        while !Task.isCancelled, windowGeneration == generation, let revision = snapshot?.revision {
             do {
-                await install(
-                    try await subscription.jumpToMessage(
-                        revision: revision,
-                        messageIdHex: messageIdHex,
-                        timeoutMs: 0
-                    ),
-                    isHistoryNavigation: true
+                let jumpedSnapshot = try await subscription.jumpToMessage(
+                    revision: revision,
+                    messageIdHex: messageIdHex,
+                    timeoutMs: 0
                 )
+                guard !Task.isCancelled, windowGeneration == generation else { return .failed }
+                await install(
+                    jumpedSnapshot,
+                    isHistoryNavigation: true,
+                    windowGeneration: generation,
+                    expectedStreamGeneration: streamGeneration
+                )
+                guard !Task.isCancelled, windowGeneration == generation else { return .failed }
                 return .landed
             } catch is CancellationError {
                 return .failed
             } catch MarmotKitError.ConversationWindowStale {
+                guard !Task.isCancelled, windowGeneration == generation else { return .failed }
                 guard remainingStaleRetries > 0 else {
                     self.error = .staleWindow
                     return .failed
                 }
                 remainingStaleRetries -= 1
             } catch {
+                guard !Task.isCancelled, windowGeneration == generation else { return .failed }
                 self.error = .unavailable(UserFacingError.message(for: error))
                 return Self.isMissingTarget(error) ? .notFound : .failed
             }
@@ -402,25 +446,51 @@ final class ConversationViewModel {
     /// stale reply is retried once from the current snapshot, as a page's is.
     func returnToLatest() async {
         guard let subscription else { return }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
+        let generation = windowGeneration
+        let streamGeneration = snapshot?.revision.generation
+        beginWindowCommand(generation: generation, isHistoryNavigation: false)
+        defer { endWindowCommand(generation: generation, isHistoryNavigation: false) }
         var remainingStaleRetries = 1
-        while let revision = snapshot?.revision {
+        while !Task.isCancelled, windowGeneration == generation, let revision = snapshot?.revision {
             do {
-                await install(try await subscription.returnToLatest(revision: revision, timeoutMs: 0))
+                let latestSnapshot = try await subscription.returnToLatest(revision: revision, timeoutMs: 0)
+                guard !Task.isCancelled, windowGeneration == generation else { return }
+                await install(
+                    latestSnapshot,
+                    windowGeneration: generation,
+                    expectedStreamGeneration: streamGeneration
+                )
                 return
             } catch is CancellationError {
                 return
             } catch MarmotKitError.ConversationWindowStale {
+                guard !Task.isCancelled, windowGeneration == generation else { return }
                 guard remainingStaleRetries > 0 else {
                     self.error = .staleWindow
                     return
                 }
                 remainingStaleRetries -= 1
             } catch {
+                guard !Task.isCancelled, windowGeneration == generation else { return }
                 self.error = .unavailable(UserFacingError.message(for: error))
                 return
             }
+        }
+    }
+
+    private func beginWindowCommand(generation: UInt64, isHistoryNavigation: Bool) {
+        windowCommandsInFlightByGeneration[generation, default: 0] += 1
+        if isHistoryNavigation {
+            historyNavigationCommandsInFlightByGeneration[generation, default: 0] += 1
+        }
+    }
+
+    private func endWindowCommand(generation: UInt64, isHistoryNavigation: Bool) {
+        if let count = windowCommandsInFlightByGeneration[generation] {
+            windowCommandsInFlightByGeneration[generation] = count > 1 ? count - 1 : nil
+        }
+        if isHistoryNavigation, let count = historyNavigationCommandsInFlightByGeneration[generation] {
+            historyNavigationCommandsInFlightByGeneration[generation] = count > 1 ? count - 1 : nil
         }
     }
 
@@ -602,7 +672,8 @@ final class ConversationViewModel {
     private func runSubscription(
         mode: ConversationOpenModeFfi,
         messageIdHex: String?,
-        timing: ProductAnalyticsRecorder.Timing?
+        timing: ProductAnalyticsRecorder.Timing?,
+        windowGeneration generation: UInt64
     ) async {
         do {
             let subscription = try await runtime.openConversationWindow(
@@ -613,23 +684,37 @@ final class ConversationViewModel {
                 initialRows: 50,
                 timeoutMs: 0
             )
-            try Task.checkCancellation()
+            guard !Task.isCancelled, windowGeneration == generation else {
+                await runtime.cancelConversationWindow(subscription: subscription)
+                return
+            }
             self.subscription = subscription
             guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
                 throw CancellationError()
             }
-            await install(initial)
+            let streamGeneration = initial.revision.generation
+            await install(
+                initial,
+                windowGeneration: generation,
+                expectedStreamGeneration: streamGeneration
+            )
+            guard !Task.isCancelled, windowGeneration == generation else { return }
             productAnalytics?.recordTiming(.timelineWindow, since: timing)
-            let generation = initial.revision.generation
 
             while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
-                try Task.checkCancellation()
-                guard replacement.revision.generation == generation else { break }
-                await install(replacement)
+                guard !Task.isCancelled, windowGeneration == generation else { return }
+                guard replacement.revision.generation == streamGeneration else { break }
+                await install(
+                    replacement,
+                    windowGeneration: generation,
+                    expectedStreamGeneration: streamGeneration
+                )
+                guard !Task.isCancelled, windowGeneration == generation else { return }
             }
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, windowGeneration == generation else { return }
             productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
             self.error = .unavailable(UserFacingError.message(for: error))
             isLoading = false
@@ -639,25 +724,36 @@ final class ConversationViewModel {
     private func install(
         _ replacement: ConversationWindowSnapshotFfi,
         presents: Bool = true,
-        isHistoryNavigation: Bool = false
+        isHistoryNavigation: Bool = false,
+        windowGeneration generation: UInt64? = nil,
+        expectedStreamGeneration: String? = nil
     ) async {
-        // MarmotKit delivers a command's result both as its reply and as a stream echo, in either
-        // order; ignore an equal or older sequence within the generation, so each window is
-        // mapped and presented once rather than twice.
-        if let current = snapshot {
-            guard current.revision.generation == replacement.revision.generation,
-                replacement.revision.sequence > current.revision.sequence
-            else { return }
+        let effectiveGeneration = generation ?? windowGeneration
+        guard !Task.isCancelled, effectiveGeneration == windowGeneration else { return }
+        if let expectedStreamGeneration, replacement.revision.generation != expectedStreamGeneration {
+            return
         }
+        // MarmotKit delivers a command's result both as its reply and as a stream echo, in either
+        // order; ignore an equal or older sequence within the same stream generation, and only
+        // accept a new stream generation when a reopened window (`start`) installs its first frame.
+        if let current = snapshot {
+            if current.revision.generation == replacement.revision.generation {
+                guard replacement.revision.sequence > current.revision.sequence else { return }
+            } else {
+                guard activeSnapshotWindowGeneration != effectiveGeneration else { return }
+            }
+        }
+        activeSnapshotWindowGeneration = effectiveGeneration
         snapshot = replacement
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
         }
+        let hasHistoryCommand = (historyNavigationCommandsInFlightByGeneration[effectiveGeneration] ?? 0) > 0
         let autoExpandedIds = agentAutoExpand.messageIdsToExpand(
             from: replacement,
             localAccountIdHex: account.accountIdHex,
-            isHistoryNavigation: isHistoryNavigation || historyNavigationCommandsInFlight > 0
+            isHistoryNavigation: isHistoryNavigation || hasHistoryCommand
         )
         for messageIdHex in autoExpandedIds {
             expandedBodies.insert(messageIdHex)
@@ -669,7 +765,12 @@ final class ConversationViewModel {
         error = nil
         isLoading = false
         if presents, let snapshotObserver {
+            let observerGeneration = snapshotObserverGeneration
             await snapshotObserver(replacement)
+            guard !Task.isCancelled,
+                effectiveGeneration == windowGeneration,
+                snapshotObserverGeneration == observerGeneration
+            else { return }
             hasPresentedWindow = true
         }
     }
