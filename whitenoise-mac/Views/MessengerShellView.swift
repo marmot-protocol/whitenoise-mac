@@ -994,6 +994,10 @@ private struct ConversationView: View {
     /// (whitenoise-mac#397).
     @State private var hoverSelectionCoordinator = ConversationHoverSelectionCoordinator()
     @State private var composerFocusRequester = ComposerFocusRequester()
+    /// The kind of input event that opened the current chat, read while that event is still the
+    /// app's current one (the chat-switch `onChange`), because the composer-focus decision runs
+    /// later, after the draft restore. Nil when no event was current (opened at launch).
+    @State private var chatOpeningEventType: NSEvent.EventType?
     /// True during a live scroll (the user dragging or flinging). Read marking waits for it to end.
     @State private var isActivelyScrolling = false
     /// Brings the latest search match on screen. Each one waits for the one before it, because two
@@ -1424,7 +1428,10 @@ private struct ConversationView: View {
                     ),
                     initial: true
                 ) { previous, key in
-                    if previous.chatId != key.chatId { resetForNewChat() }
+                    if previous.chatId != key.chatId {
+                        chatOpeningEventType = NSApp.currentEvent?.type
+                        resetForNewChat()
+                    }
                     applyOpeningPosition(key)
                 }
                 // Opening a chat puts the caret in its composer, ready to type — but only once the
@@ -1437,10 +1444,12 @@ private struct ConversationView: View {
                         await workspace.restoreComposerDraftIfNeeded(accountId: accountId, groupIdHex: chat.id)
                     }
                     guard !Task.isCancelled else { return }
-                    // Keep keyboard focus in the sidebar list during arrow-key navigation (N03).
+                    // Keep keyboard focus in the sidebar list during arrow-key navigation (N03),
+                    // but a pointer click on a row always lands the caret in the composer.
                     if !SettingsWindowIdentity.isKey,
                         ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(
-                            firstResponder: NSApp.keyWindow?.firstResponder
+                            firstResponder: NSApp.keyWindow?.firstResponder,
+                            openingEventType: chatOpeningEventType
                         )
                     {
                         composerFocusRequester.request()

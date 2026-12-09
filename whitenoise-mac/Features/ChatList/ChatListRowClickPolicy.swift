@@ -58,12 +58,29 @@ nonisolated enum ChatListRowClickPolicy {
 
     /// Preserves sidebar keyboard focus when opening a chat via arrow-key navigation in the
     /// sidebar `List`, while still focusing the composer for pointer clicks and explicit opens.
+    ///
+    /// Decided on the input event that opened the chat, not only on the first responder: the
+    /// rows handle clicks themselves, so a click on a row leaves the sidebar table first
+    /// responder after earlier arrow-key navigation, and a responder check alone would keep the
+    /// caret out of the composer for every later click. Only a keyboard open while a
+    /// non-transcript table holds focus (arrowing through the list) keeps it there.
+    ///
     /// A chat opened while a single-line field is being edited (the sidebar search, the New Chat
     /// picker, Find) leaves the caret in that field (M-42); explicit Reply and Edit still focus.
     @MainActor
-    static func shouldFocusComposerOnChatOpen(firstResponder: NSResponder?) -> Bool {
+    static func shouldFocusComposerOnChatOpen(
+        firstResponder: NSResponder?,
+        openingEventType: NSEvent.EventType?
+    ) -> Bool {
         if let editor = firstResponder as? NSTextView, editor.isFieldEditor { return false }
+        guard let openingEventType, isKeyboard(openingEventType) else { return true }
         guard let tableView = firstResponder as? NSTableView else { return true }
         return tableView.accessibilityIdentifier() == "conversation.transcript"
+    }
+
+    /// Whether an event is a keystroke rather than a pointer action. Key-up counts too: the
+    /// opening can be observed after the key that caused it is released.
+    static func isKeyboard(_ type: NSEvent.EventType) -> Bool {
+        type == .keyDown || type == .keyUp
     }
 }

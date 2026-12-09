@@ -241,21 +241,46 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func composerAutoFocusPreservesSidebarTableFocusForArrowNavigation() {
+    private func focusesComposer(_ responder: NSResponder?, _ event: NSEvent.EventType?) -> Bool {
+        ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: responder, openingEventType: event)
+    }
+
+    @MainActor
+    @Test func arrowKeyNavigationInTheSidebarKeepsFocusInTheList() {
         let sidebarTable = NSTableView()
         let transcriptTable = NSTableView()
         transcriptTable.setAccessibilityIdentifier("conversation.transcript")
 
-        #expect(!ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: sidebarTable))
-        #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: transcriptTable))
-        #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: nil))
+        // Arrowing through the list: the sidebar table holds focus and a key opened the chat.
+        #expect(!focusesComposer(sidebarTable, .keyDown))
+        #expect(!focusesComposer(sidebarTable, .keyUp))
+        // A key that opens a chat from elsewhere (a shortcut, the transcript) still lands in the composer.
+        #expect(focusesComposer(transcriptTable, .keyDown))
+        #expect(focusesComposer(nil, .keyDown))
+    }
 
-        // Typing in a search or picker field: a chat opening behind it must not take the caret.
+    @MainActor
+    @Test func pointerClickOnASidebarRowFocusesTheComposer() {
+        // Rows handle their own clicks, so after arrow-key navigation the sidebar table is still
+        // first responder when a row is clicked: the click must put the caret in the composer anyway.
+        let sidebarTable = NSTableView()
+        #expect(focusesComposer(sidebarTable, .leftMouseUp))
+        #expect(focusesComposer(sidebarTable, .leftMouseDown))
+        #expect(focusesComposer(nil, .leftMouseUp))
+        // The composer's own text view is not a field editor; it keeps focusing as before.
+        #expect(focusesComposer(NSTextView(), .leftMouseUp))
+        // Opened with no event current (at launch, from a notification): focus as before.
+        #expect(focusesComposer(sidebarTable, nil))
+    }
+
+    @MainActor
+    @Test func chatOpenedBehindAnEditedFieldLeavesTheCaretInTheField() {
+        // Typing in a search or picker field: a chat opening behind it must not take the caret,
+        // whichever input opened it.
         let fieldEditor = NSTextView()
         fieldEditor.isFieldEditor = true
-        #expect(!ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: fieldEditor))
-        // The composer's own text view is not a field editor; it keeps focusing as before.
-        #expect(ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(firstResponder: NSTextView()))
+        #expect(!focusesComposer(fieldEditor, .keyDown))
+        #expect(!focusesComposer(fieldEditor, .leftMouseUp))
     }
 
     // MARK: - #1112: Persistent notices, security warnings, and empty states
