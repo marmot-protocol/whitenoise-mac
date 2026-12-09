@@ -51,6 +51,8 @@ nonisolated struct MessageItem: Identifiable, Hashable {
     let hasReports: Bool
     let invalidationStatus: String?
     let isEdited: Bool
+    /// How many times the message was edited (`TimelineEditSummaryFfi.editCount`): one edit is 1.
+    /// An edit applied live (`applyingEdit`) keeps the previous count, so it can still read 0.
     let editCount: UInt64
     let isOutgoing: Bool
     let reactions: [MessageReaction]
@@ -429,6 +431,12 @@ nonisolated struct MessageItem: Identifiable, Hashable {
             metadataParts.append(statusLabel)
         }
         self.metadataLabel = metadataParts.joined(separator: "  ")
+    }
+
+    /// Whether the Edited label opens the history sheet. Any edit means an earlier version exists;
+    /// when this Mac holds none of them, the sheet says so itself.
+    var offersEditHistory: Bool {
+        editCount > 0 || isEdited
     }
 
     /// `contentTokens` is the core's Markdown parse of `editedPlaintext`; with it the edited bubble

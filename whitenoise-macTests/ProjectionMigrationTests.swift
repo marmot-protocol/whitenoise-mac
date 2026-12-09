@@ -1965,6 +1965,35 @@ struct ProjectionMigrationTests {
         #expect(store.lookup["edited"]?.editCount == 2)
     }
 
+    /// Regression: the Edited label required `editCount > 1`, so a message edited once showed a
+    /// plain label and never opened its history. `editCount` counts edits: one edit is 1.
+    @Test func aMessageEditedOnceOffersItsEditHistory() throws {
+        func item(edit: TimelineEditSummaryFfi?) throws -> MessageItem {
+            var record = timelineMessage(
+                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Text", recordedAt: 20)
+            record.edit = edit
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: "self"
+                ).first)
+        }
+
+        let editedOnce = try item(
+            edit: TimelineEditSummaryFfi(editCount: 1, latestEditMessageIdHex: "edit-1", editedAt: 21))
+        #expect(editedOnce.isEdited)
+        #expect(editedOnce.offersEditHistory)
+
+        let unedited = try item(edit: nil)
+        #expect(!unedited.isEdited)
+        #expect(!unedited.offersEditHistory)
+
+        // An edit applied live keeps the previous count (0 here) and still offers history.
+        let editedLive = unedited.applyingEdit(plaintext: "Edited text")
+        #expect(editedLive.editCount == 0)
+        #expect(editedLive.offersEditHistory)
+    }
+
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned
     /// into plain text after an edit and its `@npub` mentions showed as raw bech32. The core parses
     /// `contentTokens` from the record's (already edited) `plaintext`, so they are safe to render.
