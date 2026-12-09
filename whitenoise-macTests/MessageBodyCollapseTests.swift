@@ -429,6 +429,78 @@ import Testing
         )
     }
 
+    @MainActor @Test func streamFirstJumpEchoSuppressesAgentAutoExpand() async throws {
+        let local = AccountItem.samples[0].accountIdHex
+        let agent = AgentPreviewFixtures.agent
+        let session = AgentPreviewFixtures.record(
+            id: AgentPreviewFixtures.eventId(1),
+            event: ["type": "session", "state": "running", "title": "Session", "body": [:]],
+            sender: agent,
+            at: 10
+        )
+        let recentAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(2), text: "recent", at: 50)
+        let ancientAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(3), text: "ancient", at: 1)
+        let midHistoryAgent = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(4), text: "mid-history", at: 20)
+
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.conversationWindowInitialSnapshots[AgentPreviewFixtures.groupIdHex] = Self.snapshot(
+            sequence: 1,
+            records: [session, recentAgent],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil,
+            anchorKind: .latest,
+            hasMoreAfter: false
+        )
+        let model = ConversationViewModel(
+            account: AccountItem.samples[0],
+            groupIdHex: AgentPreviewFixtures.groupIdHex,
+            runtime: runtime
+        )
+        await model.setSnapshotObserver { _ in }
+        model.start()
+        defer { model.stop() }
+        #expect(await waitFor { model.hasPresentedWindow })
+        let window = try #require(runtime.openedConversationWindows[AgentPreviewFixtures.groupIdHex])
+        window.jumpGate.isEnabled = true
+
+        let jump = Task { await model.jump(to: ancientAgent.messageIdHex) }
+        await window.jumpGate.waitUntilReached()
+
+        // Deliver the jump's snapshot via the subscription stream before the command reply resolves.
+        window.push(
+            Self.snapshot(
+                sequence: 2,
+                records: [ancientAgent],
+                unreadCount: 0,
+                firstUnreadMessageIdHex: nil,
+                anchorKind: .message,
+                hasMoreAfter: true
+            )
+        )
+        #expect(await waitFor { model.snapshot?.revision.sequence == 2 })
+        #expect(!model.expandedBodies.contains(ancientAgent.messageIdHex))
+
+        window.jumpGate.release()
+        let outcome = await jump.value
+        #expect(outcome == .landed)
+        #expect(!model.expandedBodies.contains(ancientAgent.messageIdHex))
+
+        // Paging forward through older history after the stream-first jump still stays folded.
+        window.push(
+            Self.snapshot(
+                sequence: 3,
+                records: [ancientAgent, midHistoryAgent],
+                unreadCount: 0,
+                firstUnreadMessageIdHex: nil,
+                anchorKind: .message,
+                hasMoreAfter: true
+            )
+        )
+        #expect(await waitFor { model.snapshot?.revision.sequence == 3 })
+        #expect(!model.expandedBodies.contains(midHistoryAgent.messageIdHex))
+    }
+
     private static func snapshot(
         sequence: UInt64,
         records: [TimelineMessageRecordFfi],

@@ -259,6 +259,9 @@ struct ConversationMessageRow: View {
     var cluster: MessageClusterPosition = .standalone
     /// The reader opened this long message with "Read more" (`ConversationViewModel.expandedBodies`).
     var isBodyExpanded = false
+    /// Shared agent row actions configured once by `ConversationView` with the live transcript's
+    /// capabilities (`canInterrupt`, slash-command insertion, thread navigation).
+    let agentActions: AgentRowActions
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
 
@@ -337,13 +340,7 @@ struct ConversationMessageRow: View {
                 message: message,
                 item: item,
                 timeLabel: message.timeLabel(at: timestampReferenceDate, locale: timestampLocale),
-                actions: conversationModel.agents.actions(
-                    memberCount: conversationModel.snapshot?.header.memberCount,
-                    isDirect: isDirect,
-                    localAccountIdHex: conversationModel.account.accountIdHex,
-                    navigateToMessage: onNavigateToMessage,
-                    copyText: { workspace.copyText($0) }
-                )
+                actions: agentActions
             )
         } else if message.presentation.isChatBubble, message.isDeleted, message.deletionSource == .admin {
             // An admin's removal reads as an event in the chat, like a system message, rather

@@ -66,8 +66,8 @@ struct AgentActivityBar: View {
     }
 
     private var canInterruptTurn: Bool {
-        guard let turn = selection.runningTurn else { return false }
-        return (selection.participant?.canInterrupt ?? true) && actions.canInterrupt(turn.agentAccountIdHex)
+        guard selection.runningTurn != nil else { return false }
+        return selection.participant?.canInterrupt ?? true
     }
 
     private var midTurnRunningNotice: String? {
@@ -75,9 +75,16 @@ struct AgentActivityBar: View {
         return AgentItemPresentation.midTurnRunningHint(selection.sessionBody?.capabilities?.mid_turn)
     }
 
+    private var showsAgentPopoverButton: Bool {
+        selection.sessionBody != nil || agents.count > 1
+    }
+
     private var sessionButtonLabel: String {
         if let model = selection.sessionBody?.modelValue {
             return model
+        }
+        if agents.count > 1, let name = selection.participant?.displayName {
+            return name
         }
         return L10n.string("Agent Session")
     }
@@ -173,7 +180,9 @@ struct AgentActivityBar: View {
                     AgentContextMeterView(context: context, compact: true)
                 }
 
-                if let currentSession = current.session, case .session(let body) = currentSession.body {
+                if showsAgentPopoverButton {
+                    let currentSession = current.session
+                    let currentSessionBody = current.sessionBody
                     Button {
                         isSessionPresented.toggle()
                     } label: {
@@ -181,7 +190,9 @@ struct AgentActivityBar: View {
                             if current.hasPendingSessionRequests {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Image(systemName: "slider.horizontal.3")
+                                Image(
+                                    systemName: currentSessionBody != nil
+                                        ? "slider.horizontal.3" : "chevron.up.chevron.down")
                             }
                             Text(verbatim: sessionButtonLabel)
                                 .lineLimit(1)
@@ -194,13 +205,15 @@ struct AgentActivityBar: View {
                             selectedAgentId: Binding(
                                 get: {
                                     current.participant?.agentAccountIdHex
-                                        ?? currentSession.agentAccountIdHex.lowercased()
+                                        ?? currentSession?.agentAccountIdHex.lowercased()
+                                        ?? agents.first?.agentAccountIdHex
+                                        ?? ""
                                 },
                                 set: { selectedAgentId = $0 }
                             ),
                             participant: current.participant,
                             session: currentSession,
-                            sessionBody: body,
+                            sessionBody: currentSessionBody,
                             actions: actions,
                             onDismiss: { isSessionPresented = false }
                         )
@@ -220,10 +233,18 @@ private struct AgentSessionPopover: View {
     let agents: [AgentChatParticipant]
     @Binding var selectedAgentId: String
     let participant: AgentChatParticipant?
-    let session: AgentItem
-    let sessionBody: AgentSessionBody
+    let session: AgentItem?
+    let sessionBody: AgentSessionBody?
     let actions: AgentRowActions
     let onDismiss: () -> Void
+
+    private var headerTitle: String {
+        if let session, let sessionBody {
+            return sessionBody.title?.isEmpty == false
+                ? (sessionBody.title ?? "") : AgentItemPresentation.title(for: session)
+        }
+        return participant?.displayName ?? L10n.string("Agent")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -237,18 +258,15 @@ private struct AgentSessionPopover: View {
                 .controlSize(.small)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(
-                    verbatim: sessionBody.title?.isEmpty == false
-                        ? (sessionBody.title ?? "") : AgentItemPresentation.title(for: session)
-                )
-                .font(.headline)
-                .lineLimit(1)
+                Text(verbatim: headerTitle)
+                    .font(.headline)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 if let liveness = participant?.liveness {
                     AgentLivenessBadge(liveness: liveness)
                 }
             }
-            if !session.text.isEmpty {
+            if let session, !session.text.isEmpty {
                 Text(verbatim: session.text)
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
@@ -256,14 +274,25 @@ private struct AgentSessionPopover: View {
             if let participant, !participant.sessionRequests.isEmpty {
                 AgentRequestStatusList(requests: participant.sessionRequests, answeredBy: nil)
             }
-            AgentSessionControls(item: session, session: sessionBody, actions: actions)
-            if let commands = sessionBody.commands, !commands.isEmpty {
-                AgentSlashCommandsView(
-                    commands: commands,
-                    agentAccountIdHex: session.agentAccountIdHex,
-                    actions: actions,
-                    onCommandSelected: onDismiss
-                )
+            if let session, let sessionBody {
+                AgentSessionControls(item: session, session: sessionBody, actions: actions)
+                if let commands = sessionBody.commands, !commands.isEmpty {
+                    AgentSlashCommandsView(
+                        commands: commands,
+                        agentAccountIdHex: session.agentAccountIdHex,
+                        actions: actions,
+                        onCommandSelected: onDismiss
+                    )
+                }
+            } else if let turn = participant?.runningTurn {
+                HStack(spacing: 8) {
+                    Text(verbatim: AgentItemPresentation.title(for: turn))
+                        .font(.callout)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    AgentStateBadge(state: turn.state)
+                }
             }
         }
         .padding(14)

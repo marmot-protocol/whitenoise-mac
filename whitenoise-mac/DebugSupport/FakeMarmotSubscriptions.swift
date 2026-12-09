@@ -255,6 +255,8 @@
     nonisolated final class FakeConversationWindowSubscription: ConversationWindowSubscription, @unchecked Sendable {
         private var current: ConversationWindowSnapshotFfi?
         private var updates: [ConversationWindowSnapshotFfi]
+        private var pushedIterator: AsyncStream<ConversationWindowSnapshotFfi>.AsyncIterator?
+        private var pushedContinuation: AsyncStream<ConversationWindowSnapshotFfi>.Continuation?
         private let updateDelayNanoseconds: UInt64
         private(set) var cancelled = false
         /// Window commands in call order (`anchor:<id>`, `page:older`, `page:newer`, `latest`), so a
@@ -279,6 +281,8 @@
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
             updates = []
+            pushedIterator = nil
+            pushedContinuation = nil
             updateDelayNanoseconds = 0
             super.init(unsafeFromRawPointer: pointer)
         }
@@ -290,12 +294,22 @@
         ) {
             current = initial
             self.updates = updates
+            let (stream, continuation) = AsyncStream.makeStream(of: ConversationWindowSnapshotFfi.self)
+            pushedIterator = stream.makeAsyncIterator()
+            pushedContinuation = continuation
             self.updateDelayNanoseconds = updateDelayNanoseconds
             super.init(noPointer: NoPointer())
         }
 
+        /// Delivers a snapshot on the subscription stream (`next()`), letting tests reproduce
+        /// stream-before-reply ordering while a window command is held on a gate.
+        func push(_ snapshot: ConversationWindowSnapshotFfi) {
+            pushedContinuation?.yield(snapshot)
+        }
+
         override func cancel() async {
             cancelled = true
+            pushedContinuation?.finish()
         }
 
         override func snapshot() -> ConversationWindowSnapshotFfi? {
@@ -303,12 +317,20 @@
         }
 
         override func next() async throws -> ConversationWindowSnapshotFfi? {
-            guard !updates.isEmpty else { return await awaitSubscriptionCancellation() }
-            if updateDelayNanoseconds > 0 {
-                try await Task.sleep(nanoseconds: updateDelayNanoseconds)
+            if !updates.isEmpty {
+                if updateDelayNanoseconds > 0 {
+                    try await Task.sleep(nanoseconds: updateDelayNanoseconds)
+                }
+                guard !Task.isCancelled, !cancelled else { throw CancellationError() }
+                let next = updates.removeFirst()
+                current = next
+                return next
+            }
+            guard let next = await pushedIterator?.next() else {
+                guard !Task.isCancelled, !cancelled else { throw CancellationError() }
+                return nil
             }
             guard !Task.isCancelled, !cancelled else { throw CancellationError() }
-            let next = updates.removeFirst()
             current = next
             return next
         }

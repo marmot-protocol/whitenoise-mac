@@ -88,6 +88,7 @@ struct ConversationObservationIsolationTests {
                 conversationModel: conversationModel,
                 isDirect: false,
                 showsDebugMetadata: false,
+                agentActions: .inert,
                 onOpenImageGallery: { _ in },
                 onNavigateToMessage: { _ in }
             )
@@ -108,6 +109,7 @@ struct ConversationObservationIsolationTests {
                 conversationModel: conversationModel,
                 isDirect: true,
                 showsDebugMetadata: false,
+                agentActions: .inert,
                 onOpenImageGallery: { _ in },
                 onNavigateToMessage: { _ in }
             )

@@ -136,6 +136,10 @@ final class ConversationViewModel {
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
     @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
+    /// Counts in-flight history navigation commands (`page(.older)` and `jump(to:)`) so that if
+    /// MarmotKit delivers the command's subscription echo before the command reply resolves,
+    /// `install(_:)` still suppresses agent auto-expand for that historical window.
+    @ObservationIgnored private var historyNavigationCommandsInFlight = 0
 
     init(
         account: AccountItem,
@@ -292,6 +296,9 @@ final class ConversationViewModel {
         if direction == .newer, snapshot?.hasMoreAfter != true { return }
         windowCommandsInFlight += 1
         defer { windowCommandsInFlight -= 1 }
+        let isOlderPage = direction == .older
+        if isOlderPage { historyNavigationCommandsInFlight += 1 }
+        defer { if isOlderPage { historyNavigationCommandsInFlight -= 1 } }
         // Commands run while the subscription's receive loop keeps installing replacements, so
         // each step quotes the newest installed revision rather than the reply it awaited: a
         // background update that landed in between supersedes that reply. One stale reply is
@@ -311,7 +318,7 @@ final class ConversationViewModel {
                             timeoutMs: 0
                         ),
                         presents: false,
-                        isHistoryNavigation: true
+                        isHistoryNavigation: isOlderPage
                     )
                 }
                 guard let revision = snapshot?.revision else { return }
@@ -322,7 +329,7 @@ final class ConversationViewModel {
                         count: count,
                         timeoutMs: 0
                     ),
-                    isHistoryNavigation: direction == .older
+                    isHistoryNavigation: isOlderPage
                 )
                 return
             } catch is CancellationError {
@@ -351,6 +358,8 @@ final class ConversationViewModel {
         guard let subscription else { return .failed }
         windowCommandsInFlight += 1
         defer { windowCommandsInFlight -= 1 }
+        historyNavigationCommandsInFlight += 1
+        defer { historyNavigationCommandsInFlight -= 1 }
         var remainingStaleRetries = 1
         while let revision = snapshot?.revision {
             do {
@@ -648,7 +657,7 @@ final class ConversationViewModel {
         let autoExpandedIds = agentAutoExpand.messageIdsToExpand(
             from: replacement,
             localAccountIdHex: account.accountIdHex,
-            isHistoryNavigation: isHistoryNavigation
+            isHistoryNavigation: isHistoryNavigation || historyNavigationCommandsInFlight > 0
         )
         for messageIdHex in autoExpandedIds {
             expandedBodies.insert(messageIdHex)

@@ -423,6 +423,118 @@ import Vision
         #expect(await window.settle { selected == ["review", "compact"] })
     }
 
+    @Test func activityBarKeepsAgentSwitcherWhenRunningAgentsHaveNoLoadedSession() async throws {
+        let agentA = String(repeating: "a1", count: 32)
+        let agentB = String(repeating: "b2", count: 32)
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: ["type": "turn", "state": "running", "title": "Working A", "turn": "t1", "body": [:]],
+                sender: agentA,
+                at: 10
+            ),
+            F.record(
+                id: F.eventId(2),
+                event: ["type": "turn", "state": "running", "title": "Working B", "turn": "t2", "body": [:]],
+                sender: agentB,
+                at: 20
+            ),
+        ]
+        var messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        messages[0].senderName = "Codex"
+        messages[1].senderName = "Claude"
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        #expect(transcript.agents.count == 2)
+        #expect(transcript.agents.allSatisfy { $0.session == nil })
+        let window = Self.host(
+            AgentActivityBar(
+                transcript: transcript,
+                failure: nil,
+                actions: .inert,
+                onDismissFailure: {}
+            ))
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Working B", in: rep) && DrawnText.contains("Claude", in: rep)
+            })
+        #expect(DrawnText.contains("Claude", in: drawing))
+    }
+
+    @Test func transcriptTaskRowHidesStopWhenAgentActionsForbidInterrupt() async throws {
+        let taskId = F.eventId(2)
+        let records = [
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": ["capabilities": ["interrupt": false]],
+                ]),
+            F.record(
+                id: taskId,
+                event: [
+                    "type": "task", "state": "running", "title": "Subagent job", "text": "Checking diff",
+                    "body": [:],
+                ]),
+        ]
+        let messages = MessageItem.timeline(
+            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            activeAccountIdHex: F.person
+        )
+        let transcript = AgentTranscript.build(
+            displayItems: TimelineMessageDisplayItem.make(from: messages),
+            localAccountIdHex: F.person,
+            sends: { _ in [] },
+            requestSender: { _ in nil }
+        )
+        let taskMessage = try #require(transcript.mainItems.first { $0.id == taskId }?.message)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let workspace = WorkspaceState.preview()
+        let conversationModel = ConversationViewModel(
+            account: AccountItem.samples[0],
+            groupIdHex: F.groupIdHex,
+            runtime: runtime
+        )
+        let safetyModel = GroupSafetyViewModel(
+            accountRef: AccountItem.samples[0].accountRef,
+            groupIdHex: F.groupIdHex,
+            runtime: runtime
+        )
+        let actions = conversationModel.agents.actions(
+            memberCount: 2,
+            isDirect: true,
+            localAccountIdHex: F.person,
+            canInterrupt: { transcript.canInterrupt(agentAccountIdHex: $0) },
+            copyText: { _ in }
+        )
+        let window = Self.host(
+            ConversationMessageRow(
+                message: taskMessage,
+                safetyModel: safetyModel,
+                conversationModel: conversationModel,
+                isDirect: true,
+                agentActions: actions,
+                onOpenImageGallery: { _ in },
+                onNavigateToMessage: { _ in }
+            )
+            .environment(workspace)
+        )
+        defer { window.close() }
+        let drawing = try #require(
+            await window.settleDrawing { rep in
+                DrawnText.contains("Subagent job", in: rep)
+            })
+        #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
+    }
+
     private static func boundsOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGRect? {
         for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
             for observation in DrawnText.observations(in: rep, level: level) {

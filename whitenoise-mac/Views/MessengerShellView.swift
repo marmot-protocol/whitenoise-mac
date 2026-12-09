@@ -791,6 +791,7 @@ private struct TranscriptRowCell: View {
     let session: SessionState
     let safetyModel: GroupSafetyViewModel
     let conversationModel: ConversationViewModel
+    let agentActions: AgentRowActions
     let locale: Locale
     let timestampReferenceDate: Date
     let openURL: OpenURLAction
@@ -832,6 +833,7 @@ private struct TranscriptRowCell: View {
                         timestampLocale: locale,
                         cluster: cluster,
                         isBodyExpanded: isBodyExpanded,
+                        agentActions: agentActions,
                         onOpenImageGallery: onOpenImageGallery,
                         onNavigateToMessage: onNavigateToMessage
                     )
@@ -1357,6 +1359,7 @@ private struct ConversationView: View {
                                             session: session,
                                             safetyModel: safetyModel,
                                             conversationModel: model,
+                                            agentActions: agentActions,
                                             locale: locale,
                                             timestampReferenceDate: timestampReferenceDate,
                                             openURL: openURL,
