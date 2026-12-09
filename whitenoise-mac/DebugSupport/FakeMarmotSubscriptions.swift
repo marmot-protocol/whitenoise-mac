@@ -280,10 +280,14 @@
         var jumpError: Error?
         /// Holds the first `jumpToMessage` while armed, so a test can look at the model mid-jump.
         let jumpGate = AsyncFfiGate()
+        /// What `jumpToMessage` answers with, and makes current; the current snapshot when nil.
+        var jumpSnapshot: ConversationWindowSnapshotFfi?
         /// What `returnToLatest` answers with, and makes current; the current snapshot when nil.
         var latestSnapshot: ConversationWindowSnapshotFfi?
         /// Runs before a stale `page` reply is thrown, for a command racing that page.
         var beforeStalePage: (@MainActor () async -> Void)?
+        /// Mirrors MDK's stream-echo behaviour when `true`, yielding accepted command results to `next()`.
+        var echoesCommandsOnStream = false
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
@@ -354,7 +358,9 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             if let jumpError { throw jumpError }
+            if let jumpSnapshot { current = jumpSnapshot }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -371,6 +377,7 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -385,6 +392,7 @@
             }
             if let latestSnapshot { current = latestSnapshot }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -395,6 +403,7 @@
         ) async throws -> ConversationWindowSnapshotFfi {
             commands.append("anchor:\(messageIdHex)")
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
     }

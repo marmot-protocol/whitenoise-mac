@@ -86,7 +86,14 @@
             initialRows: UInt32?,
             timeoutMs: UInt32
         ) async throws -> ConversationWindowSubscription {
+            let callIndex = recordedStateLock.withLock {
+                _openConversationWindowCallCount += 1
+                return _openConversationWindowCallCount
+            }
             openedConversationWindowModes[groupIdHex, default: []].append(mode)
+            if let handler = openConversationWindowHandler {
+                return try await handler(callIndex, groupIdHex, mode, messageIdHex)
+            }
             guard let initial = conversationWindowInitialSnapshots[groupIdHex] else {
                 throw FakeMarmotRuntimeError.unused
             }
