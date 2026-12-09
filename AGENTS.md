@@ -35,7 +35,7 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 - **Local-first verification and CI split.** GitHub Actions macOS runner capacity is limited, so
   `mac-ci.yml` (credential-free) runs two lanes behind the single required `"PR Checks"` status:
   - **PRs targeting `develop`**: lightweight `Static checks` only (`just checks`: lint,
-    localizations, MarmotKit channel, project sanity) on 1 `xcode-27` runner (~1–2 min, 10 min cap).
+    localizations, MarmotKit channel, project sanity) on 1 macOS runner (~1–2 min, 5 min cap).
     **PR CI on `develop` does not run unit tests, Release builds, or `xcodebuild analyze`**
     (except the automated `automation/marmotkit-rc` bump PR, which runs `Full CI`).
   - **Post-merge `develop`/`master` pushes, PRs targeting `master`, `automation/marmotkit-rc`
@@ -162,18 +162,18 @@ xcodebuild test -scheme "whitenoise-mac (Production)" -configuration Debug -test
   -destination 'platform=macOS,arch=arm64'
 ```
 
-### CI toolchain (`xcode-27`) and Swift 6.2 compatibility
+### Xcode 26 (CI) vs newer local Xcode
 
-GitHub Actions macOS workflows run on `xcode-27` with Xcode 27 selected (matching local Xcode 27.x
-toolchains and `whitenoise-ios`). Because `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` is enabled
-project-wide, keep two habits even on Xcode 27 so code stays unambiguous and compatible with older
-Swift 6.2 toolchains:
+GitHub Actions `Full CI` runs on `macos-26` (Xcode 26 / Swift 6.2) with
+`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, while local machines may run newer Xcode releases
+(e.g. Xcode 27.2) whose compiler is more permissive in two places. Because `develop` PR CI runs
+static checks only, these compile locally and fail post-merge `Full CI` unless avoided up front:
 
 1. **Mark extensions and nested types on `nonisolated` types explicitly `nonisolated`.** Under
-   default `MainActor` isolation, an unannotated `extension` of a `nonisolated` type (such as
-   `FakeMarmotRuntime+*.swift`) — and any nested/helper `struct`, `Codable` type, or FFI subclass
-   inside it — can default to `@MainActor` on Swift 6.2. Annotate both the `extension` and its
-   nested helper types `nonisolated`.
+   Swift 6.2 with default `MainActor` isolation, an unannotated `extension` of a `nonisolated` type
+   (such as `FakeMarmotRuntime+*.swift`) — and any nested/helper `struct`, `Codable` type, or FFI
+   subclass inside it — defaults to `@MainActor`. Annotate both the `extension` and its nested
+   helper types `nonisolated`.
 2. **Do not rely on synthesized memberwise `init` with a plain `private var` property on a
    `struct`.** Even when the `private var` has a default value, Swift 6.2 synthesizes the
    memberwise initializer as `private`, blocking same-file callers (such as a parent view in the
