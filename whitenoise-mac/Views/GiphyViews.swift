@@ -272,6 +272,11 @@ struct RemoteGiphyMediaView: View {
     }
 
     var body: some View {
+        let taskID = PlaybackTaskID(
+            url: media.url,
+            isEligible: isVisible && shouldLoad,
+            retryRequests: retryRequests
+        )
         VStack(alignment: .leading, spacing: 6) {
             // The attachment GIF's tile (M-206): one fixed frame from the first layout, so the row
             // never changes height when the GIF decodes, filled and clipped to its 12 pt corners.
@@ -304,14 +309,22 @@ struct RemoteGiphyMediaView: View {
         }
         .frame(width: Self.width)
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible = $0 }
-        .task(id: PlaybackTaskID(url: media.url, isEligible: isVisible && shouldLoad, retryRequests: retryRequests)) {
-            guard isVisible, shouldLoad else {
-                if state == .loading { state = .idle }
+        .task(id: taskID) {
+            switch Self.playbackTaskAction(
+                taskID: taskID,
+                isTaskCancelled: Task.isCancelled,
+                isCurrentlyVisible: isVisible,
+                shouldLoad: shouldLoad,
+                state: state
+            ) {
+            case .ignore:
                 return
+            case .resetLoadingToIdle:
+                state = .idle
+                return
+            case .load:
+                break
             }
-            // `.loading` is not "someone else is on it": a cancelled load can still be unwinding
-            // when visibility comes back, and waiting for it left the bubble on "Load GIF".
-            guard state == .idle || state == .loading else { return }
             if let cached = cache.playback(for: media.url) {
                 displayGeometry.record(decodedAspectRatio: cached.aspectRatio)
                 state = .playing(cached)
@@ -328,6 +341,7 @@ struct RemoteGiphyMediaView: View {
     }
 
     private func load() async {
+        guard !Task.isCancelled else { return }
         let token = cache.invalidationToken
         state = .loading
         do {
@@ -351,10 +365,40 @@ struct RemoteGiphyMediaView: View {
         }
     }
 
-    private struct PlaybackTaskID: Equatable {
+    nonisolated struct PlaybackTaskID: Equatable, Sendable {
         let url: URL
         let isEligible: Bool
         let retryRequests: Int
+    }
+
+    nonisolated enum PlaybackTaskAction: Equatable, Sendable {
+        case ignore
+        case resetLoadingToIdle
+        case load
+    }
+
+    /// Decides what a `.task(id:)` invocation may do at entry.
+    ///
+    /// Checking both `isTaskCancelled` and the captured `taskID.isEligible` closes an initial-mount
+    /// double-download race: `@State isVisible` starts `false`, so SwiftUI queues an initial
+    /// `isEligible == false` task while `.onTranscriptVisibilityChange` flips `isVisible` to
+    /// `true`. Reading only live `isVisible` let that initial task start `prepare(media)` before
+    /// SwiftUI diffed `isEligible == true`, cancelled the first task, and started a second load.
+    nonisolated static func playbackTaskAction(
+        taskID: PlaybackTaskID,
+        isTaskCancelled: Bool,
+        isCurrentlyVisible: Bool,
+        shouldLoad: Bool,
+        state: GiphyPlaybackState
+    ) -> PlaybackTaskAction {
+        guard !isTaskCancelled else { return .ignore }
+        guard taskID.isEligible, isCurrentlyVisible, shouldLoad else {
+            return (!(isCurrentlyVisible && shouldLoad) && state == .loading) ? .resetLoadingToIdle : .ignore
+        }
+        // `.loading` is not "someone else is on it": a cancelled load can still be unwinding
+        // when visibility comes back, and waiting for it left the bubble on "Load GIF".
+        guard state == .idle || state == .loading else { return .ignore }
+        return .load
     }
 }
 
