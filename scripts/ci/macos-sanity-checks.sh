@@ -169,6 +169,7 @@ assert_debug_build_setting_equals "PRODUCT_MODULE_NAME" "$(build_setting "PRODUC
 assert_debug_build_setting_equals "WN_FLAVOR" "development"
 assert_debug_build_setting_equals "WN_URL_SCHEME" "marmot-dev"
 assert_debug_build_setting_equals "WN_TELEMETRY_ENVIRONMENT" "development"
+assert_debug_build_setting_equals "ASSETCATALOG_COMPILER_APPICON_NAME" "AppIcon-Dev"
 assert_debug_build_setting_equals "CODE_SIGN_ENTITLEMENTS" "whitenoise-mac/whitenoise-mac.entitlements"
 assert_debug_build_setting_equals "ENABLE_APP_SANDBOX" "YES"
 
