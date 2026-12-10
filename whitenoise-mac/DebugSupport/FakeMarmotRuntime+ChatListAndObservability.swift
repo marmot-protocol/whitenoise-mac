@@ -241,6 +241,9 @@
         }
         func chatListQueryIds(accountRef: String, query: ChatListViewQueryFfi) async throws -> [String] {
             chatListQueryIdsCalls.append(query)
+            if let chatListQueryIdsHandler {
+                return try await chatListQueryIdsHandler(query)
+            }
             if !chatListQueryErrors.isEmpty { throw chatListQueryErrors.removeFirst() }
             return fakeChatListQueryIds(query)
         }
@@ -261,6 +264,11 @@
             openChatListQueryWindowCalls.append((query, initialRows))
             if !openChatListQueryWindowErrors.isEmpty { throw openChatListQueryWindowErrors.removeFirst() }
             if !chatListQueryErrors.isEmpty { throw chatListQueryErrors.removeFirst() }
+            if !scriptedChatListQueryWindows.isEmpty {
+                let window = scriptedChatListQueryWindows.removeFirst()
+                chatListQueryWindows.append(window)
+                return window
+            }
             var listed: [String]?
             for node in query.filter {
                 switch node {

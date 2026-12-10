@@ -1248,6 +1248,8 @@
         /// Thrown, one per call and in order, by `openChatListQueryWindow` alone, before the shared
         /// `chatListQueryErrors`.
         var openChatListQueryWindowErrors: [Error] = []
+        var chatListQueryIdsHandler: (@Sendable (ChatListViewQueryFfi) async throws -> [String])?
+        var scriptedChatListQueryWindows: [FakeChatListWindowSubscription] = []
         var openPresentedChatListErrors: [Error] = []
         var openPresentedChatListGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _openPresentedChatListGate } }

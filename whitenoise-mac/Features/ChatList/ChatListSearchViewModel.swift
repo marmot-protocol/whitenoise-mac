@@ -52,7 +52,8 @@ final class ChatListSearchViewModel {
     /// The last window command (anchor or page). Each command waits for the one before it and
     /// runs on the latest installed sequence, the way the main list's window does.
     @ObservationIgnored private(set) var windowCommandTask: Task<Void, Never>?
-    @ObservationIgnored private var pagingDirections: Set<ChatListPageDirectionFfi> = []
+    @ObservationIgnored private var activeWindowCommands: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pagingCommandIDsByDirection: [ChatListPageDirectionFfi: UUID] = [:]
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
     @ObservationIgnored private var windowSnapshot: ChatListWindowSnapshotFfi?
 
@@ -135,10 +136,12 @@ final class ChatListSearchViewModel {
     /// One page in `direction`, unless the window has nothing more that way or a page that way is
     /// already queued.
     private func page(_ direction: ChatListPageDirectionFfi) {
-        guard let snapshot = windowSnapshot, !pagingDirections.contains(direction) else { return }
+        guard let snapshot = windowSnapshot, pagingCommandIDsByDirection[direction] == nil else { return }
         guard direction == .forward ? snapshot.hasMoreAfter : snapshot.hasMoreBefore else { return }
-        pagingDirections.insert(direction)
+        let commandID = UUID()
+        pagingCommandIDsByDirection[direction] = commandID
         enqueueWindowCommand(
+            id: commandID,
             maxAttempts: ChatListWindowRetry.maxPageAttempts,
             { subscription, sequence in
                 try await subscription.page(
@@ -147,7 +150,11 @@ final class ChatListSearchViewModel {
                     count: ChatListSearchQuery.windowRows
                 )
             },
-            whenDone: { [weak self] in self?.pagingDirections.remove(direction) }
+            whenDone: { [weak self] in
+                if self?.pagingCommandIDsByDirection[direction] == commandID {
+                    self?.pagingCommandIDsByDirection.removeValue(forKey: direction)
+                }
+            }
         )
     }
 
@@ -157,6 +164,7 @@ final class ChatListSearchViewModel {
     /// by then (a stale sequence is the common case); a final refusal or cancellation is not.
     @discardableResult
     private func enqueueWindowCommand(
+        id commandID: UUID = UUID(),
         maxAttempts: Int = 1,
         _ operation:
             @escaping @Sendable (ChatListWindowSubscription, UInt64) async throws -> ChatListWindowSnapshotFfi,
@@ -169,7 +177,14 @@ final class ChatListSearchViewModel {
         let previous = windowCommandTask
         let retryDelay = retryDelay
         let command = Task { [weak self] in
-            defer { whenDone?() }
+            defer {
+                if let self, let finished = self.activeWindowCommands.removeValue(forKey: commandID),
+                    self.windowCommandTask == finished
+                {
+                    self.windowCommandTask = nil
+                }
+                whenDone?()
+            }
             await previous?.value
             var attempt = 1
             while true {
@@ -182,12 +197,19 @@ final class ChatListSearchViewModel {
                     self.install(next)
                     return
                 } catch {
-                    guard attempt < maxAttempts, ChatListWindowRetry.isRetryable(error) else { return }
+                    guard !Task.isCancelled, self.windowSubscription === subscription,
+                        attempt < maxAttempts, ChatListWindowRetry.isRetryable(error)
+                    else { return }
                 }
-                try? await Task.sleep(for: ChatListWindowRetry.delay(afterAttempt: attempt, initial: retryDelay))
+                do {
+                    try await Task.sleep(for: ChatListWindowRetry.delay(afterAttempt: attempt, initial: retryDelay))
+                } catch {
+                    return
+                }
                 attempt += 1
             }
         }
+        activeWindowCommands[commandID] = command
         windowCommandTask = command
         return command
     }
@@ -208,11 +230,19 @@ final class ChatListSearchViewModel {
         loadTask = nil
         windowTask?.cancel()
         windowTask = nil
-        windowCommandTask?.cancel()
-        windowCommandTask = nil
-        pagingDirections = []
+        cancelWindowCommands()
         windowSubscription = nil
         windowSnapshot = nil
+    }
+
+    private func cancelWindowCommands() {
+        for task in activeWindowCommands.values {
+            task.cancel()
+        }
+        activeWindowCommands.removeAll()
+        windowCommandTask?.cancel()
+        windowCommandTask = nil
+        pagingCommandIDsByDirection.removeAll()
     }
 
     private func show(
@@ -221,7 +251,8 @@ final class ChatListSearchViewModel {
         condition: ChatListConditionFfi?,
         runtime: any MarmotRuntime
     ) async throws {
-        guard matchesQuery == query else { return }
+        // Also guard `Task.isCancelled` here in case a direct caller runs `show` while already cancelled.
+        guard !Task.isCancelled, matchesQuery == query else { return }
         matchIds = ids
         guard !ids.isEmpty else {
             phase = .ready
@@ -230,7 +261,10 @@ final class ChatListSearchViewModel {
         let windowQuery = ChatListSearchQuery.window(showing: ids, view: query.view, condition: condition)
         let subscription = try await openWindow(windowQuery, runtime: runtime)
         try Task.checkCancellation()
-        guard matchesQuery == query, let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
+        guard matchesQuery == query else { return }
+        guard let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
+            matchIds = []
+            phase = .failed
             return
         }
         windowSubscription = subscription
@@ -317,6 +351,7 @@ final class ChatListSearchViewModel {
                         else { return }
                         subscription = reopened
                         generation = initial.subscriptionGeneration
+                        self.cancelWindowCommands()
                         self.windowSubscription = reopened
                         self.install(initial, reopening: true)
                         break
@@ -328,10 +363,15 @@ final class ChatListSearchViewModel {
         }
     }
 
-    /// Installs `snapshot` unless an older one than what is shown. A reopened window starts its
-    /// own sequence, so its first snapshot replaces whatever the failed one showed.
+    /// Installs `snapshot` unless it is not a strictly newer sequence in the active generation.
+    /// A reopened window starts its own generation and sequence, so its initial snapshot replaces
+    /// whatever the failed one showed.
     private func install(_ snapshot: ChatListWindowSnapshotFfi, reopening: Bool = false) {
-        if !reopening, let current = windowSnapshot, snapshot.sequence < current.sequence { return }
+        if !reopening, let current = windowSnapshot {
+            guard current.subscriptionGeneration == snapshot.subscriptionGeneration,
+                snapshot.sequence > current.sequence
+            else { return }
+        }
         windowSnapshot = snapshot
         rows = snapshot.rows
         hasMoreRows = snapshot.hasMoreAfter

@@ -71,6 +71,7 @@
         private var recordedCommands: [Command] = []
         private let advancesSequence: Bool
         private let endsWhenExhausted: Bool
+        private let nextGate: AsyncFfiGate?
         private let anchorGate: AsyncFfiGate?
         private let pageGate: AsyncFfiGate?
         private let onAnchorCancelled: @Sendable () -> Void
@@ -86,6 +87,7 @@
             nextErrors = []
             advancesSequence = false
             endsWhenExhausted = false
+            nextGate = nil
             anchorGate = nil
             pageGate = nil
             onAnchorCancelled = {}
@@ -96,13 +98,14 @@
         /// anchor or unscripted page answers with the next sequence, as MDK installs a new snapshot
         /// for every accepted command. With `endsWhenExhausted`, `next()` ends instead of waiting.
         init(
-            initial: ChatListWindowSnapshotFfi,
+            initial: ChatListWindowSnapshotFfi?,
             updates: [ChatListWindowSnapshotFfi] = [],
             pages: [ChatListWindowSnapshotFfi] = [],
             pageErrors: [Error] = [],
             nextErrors: [Error] = [],
             advancesSequence: Bool = false,
             endsWhenExhausted: Bool = false,
+            nextGate: AsyncFfiGate? = nil,
             anchorGate: AsyncFfiGate? = nil,
             pageGate: AsyncFfiGate? = nil,
             onAnchorCancelled: @escaping @Sendable () -> Void = {}
@@ -114,6 +117,7 @@
             self.nextErrors = nextErrors
             self.advancesSequence = advancesSequence
             self.endsWhenExhausted = endsWhenExhausted
+            self.nextGate = nextGate
             self.anchorGate = anchorGate
             self.pageGate = pageGate
             self.onAnchorCancelled = onAnchorCancelled
@@ -125,6 +129,9 @@
         }
 
         override func next() async throws -> ChatListWindowSnapshotFfi? {
+            if let nextGate {
+                await nextGate.passIfArmed()
+            }
             if !nextErrors.isEmpty { throw nextErrors.removeFirst() }
             guard !updates.isEmpty else {
                 if endsWhenExhausted { return nil }
