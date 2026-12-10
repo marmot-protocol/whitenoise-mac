@@ -853,7 +853,8 @@ private struct TranscriptRowCell: View {
                 PendingOutgoingMessageBubble(
                     message: message,
                     timestampReferenceDate: timestampReferenceDate,
-                    timestampLocale: locale
+                    timestampLocale: locale,
+                    onNavigateToMessage: onNavigateToMessage
                 )
                 .modifier(PendingSendMenuTarget(rowID: row.id))
                 .allowsHitTesting(!workspace.isTimelineSelectionMode)
