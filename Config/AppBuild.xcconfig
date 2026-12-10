@@ -8,7 +8,7 @@ WN_FLAVOR = production
 WN_DISPLAY_NAME = White Noise
 WN_URL_SCHEME = marmot
 // The Icon Composer files live in one synchronized folder; each flavor compiles only its own.
-EXCLUDED_SOURCE_FILE_NAMES = AppIcon-Staging.icon
+EXCLUDED_SOURCE_FILE_NAMES = AppIcon-Staging.icon AppIcon-Dev.icon
 
 OTLP_TOKEN_WN_MAC =
 AUDIT_LOG_TOKEN_WN_MAC =

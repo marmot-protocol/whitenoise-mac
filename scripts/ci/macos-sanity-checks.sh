@@ -147,6 +147,7 @@ assert_build_setting_equals "WN_FLAVOR" "production"
 assert_build_setting_equals "WN_DISPLAY_NAME" "White Noise"
 assert_build_setting_equals "WN_URL_SCHEME" "marmot"
 assert_build_setting_equals "ASSETCATALOG_COMPILER_APPICON_NAME" "AppIcon"
+assert_build_setting_equals "EXCLUDED_SOURCE_FILE_NAMES" "AppIcon-Staging.icon AppIcon-Dev.icon"
 
 # The staging flavor installs side by side with production, so it must never share the bundle id
 # (sandbox container), product name, URL scheme or icon. AppFlavor.swift moves the storage roots and
@@ -158,6 +159,7 @@ assert_staging_build_setting_equals "WN_FLAVOR" "staging"
 assert_staging_build_setting_equals "WN_URL_SCHEME" "marmot-staging"
 assert_staging_build_setting_equals "WN_TELEMETRY_ENVIRONMENT" "staging"
 assert_staging_build_setting_equals "ASSETCATALOG_COMPILER_APPICON_NAME" "AppIcon-Staging"
+assert_staging_build_setting_equals "EXCLUDED_SOURCE_FILE_NAMES" "AppIcon.icon AppIcon-Dev.icon"
 assert_staging_build_setting_equals "CODE_SIGN_ENTITLEMENTS" "whitenoise-mac/whitenoise-mac.entitlements"
 assert_staging_build_setting_equals "ENABLE_APP_SANDBOX" "YES"
 
@@ -169,6 +171,8 @@ assert_debug_build_setting_equals "PRODUCT_MODULE_NAME" "$(build_setting "PRODUC
 assert_debug_build_setting_equals "WN_FLAVOR" "development"
 assert_debug_build_setting_equals "WN_URL_SCHEME" "marmot-dev"
 assert_debug_build_setting_equals "WN_TELEMETRY_ENVIRONMENT" "development"
+assert_debug_build_setting_equals "ASSETCATALOG_COMPILER_APPICON_NAME" "AppIcon-Dev"
+assert_debug_build_setting_equals "EXCLUDED_SOURCE_FILE_NAMES" "AppIcon.icon AppIcon-Staging.icon"
 assert_debug_build_setting_equals "CODE_SIGN_ENTITLEMENTS" "whitenoise-mac/whitenoise-mac.entitlements"
 assert_debug_build_setting_equals "ENABLE_APP_SANDBOX" "YES"
 
