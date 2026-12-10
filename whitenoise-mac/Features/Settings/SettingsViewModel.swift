@@ -24,6 +24,7 @@ final class SettingsViewModel {
         chatListModel: ChatListViewModel? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
+        clearAvatarCache: (@MainActor () async throws -> Void)? = nil,
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil
     ) {
         agentSettings = AgentSettingsViewModel(account: account)
@@ -46,7 +47,8 @@ final class SettingsViewModel {
             activeAccountIdHex: account.accountIdHex,
             runtime: runtime,
             chatList: chatListModel,
-            attachmentsDidChange: attachmentsDidChange
+            attachmentsDidChange: attachmentsDidChange,
+            clearAvatarCache: clearAvatarCache
         )
         diagnostics = DiagnosticsSettingsViewModel(
             runtime: runtime,

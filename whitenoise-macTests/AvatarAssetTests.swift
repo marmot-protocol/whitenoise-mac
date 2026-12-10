@@ -1,6 +1,7 @@
 import Foundation
 import MarmotKit
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -236,6 +237,229 @@ struct AvatarAssetTests {
         #expect(
             AvatarAssetReads.drawablePayload(first)?.id != AvatarAssetReads.drawablePayload(refreshed)?.id
         )
+    }
+
+    @Test func inFlightLoadDoesNotRepopulateCacheOrRequestTargetsAfterClear() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let ready = Self.asset(target: "ready-sender", reference: "ready-ref", byteCount: 1)
+        let missing = AvatarAssetFfi(
+            target: "missing-sender", reference: nil, availability: .missing,
+            acquisition: .idle, contentRevision: 0, byteCount: 0
+        )
+        let readGate = AsyncFfiGate()
+        readGate.isEnabled = true
+        defer { readGate.release() }
+        let bytes = Self.bytes(reference: "ready-ref", data: Data([0x01]))
+        runtime.readAvatarAssetsHandler = { _ in
+            await readGate.passIfArmed()
+            return [bytes]
+        }
+
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let loadTask = Task {
+            await store.load(assets: [ready, missing])
+        }
+        await readGate.waitUntilReached()
+
+        await store.clear()
+        readGate.release()
+        await loadTask.value
+
+        #expect(runtime.didClearAvatarCache)
+        #expect(store.assetsByTarget.isEmpty)
+        #expect(store.bytesByReference.isEmpty)
+        #expect(runtime.requestedAvatarTargetBatches.isEmpty)
+        #expect(store.error == nil)
+    }
+
+    @Test func inFlightRequestDoesNotRepopulateCacheAfterClear() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let ready = Self.asset(target: "alice", reference: "alice-ref", byteCount: 1)
+        let requestGate = AsyncFfiGate()
+        requestGate.isEnabled = true
+        defer { requestGate.release() }
+        runtime.requestAvatarAssetsHandler = { _ in
+            await requestGate.passIfArmed()
+            return [ready]
+        }
+        runtime.avatarBytes = [Self.bytes(reference: "alice-ref", data: Data([0x01]))]
+
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let requestTask = Task {
+            await store.request(targets: ["alice"])
+        }
+        await requestGate.waitUntilReached()
+
+        await store.clear()
+        requestGate.release()
+        await requestTask.value
+
+        #expect(store.assetsByTarget.isEmpty)
+        #expect(store.bytesByReference.isEmpty)
+        #expect(runtime.readAvatarReferenceBatches.isEmpty)
+        #expect(store.error == nil)
+    }
+
+    @Test func failedClearPreservesCacheAndSurfacesError() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let ready = Self.asset(target: "alice", reference: "alice-ref", byteCount: 1)
+        let bytes = Self.bytes(reference: "alice-ref", data: Data([0x01]))
+        runtime.avatarBytes = [bytes]
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+
+        await store.load(assets: [ready])
+        #expect(store.bytesByReference["alice-ref"]?.bytes == Data([0x01]))
+        runtime.clearAvatarCacheError = FakeMarmotRuntimeError.unused
+        await store.clear()
+
+        #expect(store.error != nil)
+        #expect(store.assetsByTarget["alice"] == ready)
+        #expect(store.bytesByReference["alice-ref"]?.bytes == Data([0x01]))
+    }
+
+    @Test func loadOverlappingClearDoesNotRepopulateCache() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let bytes = Self.bytes(reference: "bob-ref", data: Data([0x01]))
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+
+        runtime.clearAvatarCacheGate.isEnabled = true
+        let readGate = AsyncFfiGate()
+        readGate.isEnabled = true
+        defer {
+            runtime.clearAvatarCacheGate.release()
+            readGate.release()
+        }
+        runtime.readAvatarAssetsHandler = { _ in
+            await readGate.passIfArmed()
+            return [bytes]
+        }
+        let clearTask = Task { await store.clear() }
+        await runtime.clearAvatarCacheGate.waitUntilReached()
+
+        let staleAsset = Self.asset(target: "bob", reference: "bob-ref", byteCount: 1)
+        let overlappingLoad = Task { await store.load(assets: [staleAsset]) }
+        await readGate.waitUntilReached()
+
+        runtime.clearAvatarCacheGate.release()
+        await clearTask.value
+        readGate.release()
+        await overlappingLoad.value
+
+        #expect(store.assetsByTarget.isEmpty)
+        #expect(store.bytesByReference.isEmpty)
+        #expect(store.error == nil)
+    }
+
+    @Test func olderAvatarReadCannotRegressNewerContentRevision() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var rev1Asset = Self.asset(target: "alice", reference: "shared-ref", byteCount: 1)
+        rev1Asset.contentRevision = 1
+        var rev2Asset = Self.asset(target: "alice", reference: "shared-ref", byteCount: 1)
+        rev2Asset.contentRevision = 2
+        var rev1Bytes = Self.bytes(reference: "shared-ref", data: Data([0x01]))
+        rev1Bytes.contentRevision = 1
+        var rev2Bytes = Self.bytes(reference: "shared-ref", data: Data([0x02]))
+        rev2Bytes.contentRevision = 2
+
+        let rev1Gate = AsyncFfiGate()
+        rev1Gate.isEnabled = true
+        defer { rev1Gate.release() }
+        let readCalls = OSAllocatedUnfairLock(initialState: 0)
+        runtime.readAvatarAssetsHandler = { _ in
+            let call = readCalls.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if call == 1 {
+                await rev1Gate.passIfArmed()
+                return [rev1Bytes]
+            }
+            return [rev2Bytes]
+        }
+
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let olderLoad = Task { await store.load(assets: [rev1Asset]) }
+        await rev1Gate.waitUntilReached()
+
+        await store.load(assets: [rev2Asset])
+        #expect(store.bytesByReference["shared-ref"]?.contentRevision == 2)
+        #expect(store.bytesByReference["shared-ref"]?.bytes == Data([0x02]))
+        #expect(store.assetsByTarget["alice"]?.contentRevision == 2)
+
+        rev1Gate.release()
+        await olderLoad.value
+
+        #expect(store.bytesByReference["shared-ref"]?.contentRevision == 2)
+        #expect(store.bytesByReference["shared-ref"]?.bytes == Data([0x02]))
+        #expect(store.assetsByTarget["alice"]?.contentRevision == 2)
+
+        // A later call with an older revision must neither re-read nor regress cached metadata.
+        await store.load(assets: [rev1Asset])
+        #expect(readCalls.withLock { $0 } == 2)
+        #expect(store.assetsByTarget["alice"]?.contentRevision == 2)
+        #expect(store.bytesByReference["shared-ref"]?.contentRevision == 2)
+    }
+
+    @Test func reacquiredAvatarWithNewReferenceInstallsEvenWithLowerContentRevision() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var initialAsset = Self.asset(target: "alice", reference: "ref-v1", byteCount: 1)
+        initialAsset.contentRevision = 5
+        var initialBytes = Self.bytes(reference: "ref-v1", data: Data([0x01]))
+        initialBytes.contentRevision = 5
+
+        // After MDK wipes or rebinds an avatar entry, the new row receives a fresh random
+        // reference whose contentRevision starts again at 1.
+        var freshAsset = Self.asset(target: "alice", reference: "ref-v2", byteCount: 1)
+        freshAsset.contentRevision = 1
+        var freshBytes = Self.bytes(reference: "ref-v2", data: Data([0x09]))
+        freshBytes.contentRevision = 1
+
+        runtime.avatarBytes = [initialBytes, freshBytes]
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+
+        await store.load(assets: [initialAsset])
+        #expect(store.bytesByReference["ref-v1"]?.bytes == Data([0x01]))
+
+        await store.load(assets: [freshAsset])
+        #expect(store.assetsByTarget["alice"]?.reference == "ref-v2")
+        #expect(store.assetsByTarget["alice"]?.contentRevision == 1)
+        #expect(store.bytesByReference["ref-v2"]?.bytes == Data([0x09]))
+    }
+
+    @Test func cancelledRequestAndLoadDoNotLeakErrors() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let requestGate = AsyncFfiGate()
+        requestGate.isEnabled = true
+        let readGate = AsyncFfiGate()
+        readGate.isEnabled = true
+        defer {
+            requestGate.release()
+            readGate.release()
+        }
+        runtime.requestAvatarAssetsHandler = { _ in
+            await requestGate.passIfArmed()
+            throw FakeMarmotRuntimeError.unused
+        }
+        runtime.readAvatarAssetsHandler = { _ in
+            await readGate.passIfArmed()
+            throw FakeMarmotRuntimeError.unused
+        }
+
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+        let requestTask = Task { await store.request(targets: ["alice"]) }
+        await requestGate.waitUntilReached()
+        requestTask.cancel()
+        requestGate.release()
+        await requestTask.value
+        #expect(store.error == nil)
+
+        let ready = Self.asset(target: "alice", reference: "alice-ref", byteCount: 1)
+        let loadTask = Task { await store.load(assets: [ready]) }
+        await readGate.waitUntilReached()
+        loadTask.cancel()
+        readGate.release()
+        await loadTask.value
+        #expect(store.error == nil)
     }
 
     private static func asset(target: String, reference: String, byteCount: Int) -> AvatarAssetFfi {

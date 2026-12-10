@@ -84,6 +84,7 @@ final class AccountScope {
             runtime: runtime,
             blockedUsersModel: blockedUsers
         )
+        let avatarAssets = AvatarAssetStore(accountRef: account.accountRef, runtime: runtime)
         self.account = account
         self.runtime = runtime
         self.groupDisbandHooks = groupDisbandHooks
@@ -97,6 +98,10 @@ final class AccountScope {
             chatListModel: chatListModel,
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,
+            clearAvatarCache: { [avatarAssets, chatListModel] in
+                try await avatarAssets.clearCache()
+                chatListModel.clearAvatarCacheBytes()
+            },
             removeAccount: removeAccount
         )
         self.chatListModel = chatListModel
@@ -131,7 +136,7 @@ final class AccountScope {
         }
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
         self.attachmentPolicy = attachmentPolicy
-        self.avatarAssets = AvatarAssetStore(accountRef: account.accountRef, runtime: runtime)
+        self.avatarAssets = avatarAssets
         self.blockedUsers = blockedUsers
         self.onboarding = OnboardingCoordinator(accountRef: account.accountRef, runtime: runtime)
         self.historyNotices = HistoryNoticesViewModel(

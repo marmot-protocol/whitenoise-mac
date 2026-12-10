@@ -271,7 +271,7 @@ struct ManageStoragePresentationTests {
 /// The page's model against a fake core: every figure and listing is read through MDK, and any
 /// removal starts every listing over and tells the shell its decrypted copies are stale.
 @MainActor
-struct ManageStorageViewModelTests {
+struct ManageStorageViewModelTests: WorkspaceTestSupport {
     private final class Recorder {
         var attachmentsDidChangeCount = 0
     }
@@ -432,6 +432,152 @@ struct ManageStorageViewModelTests {
         #expect(model.failedOperation == nil)
     }
 
+    @Test func clearingCacheThroughAccountScopeInvalidatesAvatarStoreAndChatList() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let data = Data([0x89, 0x50, 0x4e, 0x47])
+        let row = chatListRow(groupIdHex: "g1", title: "Weekend Hike", preview: "", sender: "s", timelineAt: 1)
+        var presented = Self.presented(row, title: "Weekend Hike")
+        let chatAsset = Self.avatarAsset(target: "g1", reference: "chat-ref", byteCount: data.count)
+        let senderAsset = Self.avatarAsset(target: "sender-1", reference: "sender-ref", byteCount: data.count)
+        presented.avatarAsset = chatAsset
+        runtime.avatarAssets = [chatAsset, senderAsset]
+        runtime.avatarBytes = [
+            Self.avatarBytes(reference: "chat-ref", data: data),
+            Self.avatarBytes(reference: "sender-ref", data: data),
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [presented],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+        let recorder = Recorder()
+        let scope = AccountScope(
+            account: AccountItem.samples[0],
+            runtime: runtime,
+            attachmentsDidChange: { recorder.attachmentsDidChangeCount += 1 }
+        )
+        scope.chatListModel.start()
+        defer { scope.chatListModel.stop() }
+        await Self.waitUntil { scope.chatListModel.avatarBytesByReference["chat-ref"]?.bytes == data }
+        #expect(scope.chatListModel.avatarBytesByReference["chat-ref"]?.bytes == data)
+        await scope.avatarAssets.load(assets: [senderAsset])
+        #expect(scope.avatarAssets.assetsByTarget["sender-1"] == senderAsset)
+        #expect(scope.avatarAssets.bytesByReference["sender-ref"]?.bytes == data)
+
+        await scope.settingsModel.manageStorage.clearCache()
+
+        #expect(runtime.didClearAvatarCache)
+        #expect(recorder.attachmentsDidChangeCount == 0)
+        #expect(scope.settingsModel.manageStorage.failedOperation == nil)
+        #expect(scope.avatarAssets.assetsByTarget.isEmpty)
+        #expect(scope.avatarAssets.bytesByReference.isEmpty)
+        #expect(scope.chatListModel.avatarBytesByReference.isEmpty)
+    }
+
+    @Test func failedCacheClearPreservesInMemoryAvatarsAndSetsFailedOperation() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let data = Data([0x89, 0x50, 0x4e, 0x47])
+        let row = chatListRow(groupIdHex: "g1", title: "Weekend Hike", preview: "", sender: "s", timelineAt: 1)
+        var presented = Self.presented(row, title: "Weekend Hike")
+        let chatAsset = Self.avatarAsset(target: "g1", reference: "chat-ref", byteCount: data.count)
+        let senderAsset = Self.avatarAsset(target: "sender-1", reference: "sender-ref", byteCount: data.count)
+        presented.avatarAsset = chatAsset
+        runtime.avatarAssets = [chatAsset, senderAsset]
+        runtime.avatarBytes = [
+            Self.avatarBytes(reference: "chat-ref", data: data),
+            Self.avatarBytes(reference: "sender-ref", data: data),
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [presented],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: runtime)
+        scope.chatListModel.start()
+        defer { scope.chatListModel.stop() }
+        await Self.waitUntil { scope.chatListModel.avatarBytesByReference["chat-ref"]?.bytes == data }
+        #expect(scope.chatListModel.avatarBytesByReference["chat-ref"]?.bytes == data)
+        await scope.avatarAssets.load(assets: [senderAsset])
+
+        runtime.clearAvatarCacheError = MarmotKitError.StorageClosed(details: "closed")
+        await scope.settingsModel.manageStorage.clearCache()
+
+        #expect(!runtime.didClearAvatarCache)
+        #expect(scope.settingsModel.manageStorage.failedOperation == .clearCache)
+        #expect(scope.avatarAssets.assetsByTarget["sender-1"] == senderAsset)
+        #expect(scope.avatarAssets.bytesByReference["sender-ref"]?.bytes == data)
+        #expect(scope.chatListModel.avatarBytesByReference["chat-ref"]?.bytes == data)
+    }
+
+    @Test func suspendedChatListAvatarReadDoesNotRepopulateAfterSettingsClearCache() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let data = Data([0x89, 0x50, 0x4e, 0x47])
+        let row = chatListRow(groupIdHex: "g1", title: "Weekend Hike", preview: "", sender: "s", timelineAt: 1)
+        var presented = Self.presented(row, title: "Weekend Hike")
+        let chatAsset = Self.avatarAsset(target: "g1", reference: "chat-ref", byteCount: data.count)
+        presented.avatarAsset = chatAsset
+        let bytes = Self.avatarBytes(reference: "chat-ref", data: data)
+        let readGate = AsyncFfiGate()
+        readGate.isEnabled = true
+        defer { readGate.release() }
+        runtime.readAvatarAssetsHandler = { _ in
+            await readGate.passIfArmed()
+            return [bytes]
+        }
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [presented],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: runtime)
+        scope.chatListModel.start()
+        defer { scope.chatListModel.stop() }
+        await readGate.waitUntilReached()
+
+        await scope.settingsModel.manageStorage.clearCache()
+        #expect(runtime.didClearAvatarCache)
+        #expect(scope.chatListModel.avatarBytesByReference.isEmpty)
+
+        // Even when the pre-wipe read returns pre-wipe bytes from FFI, the epoch fence keeps
+        // them out of `avatarBytesByReference` once the snapshot rows install.
+        readGate.release()
+        await Self.waitUntil { scope.chatListModel.presentedRows.count == 1 }
+        #expect(scope.chatListModel.presentedRows.count == 1)
+        #expect(scope.chatListModel.avatarBytesByReference.isEmpty)
+    }
+
+    @Test func clearingCacheOnInactiveAccountScopeDoesNotAffectSwitchedAccount() async {
+        let runtimeA = FakeMarmotRuntime(accounts: [])
+        let runtimeB = FakeMarmotRuntime(accounts: [])
+        let dataA = Data([0x01, 0x02])
+        let dataB = Data([0x03, 0x04])
+        let assetA = Self.avatarAsset(target: "sender-a", reference: "ref-a", byteCount: dataA.count)
+        let assetB = Self.avatarAsset(target: "sender-b", reference: "ref-b", byteCount: dataB.count)
+        runtimeA.avatarAssets = [assetA]
+        runtimeA.avatarBytes = [Self.avatarBytes(reference: "ref-a", data: dataA)]
+        runtimeB.avatarAssets = [assetB]
+        runtimeB.avatarBytes = [Self.avatarBytes(reference: "ref-b", data: dataB)]
+        runtimeA.clearAvatarCacheGate.isEnabled = true
+        defer { runtimeA.clearAvatarCacheGate.release() }
+
+        let scopeA = AccountScope(account: AccountItem.samples[0], runtime: runtimeA)
+        let scopeB = AccountScope(account: AccountItem.samples[1], runtime: runtimeB)
+        await scopeA.avatarAssets.load(assets: [assetA])
+        await scopeB.avatarAssets.load(assets: [assetB])
+
+        let clearTask = Task {
+            await scopeA.settingsModel.manageStorage.clearCache()
+        }
+        await runtimeA.clearAvatarCacheGate.waitUntilReached()
+
+        // Simulate switching away from A to B while A's clearCache is suspended.
+        await scopeA.cancelAll()
+        runtimeA.clearAvatarCacheGate.release()
+        await clearTask.value
+
+        #expect(scopeA.avatarAssets.bytesByReference.isEmpty)
+        #expect(scopeB.avatarAssets.bytesByReference["ref-b"]?.bytes == dataB)
+        #expect(!runtimeB.didClearAvatarCache)
+    }
+
     /// Chats are named the way the sidebar names them, so a rename or a picture that arrives
     /// reaches this page through the live chat list.
     @Test func chatsAreNamedFromTheLiveChatList() async {
@@ -527,6 +673,21 @@ struct ManageStorageViewModelTests {
                 resolution: .cached
             ),
             avatarAsset: nil
+        )
+    }
+
+    private static func avatarAsset(target: String, reference: String, byteCount: Int) -> AvatarAssetFfi {
+        AvatarAssetFfi(
+            target: target, reference: reference, availability: .ready,
+            acquisition: nil, contentRevision: 1, byteCount: UInt64(byteCount)
+        )
+    }
+
+    private static func avatarBytes(reference: String, data: Data) -> AvatarBytesFfi {
+        AvatarBytesFfi(
+            reference: reference, availability: .ready, contentRevision: 1,
+            byteCount: UInt64(data.count), deferred: false, bytes: data,
+            mediaType: "image/png", width: 1, height: 1
         )
     }
 }
