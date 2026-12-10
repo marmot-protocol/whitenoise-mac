@@ -489,9 +489,11 @@ struct ConversationToolbarIdentity: View {
     }
 }
 
-/// The destructive alert in front of the selection bar's Delete (M-1, M-31). It acts only on
-/// the selection it describes: it closes as soon as the account, chat, selection or any message's
-/// eligibility changes, and the confirm checks the live selection again before deleting.
+/// The destructive alert in front of the selection bar's Delete (M-1, M-31). It offers the scopes
+/// the whole selection allows, as the single-message confirmation does for one row: Delete for Me
+/// always, and Delete for Everyone only when every selected message can go for everyone. It acts
+/// only on the selection it describes: it closes as soon as the account, chat, selection or any
+/// message's eligibility changes, and the confirm checks the live selection again before deleting.
 private struct SelectedMessagesDeletionConfirmation: ViewModifier {
     @Environment(\.locale) private var locale
     let messenger: MessengerCommandContext
@@ -515,7 +517,11 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
                 NoDefaultConfirmationContent(
                     title: confirmed.title(locale: locale),
                     message: confirmed.message(locale: locale),
-                    choices: [.init(title: confirmed.actionTitle(locale: locale)) { confirm(confirmed) }],
+                    choices: confirmed.choices.map { choice in
+                        .init(title: choice.title(locale: locale), isDestructive: choice.isDestructive) {
+                            confirm(confirmed, scope: choice.scope)
+                        }
+                    },
                     cancelTitle: L10n.string("Cancel", locale: locale)
                 )
             }
@@ -529,82 +535,118 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
             }
     }
 
-    private func confirm(_ confirmed: SelectedMessagesDeletion) {
+    private func confirm(_ confirmed: SelectedMessagesDeletion, scope: MessageDeletionScope) {
         guard !isDeleting else { return }
         isDeleting = true
         let workspace = messenger.workspace
         Task { @MainActor in
             defer { isDeleting = false }
-            await confirmed.deleteIfCurrent(in: messenger) { message in
+            await confirmed.deleteIfCurrent(scope: scope, in: messenger) { message in
                 await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
             }
         }
     }
 }
 
-/// What the selection bar's Delete would do right now (M-1). Sorts the selected messages the
-/// same way as `WorkspaceState.deleteSelectedMessages`: only those the user may delete for
-/// everyone are acted on, and failed sends among them are discarded on this device instead.
+/// What the selection bar's Delete would do right now (M-1). Delete acts on the whole selection or
+/// not at all, in one scope the user picks: every selected message must be one the user may at
+/// least delete for themselves, and a selected row that has scrolled out of the loaded window
+/// counts as one that can't go. Delete for Everyone is offered only when every selected message
+/// allows it (all the user's own, or an admin in a group); otherwise only Delete for Me is. Failed
+/// sends among them are discarded on this device in either scope, as `deleteSelectedMessages` does.
 struct SelectedMessagesDeletion: Equatable {
+    /// One button of the confirmation, first one rightmost, as `NoDefaultConfirmationContent`
+    /// orders its choices.
+    struct Choice: Equatable {
+        let scope: MessageDeletionScope
+        let titleKey: String
+        let isDestructive: Bool
+
+        func title(locale: Locale) -> String { L10n.string(titleKey, locale: locale) }
+    }
+
     let accountId: String?
     let chatId: String
+    /// Who loses the messages under Delete for Everyone, named in the alert (M-1).
     let subject: ChatConfirmationSubject
-    /// Delivered messages that will be deleted for everyone.
-    let sharedIds: Set<String>
+    /// Messages others received: hidden here for Delete for Me, retracted for Delete for Everyone.
+    let deliveredIds: Set<String>
     /// Failed sends nobody received, discarded on this device only.
     let unsentIds: Set<String>
-    /// Includes the selected messages the action leaves alone. Replacing any of them requires a new confirmation.
+    /// Every selected id, including ones the action could not act on. Replacing any of them
+    /// requires a new confirmation.
     let selectedIds: Set<String>
-    private var skippedCount: Int { selectedIds.count - sharedIds.count - unsentIds.count }
+    /// Every selected message may be deleted for everyone.
+    let canDeleteForEveryone: Bool
 
     init(workspace: WorkspaceState, chat: ChatItem) {
-        let messages = workspace.selectedTimelineMessagesForAction
-        let eligible = messages.filter { workspace.messageDeletionCapability($0).canDeleteForEveryone }
+        let capabilities = workspace.selectedTimelineMessagesForAction.map {
+            (message: $0, capability: workspace.messageDeletionCapability($0))
+        }
+        let deletable = capabilities.filter(\.capability.canDelete)
         accountId = workspace.activeAccountId
         chatId = chat.id
         subject = chat.confirmationSubject
-        sharedIds = Set(eligible.filter { !$0.isLocalPublishFailure }.map(\.id))
-        unsentIds = Set(eligible.filter(\.isLocalPublishFailure).map(\.id))
+        deliveredIds = Set(deletable.filter { !$0.message.isLocalPublishFailure }.map(\.message.id))
+        unsentIds = Set(deletable.filter(\.message.isLocalPublishFailure).map(\.message.id))
         selectedIds = workspace.selectedTimelineMessageIds
+        canDeleteForEveryone = deletable.allSatisfy(\.capability.canDeleteForEveryone)
     }
 
-    var hasEligibleMessages: Bool { !sharedIds.isEmpty || !unsentIds.isEmpty }
+    /// The selection bar's Delete is on: the selection is non-empty and every message in it can go.
+    var canDelete: Bool {
+        let actionable = deliveredIds.count + unsentIds.count
+        return actionable > 0 && actionable == selectedIds.count
+    }
+
+    var choices: [Choice] {
+        guard !deliveredIds.isEmpty else {
+            // Unsent messages are discarded the same way in either scope.
+            return [Choice(scope: .forMe, titleKey: "Remove", isDestructive: true)]
+        }
+        // Hides the messages here alone, so it stays a plain button, as for one message (M-1).
+        var choices = [Choice(scope: .forMe, titleKey: "Delete for Me", isDestructive: false)]
+        if canDeleteForEveryone {
+            choices.append(Choice(scope: .forEveryone, titleKey: "Delete for Everyone", isDestructive: true))
+        }
+        return choices
+    }
 
     /// Apply the answer only while it still describes this window's active selection.
-    func deleteIfCurrent(in messenger: MessengerCommandContext, discardFailedSend: (MessageItem) async -> Void) async {
-        guard let chat = messenger.activeChat(matching: chatId),
+    func deleteIfCurrent(
+        scope: MessageDeletionScope,
+        in messenger: MessengerCommandContext,
+        discardFailedSend: (MessageItem) async -> Void
+    ) async {
+        guard canDelete, let chat = messenger.activeChat(matching: chatId),
             Self(workspace: messenger.workspace, chat: chat) == self
         else { return }
-        await messenger.workspace.deleteSelectedMessages(discardFailedSend: discardFailedSend)
+        guard scope == .forMe || canDeleteForEveryone else { return }
+        await messenger.workspace.deleteSelectedMessages(scope: scope, discardFailedSend: discardFailedSend)
     }
 
-    /// The chat's name is part of the snapshot only when the alert quotes it: the Remove alert for
-    /// unsent messages never names the chat, so a rename must not close it.
+    /// The chat's name is part of the snapshot only when the alert quotes it: only Delete for
+    /// Everyone names who loses the messages, so a rename must not close an alert without it.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.accountId == rhs.accountId && lhs.chatId == rhs.chatId
-            && lhs.sharedIds == rhs.sharedIds && lhs.unsentIds == rhs.unsentIds
-            && lhs.selectedIds == rhs.selectedIds
-            && (lhs.sharedIds.isEmpty || lhs.subject == rhs.subject)
+            && lhs.deliveredIds == rhs.deliveredIds && lhs.unsentIds == rhs.unsentIds
+            && lhs.selectedIds == rhs.selectedIds && lhs.canDeleteForEveryone == rhs.canDeleteForEveryone
+            && (!lhs.namesSubject || lhs.subject == rhs.subject)
     }
+
+    private var namesSubject: Bool { canDeleteForEveryone && !deliveredIds.isEmpty }
 
     func title(locale: Locale) -> String {
-        if !sharedIds.isEmpty {
-            return L10n.plural("Delete %lld Messages for Everyone?", Int64(sharedIds.count), locale: locale)
+        if deliveredIds.isEmpty {
+            return L10n.plural("Remove %lld Unsent Messages?", Int64(unsentIds.count), locale: locale)
         }
-        return L10n.plural("Remove %lld Unsent Messages?", Int64(unsentIds.count), locale: locale)
+        // Counts the messages the scopes act on; the unsent ones are counted in the body (M-1).
+        return L10n.plural("Delete %lld Messages?", Int64(deliveredIds.count), locale: locale)
     }
 
-    func actionTitle(locale: Locale) -> String {
-        L10n.string(sharedIds.isEmpty ? "Remove" : "Delete for Everyone", locale: locale)
-    }
-
-    /// One consequence sentence, then at most one note about the rest of the selection (M-31).
+    /// One sentence naming what each offered scope does, then the note about unsent messages (M-31).
     func message(locale: Locale) -> String {
-        [consequence(locale: locale), note(locale: locale)].compactMap { $0 }.joined(separator: " ")
-    }
-
-    private func consequence(locale: Locale) -> String {
-        guard !sharedIds.isEmpty else {
+        guard !deliveredIds.isEmpty else {
             return L10n.string(
                 unsentIds.count == 1
                     ? "Nobody received it, so it’s removed from this device only."
@@ -612,50 +654,63 @@ struct SelectedMessagesDeletion: Equatable {
                 locale: locale
             )
         }
-        let isOne = sharedIds.count == 1
+        let isOne = deliveredIds.count == 1
+        let scopes: String
+        if canDeleteForEveryone {
+            // The body names the scopes in the order their buttons stand, and who loses the
+            // messages under Delete for Everyone (M-1).
+            scopes = Self.bothScopesExplanation(subject: subject, isOne: isOne, locale: locale)
+        } else {
+            scopes = L10n.string(
+                isOne
+                    ? "This message will be hidden on this Mac only."
+                    : "These messages will be hidden on this Mac only.",
+                locale: locale
+            )
+        }
+        guard !unsentIds.isEmpty else { return scopes }
+        let note = L10n.plural(
+            "%lld unsent messages will be removed from this device only.", Int64(unsentIds.count), locale: locale)
+        return "\(scopes) \(note)"
+    }
+
+    private static func bothScopesExplanation(
+        subject: ChatConfirmationSubject,
+        isOne: Bool,
+        locale: Locale
+    ) -> String {
         switch subject {
         case .namedGroup(let name):
             let format = L10n.string(
-                isOne ? "It’ll be removed for everyone in “%@”." : "They’ll be removed for everyone in “%@”.",
+                isOne
+                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in “%@”."
+                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in “%@”.",
                 locale: locale
             )
             return String(format: format, PeerDisplayText.templateFragment(name))
         case .directChat(let peerName):
             let format = L10n.string(
-                isOne ? "It’ll be removed for you and %@." : "They’ll be removed for you and %@.",
+                isOne
+                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for you and %@."
+                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for you and %@.",
                 locale: locale
             )
             return String(format: format, PeerDisplayText.templateFragment(peerName))
         case .unnamedGroup:
             return L10n.string(
                 isOne
-                    ? "It’ll be removed for everyone in this group."
-                    : "They’ll be removed for everyone in this group.",
+                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this group."
+                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this group.",
                 locale: locale
             )
         case .unnamedChat:
             return L10n.string(
                 isOne
-                    ? "It’ll be removed for everyone in this chat."
-                    : "They’ll be removed for everyone in this chat.",
+                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this chat."
+                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this chat.",
                 locale: locale
             )
         }
-    }
-
-    private func note(locale: Locale) -> String? {
-        // The unsent messages are the consequence itself when nothing else is deleted.
-        let unsentCount = sharedIds.isEmpty ? 0 : unsentIds.count
-        var notes: [String] = []
-        if unsentCount > 0 {
-            notes.append(
-                L10n.plural(
-                    "%lld unsent messages will be removed from this device only.", Int64(unsentCount), locale: locale))
-        }
-        if skippedCount > 0 {
-            notes.append(L10n.plural("%lld other selected messages will stay.", Int64(skippedCount), locale: locale))
-        }
-        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }
 

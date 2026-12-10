@@ -6060,7 +6060,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.selectedTimelineMessagesForAction.count == 2)
         var discarded: [String] = []
 
-        await state.deleteSelectedMessages { discarded.append($0.id) }
+        await state.deleteSelectedMessages(scope: .forEveryone) { discarded.append($0.id) }
 
         #expect(discarded == ["failed"])
         #expect(runtime.deletedMessage == DeletedMessage(groupIdHex: "group", targetMessageId: "delivered"))
@@ -10593,7 +10593,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(
             state.messageDeletionScopeExplanation(peerNonAdminTarget)
-                == L10n.string("This message will be hidden on this device only.")
+                == L10n.string("This message will be hidden on this Mac only.")
         )
         #expect(
             state.messageDeletionScopeExplanation(ownTarget)
@@ -10639,6 +10639,36 @@ struct TimelineTests: WorkspaceTestSupport {
         state.deleteForMe(editableMessage)
         #expect(state.editingMessageContext == nil)
         #expect(state.draftText == "Unfinished note")
+    }
+
+    @MainActor
+    @Test func deletingAnEditRestoresItsPreservedReplyOnlyWhenThatReplyTargetSurvives() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        func message(_ id: String, at time: TimeInterval) -> MessageItem {
+            MessageItem(
+                id: id, groupIdHex: chat.id, senderName: "Me", body: id,
+                sentAt: Date(timeIntervalSince1970: time), isOutgoing: true)
+        }
+        let deletedReplyTarget = message("deleted-reply-target", at: 10)
+        let keptReplyTarget = message("kept-reply-target", at: 20)
+        let firstEdit = message("first-edit", at: 30)
+        let secondEdit = message("second-edit", at: 40)
+
+        // The edit preserved a reply to a message deleted in the same batch: it must not come back.
+        state.startReply(to: deletedReplyTarget)
+        state.startEditingMessage(firstEdit)
+        let batch = try [firstEdit, deletedReplyTarget].map { try #require(state.messageDeletionTarget(for: $0)) }
+        state.deleteForMe(batch)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.replyDraftContext == nil)
+
+        // A preserved reply to a message outside the deleted set is restored.
+        state.startReply(to: keptReplyTarget)
+        state.startEditingMessage(secondEdit)
+        state.deleteForMe(secondEdit)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.replyDraftContext?.targetMessageId == keptReplyTarget.id)
     }
 
     @MainActor

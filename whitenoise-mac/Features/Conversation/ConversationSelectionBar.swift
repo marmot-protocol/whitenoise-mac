@@ -75,7 +75,8 @@ private struct ConversationSelectionBarIcon: View {
     }
 }
 
-/// Forward and Delete for the selected messages, each off when no selected message allows it.
+/// Forward and Delete for the selected messages. Forward is off when no selected message allows it;
+/// Delete is off unless every selected message can be deleted at least for the user.
 private struct ConversationSelectionActions: View {
     @Environment(\.locale) private var locale
     let messenger: MessengerCommandContext
@@ -90,13 +91,9 @@ private struct ConversationSelectionActions: View {
             $0.sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
         }
         let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
-        // Delete acts on the whole selection or not at all: one message the user cannot delete
-        // for everyone disables it. Counted against every selected id, so a selected row that has
-        // scrolled out of the loaded window counts as one that can't go.
-        let canDelete =
-            deletion.hasEligibleMessages
-            && deletion.sharedIds.count + deletion.unsentIds.count == deletion.selectedIds.count
-            && !isDeletingSelection
+        // Delete acts on the whole selection or not at all. A message the user cannot delete for
+        // everyone (someone else's, without admin) leaves Delete on, offering Delete for Me only (M-1).
+        let canDelete = deletion.canDelete && !isDeletingSelection
 
         HStack(spacing: 8) {
             TimelineView(.explicit(([Date.distantPast] + deliveryDeadlines).sorted())) { context in

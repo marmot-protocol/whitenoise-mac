@@ -40,7 +40,7 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
             // Hides the message here alone, so it stays a plain button (M-1).
             choices.append(
                 .init(title: L10n.string("Delete for Me", locale: locale), isDestructive: false) {
-                    [workspace] in workspace.deleteForMe(target)
+                    [workspace] in workspace.deleteForMe([target])
                 })
         }
         if capability.canDeleteForEveryone {
