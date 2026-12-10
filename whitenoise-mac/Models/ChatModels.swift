@@ -639,7 +639,12 @@ extension ChatItem {
             preview = ""
             previewAttachmentKind = nil
         }
-        self.isBlockedDirectPeer = isBlockedDirectPeer
+        // Only a real direct chat has a blocked *direct* peer. MDK hands a named two-member
+        // conversation its one other member's id too, but a name makes it a group, so
+        // `init(row:…)` dropped that peer: a group must not read "You blocked this user" or drop
+        // out of the forward picker because one of its members is blocked. A departed peer of an
+        // unnamed direct chat still counts, since it becomes this item's direct peer.
+        self.isBlockedDirectPeer = isBlockedDirectPeer && directPeerAccountIdHex != nil
     }
 }
 

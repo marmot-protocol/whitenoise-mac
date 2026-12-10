@@ -3736,6 +3736,67 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(ChatItem.departedDirectPeer(of: live) { _ in remembered } == nil)
     }
 
+    /// MDK hands a named two-member conversation its other member's id as `peerId`, but a name
+    /// makes it a group: a blocked member must not turn it into "You blocked this user". An
+    /// unnamed direct chat with the same blocked peer keeps the notice.
+    @MainActor
+    @Test func aNamedTwoMemberGroupIsNotABlockedDirectChat() async throws {
+        let blocked = String(repeating: "b7", count: 32)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.blockedUsers = [BlockedUserFfi(publicKey: blocked, isPrivate: true, createdAtMs: 1)]
+        let blockedUsers = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+
+        var namedRow = chatListRow(
+            groupIdHex: "named", title: "Book club", preview: "See you Thursday", sender: blocked, timelineAt: 2)
+        namedRow.groupName = "Book club"
+        namedRow.conversationKind = .group
+        var named = Self.presentedChatRow(namedRow)
+        named.presentation.peerId = blocked
+
+        var directRow = chatListRow(
+            groupIdHex: "direct", title: "Peer", preview: "hidden", sender: blocked, timelineAt: 1)
+        directRow.conversationKind = .direct
+        var direct = Self.presentedChatRow(directRow)
+        direct.presentation.peerId = blocked
+
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [named, direct],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        let model = ChatListViewModel(
+            account: AccountItem.samples[0],
+            runtime: runtime,
+            blockedUsersModel: blockedUsers
+        )
+        defer {
+            blockedUsers.stop()
+            model.stop()
+        }
+
+        blockedUsers.start()
+        model.start()
+        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.count < 2 {
+            await Task.yield()
+        }
+        try #require(blockedUsers.isLoaded)
+
+        let chats = model.chats(view: .chats, nicknames: .none)
+        let english = Locale(identifier: "en")
+        let namedChat = try #require(chats.first { $0.id == "named" })
+        #expect(namedChat.directPeerAccountIdHex == nil)
+        #expect(namedChat.isBlockedDirectPeer == false)
+        #expect(namedChat.preview == "See you Thursday")
+        #expect(namedChat.previewNotice(locale: english) == nil)
+
+        let directChat = try #require(chats.first { $0.id == "direct" })
+        #expect(directChat.directPeerAccountIdHex == blocked)
+        #expect(directChat.isBlockedDirectPeer)
+        #expect(directChat.previewNotice(locale: english) == "You blocked this user")
+    }
+
     /// The reported bug: the open chat's header named the peer (enrichment reads the roster MDK
     /// kept) while the sidebar row — built from MDK's prepared presentation — said "Unnamed group".
     @MainActor
