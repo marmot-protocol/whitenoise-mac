@@ -65,7 +65,7 @@ extension WorkspaceState {
 
         let editMutations = MessageEditOverlay.mutations(from: page.messages)
         let currentPaging = timelinePagingByChat[groupIdHex]
-        // Keep "Delete for me" hides out of every full window replace, not just the incremental path.
+        // Keep "Delete From This Device" hides out of every full window replace, not just the incremental path.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
         let didChangeMediaAttachments = TimelineSignpost.store.interval(
             "replaceMessages", count: visibleMessages.count
@@ -359,7 +359,7 @@ extension WorkspaceState {
     }
 
     /// Deletes the whole selection in one `scope`, as the single-message confirmation does for one
-    /// row: Delete for Me hides each message on this device, Delete for Everyone retracts each one.
+    /// row: Delete From This Device hides each message on this device, Delete for Everyone retracts each one.
     /// Delete for Everyone acts only when every selected message allows it, so it never quietly
     /// turns into a local hide for some of them. `discardFailedSend` takes the selected sends that
     /// never got out, in either scope: nobody received them, so they are discarded locally
@@ -480,7 +480,7 @@ extension WorkspaceState {
         }
     }
 
-    /// Delete for me: hide the message locally and persist the hidden id. Publishes nothing.
+    /// Delete From This Device: hide the message locally and persist the hidden id. Publishes nothing.
     func deleteForMe(_ message: MessageItem) {
         guard let target = messageDeletionTarget(for: message) else { return }
         deleteForMe([target])

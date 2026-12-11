@@ -92,7 +92,7 @@ private struct ConversationSelectionActions: View {
         }
         let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
         // Delete acts on the whole selection or not at all. A message the user cannot delete for
-        // everyone (someone else's, without admin) leaves Delete on, offering Delete for Me only (M-1).
+        // everyone (someone else's, without admin) leaves Delete on, offering Delete From This Device only (M-1).
         let canDelete = deletion.canDelete && !isDeletingSelection
 
         HStack(spacing: 8) {

@@ -39,7 +39,7 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         if capability.canDeleteForMe {
             // Hides the message here alone, so it stays a plain button (M-1).
             choices.append(
-                .init(title: L10n.string("Delete for Me", locale: locale), isDestructive: false) {
+                .init(title: L10n.string("Delete From This Device", locale: locale), isDestructive: false) {
                     [workspace] in workspace.deleteForMe([target])
                 })
         }
@@ -53,7 +53,7 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         let message =
             capability.canDeleteForMe && capability.canDeleteForEveryone
             ? L10n.string(
-                "Delete for Me hides it only on this Mac. Delete for Everyone removes it for all members.",
+                "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for all members.",
                 locale: locale)
             : workspace.messageDeletionScopeExplanation(target)
         return NoDefaultConfirmationContent(
