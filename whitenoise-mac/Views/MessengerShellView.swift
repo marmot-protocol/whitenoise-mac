@@ -696,12 +696,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         if paging.hasMoreAfter { rows.append(.loadingNewer(isLoading: paging.isLoadingAfter)) }
         rows += pendingOutgoingRows.map { TranscriptRow.pending($0) }
         rows.append(.footer(height: footerHeight))
-        let positions = MessageClusterProjection.positions(for: rows.map(\.clusterEntry))
+        let entries = rows.indices.map { index in
+            rows[index].clusterEntry(after: index > rows.startIndex ? rows[index - 1] : nil)
+        }
+        let positions = MessageClusterProjection.positions(for: entries)
         return zip(rows, positions).map { $0.placed(in: $1) }
     }
 
     /// What this row groups as, or nil when it breaks a run of messages.
-    private var clusterEntry: MessageClusterProjection.Entry? {
+    ///
+    /// A failed send starts its own run after a committed message: it draws "Not delivered" where
+    /// its time would be, so continuing the run would leave the run with no time at all.
+    private func clusterEntry(after previous: TranscriptRow?) -> MessageClusterProjection.Entry? {
         switch self {
         case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _, _):
             MessageClusterProjection.Entry(
@@ -709,10 +715,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
                 followsBoundary: showsUnreadDivider || importedAbove != nil
             )
         case .pending(let row, _):
-            MessageClusterProjection.Entry(author: .me, sentAt: row.createdAt)
+            MessageClusterProjection.Entry(
+                author: .me,
+                sentAt: row.createdAt,
+                followsBoundary: row.isFailed && previous?.isMessage == true
+            )
         case .loadingOlder, .loadingNewer, .footer:
             nil
         }
+    }
+
+    private var isMessage: Bool {
+        if case .message = self { true } else { false }
     }
 
     private func placed(in cluster: MessageClusterPosition) -> TranscriptRow {
