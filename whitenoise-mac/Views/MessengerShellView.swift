@@ -62,6 +62,7 @@ struct MessengerShellView: View {
                         globalSearch: session.accountScope?.globalMessageSearch,
                         attentionModel: session.accountScope?.attentionModel,
                         deviceLinking: session.accountScope?.deviceLinking,
+                        groupDraftImage: session.accountScope?.groupDraftImage,
                         otherProfileLinkRequests: session.linkRequests.requests(
                             excluding: workspace.activeAccount?.accountIdHex,
                             accounts: workspace.signedInAccounts,

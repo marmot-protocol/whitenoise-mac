@@ -5134,6 +5134,92 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(created.groupImagePayload?.data == image.attachment.data)
     }
     @MainActor
+    @Test func groupDraftPictureSurvivesTheSidebarGoingAwayAndClearsWhenTheComposerCloses() async throws {
+        // Hiding the sidebar unmounts the drawer that shows the composer. The draft's name and
+        // members live outside it, and so must its picture: the account scope holds it.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let image = GroupDraftImage(
+            attachment: PendingMediaAttachment(
+                fileName: "avatar.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF, 0x01]),
+                dim: "512x512"))
+
+        await state.bootstrap()
+        let scope = AccountScope(account: try #require(state.activeAccount), runtime: runtime)
+        state.showNewChat()
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.newChatName = "Project Room"
+        state.composeShowNameGroup()
+        try #require(state.composePane == .nameGroup)
+
+        let size = CGSize(width: 320, height: 520)
+        let firstDrawer = HostedViewWindow(
+            ChatListDrawerView(groupDraftImage: scope.groupDraftImage).environment(state), size: size)
+        scope.groupDraftImage.image = image
+        firstDrawer.window.contentView?.layoutSubtreeIfNeeded()
+        // The sidebar goes away, then comes back as a new drawer.
+        firstDrawer.close()
+
+        let secondDrawer = HostedViewWindow(
+            ChatListDrawerView(groupDraftImage: scope.groupDraftImage).environment(state), size: size)
+        defer { secondDrawer.close() }
+        secondDrawer.window.contentView?.layoutSubtreeIfNeeded()
+        await Task.yield()
+        // The returning drawer's clearing check keeps a draft still on its name pane.
+        #expect(scope.groupDraftImage.image == image)
+        #expect(state.newChatName == "Project Room")
+
+        // Closing the composer drops the picture with the rest of the draft.
+        state.closeNewChatComposer()
+        #expect(await secondDrawer.settle { scope.groupDraftImage.image == nil })
+    }
+    @MainActor
+    @Test func groupDraftPictureClearsWhenTheComposerClosedWhileTheSidebarWasHidden() async throws {
+        // A composer closed while no drawer was mounted is a change no drawer's `onChange` saw;
+        // the returning drawer applies the clearing rules when it appears.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let store = GroupDraftImageStore(
+            image: GroupDraftImage(
+                attachment: PendingMediaAttachment(
+                    fileName: "avatar.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF, 0x01]),
+                    dim: "512x512")))
+
+        await state.bootstrap()
+        state.showNewChat()
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.composeShowNameGroup()
+        state.closeNewChatComposer()
+        #expect(store.image != nil)
+
+        let drawer = HostedViewWindow(
+            ChatListDrawerView(groupDraftImage: store).environment(state), size: CGSize(width: 320, height: 520))
+        defer { drawer.close() }
+        #expect(await drawer.settle { store.image == nil })
+    }
+    @MainActor
+    @Test func groupDraftPictureStoreClearsOnClosingOrRestartingTheComposer() {
+        let image = GroupDraftImage(
+            attachment: PendingMediaAttachment(
+                fileName: "avatar.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF, 0x01]),
+                dim: "512x512"))
+        let store = GroupDraftImageStore(image: image)
+
+        // Between the members and name panes, the picture stays.
+        store.sync(isComposerVisible: true, pane: .nameGroup)
+        store.sync(isComposerVisible: true, pane: .chooseMembers)
+        #expect(store.image == image)
+        // Back on the first pane, where New Chat restarts a draft, it goes.
+        store.sync(isComposerVisible: true, pane: .newChat)
+        #expect(store.image == nil)
+
+        store.image = image
+        store.sync(isComposerVisible: false, pane: .nameGroup)
+        #expect(store.image == nil)
+    }
+    @MainActor
     @Test func groupDraftWithoutAPictureCreatesWithoutOne() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])

@@ -668,8 +668,9 @@ private struct SelectedMemberChipFlow: View {
 
 struct NameGroupPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The picture Create founds the group with. Held by the drawer rather than here, so going back
-    /// to change the members keeps it, as it keeps the name.
+    /// The picture Create founds the group with. Held by the account's `GroupDraftImageStore`
+    /// rather than here, so going back to change the members, or hiding the sidebar, keeps it, as
+    /// it keeps the name.
     @Binding var draftImage: GroupDraftImage?
     @FocusState private var isNameFocused: Bool
 
