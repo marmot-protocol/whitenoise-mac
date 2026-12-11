@@ -178,10 +178,10 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
-        self.ownValuesDecideKind = mediaType.nilIfBlank != nil && fileName.nilIfBlank != nil
+        self.ownValuesDecideKind = mediaType.nilIfBlank != nil && self.fileName.nilIfBlank != nil
         self.ownFileExtensionKind =
             ownValuesDecideKind
-            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: fileName) : nil
+            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: self.fileName) : nil
     }
 
     init(

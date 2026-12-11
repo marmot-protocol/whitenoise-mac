@@ -1376,6 +1376,7 @@ private struct ConversationView: View {
                                         pinnedDate.day = row?.pinnedDay(startsAboveViewport: startsAbove)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
+                                    cellContext: AnyHashable(mediaAutoDownloadPolicy),
                                     cell: { row in
                                         TranscriptRowCell(
                                             row: row,

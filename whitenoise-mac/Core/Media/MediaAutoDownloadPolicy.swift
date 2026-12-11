@@ -11,7 +11,7 @@
 
 import Foundation
 
-nonisolated struct MediaAutoDownloadPolicy: Equatable, Sendable {
+nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     /// The chat is an invitation still waiting for Accept or Decline.
     var isPendingInvitation = false
     /// Lowercased hex account ids the account has blocked.

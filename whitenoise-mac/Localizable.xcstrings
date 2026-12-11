@@ -132849,68 +132849,68 @@
         }
       }
     },
-    "The sender said this is a %1$@ file, but it is a %2$@ file and will open as one. Open it only if you trust the sender." : {
+    "The sender said this is a %1$@ file, but its name makes it a %2$@ file, and your Mac will open it as one. Open it only if you trust the sender." : {
       "comment" : "Attachments: asking before a received file opens in another app.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Laut Absender ist dies eine %1$@-Datei, tatsächlich ist es aber eine %2$@-Datei und wird auch so geöffnet. Öffne sie nur, wenn du dem Absender vertraust."
+            "value" : "Laut Absender ist dies eine %1$@-Datei, ihr Name macht sie aber zu einer %2$@-Datei, und dein Mac öffnet sie auch so. Öffne sie nur, wenn du dem Absender vertraust."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El remitente indicó que es un archivo %1$@, pero es un archivo %2$@ y se abrirá como tal. Ábrelo solo si confías en el remitente."
+            "value" : "El remitente indicó que es un archivo %1$@, pero su nombre lo convierte en un archivo %2$@ y tu Mac lo abrirá como tal. Ábrelo solo si confías en el remitente."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lähettäjän mukaan tämä on %1$@-tiedosto, mutta se on %2$@-tiedosto ja avautuu sellaisena. Avaa se vain, jos luotat lähettäjään."
+            "value" : "Lähettäjän mukaan tämä on %1$@-tiedosto, mutta sen nimi tekee siitä %2$@-tiedoston, ja Mac avaa sen sellaisena. Avaa se vain, jos luotat lähettäjään."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’expéditeur indique un fichier %1$@, mais il s’agit d’un fichier %2$@ qui s’ouvrira comme tel. Ne l’ouvrez que si vous faites confiance à l’expéditeur."
+            "value" : "L’expéditeur indique un fichier %1$@, mais son nom en fait un fichier %2$@, et votre Mac l’ouvrira comme tel. Ne l’ouvrez que si vous faites confiance à l’expéditeur."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il mittente ha indicato un file %1$@, ma è un file %2$@ e verrà aperto come tale. Aprilo solo se ti fidi del mittente."
+            "value" : "Il mittente ha indicato un file %1$@, ma il suo nome lo rende un file %2$@ e il Mac lo aprirà come tale. Aprilo solo se ti fidi del mittente."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O remetente disse que este é um arquivo %1$@, mas ele é um arquivo %2$@ e será aberto como tal. Abra-o apenas se você confiar no remetente."
+            "value" : "O remetente disse que este é um arquivo %1$@, mas o nome dele o torna um arquivo %2$@, e o seu Mac vai abri-lo como tal. Abra-o apenas se você confiar no remetente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отправитель указал файл %1$@, но это файл %2$@, и он откроется именно так. Открывайте его, только если доверяете отправителю."
+            "value" : "Отправитель указал файл %1$@, но по имени это файл %2$@, и Mac откроет его именно так. Открывайте его, только если доверяете отправителю."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gönderen bunun bir %1$@ dosyası olduğunu belirtti, ancak bu bir %2$@ dosyası ve öyle açılacak. Yalnızca gönderene güveniyorsanız açın."
+            "value" : "Gönderen bunun bir %1$@ dosyası olduğunu belirtti, ancak adı onu bir %2$@ dosyası yapıyor ve Mac'iniz onu öyle açacak. Yalnızca gönderene güveniyorsanız açın."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发送者称这是 %1$@ 文件，但它实际上是 %2$@ 文件，并将按此类型打开。仅在你信任发送者时才打开它。"
+            "value" : "发送者称这是 %1$@ 文件，但它的名称使其成为 %2$@ 文件，你的 Mac 会按此类型打开它。仅在你信任发送者时才打开它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "傳送者稱這是 %1$@ 檔案，但它實際上是 %2$@ 檔案，並會以此類型開啟。僅在你信任傳送者時才開啟它。"
+            "value" : "傳送者稱這是 %1$@ 檔案，但它的名稱使其成為 %2$@ 檔案，你的 Mac 會以此類型開啟它。僅在你信任傳送者時才開啟它。"
           }
         }
       }

@@ -86,7 +86,8 @@ nonisolated enum MediaContentSniffer {
     static func audioVisualFormat(of data: Data) -> AudioVisualFormat? {
         let bytes = [UInt8](data.prefix(16))
         guard bytes.count >= 4 else { return nil }
-        if ascii(bytes, 4..<8) == "ftyp" { return .isoBaseMedia }
+        // HEIF and AVIF images share the ISO box: their brand keeps them away from AVFoundation.
+        if ascii(bytes, 4..<8) == "ftyp" { return imageFormat(of: data) == nil ? .isoBaseMedia : nil }
         if let atom = ascii(bytes, 4..<8), quickTimeLeadingAtoms.contains(atom) { return .quickTime }
         if ascii(bytes, 0..<4) == "RIFF", ascii(bytes, 8..<12) == "WAVE" { return .wave }
         if bytes.starts(with: Array("ID3".utf8)) { return .mp3 }

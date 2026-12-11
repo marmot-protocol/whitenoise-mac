@@ -16,8 +16,9 @@ nonisolated enum FileQuarantine {
     private static let log = Logger(subsystem: "com.whitenoise.media", category: "FileQuarantine")
 
     /// Adds the quarantine attribute to `url` unless it already carries one: an existing mark (the
-    /// sandbox's own) is kept as it is, never replaced by a weaker one.
-    static func markIfNeeded(_ url: URL) {
+    /// sandbox's own) is kept as it is, never replaced by a weaker one. Throws when the mark cannot
+    /// be set, so the caller neither publishes nor opens a file Gatekeeper would not check.
+    static func markIfNeeded(_ url: URL) throws {
         let existing = try? url.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties
         guard existing == nil else { return }
         var values = URLResourceValues()
@@ -30,6 +31,7 @@ nonisolated enum FileQuarantine {
             try target.setResourceValues(values)
         } catch {
             log.error("Could not quarantine a received file: \(String(describing: type(of: error)), privacy: .public)")
+            throw error
         }
     }
 

@@ -81,6 +81,9 @@ import UniformTypeIdentifiers
         #expect(MediaContentSniffer.audioVisualFormat(of: Data([0x1A, 0x45, 0xDF, 0xA3, 0, 0])) == nil)  // Matroska
         #expect(MediaContentSniffer.audioVisualFormat(of: Data("%PDF-1.7".utf8)) == nil)
         #expect(MediaContentSniffer.audioVisualFormat(of: Data([0xFF])) == nil)
+        // An image in an ISO box (HEIC, AVIF) is not audio or video, whatever it is labelled.
+        #expect(MediaContentSniffer.audioVisualFormat(of: Data("\0\0\0\u{18}ftypheic".utf8)) == nil)
+        #expect(MediaContentSniffer.audioVisualFormat(of: Data("\0\0\0\u{1C}ftypavif".utf8)) == nil)
     }
 
     @Test func aVoiceNoteThatIsNotAudioKeepsTheFlatWaveform() {
@@ -168,6 +171,11 @@ import UniformTypeIdentifiers
             data: Data(), fileName: disguised, mediaType: "application/pdf", sizeBytes: 0)
         #expect(download.fileName == "Invoicefdp.terminal")
         #expect(MediaFileDownloader.sanitizedFileNameIfUsable(disguised + "\u{0}") == "Invoicefdp.terminal")
+        // The card's type label comes from the same cleaned name, not the sender's. (macOS drops a
+        // bidi character from a path extension by itself; a control character it keeps.)
+        let hiddenCharacter = MessageMediaDownload(
+            data: Data(), fileName: "report.p\u{1B}df", mediaType: "application/octet-stream", sizeBytes: 0)
+        #expect(hiddenCharacter.detailText(fallbackMediaType: "", fallbackFileName: "").hasPrefix("PDF • "))
     }
 
     // MARK: - Quarantine
@@ -178,7 +186,7 @@ import UniformTypeIdentifiers
         let file = folder.appending(path: "Invoice.command")
         try Data("echo hi".utf8).write(to: file)
 
-        FileQuarantine.markIfNeeded(file)
+        try FileQuarantine.markIfNeeded(file)
         #expect(FileQuarantine.isQuarantined(file))
 
         var marked = folder.appending(path: "marked.command")
@@ -186,11 +194,19 @@ import UniformTypeIdentifiers
         var values = URLResourceValues()
         values.quarantineProperties = [kLSQuarantineAgentNameKey as String: "Earlier"]
         try marked.setResourceValues(values)
-        FileQuarantine.markIfNeeded(marked)
+        try FileQuarantine.markIfNeeded(marked)
         let agent =
             try marked.resourceValues(forKeys: [.quarantinePropertiesKey])
             .quarantineProperties?[kLSQuarantineAgentNameKey as String] as? String
         #expect(agent == "Earlier")
+    }
+
+    @Test func aFileThatCannotBeQuarantinedIsReportedRatherThanPassedOn() throws {
+        // Callers stop on this error: a save reports it, and an open does not happen.
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let missing = folder.appending(path: "gone.command")
+        #expect(throws: (any Error).self) { try FileQuarantine.markIfNeeded(missing) }
     }
 
     @Test func aDownloadSavedToAFolderIsQuarantined() async throws {
@@ -241,5 +257,19 @@ import UniformTypeIdentifiers
     @Test func theTooltipShowsALookAlikeHostAsPunycode() throws {
         let url = try #require(URL(string: "https://аpple.com/login"))
         #expect(MessageLinkText.tooltip(for: url) == "https://xn--pple-43d.com/login")
+    }
+
+    @Test func aLongAddressKeepsItsWholeHostInTheTooltip() throws {
+        // A sender can pad the host so that the domain that matters falls where a long address
+        // is cut; only the path may be shortened.
+        let host =
+            "bank.example." + String(repeating: "a", count: 60) + "." + String(repeating: "b", count: 60) + "."
+            + String(repeating: "c", count: 30) + ".evil.example"
+        let url = try #require(URL(string: "https://\(host)/" + String(repeating: "x", count: 200)))
+
+        let tooltip = MessageLinkText.tooltip(for: url)
+
+        #expect(tooltip.hasPrefix("https://\(host)/"))
+        #expect(tooltip.count < url.absoluteString.count)
     }
 }

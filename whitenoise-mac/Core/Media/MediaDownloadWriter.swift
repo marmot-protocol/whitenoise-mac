@@ -45,11 +45,11 @@ actor MediaDownloadWriter {
         // filesystems, and the sandbox grant covers this folder and nowhere else.
         let staging = directory.appending(path: Self.stagingName())
         try Self.createExclusively(data, at: staging, fileManager: fileManager)
-        // Marked before it takes its real name, so the published file is never unquarantined.
-        FileQuarantine.markIfNeeded(staging)
         // A successful publish consumes the staging file (rename) or leaves it to be unlinked
         // (link); every failure leaves it behind. This removes only the file this call created.
         defer { try? fileManager.removeItem(at: staging) }
+        // Marked before it takes its real name, so the published file is never unquarantined.
+        try FileQuarantine.markIfNeeded(staging)
 
         for _ in 0..<Self.nameCollisionAttempts {
             let resolvedName = MediaFileDownloader.uniqueFileName(for: fileName) { candidate in
@@ -99,7 +99,7 @@ actor MediaDownloadWriter {
             try? handle.close()
             throw error
         }
-        FileQuarantine.markIfNeeded(url)
+        try FileQuarantine.markIfNeeded(url)
     }
 
     /// Hidden and unguessable: it shares the download folder with the user's own files, and it is

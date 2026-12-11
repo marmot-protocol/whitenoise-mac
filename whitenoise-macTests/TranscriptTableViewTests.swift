@@ -16,6 +16,18 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct TranscriptTableViewTests {
+    /// A cell draws from more than its row (the conversation's download policy, which accepting
+    /// an invitation lifts), so a change to that redraws the cells on screen though no row changed.
+    @Test func aChangeToWhatEveryCellDrawsFromRedrawsTheCellsOnScreen() {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<3))
+        let before = harness.height(of: "row-0")
+
+        harness.model.contextLines = 2
+        harness.settle()
+
+        #expect(before.flatMap { old in harness.height(of: "row-0").map { $0 > old } } == true)
+    }
+
     @Test func olderRowsInsertedAboveLeaveTheReadersRowInPlace() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(100..<160))
         harness.request(.top(id: "row-120", inset: 0))
@@ -557,6 +569,9 @@ final class TranscriptTableHarnessModel {
     var lastViewport: TranscriptViewport?
     /// Extra height a row's content grows by from inside, without its row value changing.
     var innerGrowth: [String: CGFloat] = [:]
+    /// Lines every cell adds, handed to the cells as a plain value (as the conversation hands them
+    /// its download policy) rather than observed by them.
+    var contextLines = 0
     var liveOnlyGrowth: Set<String> = []
     /// Every request id the table has confirmed, in order.
     var appliedRequestIds: [UUID] = []
@@ -592,8 +607,9 @@ struct TranscriptTableHarnessView: View {
                 anchorsPosition: { !$0.isChrome },
                 onTopRowChanged: { row, _ in model.topRow = row },
                 holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
-                cell: { row in
-                    HarnessRowContent(model: model, row: row)
+                cellContext: model.contextLines,
+                cell: { [contextLines = model.contextLines] row in
+                    HarnessRowContent(model: model, row: row, contextLines: contextLines)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -608,10 +624,11 @@ struct HarnessRowContent: View {
     @Environment(\.transcriptCellVisibility) private var cellVisibility
     let model: TranscriptTableHarnessModel
     let row: TableTestRow
+    var contextLines = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(0..<row.lines, id: \.self) { line in
+            ForEach(0..<(row.lines + contextLines), id: \.self) { line in
                 Text(row.message ?? "Row \(row.index), line \(line)")
             }
             Color.clear.frame(height: model.innerGrowth[row.id] ?? 0)

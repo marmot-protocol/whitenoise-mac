@@ -241,8 +241,15 @@ struct MessageDocumentAttachmentRow: View {
         .pointerStyle(.link)
         .help(L10n.string("Open"))
         // A copy still being written for a row that scrolled away is cancelled through its control,
-        // never by cancelling the task awaiting it — that could drop a finished lease.
-        .onDisappear { handoffControl?.cancel() }
+        // never by cancelling the task awaiting it — that could drop a finished lease. A choice
+        // still waiting goes as Cancel: for a host export that is what deletes the plaintext copy.
+        .onDisappear {
+            handoffControl?.cancel()
+            if let pending = pendingRiskyOpen {
+                pendingRiskyOpen = nil
+                pending.cancel()
+            }
+        }
         .alert(
             pendingRiskyOpen?.title ?? "",
             isPresented: Binding(
@@ -316,8 +323,7 @@ struct MessageDocumentAttachmentRow: View {
 
     @MainActor
     private static func open(_ lease: AttachmentHandoffLease) {
-        FileQuarantine.markIfNeeded(lease.url)
-        guard NSWorkspace.shared.open(lease.url) else {
+        guard (try? FileQuarantine.markIfNeeded(lease.url)) != nil, NSWorkspace.shared.open(lease.url) else {
             lease.release()
             return
         }
@@ -345,11 +351,11 @@ struct MessageDocumentAttachmentRow: View {
 
     @MainActor
     private static func openHostExport(_ url: URL) {
-        FileQuarantine.markIfNeeded(url)
         // Delete shortly after so we don't leave decrypted plaintext on disk, while giving the
         // app a brief window to read the bytes. The whole handoff directory goes, so anything
-        // the app wrote beside the file (Archive Utility's expanded `.zip`) goes with it.
-        let didOpen = NSWorkspace.shared.open(url)
+        // the app wrote beside the file (Archive Utility's expanded `.zip`) goes with it. A file
+        // that could not be quarantined is not opened.
+        let didOpen = (try? FileQuarantine.markIfNeeded(url)) != nil && NSWorkspace.shared.open(url)
         let cleanupDelay: TimeInterval = didOpen ? Self.cleanupDelaySeconds : 0
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + cleanupDelay) {
             MediaPlaybackTempStore.removeHandoff(at: url)
@@ -384,7 +390,7 @@ struct PendingRiskyAttachmentOpen {
         case .typeMismatch(let declaredKind, let actualKind):
             return String(
                 format: L10n.string(
-                    "The sender said this is a %1$@ file, but it is a %2$@ file and will open as one. Open it only if you trust the sender."
+                    "The sender said this is a %1$@ file, but its name makes it a %2$@ file, and your Mac will open it as one. Open it only if you trust the sender."
                 ),
                 declaredKind,
                 actualKind

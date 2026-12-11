@@ -174,13 +174,11 @@ struct MessageBubble: View {
                     isReactionViewerPresented = true
                 }
                 .background(ComposerControlAnchorView(anchor: reactionChipAnchor))
-                // Keyed on the policy too, so accepting the invitation loads them.
-                .task(
-                    id: CustomEmojiLoadKey(
-                        value: message.reactions, isAllowed: !mediaAutoDownloadPolicy.isPendingInvitation)
-                ) {
+                // Keyed on the policy too, so accepting the invitation or unblocking a reactor
+                // loads what it held back.
+                .task(id: ReactionArtworkLoadKey(reactions: message.reactions, policy: mediaAutoDownloadPolicy)) {
                     guard !mediaAutoDownloadPolicy.isPendingInvitation else { return }
-                    customEmojiImages.loadReactions(message.reactions)
+                    customEmojiImages.loadReactions(message.reactions, policy: mediaAutoDownloadPolicy)
                 }
                 // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS
                 // (`MessageRowContentStack`, M-195).
@@ -624,7 +622,9 @@ struct MessageBubble: View {
         MessageReactionDetailsDependencies(
             reactor: { [workspace] in workspace.reactionReactorDisplay(accountIdHex: $0) },
             emojiImage: { [customEmojiImages] in customEmojiImages.reactionImage(for: $0) },
-            loadEmojiImages: { [customEmojiImages] in customEmojiImages.loadReactions($0) },
+            loadEmojiImages: { [customEmojiImages, mediaAutoDownloadPolicy] in
+                customEmojiImages.loadReactions($0, policy: mediaAutoDownloadPolicy)
+            },
             requestProfiles: { [workspace] in workspace.requestPeerProfileRefresh($0) },
             removeOwnReaction: { reaction in
                 handleReactionPick(.remove(reaction), completeRead: reactionDetailsModel)
@@ -1246,4 +1246,11 @@ private struct MessageEditedLabel: View {
 private struct CustomEmojiLoadKey<Value: Equatable>: Equatable {
     let value: Value
     let isAllowed: Bool
+}
+
+/// What a bubble's reaction-image load runs for: the reactions, and the policy that decides whose
+/// images may load on their own.
+private struct ReactionArtworkLoadKey: Equatable {
+    let reactions: [MessageReaction]
+    let policy: MediaAutoDownloadPolicy
 }

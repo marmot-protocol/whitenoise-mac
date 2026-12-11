@@ -186,6 +186,10 @@ where Row.ID == String {
     /// up. True for a message the reader opens with "Read more", so they continue reading from
     /// where the preview stopped.
     var holdsTop: (_ old: Row, _ new: Row) -> Bool = { _, _ in false }
+    /// What every cell draws from besides its row (the conversation's download policy). The table
+    /// only reconfigures the cells whose row changed, so a change to this reconfigures every cell
+    /// on screen.
+    var cellContext: AnyHashable? = nil
     @ViewBuilder let cell: (Row) -> Cell
 
     func makeCoordinator() -> TranscriptTableHost<Row, Cell> {
@@ -671,6 +675,8 @@ where Row.ID == String {
     /// Rows that currently have a cell in the table, kept from the table's add/remove callbacks:
     /// AppKit forbids asking the table for a row's view from inside `heightOfRow`.
     private var liveCells: [String: TranscriptHostingCell] = [:]
+    /// The `cellContext` the cells on screen were last configured with.
+    private var appliedCellContext: AnyHashable?
     private let sizingHost = NSHostingView(rootView: AnyView(EmptyView()))
     private var appliedRequestId: UUID?
     /// The last requested position, re-applied after every change to the rows or their heights
@@ -838,6 +844,13 @@ where Row.ID == String {
                     heights = heights.filter { liveIds.contains($0.key) }
                     tableView.reloadData()
                 }
+            }
+        }
+        if configuration?.cellContext != appliedCellContext {
+            appliedCellContext = configuration?.cellContext
+            let rowsById = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for (id, cell) in liveCells {
+                if let row = rowsById[id] { configure(cell, row: row) }
             }
         }
         if let scrollRequest, scrollRequest.id != appliedRequestId {

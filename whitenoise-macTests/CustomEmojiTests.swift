@@ -362,11 +362,31 @@ struct CustomEmojiTests {
         let party = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7-b")
 
         #expect(store.reactionImage(for: marmot) == nil)
-        store.loadReactions([marmot, party])
+        store.loadReactions([marmot, party], policy: .unrestricted)
 
         #expect(await waitFor { store.reactionImage(for: marmot) != nil })
         #expect(await waitFor { runtime.reactionAttachmentRequests.count == 2 })
         #expect(store.reactionImage(for: party) == nil)
+    }
+
+    /// A reaction's image is media its sender chose, so a blocked sender's is not fetched on its
+    /// own, as for any of their media (`MediaAutoDownloadPolicy`); unblocking them loads it.
+    @MainActor
+    @Test func aBlockedSendersReactionArtworkIsNotDownloaded() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
+        try Self.installReactionArtwork(runtime, reactionMessageIdHex: "kind7", reference: reference)
+        let store = Self.store(runtime: runtime)
+        let party = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7")
+
+        store.loadReactions([party], policy: MediaAutoDownloadPolicy(blockedAccountIDs: ["alice"]))
+        #expect(await waitFor { store.reactionReferences["kind7"] == reference })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(runtime.downloadedMediaReferences.isEmpty)
+        #expect(store.reactionImage(for: party) == nil)
+
+        store.loadReactions([party], policy: .unrestricted)
+        #expect(await waitFor { store.reactionImage(for: party) != nil })
     }
 
     /// A kind-7 can project before its image, so a built-in reaction first drawn as the bundled
@@ -380,14 +400,14 @@ struct CustomEmojiTests {
             accountId: "account", accountRef: "account", groupIdHex: "group", runtime: runtime,
             diskCache: MessageMediaDiskCache.makeIsolated(), now: { clock })
         let marmot = MessageReaction(emoji: ":marmot:", count: 1, isOwn: false, reactionMessageIdHex: "kind7")
-        store.loadReactions([marmot])
+        store.loadReactions([marmot], policy: .unrestricted)
         #expect(await waitFor { store.reactionImage(for: marmot) != nil })
 
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "marmot.png")
         try Self.installReactionArtwork(runtime, reactionMessageIdHex: "kind7", reference: reference)
         runtime.mediaDownloadGateEnabled = true
         clock += CustomEmojiImageStore.unresolvedReactionRetryInterval + 1
-        store.loadReactions([marmot])
+        store.loadReactions([marmot], policy: .unrestricted)
         #expect(await waitFor { runtime.didReachMediaDownloadGate })
 
         #expect(store.reactionReferences["kind7"] == reference)
@@ -406,7 +426,7 @@ struct CustomEmojiTests {
         let reaction = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7")
         let unicode = MessageReaction(emoji: "👍", count: 1, isOwn: false, reactionMessageIdHex: "k2")
 
-        store.loadReactions([reaction, unicode])
+        store.loadReactions([reaction, unicode], policy: .unrestricted)
         let loaded = await waitFor { store.reactionImage(for: reaction) != nil }
 
         #expect(loaded)
@@ -426,9 +446,9 @@ struct CustomEmojiTests {
         let party = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "k1")
         let star = MessageReaction(emoji: ":star:", count: 1, isOwn: false, reactionMessageIdHex: "k2")
 
-        store.loadReactions([party])
+        store.loadReactions([party], policy: .unrestricted)
         #expect(await waitFor { store.reactionImage(for: party) != nil })
-        store.loadReactions([party, star])
+        store.loadReactions([party, star], policy: .unrestricted)
 
         #expect(await waitFor { store.reactionImage(for: star) != nil })
         #expect(runtime.reactionAttachmentRequests == ["k1", "k2"])
@@ -448,16 +468,16 @@ struct CustomEmojiTests {
         )
         let reaction = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7")
 
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
         #expect(await waitFor { runtime.reactionAttachmentRequests.count == 1 })
         // Let the lookup finish recording the miss.
         try await Task.sleep(nanoseconds: 50_000_000)
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(runtime.reactionAttachmentRequests.count == 1)
 
         clock = clock.addingTimeInterval(CustomEmojiImageStore.unresolvedReactionRetryInterval + 1)
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
 
         #expect(await waitFor { runtime.reactionAttachmentRequests.count == 2 })
     }
@@ -590,12 +610,12 @@ struct CustomEmojiTests {
         let store = Self.store(runtime: runtime)
         let reaction = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7-r1")
 
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
         #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.reactionAttachmentGate = secondGate
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
         #expect(await waitFor { secondGate.didReach })
 
         // Let the cancelled first lookup unwind while the replacement lookup is still parked.
@@ -604,7 +624,7 @@ struct CustomEmojiTests {
         await Task.yield()
 
         // A redundant `loadReactions` must still see the replacement lookup in flight.
-        store.loadReactions([reaction])
+        store.loadReactions([reaction], policy: .unrestricted)
         #expect(runtime.reactionAttachmentRequests.count == 2)
         #expect(store.reactionImage(for: reaction) == nil)
 
