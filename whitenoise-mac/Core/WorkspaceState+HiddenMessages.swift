@@ -77,6 +77,12 @@ extension WorkspaceState {
     /// window immediately. A selection takes one write of the hidden set and one transcript
     /// projection, not one per message.
     func hideMessageLocally(accountId: String, groupIdHex: String, messageIds: some Collection<String>) {
+        // A bulk Delete for Me hides only after awaiting the selection's failed-send discards, and
+        // the account may have been removed meanwhile; its hidden sets are already purged, so a
+        // write now would leave a file behind that hides these messages if the account is added
+        // again. Checked against the account list, not `activeAccountId`: an account merely
+        // switched away from keeps its hide.
+        guard accounts.contains(where: { $0.id == accountId }) else { return }
         let scope = hiddenMessagesScope(accountId: accountId, groupIdHex: groupIdHex)
         var ids = hiddenMessageIdsByChat[scope] ?? []
         let newlyHidden = Set(messageIds.filter { ids.insert($0).inserted })
