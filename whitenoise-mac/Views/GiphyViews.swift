@@ -213,6 +213,9 @@ struct RemoteGiphyMediaView: View {
 
     let media: RemoteGiphyMedia
     let mayLoadAutomatically: Bool
+    /// From a pending invitation or a blocked sender (`MediaAutoDownloadPolicy`): only a click
+    /// loads it, whatever the automatic-loading setting says.
+    let isHeld: Bool
     let loadingPreference: RemoteGIFLoadingPreference
     let prepare: @Sendable (RemoteGiphyMedia) async throws -> GiphyRemoteMediaLoader.PreparedPlayback
     let cache: GiphyPlaybackCache
@@ -229,6 +232,7 @@ struct RemoteGiphyMediaView: View {
     init(
         media: RemoteGiphyMedia,
         mayLoadAutomatically: Bool,
+        isHeld: Bool = false,
         loadingPreference: RemoteGIFLoadingPreference,
         initialState: GiphyPlaybackState = .idle,
         cache: GiphyPlaybackCache? = nil,
@@ -238,12 +242,13 @@ struct RemoteGiphyMediaView: View {
     ) {
         self.media = media
         self.mayLoadAutomatically = mayLoadAutomatically
+        self.isHeld = isHeld
         self.loadingPreference = loadingPreference
         self.prepare = prepare
         let cache = cache ?? .shared
         self.cache = cache
         var state = initialState
-        if state == .idle, Self.mayLoad(media, mayLoadAutomatically, loadingPreference) {
+        if state == .idle, Self.mayLoad(media, mayLoadAutomatically, isHeld, loadingPreference) {
             if let cached = cache.playback(for: media.url) {
                 state = .playing(cached)
             } else if cache.isUnsupported(media.url) {
@@ -259,15 +264,16 @@ struct RemoteGiphyMediaView: View {
     }
 
     private var shouldLoad: Bool {
-        Self.mayLoad(media, mayLoadAutomatically, loadingPreference)
+        Self.mayLoad(media, mayLoadAutomatically, isHeld, loadingPreference)
     }
 
     private static func mayLoad(
         _ media: RemoteGiphyMedia,
         _ mayLoadAutomatically: Bool,
+        _ isHeld: Bool,
         _ loadingPreference: RemoteGIFLoadingPreference
     ) -> Bool {
-        mayLoadAutomatically || loadingPreference.automaticallyLoads
+        mayLoadAutomatically || (!isHeld && loadingPreference.automaticallyLoads)
             || loadingPreference.wasLoadRequested(for: media.url)
     }
 

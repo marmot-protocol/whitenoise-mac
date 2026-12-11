@@ -107,6 +107,17 @@ import UniformTypeIdentifiers
             MediaAutoDownloadPolicy.unrestricted.allowsAutomaticDownload(senderAccountIdHex: "x", isOutgoing: false))
     }
 
+    @Test func anInvitationShowsNoLinkPreviewsUntilAccepted() {
+        // A preview fetches the page (or a Nostr event from relays) the sender chose, so Show Link
+        // Previews is consent for accepted chats only.
+        let message = MessageItem(
+            id: "m", groupIdHex: "invite", senderAccountIdHex: "inviter", senderName: "Inviter",
+            body: "https://example.com", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: false)
+        #expect(!MediaAutoDownloadPolicy(isPendingInvitation: true).showsPreviews(for: message, whenEnabled: true))
+        #expect(MediaAutoDownloadPolicy.unrestricted.showsPreviews(for: message, whenEnabled: true))
+        #expect(!MediaAutoDownloadPolicy.unrestricted.showsPreviews(for: message, whenEnabled: false))
+    }
+
     @MainActor
     @Test func aWaitingTileDownloadsOnClickAndAFailedOneStillRetries() {
         #expect(

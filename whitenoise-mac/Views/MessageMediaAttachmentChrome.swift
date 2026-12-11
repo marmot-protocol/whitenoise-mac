@@ -32,6 +32,12 @@ extension MediaAutoDownloadPolicy {
     func requiresManualDownload(for message: MessageItem) -> Bool {
         !allowsAutomaticDownload(senderAccountIdHex: message.senderAccountIdHex, isOutgoing: message.isOutgoing)
     }
+
+    /// Whether `message` shows its link or Nostr event preview, which fetches from a server or
+    /// relays its sender chose: only with Show Link Previews on, and never while its media is held.
+    func showsPreviews(for message: MessageItem, whenEnabled enabled: Bool) -> Bool {
+        enabled && !requiresManualDownload(for: message)
+    }
 }
 
 private struct AutomaticMediaDownloadModifier: ViewModifier {

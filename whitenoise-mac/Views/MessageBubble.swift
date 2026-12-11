@@ -919,6 +919,7 @@ struct MessageBubble: View {
                         RemoteGiphyMediaView(
                             media: giphyMedia,
                             mayLoadAutomatically: message.isOutgoing,
+                            isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message),
                             loadingPreference: workspace.preferences.remoteGIFLoading
                         )
                     } else if !message.trimmedBody.isEmpty {
@@ -1093,14 +1094,20 @@ struct MessageBubble: View {
 
     /// The first fetchable link in the message, while "Show Link Previews" is on.
     private var linkPreviewURL: URL? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return LinkPreviewMetadata.previewURL(in: message.contentMarkdown)
     }
 
     /// The first public Nostr event the message links, while "Show Link Previews" is on: loading
     /// it asks relays the sender chose, the same cost a web preview has.
     private var nostrEventReference: String? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return NostrEventPreview.previewReference(in: message.contentMarkdown)
     }
 
