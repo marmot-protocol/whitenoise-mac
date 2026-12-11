@@ -51,6 +51,12 @@ final class BlockedUsersViewModel {
     /// `AvatarDemand`).
     var knownBlockedAccountIDs: Set<String>? { isKnown ? blockedAccountIDs : nil }
 
+    /// What a window outside any one conversation sets for its avatars (`ContentView`, the
+    /// Settings window): this account's blocked people, and everyone while the list is unknown.
+    var mediaPolicy: MediaAutoDownloadPolicy {
+        MediaAutoDownloadPolicy(blockedAccountIDs: blockedAccountIDs, isBlockListKnown: isKnown)
+    }
+
     func isBlocked(accountID: String) -> Bool {
         // Preserve the last confirmed privacy decision if the live stream is temporarily
         // unavailable. Unknown state starts empty, but a transient read failure must not reveal

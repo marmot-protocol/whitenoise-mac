@@ -431,8 +431,8 @@ build.
   (`showsPreviews`: none, whatever Show Link Previews says), GIFs (`RemoteGiphyMediaView`'s
   `isHeld`, whatever the GIF setting says), stickers (`StickerLoadPolicy`, even an installed pack's),
   custom-emoji reaction artwork (`CustomEmojiImageStore.loadReactions`), and profile pictures fetched
-  by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` sets the
-  account's blocked people for the window). Until the block list has loaded anyone may be blocked,
+  by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` and the
+  Settings window, a scene of its own, set `BlockedUsersViewModel.mediaPolicy`). Until the block list has loaded anyone may be blocked,
   so all of these hold everyone else's content (`MediaAutoDownloadPolicy.isBlockListKnown`,
   `BlockedUsersViewModel.knownBlockedAccountIDs`); never read an unloaded list as empty. A pending
   invitation's avatars (its chat row, header, Chat Info and transcript) draw

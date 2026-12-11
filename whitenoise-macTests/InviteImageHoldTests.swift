@@ -277,11 +277,13 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
         #expect(model.knownBlockedAccountIDs == nil)
+        #expect(!model.mediaPolicy.allowsAutomaticDownload(senderAccountIdHex: "friend", isOutgoing: false))
 
         model.start()
         defer { model.stop() }
         await Self.waitUntil { model.knownBlockedAccountIDs != nil }
         #expect(model.knownBlockedAccountIDs == [])
+        #expect(model.mediaPolicy.allowsAutomaticDownload(senderAccountIdHex: "friend", isOutgoing: false))
     }
 
     @Test func aStoreAsksOnlyForTheMissingAvatarsItDoesNotHold() async {
