@@ -3,24 +3,17 @@ import SwiftUI
 
 /// Unread attention per signed-in profile, for the sidebar profile switcher's panel (S03).
 nonisolated struct SidebarProfileAttentionSummary: Equatable, Sendable {
-    let backgroundUnreadCount: Int
     let perAccountUnreadCounts: [String: Int]
 
     static func compute(
         signedInAccounts: [AccountItem],
-        activeAccountId: String?,
         unreadCountForAccountIdHex: (String) -> Int?
     ) -> Self {
         var perAccount: [String: Int] = [:]
-        var backgroundTotal = 0
         for account in signedInAccounts {
-            let count = max(0, unreadCountForAccountIdHex(account.accountIdHex) ?? 0)
-            perAccount[account.id] = count
-            if account.id != activeAccountId {
-                backgroundTotal += count
-            }
+            perAccount[account.id] = max(0, unreadCountForAccountIdHex(account.accountIdHex) ?? 0)
         }
-        return Self(backgroundUnreadCount: backgroundTotal, perAccountUnreadCounts: perAccount)
+        return Self(perAccountUnreadCounts: perAccount)
     }
 
     func unreadCount(for account: AccountItem) -> Int {
@@ -156,7 +149,6 @@ struct SidebarProfileSwitcherView: View {
     private var panelEntries: [SidebarProfileSwitcherPanel.AccountEntry] {
         let attention = SidebarProfileAttentionSummary.compute(
             signedInAccounts: signedInAccounts,
-            activeAccountId: activeAccount?.id,
             unreadCountForAccountIdHex: { accountIdHex in
                 attentionModel?.unreadCount(accountIdHex: accountIdHex)
             }

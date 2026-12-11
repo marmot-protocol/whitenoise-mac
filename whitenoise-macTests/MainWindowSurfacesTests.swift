@@ -140,11 +140,9 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
         ]
         let summary = SidebarProfileAttentionSummary.compute(
             signedInAccounts: [active, secondary, third],
-            activeAccountId: active.id,
             unreadCountForAccountIdHex: { countsByHex[$0] }
         )
 
-        #expect(summary.backgroundUnreadCount == 7)
         #expect(summary.unreadCount(for: active) == 12)
         #expect(summary.unreadCount(for: secondary) == 4)
         #expect(summary.unreadCount(for: third) == 3)
