@@ -3103,6 +3103,7 @@ struct ProfileImageAvatarView: View {
     let localImagePayload: DownloadedMediaPayload?
     let size: CGFloat
     let isSelected: Bool
+    let loader: ProfileImageLoader
 
     init(
         seed: String,
@@ -3110,7 +3111,8 @@ struct ProfileImageAvatarView: View {
         sanitizedPictureURL: URL?,
         localImagePayload: DownloadedMediaPayload? = nil,
         size: CGFloat,
-        isSelected: Bool
+        isSelected: Bool,
+        loader: ProfileImageLoader = .shared
     ) {
         self.seed = seed
         self.initials = initials
@@ -3118,10 +3120,21 @@ struct ProfileImageAvatarView: View {
         self.localImagePayload = localImagePayload
         self.size = size
         self.isSelected = isSelected
+        self.loader = loader
     }
 
     /// Set inside a pending invitation whose pictures wait for a click (`InviteImageReveals`).
     @Environment(\.avatarImageHold) private var hold
+    /// Carries the account's blocked people (set for the whole window in `ContentView`, and per
+    /// conversation in each transcript cell).
+    @Environment(\.mediaAutoDownloadPolicy) private var policy
+
+    /// The URL to fetch, or nil for a blocked person: for a person `seed` is their account id, and
+    /// fetching a picture from the server they chose would tell them this device is online. Bytes
+    /// MDK already holds (`localImagePayload`) still draw.
+    private var fetchedPictureURL: URL? {
+        policy.blockedAccountIDs.contains(seed.lowercased()) ? nil : sanitizedPictureURL
+    }
 
     var body: some View {
         if let hold {
@@ -3139,10 +3152,10 @@ struct ProfileImageAvatarView: View {
                         AvatarView(
                             seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
                     }
-                } else if let imageURL = sanitizedPictureURL {
+                } else if let imageURL = fetchedPictureURL {
                     // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
                     // the initials stay.
-                    ProfilePictureImage(url: imageURL, maxPixelSize: size * 2) { image in
+                    ProfilePictureImage(url: imageURL, maxPixelSize: size * 2, loader: loader) { image in
                         image
                             .resizable()
                             .scaledToFill()
@@ -3164,7 +3177,7 @@ struct ProfileImageAvatarView: View {
     /// pale fill needs the ring to read as an object. Keyed on whether an image will be *attempted*
     /// rather than on whether one has decoded, so the ring does not change color mid-load.
     private var ringColor: Color {
-        let showsPicture = localImagePayload != nil || sanitizedPictureURL != nil
+        let showsPicture = localImagePayload != nil || fetchedPictureURL != nil
         return showsPicture ? AvatarChromeModifier.neutralRing : AvatarPalette.colors(for: seed).border
     }
 }

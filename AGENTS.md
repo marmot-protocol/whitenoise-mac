@@ -425,9 +425,14 @@ build.
   as JPEG, PNG, GIF, HEIF, WebP or AVIF, and audio/video must start with an MP4/QuickTime, MP3,
   ADTS or WAVE signature before AVFoundation sees them. Automatic media download follows
   `MediaAutoDownloadPolicy`: never for a pending invitation or a blocked sender, whose media waits
-  for a click. That covers everything fetched from a server the sender chose: link and Nostr event
-  previews do not show (whatever Show Link Previews says) and remote GIFs wait for a click (whatever
-  the GIF setting says). A pending invitation's avatars (its chat row, header, Chat Info and transcript) draw
+  for a click. That covers everything fetched from a server the sender chose, and each of these
+  paths checks the policy itself, so a new one must too: attachments and voice notes
+  (`MessageMediaAttachmentChrome`, `MessageVisualMediaViews`), link and Nostr event previews
+  (`showsPreviews`: none, whatever Show Link Previews says), GIFs (`RemoteGiphyMediaView`'s
+  `isHeld`, whatever the GIF setting says), stickers (`StickerLoadPolicy`, even an installed pack's),
+  custom-emoji reaction artwork (`CustomEmojiImageStore.loadReactions`), and profile pictures fetched
+  by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` sets the
+  account's blocked people for the window). A pending invitation's avatars (its chat row, header, Chat Info and transcript) draw
   a hand on the initials disc and are neither decoded nor requested until clicked
   (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); the click itself requests them
   (`AccountScope.loadInvitationPictures`), since an MDK that holds them fetches nothing until asked.

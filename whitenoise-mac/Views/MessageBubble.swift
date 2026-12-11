@@ -139,7 +139,8 @@ struct MessageBubble: View {
             if let sticker = message.sticker, let stickers = conversationModel.stickers {
                 MessageStickerView(
                     library: stickers, loadingPreference: workspace.preferences.stickerLoading, sticker: sticker,
-                    isOutgoing: message.isOutgoing
+                    isOutgoing: message.isOutgoing,
+                    isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message)
                 )
                 .padding(.horizontal, 4)
                 .layoutValue(key: MessageRowBodyKey.self, value: true)

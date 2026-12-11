@@ -73,6 +73,64 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         #expect(reveals.revealedChatIDs == ["invite"])
     }
 
+    @Test func theHandAnswersTheClickInsideTheHeadersOwnButton() async throws {
+        // The header avatar sits inside the button that opens Chat Info: a click on the hand loads
+        // the invitation's pictures rather than only opening Chat Info.
+        let reveals = InviteImageReveals()
+        let invite = ChatItem(
+            id: "invite", title: "Book club", subtitle: "", preview: "", updatedAt: nil,
+            avatarSeed: "invite", pictureURL: nil, unreadCount: 0)
+        let side = MessagesLayout.conversationHeaderAvatarSize
+        let host = HostedViewWindow(
+            Button(action: {}) { ConversationToolbarHeaderLabel(chat: invite, subtitle: "3 members") }
+                .buttonStyle(.plain)
+                .holdingInviteImages(chatID: invite.id, isPendingInvitation: true)
+                .frame(width: 300, height: side, alignment: .leading)
+                .environment(\.inviteImageReveals, reveals),
+            size: CGSize(width: 300, height: side))
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        // The title opens Chat Info only.
+        host.click(at: CGPoint(x: side + 60, y: side / 2))
+        #expect(reveals.revealedChatIDs.isEmpty)
+
+        host.click(at: CGPoint(x: side / 2, y: side / 2))
+        #expect(reveals.revealedChatIDs == ["invite"])
+    }
+
+    @Test func aBlockedPersonsPictureIsNeverFetched() async throws {
+        let png = try #require(DrawnPixels.fixturePNG(side: 64))
+        let fetches = AtomicCounter()
+        let loader = ProfileImageLoader(
+            decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            download: { _, _ in
+                fetches.increment()
+                return png
+            })
+        let url = try #require(URL(string: "https://pictures.example/blocked.png"))
+        let side: CGFloat = 80
+        func avatar(blocked: Set<String>) -> some View {
+            ProfileImageAvatarView(
+                seed: "A1B2", initials: "Peer", sanitizedPictureURL: url, size: side, isSelected: false,
+                loader: loader
+            )
+            .frame(width: side, height: side)
+            .environment(\.mediaAutoDownloadPolicy, MediaAutoDownloadPolicy(blockedAccountIDs: blocked))
+        }
+
+        let blocked = HostedViewWindow(avatar(blocked: ["a1b2"]), size: CGSize(width: side, height: side))
+        let drawn = try #require(await blocked.steadyDrawing())
+        blocked.close()
+        #expect(DrawnPixels.fixturePixels(in: drawn) == 0)
+        #expect(fetches.value == 0)
+
+        let unblocked = HostedViewWindow(avatar(blocked: []), size: CGSize(width: side, height: side))
+        defer { unblocked.close() }
+        #expect(await unblocked.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(fetches.value == 1)
+    }
+
     @Test func anotherChatShownInsideAnInvitationIsNotHeld() async throws {
         // Chat Info of an invitation lists the groups in common, which are chats of their own: a
         // click on one opens it, and its picture draws.

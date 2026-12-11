@@ -88,6 +88,13 @@ struct ContentView: View {
                     .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
+            // The account's blocked people, for every avatar in the window and its sheets: none of
+            // their pictures is fetched (`ProfileImageAvatarView`). A transcript cell is its own
+            // hosting view and gets the conversation's policy instead.
+            .environment(
+                \.mediaAutoDownloadPolicy,
+                MediaAutoDownloadPolicy(blockedAccountIDs: currentAccountScope?.blockedUsers.blockedAccountIDs ?? [])
+            )
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the

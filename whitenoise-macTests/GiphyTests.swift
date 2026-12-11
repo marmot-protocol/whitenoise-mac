@@ -185,6 +185,8 @@ struct GiphyTests: WorkspaceTestSupport {
     /// A GIF in a pending invitation waits for a click even when GIFs load automatically: the
     /// setting is consent for accepted chats, not for whoever sent an invitation.
     @MainActor
+    /// Held means held: neither the automatic-loading setting nor the GIF being the account's own
+    /// starts a download; only a click does.
     @Test func aHeldGIFWaitsForAClickWhateverTheSetting() async throws {
         let calls = PrepareCallCounter()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
@@ -198,7 +200,7 @@ struct GiphyTests: WorkspaceTestSupport {
         let window = Self.hostingWindow(
             RemoteGiphyMediaView(
                 media: media,
-                mayLoadAutomatically: false,
+                mayLoadAutomatically: true,
                 isHeld: true,
                 loadingPreference: preference,
                 cache: GiphyPlaybackCache(),

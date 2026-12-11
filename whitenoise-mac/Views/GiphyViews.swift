@@ -273,7 +273,9 @@ struct RemoteGiphyMediaView: View {
         _ isHeld: Bool,
         _ loadingPreference: RemoteGIFLoadingPreference
     ) -> Bool {
-        mayLoadAutomatically || (!isHeld && loadingPreference.automaticallyLoads)
+        // A remembered click counts even when held: the URL is always a GIPHY host
+        // (`RemoteGiphyMedia.validatedMediaURL`), so it tells no sender anything new.
+        (!isHeld && (mayLoadAutomatically || loadingPreference.automaticallyLoads))
             || loadingPreference.wasLoadRequested(for: media.url)
     }
 
