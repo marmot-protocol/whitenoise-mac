@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// The files a staging batch refused, pinned to the conversation they were picked for.
+/// The files the composer refused, pinned to the conversation they were picked for.
 ///
 /// `ConversationView` is not rebuilt per chat, so the set carries the chat it belongs to and
-/// only shows while that chat is on screen.
+/// only shows while that chat is on screen. Refusals accumulate across staging batches (see
+/// `merging(_:forChat:into:)`), so a later pick never takes away the explanation of an earlier
+/// one; only dismissing a tile or sending the message clears them.
 struct ComposerAttachmentRejections: Equatable {
     /// One refused file. The id keeps a tile's popover with its own file when a neighbor is
     /// dismissed, which an index would not.
@@ -15,13 +17,52 @@ struct ComposerAttachmentRejections: Equatable {
     let chatId: String
     private(set) var items: [Item]
 
+    /// One batch's refusals. A file refused twice for the same reason in one batch gets one tile,
+    /// as it would across two batches.
     init(chatId: String, rejections: [AttachmentRejection]) {
         self.chatId = chatId
-        self.items = rejections.map { Item(id: UUID(), rejection: $0) }
+        self.items = []
+        append(rejections)
     }
 
     mutating func remove(_ id: Item.ID) {
         items.removeAll { $0.id == id }
+    }
+
+    /// Adds the refusals not already shown, after the ones that are.
+    private mutating func append(_ rejections: [AttachmentRejection]) {
+        for rejection in rejections where !items.contains(where: { $0.rejection.isSameRefusal(as: rejection) }) {
+            items.append(Item(id: UUID(), rejection: rejection))
+        }
+    }
+
+    /// What the composer shows once a staging batch for `chatId` has refused `result.rejections`
+    /// and staged `result.stagedIdentities`.
+    ///
+    /// A batch adds to the refusals already shown for the same chat, after them, and does not clear
+    /// them for being otherwise successful: a pick of other files leaves the earlier failed tiles
+    /// in place until the user dismisses them or sends. What a batch does clear is the tile of a
+    /// file it has now staged: refused at the cap or for the send's size bound, then picked again
+    /// once room was made, that file is no longer refused, and a red tile beside its staged one
+    /// would contradict it. The same file (by URL) refused again for the same reason keeps its
+    /// existing tile (and its id, so an open popover stays put) instead of drawing a duplicate; two
+    /// files that only share a name are two tiles, and pasted image bytes, which have no URL, are
+    /// never taken for one another. Refusals for another chat are replaced, since the set holds one
+    /// chat's; a batch that refused nothing leaves even those alone.
+    static func merging(
+        _ result: AttachmentStagingResult,
+        forChat chatId: String,
+        into existing: ComposerAttachmentRejections?
+    ) -> ComposerAttachmentRejections? {
+        guard var merged = existing, merged.chatId == chatId else {
+            guard !result.rejections.isEmpty else { return existing }
+            return ComposerAttachmentRejections(chatId: chatId, rejections: result.rejections)
+        }
+        merged.items.removeAll { item in
+            item.rejection.identity.map(result.stagedIdentities.contains) ?? false
+        }
+        merged.append(result.rejections)
+        return merged.items.isEmpty ? nil : merged
     }
 }
 

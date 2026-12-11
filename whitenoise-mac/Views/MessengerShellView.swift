@@ -982,15 +982,14 @@ private struct ConversationView: View {
     /// when it closes one.
     @State private var forwardModel: MessageForwardViewModel?
     @State private var isFileDropTargeted = false
-    /// The files the last staging batch could not attach, shown as failed tiles in the staging
-    /// strip. Replaced by the next batch, so a selection that fully succeeds clears the tiles
-    /// for the files the user just fixed.
+    /// The files staging batches could not attach, shown as failed tiles in the staging strip.
+    /// Each batch adds to them (`ComposerAttachmentRejections.merging`), so a later pick of other
+    /// files does not take away the reason an earlier file was refused; a tile goes when it is
+    /// dismissed, the message is sent, or a later batch stages that same file. Batches overlap (a
+    /// second drop while the first is still preparing) and finish in any order, which merging makes
+    /// harmless: tiles follow the order batches finish in, not the order they were picked, and no
+    /// generation token is wanted to put them back in pick order.
     @State private var attachmentRejections: ComposerAttachmentRejections?
-    /// The staging batch allowed to set or clear `attachmentRejections`: the most recent one.
-    /// Batches overlap (a second drop while the first is still preparing) and finish in any
-    /// order. Cancelling the earlier batch instead would throw away files the user picked, so
-    /// it runs to completion and only loses the right to touch the notice.
-    @State private var latestAttachmentStagingBatch: UUID?
     /// Isolated composer panel/overlay state (mentions, emoji picker, `+` menu, expand pill,
     /// dictation insertion). Mutated by composer controls and read only by composer leaves so
     /// typing, voice ticks, and panel toggles never invalidate `ConversationView.body`.
@@ -1978,17 +1977,14 @@ private struct ConversationView: View {
     }
 
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.
-    private func stageMediaAttachments(_ stage: () async -> [AttachmentRejection]) async {
+    private func stageMediaAttachments(_ stage: () async -> AttachmentStagingResult) async {
         let chatId = chat.id
-        let batch = UUID()
-        latestAttachmentStagingBatch = batch
-        let rejections = await stage()
+        let result = await stage()
         // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
-        // batch whose chat was switched away returns nothing and must not clear the new chat's
-        // failed tiles, and an older batch must not replace a newer one's.
-        guard latestAttachmentStagingBatch == batch, workspace.selectedChat?.id == chatId else { return }
-        attachmentRejections =
-            rejections.isEmpty ? nil : ComposerAttachmentRejections(chatId: chatId, rejections: rejections)
+        // batch whose chat was switched away must not put its tiles over the new chat's.
+        guard workspace.selectedChat?.id == chatId else { return }
+        attachmentRejections = ComposerAttachmentRejections.merging(
+            result, forChat: chatId, into: attachmentRejections)
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2873,7 +2869,7 @@ struct ConversationComposerControls: View {
     @Binding var attachmentRejections: ComposerAttachmentRejections?
     let onAttachFiles: () -> Void
     let onCreatePoll: () -> Void
-    let onStageMediaAttachments: (@escaping () async -> [AttachmentRejection]) async -> Void
+    let onStageMediaAttachments: (@escaping () async -> AttachmentStagingResult) async -> Void
     let onJumpToNewest: () async -> Void
     var panels: ComposerPanelState = ComposerPanelState()
     var blockedUsersModel: BlockedUsersViewModel? = nil

@@ -21,6 +21,36 @@ nonisolated struct AttachmentRejection: Equatable, Sendable {
         }
     }
 
+    /// Which picked item this is, beyond the name a tile shows: two files called `report.pdf` in
+    /// different folders are two refusals, and the same file refused again is one. Pasted image
+    /// bytes have none, so they are never taken for one another.
+    enum Identity: Hashable, Sendable {
+        case file(URL)
+
+        init(fileURL url: URL) {
+            self = .file(url.standardizedFileURL.resolvingSymlinksInPath())
+        }
+
+        init?(pasteboardItem: OutgoingMediaPasteboardAttachment) {
+            switch pasteboardItem.payload {
+            case .fileURL(let url): self.init(fileURL: url)
+            case .imageData: return nil
+            }
+        }
+    }
+
+    /// What a picked item is called and which item it is, known before it is prepared, for any
+    /// refusal it gets.
+    typealias Subject = (source: Source, identity: Identity?)
+
+    static func subject(fileURL url: URL) -> Subject {
+        (.file(name: url.lastPathComponent), Identity(fileURL: url))
+    }
+
+    static func subject(pasteboardItem: OutgoingMediaPasteboardAttachment) -> Subject {
+        (Source(pasteboardItem: pasteboardItem), Identity(pasteboardItem: pasteboardItem))
+    }
+
     enum Reason: Equatable, Sendable {
         case tooLarge(limitBytes: Int)
         case unsupportedType
@@ -53,15 +83,32 @@ nonisolated struct AttachmentRejection: Equatable, Sendable {
     }
 
     let source: Source
+    /// `nil` when the item has no identity of its own (pasted bytes), or the caller only has a
+    /// name (previews); such a refusal is never matched to another one.
+    let identity: Identity?
     let reason: Reason
 
-    init(source: Source, reason: Reason) {
+    init(source: Source, identity: Identity? = nil, reason: Reason) {
         self.source = source
+        self.identity = identity
         self.reason = reason
     }
 
     init(fileURL url: URL, reason: Reason) {
-        self.init(source: .file(name: url.lastPathComponent), reason: reason)
+        self.init(source: .file(name: url.lastPathComponent), identity: Identity(fileURL: url), reason: reason)
+    }
+
+    init(pasteboardItem: OutgoingMediaPasteboardAttachment, reason: Reason) {
+        self.init(
+            source: Source(pasteboardItem: pasteboardItem),
+            identity: Identity(pasteboardItem: pasteboardItem),
+            reason: reason
+        )
+    }
+
+    /// Whether `other` is this same item refused for the same reason, so it needs no second tile.
+    func isSameRefusal(as other: AttachmentRejection) -> Bool {
+        identity != nil && identity == other.identity && reason == other.reason
     }
 
     func displayName(locale: Locale) -> String {
@@ -111,4 +158,15 @@ nonisolated struct AttachmentRejection: Equatable, Sendable {
     static func formattedLimit(_ bytes: Int, locale: Locale) -> String {
         Int64(bytes).formatted(ByteCountFormatStyle(style: .binary, locale: locale))
     }
+}
+
+/// What one staging batch did with the items it was given: the ones it refused, and which of the
+/// identifiable ones it staged. A file staged now no longer needs the "refused" tile an earlier
+/// batch gave it (it was over the cap then, and room has been made since).
+nonisolated struct AttachmentStagingResult: Equatable, Sendable {
+    var rejections: [AttachmentRejection] = []
+    var stagedIdentities: Set<AttachmentRejection.Identity> = []
+
+    /// Nothing staged, nothing refused: the batch ended silently (a chat switch, say).
+    static let empty = AttachmentStagingResult()
 }

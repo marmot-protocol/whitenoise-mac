@@ -194,12 +194,12 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         let photo = directory.appendingPathComponent("panorama.png")
         try Self.sparseFile(at: photo, byteCount: OutgoingMediaDraftProcessor.maxImageSourceBytes + 1)
 
-        let rejections = await state.addMediaAttachments(from: [photo])
+        let rejections = await state.addMediaAttachments(from: [photo]).rejections
 
         #expect(
             rejections == [
                 AttachmentRejection(
-                    source: .file(name: "panorama.png"),
+                    fileURL: photo,
                     reason: .tooLarge(limitBytes: OutgoingMediaDraftProcessor.maxImageSourceBytes)
                 )
             ])
@@ -215,7 +215,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         let movie = directory.appendingPathComponent("holiday.mov")
         try Self.sparseFile(at: movie, byteCount: OutgoingMediaDraftProcessor.maxInlineAttachmentBytes + 1)
 
-        let rejections = await state.addMediaAttachments(from: [movie])
+        let rejections = await state.addMediaAttachments(from: [movie]).rejections
 
         #expect(rejections.isEmpty)
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["holiday.mov"])
