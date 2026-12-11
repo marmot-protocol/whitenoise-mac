@@ -3120,33 +3120,44 @@ struct ProfileImageAvatarView: View {
         self.isSelected = isSelected
     }
 
+    /// Set inside a pending invitation whose pictures wait for a click (`InviteImageReveals`).
+    @Environment(\.avatarImageHold) private var hold
+
     var body: some View {
-        Group {
-            if let localImagePayload {
-                DownsampledDataImage(payload: localImagePayload, maxPixelSize: size * 2) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } placeholder: {
+        if let hold, localImagePayload != nil || sanitizedPictureURL != nil {
+            // Neither decoded nor fetched until the user asks; with no picture there is nothing
+            // to hold, and the initials draw as usual.
+            HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected, reveal: hold.reveal)
+        } else {
+            Group {
+                if let localImagePayload {
+                    DownsampledDataImage(payload: localImagePayload, maxPixelSize: size * 2) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } placeholder: {
+                        AvatarView(
+                            seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
+                    }
+                } else if let imageURL = sanitizedPictureURL {
+                    // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
+                    // the initials stay.
+                    ProfilePictureImage(url: imageURL, maxPixelSize: size * 2) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } placeholder: {
+                        AvatarView(
+                            seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
+                    }
+                } else {
                     AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
                 }
-            } else if let imageURL = sanitizedPictureURL {
-                // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
-                // the initials stay.
-                ProfilePictureImage(url: imageURL, maxPixelSize: size * 2) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } placeholder: {
-                    AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
-                }
-            } else {
-                AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
             }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .modifier(AvatarChromeModifier(isSelected: isSelected, ringColor: ringColor))
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .modifier(AvatarChromeModifier(isSelected: isSelected, ringColor: ringColor))
     }
 
     /// A picture keeps the neutral hairline; the initials fallback wears its accent border, whose

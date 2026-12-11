@@ -34,6 +34,8 @@ final class AccountScope {
     let moderationReporter: ModerationReporter
     /// The download toast: what attachment downloads saved, and which failed in which chat.
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
+    /// The pending invitations whose pictures the user chose to load (`InviteImageHold.swift`).
+    let inviteImageReveals = InviteImageReveals()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.

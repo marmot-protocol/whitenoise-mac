@@ -14,7 +14,11 @@ import Synchronization
 /// Tags the runs of a message `Text` that carry a link. A `TextRenderer` sees only custom
 /// `TextAttribute`s on a run, never the `AttributedString`'s own `.link`, so the link runs are
 /// split out and marked with this before the text is laid out.
-nonisolated struct MessageLinkRunAttribute: TextAttribute {}
+nonisolated struct MessageLinkRunAttribute: TextAttribute {
+    /// A web link's destination, shown on hover: a peer's link text can read as one address and
+    /// open another (`[bank.example](https://evil.example)`). Nil for mentions and Nostr links.
+    var disclosedURL: URL? = nil
+}
 
 /// Tags the link runs that are mentions, which draw on a rounded pill (iOS
 /// `MarkdownLinkText`): the run's own rect, 2 pt wider on each side, 4 pt radius.
@@ -46,18 +50,32 @@ nonisolated enum MessageMentionPill {
 ///
 /// Written from the renderer, which SwiftUI may run off the main thread, hence the lock.
 nonisolated final class MessageLinkRegions: Sendable {
-    private let regions = Mutex<[String: [CGRect]]>([:])
+    struct Region: Equatable, Sendable {
+        let rect: CGRect
+        var disclosedURL: URL? = nil
+    }
+
+    private let regions = Mutex<[String: [Region]]>([:])
 
     func record(_ rects: [CGRect], layoutID: String) {
-        regions.withLock { $0[layoutID] = rects }
+        record(regions: rects.map { Region(rect: $0) }, layoutID: layoutID)
+    }
+
+    func record(regions recorded: [Region], layoutID: String) {
+        regions.withLock { $0[layoutID] = recorded }
     }
 
     func linkRects(layoutID: String) -> [CGRect] {
-        regions.withLock { $0[layoutID] ?? [] }
+        regions.withLock { $0[layoutID] ?? [] }.map(\.rect)
     }
 
     func containsLink(at point: CGPoint, layoutID: String) -> Bool {
         linkRects(layoutID: layoutID).contains { $0.contains(point) }
+    }
+
+    /// The web destination of the link under `point`, for the hover tooltip.
+    func disclosedURL(at point: CGPoint, layoutID: String) -> URL? {
+        regions.withLock { $0[layoutID] ?? [] }.first { $0.rect.contains(point) }?.disclosedURL
     }
 }
 
@@ -77,18 +95,19 @@ nonisolated struct MessageLinkRegionRecorder: TextRenderer {
     var drawsText = true
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        var rects: [CGRect] = []
+        var recorded: [MessageLinkRegions.Region] = []
         for line in layout {
-            for run in line where run[MessageLinkRunAttribute.self] != nil {
+            for run in line {
+                guard let link = run[MessageLinkRunAttribute.self] else { continue }
                 let rect = run.typographicBounds.rect
-                rects.append(rect)
+                recorded.append(MessageLinkRegions.Region(rect: rect, disclosedURL: link.disclosedURL))
                 if run[MessageMentionRunAttribute.self] != nil {
                     context.fill(MessageMentionPill.path(around: rect), with: .color(mentionFill))
                 }
             }
             if drawsText { context.draw(line) }
         }
-        regions.record(rects, layoutID: layoutID)
+        regions.record(regions: recorded, layoutID: layoutID)
     }
 }
 
@@ -122,8 +141,10 @@ extension Text {
         let segments = text.runs[AttributeScopes.FoundationAttributes.LinkAttribute.self, MarkdownMentionAttribute.self]
         for (link, isMention, range) in segments {
             var segment = CustomEmojiTextBuilder.text(AttributedString(text[range]), glyphs: glyphs)
-            if link != nil {
-                segment = segment.customAttribute(MessageLinkRunAttribute())
+            if let link {
+                let isWeb = ["http", "https"].contains(link.scheme?.lowercased() ?? "")
+                segment = segment.customAttribute(
+                    MessageLinkRunAttribute(disclosedURL: isWeb && isMention != true ? link : nil))
                 if isMention == true {
                     segment = segment.fontWeight(.semibold).customAttribute(MessageMentionRunAttribute())
                 }
@@ -151,6 +172,9 @@ struct MessageLinkText: View {
     @Environment(\.messageTextSelectable) private var isSelectable
     @State private var localRegions = MessageLinkRegions()
     @State private var cursor = MessageLinkCursor()
+    /// The web link under the pointer, named in the tooltip so a link's text cannot hide where
+    /// it goes.
+    @State private var hoveredURL: URL?
 
     var body: some View {
         if text.containsLink {
@@ -177,7 +201,10 @@ struct MessageLinkText: View {
                 }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     cursor.sync(isOverLink: Self.isOverLink(phase, in: regions, layoutID: layoutID))
+                    let hovered = Self.disclosedURL(phase, in: regions, layoutID: layoutID)
+                    if hovered != hoveredURL { hoveredURL = hovered }
                 }
+                .help(hoveredURL.map { Self.tooltip(for: $0) } ?? "")
                 .onDisappear { cursor.sync(isOverLink: false) }
         } else {
             appendingTrailing(to: CustomEmojiTextBuilder.text(text, glyphs: glyphs))
@@ -187,6 +214,24 @@ struct MessageLinkText: View {
     private func appendingTrailing(to body: Text) -> Text {
         guard let trailing else { return body }
         return body + trailing
+    }
+
+    /// The web destination under the pointer, if any.
+    static func disclosedURL(_ phase: HoverPhase, in regions: MessageLinkRegions, layoutID: String) -> URL? {
+        switch phase {
+        case .active(let location): regions.disclosedURL(at: location, layoutID: layoutID)
+        case .ended: nil
+        }
+    }
+
+    /// What the tooltip says for `url`: the address as the browser will be handed it, with an
+    /// internationalized host in its ASCII (punycode) form, so a look-alike host cannot pass for
+    /// the real one. Long addresses are cut in the middle.
+    static func tooltip(for url: URL) -> String {
+        let text = url.absoluteString
+        let limit = 300
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit / 2)) + "…" + String(text.suffix(limit / 2))
     }
 
     /// Whether a hover update leaves the pointer on one of the text's recorded links.

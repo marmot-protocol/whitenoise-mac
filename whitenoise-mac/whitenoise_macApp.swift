@@ -385,13 +385,21 @@ final class ConversationProjectionCoordinator {
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
         let blockedUsers = scope.blockedUsers
+        let inviteImageReveals = scope.inviteImageReveals
         let presenter = ConversationSnapshotPresenter(
             account: account,
             groupIdHex: model.groupIdHex,
             runtime: runtime,
             workspace: workspace,
-            loadAvatarAssets: { [weak avatarAssets] assets in
-                await avatarAssets?.load(assets: assets)
+            loadAvatarAssets: { [weak avatarAssets, weak inviteImageReveals, weak workspace] assets in
+                // Asking MDK for a missing avatar fetches it, so an invitation whose pictures wait
+                // for a click reads only what MDK already holds (`InviteImageReveals`). Read at each
+                // snapshot, so accepting or loading the pictures takes effect on the next one.
+                let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
+                let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
+                let isHeld =
+                    inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
+                await avatarAssets?.load(assets: assets, requestsMissing: !isHeld)
             },
             avatarBytesByReference: { [weak avatarAssets] in
                 avatarAssets?.bytesByReference ?? [:]

@@ -42,6 +42,9 @@ struct MessageBubble: View {
     @Environment(\.conversationHoverSelectionCoordinator) private var hoverSelectionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    /// Custom emoji are uploaded media too: a pending invitation's, or a blocked sender's, do not
+    /// download as the message renders.
+    @Environment(\.mediaAutoDownloadPolicy) private var mediaAutoDownloadPolicy
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
@@ -171,7 +174,12 @@ struct MessageBubble: View {
                     isReactionViewerPresented = true
                 }
                 .background(ComposerControlAnchorView(anchor: reactionChipAnchor))
-                .task(id: message.reactions) {
+                // Keyed on the policy too, so accepting the invitation loads them.
+                .task(
+                    id: CustomEmojiLoadKey(
+                        value: message.reactions, isAllowed: !mediaAutoDownloadPolicy.isPendingInvitation)
+                ) {
+                    guard !mediaAutoDownloadPolicy.isPendingInvitation else { return }
                     customEmojiImages.loadReactions(message.reactions)
                 }
                 // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS
@@ -793,7 +801,13 @@ struct MessageBubble: View {
                         \.customEmojiGlyphs, CustomEmojiGlyphs.value(for: message, store: customEmojiImages))
             }
         }
-        .task(id: message.customEmoji.values.map(\.id).sorted()) {
+        .task(
+            id: CustomEmojiLoadKey(
+                value: message.customEmoji.values.map(\.id).sorted(),
+                isAllowed: !mediaAutoDownloadPolicy.requiresManualDownload(for: message)
+            )
+        ) {
+            guard !mediaAutoDownloadPolicy.requiresManualDownload(for: message) else { return }
             for attachment in message.customEmoji.values {
                 customEmojiImages.load(attachment.reference)
             }
@@ -1225,4 +1239,11 @@ private struct MessageEditedLabel: View {
     }
     .font(MessageTypography.footer)
     .padding()
+}
+
+/// What a bubble's custom-emoji load runs for: the emoji, and whether they may load on their own,
+/// so accepting an invitation or unblocking a sender loads what was held back.
+private struct CustomEmojiLoadKey<Value: Equatable>: Equatable {
+    let value: Value
+    let isAllowed: Bool
 }

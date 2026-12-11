@@ -21,8 +21,22 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the transcript's media may download as it scrolls into view. The conversation sets
+    /// it per chat; anywhere else (the media viewer, opened by a click) is unrestricted.
+    @Entry var mediaAutoDownloadPolicy: MediaAutoDownloadPolicy = .unrestricted
+}
+
+extension MediaAutoDownloadPolicy {
+    /// True when `message`'s media waits for a click on Download instead of loading on its own.
+    func requiresManualDownload(for message: MessageItem) -> Bool {
+        !allowsAutomaticDownload(senderAccountIdHex: message.senderAccountIdHex, isOutgoing: message.isOutgoing)
+    }
+}
+
 private struct AutomaticMediaDownloadModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.mediaAutoDownloadPolicy) private var policy
     let downloadState: MediaDownloadStateStore
     let attachment: MessageMediaAttachment
     let message: MessageItem
@@ -62,6 +76,12 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
                 startAutomaticDownloadIfNeeded()
             }
         }
+        // Accepting the invitation or unblocking the sender lets the media load on its own.
+        .onChange(of: policy) { _, _ in
+            if shouldStartForCurrentVisibility {
+                startAutomaticDownloadIfNeeded()
+            }
+        }
         .onDisappear {
             cancelAutomaticDownload()
         }
@@ -72,7 +92,7 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
     }
 
     private func startAutomaticDownloadIfNeeded() {
-        guard downloadState.shouldStartAutomaticDownload else { return }
+        guard downloadState.shouldStartAutomaticDownload, !policy.requiresManualDownload(for: message) else { return }
         automaticDownloadTask?.cancel()
         automaticDownloadTask = Task {
             await workspace.loadMediaAttachment(attachment, for: message)
@@ -193,10 +213,14 @@ struct MessageDocumentAttachmentRow: View {
 
     @State private var isOpening = false
     @State private var handoffControl: MediaFileTransferControlFfi?
+    /// A file whose real kind can run code or differs from the declared one, waiting for the
+    /// user to confirm before it goes to another app.
+    @State private var pendingRiskyOpen: PendingRiskyAttachmentOpen?
+
+    private var resolvedFileName: String { download.fileName.nilIfBlank ?? attachment.fileName }
+    private var resolvedMediaType: String { download.mediaType.nilIfBlank ?? attachment.mediaType }
 
     var body: some View {
-        let resolvedFileName = download.fileName.nilIfBlank ?? attachment.fileName
-        let resolvedMediaType = download.mediaType.nilIfBlank ?? attachment.mediaType
         // A finished document opens on click of the whole row — no trailing retry/download glyph
         // (the file is already in hand, especially for our own sends). A `Button` (not a tap
         // gesture) keeps it reachable by keyboard/VoiceOver.
@@ -219,6 +243,31 @@ struct MessageDocumentAttachmentRow: View {
         // A copy still being written for a row that scrolled away is cancelled through its control,
         // never by cancelling the task awaiting it — that could drop a finished lease.
         .onDisappear { handoffControl?.cancel() }
+        .alert(
+            pendingRiskyOpen?.title ?? "",
+            isPresented: Binding(
+                get: { pendingRiskyOpen != nil },
+                set: { presented in
+                    // Dismissed without a choice (Escape) counts as Cancel.
+                    if !presented, let pending = pendingRiskyOpen {
+                        pendingRiskyOpen = nil
+                        pending.cancel()
+                    }
+                }
+            ),
+            presenting: pendingRiskyOpen
+        ) { pending in
+            Button(L10n.string("Open Anyway")) {
+                pendingRiskyOpen = nil
+                pending.open()
+            }
+            Button(L10n.string("Cancel"), role: .cancel) {
+                pendingRiskyOpen = nil
+                pending.cancel()
+            }
+        } message: { pending in
+            Text(pending.message)
+        }
     }
 
     private var mediaDetail: String {
@@ -236,7 +285,7 @@ struct MessageDocumentAttachmentRow: View {
         }
         do {
             if let lease = try await openHandoff(control) {
-                Self.open(lease)
+                confirmIfRisky(fileURL: lease.url, open: { Self.open(lease) }, cancel: { lease.release() })
                 return
             }
         } catch is CancellationError {
@@ -251,8 +300,23 @@ struct MessageDocumentAttachmentRow: View {
     /// `open` returns once LaunchServices accepts the handoff; the receiving app may still be
     /// reading the file. Release shortly after so the plaintext copy does not linger, while giving
     /// the app a window to read it. MDK wipes any copy still leased on the next launch.
+    /// Opens at once when the file's real kind is harmless and is what the sender declared;
+    /// otherwise asks first, naming the kind macOS will open it as.
+    @MainActor
+    private func confirmIfRisky(fileURL: URL, open: @escaping () -> Void, cancel: @escaping () -> Void) {
+        let risk = AttachmentOpenSafety.assess(
+            declaredMediaType: resolvedMediaType, fileName: fileURL.lastPathComponent)
+        guard risk != .none else {
+            open()
+            return
+        }
+        pendingRiskyOpen = PendingRiskyAttachmentOpen(
+            fileName: resolvedFileName, risk: risk, open: open, cancel: cancel)
+    }
+
     @MainActor
     private static func open(_ lease: AttachmentHandoffLease) {
+        FileQuarantine.markIfNeeded(lease.url)
         guard NSWorkspace.shared.open(lease.url) else {
             lease.release()
             return
@@ -272,6 +336,16 @@ struct MessageDocumentAttachmentRow: View {
                 download: download
             )
         else { return }
+        confirmIfRisky(
+            fileURL: url,
+            open: { Self.openHostExport(url) },
+            cancel: { MediaPlaybackTempStore.removeHandoff(at: url) }
+        )
+    }
+
+    @MainActor
+    private static func openHostExport(_ url: URL) {
+        FileQuarantine.markIfNeeded(url)
         // Delete shortly after so we don't leave decrypted plaintext on disk, while giving the
         // app a brief window to read the bytes. The whole handoff directory goes, so anything
         // the app wrote beside the file (Archive Utility's expanded `.zip`) goes with it.
@@ -283,6 +357,40 @@ struct MessageDocumentAttachmentRow: View {
     }
 
     private static let cleanupDelaySeconds: TimeInterval = 30
+}
+
+/// A received file held back from another app until the user confirms opening it.
+struct PendingRiskyAttachmentOpen {
+    let fileName: String
+    let risk: AttachmentOpenRisk
+    let open: () -> Void
+    let cancel: () -> Void
+
+    var title: String {
+        String(format: L10n.string("Open “%@”?"), PeerDisplayText.templateFragment(fileName))
+    }
+
+    var message: String {
+        switch risk {
+        case .none:
+            return ""
+        case .mayRunCode(let actualKind):
+            return String(
+                format: L10n.string(
+                    "This is a %@ file. Files like this can run programs or change settings on your Mac. Open it only if you trust the sender and expected this file."
+                ),
+                actualKind
+            )
+        case .typeMismatch(let declaredKind, let actualKind):
+            return String(
+                format: L10n.string(
+                    "The sender said this is a %1$@ file, but it is a %2$@ file and will open as one. Open it only if you trust the sender."
+                ),
+                declaredKind,
+                actualKind
+            )
+        }
+    }
 }
 
 /// A file inside the bubble, as iOS's document card: the kind's SF Symbol, the name over "PDF •
@@ -298,6 +406,9 @@ struct MessageAttachmentStatusRow: View {
     /// A loaded document that opens on click shows the chevron.
     var showsDisclosure = false
     var retryAction: (() -> Void)?
+    /// The trailing control's glyph and tooltip: Retry, or Download where nothing loads on its own.
+    var retrySystemImage = "arrow.clockwise"
+    var retryHelp = L10n.string("Retry")
 
     static let horizontalPadding: CGFloat = 10
     static let symbolWidth: CGFloat = 24
@@ -332,11 +443,11 @@ struct MessageAttachmentStatusRow: View {
                         .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
                 } else if let retryAction {
                     Button(action: retryAction) {
-                        MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+                        MessageAttachmentTrailingGlyph(systemName: retrySystemImage)
                     }
                     .buttonStyle(.plain)
-                    .help(L10n.string("Retry"))
-                    .accessibilityLabel(L10n.string("Retry"))
+                    .help(retryHelp)
+                    .accessibilityLabel(retryHelp)
                 } else if showsDisclosure {
                     MessageAttachmentTrailingGlyph(systemName: "chevron.right")
                 }
@@ -370,6 +481,8 @@ struct MessageAttachmentTrailingGlyph: View {
 /// The monochrome SF Symbol for a file's kind, by extension, as iOS's document card picks it.
 nonisolated enum AttachmentFileSymbol {
     static func name(mediaType: String, fileName: String) -> String {
+        // A file that can run code or install something says so before anyone clicks it.
+        if AttachmentOpenSafety.isHazardous(fileName: fileName) { return "exclamationmark.triangle" }
         let nameExtension = (fileName as NSString).pathExtension.lowercased()
         let ext =
             nameExtension.isEmpty

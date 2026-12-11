@@ -1615,6 +1615,8 @@ struct ChatRowContent: View {
                 size: MessagesLayout.chatRowAvatarSize,
                 isSelected: false
             )
+            // An invitation's picture waits for a click (`InviteImageReveals`).
+            .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
             .overlay(alignment: .bottomTrailing) {
                 if isPinned {
                     ChatAvatarPinBadge()

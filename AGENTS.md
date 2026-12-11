@@ -419,6 +419,20 @@ build.
   with an explicit `.removed`; a file still copying in is left unnamed. A file-backed attachment
   is restored from `openMessageDraftAttachmentHandoff` through a mapped clone, never read whole.
   Clearing the draft (an empty composer, or Send) releases its files and discards a copy in flight.
+- Received content is untrusted: the sender picks an attachment's bytes, declared type and file
+  name, and MDK checks none against another. Decode peer bytes only through
+  `MediaContentSniffer` (`Core/Media/MediaContentSniffer.swift`): images must sniff and ImageIO-detect
+  as JPEG, PNG, GIF, HEIF, WebP or AVIF, and audio/video must start with an MP4/QuickTime, MP3,
+  ADTS or WAVE signature before AVFoundation sees them. Automatic media download follows
+  `MediaAutoDownloadPolicy`: never for a pending invitation or a blocked sender, whose media waits
+  for a click. A pending invitation's avatars (its chat row, header, Chat Info and transcript) draw
+  a hand on the initials disc and are neither decoded nor requested until clicked
+  (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); MDK still acquires the chat-row
+  avatar itself, which no host setting prevents. A received file opens in another app only after `AttachmentOpenSafety` passes
+  (otherwise the user confirms, told the kind macOS will open it as), its card labels the type by
+  extension, and every file handed off or saved is quarantined through `FileQuarantine`. Links
+  from message Markdown stay behind `MarkdownLinkPolicy` and `handleMessageLinkOpen`; there is no
+  WebView, and adding one needs a security review first.
 - Avatars come from MDK only. Where a snapshot carries an avatar asset (chat rows, the conversation
   header, identity sidecars) draw its bytes through `AvatarAssetStore` / `AvatarAssetReads`. Where
   only a kind:0 `picture` URL exists, `ProfileImageAvatarView` fetches it through

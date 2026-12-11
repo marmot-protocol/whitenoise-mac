@@ -135,6 +135,9 @@ struct SidebarGlobalSearchRow: View {
                         size: MessagesLayout.chatRowAvatarSize,
                         isSelected: false
                     )
+                    .holdingInviteImages(
+                        chatID: chat?.id ?? result.groupId, isPendingInvitation: chat?.pendingConfirmation == true
+                    )
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline) {

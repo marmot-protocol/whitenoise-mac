@@ -399,11 +399,15 @@ private struct DetailPaneView: View {
                                     isDeletingMessageSelection: $isDeletingMessageSelection
                                 )
                                 .onOpenPreferences { settings.open(at: .preferences) }
+                                // The header, transcript and Chat Info of an invitation draw no
+                                // picture until the user loads them (`InviteImageReveals`).
+                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                             } else {
                                 ConversationSwitchingPlaceholderView(
                                     chat: chat,
                                     metadata: workspace.conversationMetadataByChat[chat.id]
                                 )
+                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                             }
                         } else {
                             EmptyDetailView(
@@ -799,6 +803,9 @@ private struct TranscriptRowCell: View {
     let composerFocusRequester: ComposerFocusRequester
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
+    /// Whether this chat's media loads as it scrolls into view (not in a pending invitation, nor
+    /// from a blocked sender).
+    let mediaAutoDownloadPolicy: MediaAutoDownloadPolicy
 
     var body: some View {
         Group {
@@ -877,6 +884,13 @@ private struct TranscriptRowCell: View {
         .environment(\.composerFocusRequester, composerFocusRequester)
         // The hover strip's and context menu's Download report to the account's toast.
         .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
+        .environment(\.mediaAutoDownloadPolicy, mediaAutoDownloadPolicy)
+        // A cell is its own hosting view, so the conversation's picture hold does not reach it:
+        // an invitation's sender avatars are held here too (`InviteImageReveals`).
+        .holdingInviteImages(
+            chatID: conversationModel.groupIdHex, isPendingInvitation: mediaAutoDownloadPolicy.isPendingInvitation
+        )
+        .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
     }
 }
 
@@ -1066,6 +1080,13 @@ private struct ConversationView: View {
                         in: ConversationWindowIdentity.window, workspace: workspace)
                 }
             }
+        )
+    }
+
+    private var mediaAutoDownloadPolicy: MediaAutoDownloadPolicy {
+        MediaAutoDownloadPolicy(
+            isPendingInvitation: chat.pendingConfirmation,
+            blockedAccountIDs: blockedUsersModel.blockedAccountIDs
         )
     }
 
@@ -1367,12 +1388,15 @@ private struct ConversationView: View {
                                             timestampReferenceDate: timestampReferenceDate,
                                             openURL: openURL,
                                             hoverSelectionCoordinator: hoverSelectionCoordinator,
-                                            composerFocusRequester: composerFocusRequester
-                                        ) { gallery in
-                                            openBubbleMedia(gallery)
-                                        } onNavigateToMessage: { targetMessageId in
-                                            Task { await revealMessage(targetMessageId) }
-                                        }
+                                            composerFocusRequester: composerFocusRequester,
+                                            onOpenImageGallery: { gallery in
+                                                openBubbleMedia(gallery)
+                                            },
+                                            onNavigateToMessage: { targetMessageId in
+                                                Task { await revealMessage(targetMessageId) }
+                                            },
+                                            mediaAutoDownloadPolicy: mediaAutoDownloadPolicy
+                                        )
                                     }
                                 )
                                 // Before macOS 26 the same, by identity: a fresh table per thread.

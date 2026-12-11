@@ -55,8 +55,9 @@ final class AvatarAssetStore {
 
     /// Installs the assets a snapshot carries. Readable ones are read; the rest are requested,
     /// because the core only acquires an identity avatar something on screen has asked for — the
-    /// chat list's own rows get background demand, message senders do not.
-    func load(assets: [AvatarAssetFfi]) async {
+    /// chat list's own rows get background demand, message senders do not. With `requestsMissing`
+    /// false (a pending invitation whose pictures wait for a click) nothing is requested.
+    func load(assets: [AvatarAssetFfi], requestsMissing: Bool = true) async {
         guard !assets.isEmpty, !Task.isCancelled else { return }
         let epoch = clearEpoch
         mergeAssets(assets)
@@ -75,7 +76,7 @@ final class AvatarAssetStore {
             self.error = UserFacingError.message(for: error)
         }
         guard !Task.isCancelled, clearEpoch == epoch else { return }
-        if !unrequested.isEmpty {
+        if requestsMissing, !unrequested.isEmpty {
             await request(targets: unrequested.map(\.target), epoch: epoch)
         }
     }

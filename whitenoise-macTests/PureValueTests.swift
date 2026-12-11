@@ -4775,6 +4775,39 @@ struct PureValueTests {
         #expect(links(in: hostConfusion).isEmpty)
     }
 
+    /// PrimalHQ/primal-web-app#253: a note carrying `javascript:…//HTTPs://player.twitch.tv/abc`
+    /// passed an unanchored "is this a Twitch embed" match and ran as an iframe `src` just by being
+    /// displayed. Whatever MDK classifies such a destination as, it never becomes a link, a
+    /// preview fetch or a GIPHY embed here.
+    @Test func javaScriptURLDisguisedAsAnEmbedIsNeverActionable() async throws {
+        let payloads = [
+            "javascript:alert(document.cookie)//HTTPs://player.twitch.tv/abc",
+            "JaVaScRiPt:alert(1)//https://media.giphy.com/media/abc/giphy.gif",
+            "data:text/html,<script>alert(1)</script>//https://player.twitch.tv/abc",
+        ]
+        let classifications: [MarkdownLinkDestinationKindFfi] = [
+            .web, .app, .nostr, .contact, .relative, .unknown, .dangerous, .sensitive,
+        ]
+        for payload in payloads {
+            for classification in classifications {
+                let link = MarkdownDisplayInlineBuilder.attributedString(
+                    from: [
+                        .link(
+                            dest: payload, title: nil, children: [.text(content: "clip")],
+                            classification: classification)
+                    ], remainingDepth: 32)
+                #expect(links(in: link).isEmpty, "link \(payload) as \(classification)")
+                let autolink = MarkdownDisplayInlineBuilder.attributedString(
+                    from: [.autolink(url: payload, kind: .uri, classification: classification)], remainingDepth: 32)
+                #expect(links(in: autolink).isEmpty, "autolink \(payload) as \(classification)")
+            }
+            #expect(MarkdownLinkPolicy.sanitizedURL(from: payload) == nil)
+            #expect(LinkPreviewMetadata.fetchableURL(payload) == nil)
+            #expect(RemoteGiphyMedia.parse(wireText: "\(payload)\nvia GIPHY") == nil)
+            #expect(!RemoteGiphyMedia.isEnvelopeText(payload))
+        }
+    }
+
     @Test func markdownInlineBuilderKeepsNostrEntitiesInternal() async throws {
         let bech32 = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let attributed = MarkdownDisplayInlineBuilder.attributedString(

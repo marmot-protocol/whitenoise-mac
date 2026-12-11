@@ -110,6 +110,8 @@ struct ContentView: View {
             // Every download entry point in the window reports to the account's one toast. Transcript
             // rows live in their own hosting views and get it through `TranscriptRowCell`.
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
+            // Which invitations' pictures the user loaded, for every avatar in the window.
+            .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
             .environment(
                 \.openURL,
                 OpenURLAction { url in
