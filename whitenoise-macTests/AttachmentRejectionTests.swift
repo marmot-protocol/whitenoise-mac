@@ -69,17 +69,17 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         let broken = directory.appendingPathComponent("broken.png")
         try Data("not an image".utf8).write(to: broken)
 
-        let rejections = await state.addMediaAttachments(from: [notes, huge, photo, broken])
+        let rejections = await state.addMediaAttachments(from: [notes, huge, photo, broken]).rejections
 
         #expect(state.pendingMediaAttachments.count == 2)
         #expect(state.pendingMediaAttachments.first?.fileName == "notes.txt")
         #expect(
             rejections == [
                 AttachmentRejection(
-                    source: .file(name: "holiday-video.mov"),
+                    fileURL: huge,
                     reason: .tooLarge(limitBytes: OutgoingMediaDraftProcessor.maxAttachmentBytes)
                 ),
-                AttachmentRejection(source: .file(name: "broken.png"), reason: .unreadableImage),
+                AttachmentRejection(fileURL: broken, reason: .unreadableImage),
             ])
         // Failures are the notice's to show; they no longer collapse into the global error.
         #expect(state.lastError == nil)
@@ -99,14 +99,14 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
             return url
         }
 
-        let rejections = await state.addMediaAttachments(from: urls)
+        let rejections = await state.addMediaAttachments(from: urls).rejections
 
         #expect(state.pendingMediaAttachments.count == max)
         let capped = AttachmentRejection.Reason.attachmentLimitReached(maxCount: max)
         #expect(
             rejections == [
-                AttachmentRejection(source: .file(name: "file-\(max).txt"), reason: capped),
-                AttachmentRejection(source: .file(name: "file-\(max + 1).txt"), reason: capped),
+                AttachmentRejection(fileURL: urls[max], reason: capped),
+                AttachmentRejection(fileURL: urls[max + 1], reason: capped),
             ])
     }
 
@@ -122,7 +122,7 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
             try Data("file \(index)".utf8).write(to: url)
             return url
         }
-        #expect(await state.addMediaAttachments(from: filling).isEmpty)
+        #expect(await state.addMediaAttachments(from: filling).rejections.isEmpty)
         #expect(state.pendingMediaAttachments.count == max)
 
         let extra = directory.appendingPathComponent("extra.txt")
@@ -131,21 +131,22 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         try Data("another".utf8).write(to: another)
         let capped = AttachmentRejection.Reason.attachmentLimitReached(maxCount: max)
 
-        let fileRejections = await state.addMediaAttachments(from: [extra, another])
+        let fileRejections = await state.addMediaAttachments(from: [extra, another]).rejections
         let pasteRejections = await state.addPastedMediaAttachments([
             OutgoingMediaPasteboardAttachment(payload: .fileURL(extra)),
             OutgoingMediaPasteboardAttachment(
                 payload: .imageData(try Self.testPNGData(width: 4, height: 4), typeIdentifier: nil)),
-        ])
+        ]).rejections
 
         #expect(
             fileRejections == [
-                AttachmentRejection(source: .file(name: "extra.txt"), reason: capped),
-                AttachmentRejection(source: .file(name: "another.txt"), reason: capped),
+                AttachmentRejection(fileURL: extra, reason: capped),
+                AttachmentRejection(fileURL: another, reason: capped),
             ])
+        // A pasted file is the same file as a picked one; pasted bytes are nobody in particular.
         #expect(
             pasteRejections == [
-                AttachmentRejection(source: .file(name: "extra.txt"), reason: capped),
+                AttachmentRejection(fileURL: extra, reason: capped),
                 AttachmentRejection(source: .pastedImage, reason: capped),
             ])
         #expect(state.pendingMediaAttachments.count == max)
@@ -165,7 +166,7 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
             try Data("file \(index)".utf8).write(to: url)
             return url
         }
-        #expect(await state.addMediaAttachments(from: filling).isEmpty)
+        #expect(await state.addMediaAttachments(from: filling).rejections.isEmpty)
 
         let broken = directory.appendingPathComponent("broken.png")
         try Data("not an image".utf8).write(to: broken)
@@ -174,17 +175,14 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         let later = directory.appendingPathComponent("later.txt")
         try Data("later".utf8).write(to: later)
 
-        let rejections = await state.addMediaAttachments(from: [broken, notes, later])
+        let rejections = await state.addMediaAttachments(from: [broken, notes, later]).rejections
 
         #expect(state.pendingMediaAttachments.count == max)
         #expect(state.pendingMediaAttachments.last?.fileName == "notes.txt")
         #expect(
             rejections == [
-                AttachmentRejection(source: .file(name: "broken.png"), reason: .unreadableImage),
-                AttachmentRejection(
-                    source: .file(name: "later.txt"),
-                    reason: .attachmentLimitReached(maxCount: max)
-                ),
+                AttachmentRejection(fileURL: broken, reason: .unreadableImage),
+                AttachmentRejection(fileURL: later, reason: .attachmentLimitReached(maxCount: max)),
             ])
     }
 
@@ -213,12 +211,12 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
                 for: draftKey
             )
         }
-        let rejections = await staging.value
+        let rejections = await staging.value.rejections
 
         #expect(
             rejections == [
                 AttachmentRejection(
-                    source: .file(name: "late.txt"),
+                    fileURL: late,
                     reason: .attachmentLimitReached(maxCount: OutgoingMediaDraftProcessor.maxAttachmentCount)
                 )
             ])
@@ -244,7 +242,7 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         await Task.yield()
         state.selection = .settings(.profile)
 
-        #expect(await staging.value.isEmpty)
+        #expect(await staging.value == .empty)
     }
 
     @Test func tooLargeReasonStatesTheLimit() {
@@ -308,5 +306,187 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         )
         rejections.remove(rejections.items[1].id)
         #expect(rejections.items.map(\.rejection.source) == [.file(name: "a.exe"), .file(name: "c.exe")])
+    }
+
+    /// A later batch adds its refusals after the ones already shown for the chat, keeping their
+    /// ids, and a batch that refused nothing changes nothing.
+    @Test func mergingAccumulatesRefusalsForTheSameChat() throws {
+        let first = AttachmentRejection(source: .file(name: "a.exe"), reason: .unsupportedType)
+        let second = AttachmentRejection(source: .file(name: "b.exe"), reason: .unsupportedType)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [first]), forChat: "chat", into: nil))
+        let firstID = try #require(shown.items.first?.id)
+
+        #expect(ComposerAttachmentRejections.merging(.init(rejections: []), forChat: "chat", into: shown) == shown)
+        #expect(ComposerAttachmentRejections.merging(.init(rejections: []), forChat: "chat", into: nil) == nil)
+
+        let merged = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [second]), forChat: "chat", into: shown))
+        #expect(merged.chatId == "chat")
+        #expect(merged.items.map(\.rejection) == [first, second])
+        #expect(merged.items.first?.id == firstID)
+    }
+
+    /// Refusing the same file for the same reason again keeps the one tile it already has.
+    @Test func mergingDoesNotDuplicateARefusalAlreadyShown() throws {
+        let refused = AttachmentRejection(fileURL: URL(fileURLWithPath: "/x/a.exe"), reason: .unsupportedType)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [refused]), forChat: "chat", into: nil))
+        #expect(
+            ComposerAttachmentRejections.merging(.init(rejections: [refused]), forChat: "chat", into: shown) == shown)
+    }
+
+    /// Two files that share only a name are two refusals; the tile names them alike, but they
+    /// are different files the user has to deal with separately.
+    @Test func filesThatOnlyShareANameKeepATileEach() throws {
+        let one = AttachmentRejection(fileURL: URL(fileURLWithPath: "/one/report.pdf"), reason: .perMessageLimitReached)
+        let two = AttachmentRejection(fileURL: URL(fileURLWithPath: "/two/report.pdf"), reason: .perMessageLimitReached)
+
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [one]), forChat: "chat", into: nil))
+        let merged = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [two]), forChat: "chat", into: shown))
+        #expect(merged.items.map(\.rejection) == [one, two])
+
+        // One batch carrying both gives what two batches did.
+        let together = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [one, two]), forChat: "chat", into: nil))
+        #expect(together.items.map(\.rejection) == merged.items.map(\.rejection))
+    }
+
+    /// The same URL refused twice keeps its one tile, with the id it was first given, whether the
+    /// second refusal comes in a later batch or in the same one.
+    @Test func theSameFileRefusedTwiceKeepsOneTile() throws {
+        let url = URL(fileURLWithPath: "/x/report.pdf")
+        let refused = AttachmentRejection(fileURL: url, reason: .perMessageLimitReached)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [refused]), forChat: "chat", into: nil))
+        let id = try #require(shown.items.first?.id)
+
+        let again = AttachmentRejection(
+            fileURL: URL(fileURLWithPath: "/x/./report.pdf"), reason: .perMessageLimitReached)
+        let merged = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [again]), forChat: "chat", into: shown))
+        #expect(merged.items.map(\.id) == [id])
+
+        let oneBatch = ComposerAttachmentRejections(chatId: "chat", rejections: [refused, again])
+        #expect(oneBatch.items.count == 1)
+    }
+
+    /// Pasted image bytes have nothing to tell two pastes apart by, so each refusal keeps its own
+    /// tile rather than being taken for an earlier one.
+    @Test func pastedImageRefusalsAreNeverMerged() throws {
+        let pasted = AttachmentRejection(source: .pastedImage, reason: .perMessageLimitReached)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [pasted]), forChat: "chat", into: nil))
+        let merged = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [pasted]), forChat: "chat", into: shown))
+        #expect(merged.items.count == 2)
+    }
+
+    /// The set holds one chat's refusals: another chat's batch replaces them only when it has
+    /// some of its own.
+    @Test func mergingForAnotherChatReplacesOnlyWhenItRefusedSomething() throws {
+        let old = AttachmentRejection(source: .file(name: "a.exe"), reason: .unsupportedType)
+        let new = AttachmentRejection(source: .file(name: "b.exe"), reason: .unsupportedType)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [old]), forChat: "chat-a", into: nil))
+
+        #expect(ComposerAttachmentRejections.merging(.init(rejections: []), forChat: "chat-b", into: shown) == shown)
+        let replaced = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [new]), forChat: "chat-b", into: shown))
+        #expect(replaced.chatId == "chat-b")
+        #expect(replaced.items.map(\.rejection) == [new])
+    }
+
+    /// The workspace and `merging` agree on the reported scenario: pick a file the composer
+    /// refuses, then one it accepts, and merging both batches keeps the refused file's tile. This
+    /// calls `merging` itself; that `ConversationView.stageMediaAttachments` does the same is not
+    /// covered here, since the test host builds no accessibility tree to drive the view through.
+    @MainActor
+    @Test func mergingKeepsARefusedFileExplainedAfterAValidPick() async throws {
+        let (state, _) = await Self.bootstrappedState()
+        let chatId = try #require(state.selectedChat?.id)
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let broken = directory.appendingPathComponent("broken.png")
+        try Data("not an image".utf8).write(to: broken)
+        let notes = directory.appendingPathComponent("notes.txt")
+        try Data("hello".utf8).write(to: notes)
+
+        var shown: ComposerAttachmentRejections?
+        shown = ComposerAttachmentRejections.merging(
+            await state.addMediaAttachments(from: [broken]), forChat: chatId, into: shown)
+        let refusedTile = try #require(shown?.items.first)
+        #expect(
+            refusedTile.rejection == AttachmentRejection(fileURL: broken, reason: .unreadableImage))
+
+        let validPick = await state.addMediaAttachments(from: [notes])
+        #expect(validPick.rejections.isEmpty)
+        shown = ComposerAttachmentRejections.merging(validPick, forChat: chatId, into: shown)
+
+        #expect(state.pendingMediaAttachments.map(\.fileName) == ["notes.txt"])
+        #expect(shown?.items == [refusedTile])
+    }
+
+    /// A batch that stages a file takes away the tile an earlier batch gave that same file, and
+    /// only that one; when it was the last tile, nothing is left to show.
+    @Test func mergingDropsTheTileOfAFileStagedSince() throws {
+        let report = URL(fileURLWithPath: "/x/report.pdf")
+        let other = URL(fileURLWithPath: "/x/other.pdf")
+        let refusedReport = AttachmentRejection(fileURL: report, reason: .perMessageLimitReached)
+        let refusedOther = AttachmentRejection(fileURL: other, reason: .perMessageLimitReached)
+        let shown = try #require(
+            ComposerAttachmentRejections.merging(
+                .init(rejections: [refusedReport, refusedOther]), forChat: "chat", into: nil))
+        let staged = AttachmentStagingResult(stagedIdentities: [AttachmentRejection.Identity(fileURL: report)])
+
+        let merged = try #require(ComposerAttachmentRejections.merging(staged, forChat: "chat", into: shown))
+        #expect(merged.items.map(\.rejection) == [refusedOther])
+        #expect(merged.items.first?.id == shown.items.last?.id)
+
+        let onlyReport = try #require(
+            ComposerAttachmentRejections.merging(.init(rejections: [refusedReport]), forChat: "chat", into: nil))
+        #expect(ComposerAttachmentRejections.merging(staged, forChat: "chat", into: onlyReport) == nil)
+        // Another chat's tiles are not this batch's to clear.
+        #expect(ComposerAttachmentRejections.merging(staged, forChat: "chat-b", into: onlyReport) == onlyReport)
+    }
+
+    /// The composer is full, so `report.pdf` is refused; the user removes one staged attachment and
+    /// picks `report.pdf` again. It stages, and its red tile goes, while another file's stays.
+    @MainActor
+    @Test func aFileStagedOnceThereIsRoomLosesItsRefusedTile() async throws {
+        let (state, _) = await Self.bootstrappedState()
+        let chatId = try #require(state.selectedChat?.id)
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let max = OutgoingMediaDraftProcessor.maxAttachmentCount
+        let filling = try (0..<max).map { index in
+            let url = directory.appendingPathComponent("file-\(index).txt")
+            try Data("file \(index)".utf8).write(to: url)
+            return url
+        }
+        #expect(await state.addMediaAttachments(from: filling).rejections.isEmpty)
+        let report = directory.appendingPathComponent("report.pdf")
+        try Data("%PDF-1.4".utf8).write(to: report)
+        let other = directory.appendingPathComponent("other.txt")
+        try Data("other".utf8).write(to: other)
+
+        var shown: ComposerAttachmentRejections?
+        shown = ComposerAttachmentRejections.merging(
+            await state.addMediaAttachments(from: [report, other]), forChat: chatId, into: shown)
+        #expect(shown?.items.count == 2)
+
+        let removed = try #require(state.pendingMediaAttachments.first)
+        state.removePendingMediaAttachment(removed.id)
+        let retry = await state.addMediaAttachments(from: [report])
+        #expect(retry.rejections.isEmpty)
+        #expect(retry.stagedIdentities == [AttachmentRejection.Identity(fileURL: report)])
+        shown = ComposerAttachmentRejections.merging(retry, forChat: chatId, into: shown)
+
+        #expect(state.pendingMediaAttachments.contains { $0.fileName == "report.pdf" })
+        #expect(
+            shown?.items.map(\.rejection) == [AttachmentRejection(fileURL: other, reason: .perMessageLimitReached)])
     }
 }
