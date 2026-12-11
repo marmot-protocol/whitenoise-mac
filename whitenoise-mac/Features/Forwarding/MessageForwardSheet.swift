@@ -167,6 +167,8 @@ private struct MessageForwardTargetRow: View {
                     size: 32,
                     isSelected: false
                 )
+                // Another chat, shown inside an open one (perhaps an invitation): held by its own state.
+                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                 Text(chat.title)
                     .font(.body)
                     .foregroundStyle(WNColor.textPrimary)

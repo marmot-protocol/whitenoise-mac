@@ -340,6 +340,9 @@ enum MessageMediaPlaybackFileStore {
         let resolvedMediaType = download.mediaType.nilIfBlank ?? attachment.mediaType
         let attachmentID = attachment.id
         let data = download.payload.data
+        // Playback and posters hand the file to AVFoundation, which picks its parser from the
+        // bytes, not the sender's declared type: only the containers the app plays get one.
+        if !forHandoff, MediaContentSniffer.audioVisualFormat(of: data) == nil { return nil }
 
         return await Task.detached(priority: .utility) {
             do {

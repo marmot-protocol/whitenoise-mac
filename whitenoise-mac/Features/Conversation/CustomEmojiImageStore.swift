@@ -68,6 +68,13 @@ final class CustomEmojiImageStore {
     @ObservationIgnored private var inFlightReactionId: String?
     @ObservationIgnored private var unresolvedReactionIds: [String: Date] = [:]
     @ObservationIgnored private var reactionLookup: (token: UInt64, task: Task<Void, Never>)?
+    /// Reaction kind-7 id → who sent it, from the attachment MDK resolved. This device's own
+    /// sends record no sender: their image is always drawn.
+    @ObservationIgnored private var reactionSenders: [String: String] = [:]
+    /// Whose reaction images may download on their own, as of the latest `loadReactions`.
+    @ObservationIgnored private var reactionPolicy = MediaAutoDownloadPolicy.unrestricted
+    /// Image key → the reaction it was loaded for, so a retry asks the current policy again.
+    @ObservationIgnored private var reactionIdsByKey: [String: String] = [:]
 
     init(
         accountId: String,
@@ -193,14 +200,16 @@ final class CustomEmojiImageStore {
         unavailable.formIntersection(permanentlyFailed)
     }
 
-    /// Resolves each custom-emoji reaction's image through `reactionAttachment`, then loads it.
-    func loadReactions(_ reactions: [MessageReaction]) {
+    /// Resolves each custom-emoji reaction's image through `reactionAttachment`, then loads it
+    /// unless `policy` holds its sender's media back (a blocked sender's, a pending invitation's).
+    func loadReactions(_ reactions: [MessageReaction], policy: MediaAutoDownloadPolicy) {
+        reactionPolicy = policy
         for reaction in reactions {
             guard reaction.customEmojiShortcode != nil, let messageIdHex = reaction.reactionMessageIdHex else {
                 continue
             }
             if let reference = reactionReferences[messageIdHex] {
-                load(reference)
+                loadReactionImage(reference, reactionMessageIdHex: messageIdHex)
             } else if let missedAt = unresolvedReactionIds[messageIdHex],
                 now().timeIntervalSince(missedAt) < Self.unresolvedReactionRetryInterval
             {
@@ -219,6 +228,18 @@ final class CustomEmojiImageStore {
                 await self?.resolvePendingReactions(token: token)
             }
         )
+    }
+
+    private func loadReactionImage(_ reference: MediaAttachmentReferenceFfi, reactionMessageIdHex: String) {
+        guard reactionMayDownload(reactionMessageIdHex) else { return }
+        reactionIdsByKey[Self.key(for: reference)] = reactionMessageIdHex
+        load(reference)
+    }
+
+    /// Whether the reaction's sender is one whose images may download on their own now.
+    private func reactionMayDownload(_ reactionMessageIdHex: String) -> Bool {
+        guard let sender = reactionSenders[reactionMessageIdHex] else { return true }
+        return reactionPolicy.allowsAutomaticDownload(senderAccountIdHex: sender, isOutgoing: false)
     }
 
     private func issueTaskToken() -> UInt64 {
@@ -257,7 +278,8 @@ final class CustomEmojiImageStore {
                 unresolvedReactionIds[reactionMessageIdHex] = nil
                 reactionsWithoutArtwork.remove(reactionMessageIdHex)
                 reactionReferences[reactionMessageIdHex] = reference
-                load(reference)
+                reactionSenders[reactionMessageIdHex] = entry?.sender
+                loadReactionImage(reference, reactionMessageIdHex: reactionMessageIdHex)
             } else {
                 unresolvedReactionIds[reactionMessageIdHex] = now()
                 reactionsWithoutArtwork.insert(reactionMessageIdHex)
@@ -364,6 +386,8 @@ final class CustomEmojiImageStore {
                 guard !Task.isCancelled, let self, self.retries[key]?.token == token else { return }
                 self.retries[key] = nil
                 self.unavailable.remove(key)
+                // Blocked (or the chat turned into a held one) while the retry waited: no fetch.
+                if let reactionID = self.reactionIdsByKey[key], !self.reactionMayDownload(reactionID) { return }
                 self.load(reference)
             }
         )

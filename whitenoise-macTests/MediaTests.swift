@@ -5624,7 +5624,7 @@ struct MediaTests: WorkspaceTestSupport {
         let tileSource = try SourceContract.declaration("MessageVisualMediaTile")
 
         #expect(tileSource.contains("MessageVisualMediaTileInteraction.tapAction"))
-        #expect(tileSource.contains("case .retryDownload:"))
+        #expect(tileSource.contains(".retryDownload:"))
         #expect(tileSource.contains("Task { await workspace.loadMediaAttachment(attachment, for: message) }"))
     }
 

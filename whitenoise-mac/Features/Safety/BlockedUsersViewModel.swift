@@ -42,6 +42,21 @@ final class BlockedUsersViewModel {
         Set(users.map { $0.publicKey.lowercased() })
     }
 
+    /// Whether a block list has been read at all. Stays true across a later stream failure: the
+    /// last confirmed list still stands.
+    var isKnown: Bool { isLoaded || revision != nil }
+
+    /// `blockedAccountIDs`, or nil before the first read, when anyone may be blocked. Whatever
+    /// would fetch from a server a person chose waits for this (`MediaAutoDownloadPolicy`,
+    /// `AvatarDemand`).
+    var knownBlockedAccountIDs: Set<String>? { isKnown ? blockedAccountIDs : nil }
+
+    /// What a window outside any one conversation sets for its avatars (`ContentView`, the
+    /// Settings window): this account's blocked people, and everyone while the list is unknown.
+    var mediaPolicy: MediaAutoDownloadPolicy {
+        MediaAutoDownloadPolicy(blockedAccountIDs: blockedAccountIDs, isBlockListKnown: isKnown)
+    }
+
     func isBlocked(accountID: String) -> Bool {
         // Preserve the last confirmed privacy decision if the live stream is temporarily
         // unavailable. Unknown state starts empty, but a transient read failure must not reveal

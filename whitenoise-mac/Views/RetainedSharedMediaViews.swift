@@ -598,6 +598,7 @@ func saveRetainedAttachment(_ item: RetainedAttachmentItem, model: AttachmentVie
     if let lease = try? await model.openHandoff(target) {
         defer { lease.release() }
         try RetainedAttachmentFileCopy.copy(from: lease.url, to: url)
+        try FileQuarantine.markIfNeeded(url)
         return
     }
     let data = try await model.readRetainedAsset(
@@ -605,6 +606,7 @@ func saveRetainedAttachment(_ item: RetainedAttachmentItem, model: AttachmentVie
         byteCount: asset.byteCount
     )
     try data.write(to: url, options: .atomic)
+    try FileQuarantine.markIfNeeded(url)
 }
 
 /// Copies a leased file to the place the user chose. The save panel already confirmed replacing

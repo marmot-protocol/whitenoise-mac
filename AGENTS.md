@@ -419,6 +419,34 @@ build.
   with an explicit `.removed`; a file still copying in is left unnamed. A file-backed attachment
   is restored from `openMessageDraftAttachmentHandoff` through a mapped clone, never read whole.
   Clearing the draft (an empty composer, or Send) releases its files and discards a copy in flight.
+- Received content is untrusted: the sender picks an attachment's bytes, declared type and file
+  name, and MDK checks none against another. Decode peer bytes only through
+  `MediaContentSniffer` (`Core/Media/MediaContentSniffer.swift`): images must sniff and ImageIO-detect
+  as JPEG, PNG, GIF, HEIF, WebP or AVIF, and audio/video must start with an MP4/QuickTime, MP3,
+  ADTS or WAVE signature before AVFoundation sees them. Automatic media download follows
+  `MediaAutoDownloadPolicy`: never for a pending invitation or a blocked sender, whose media waits
+  for a click. That covers everything fetched from a server the sender chose, and each of these
+  paths checks the policy itself, so a new one must too: attachments and voice notes
+  (`MessageMediaAttachmentChrome`, `MessageVisualMediaViews`), link and Nostr event previews
+  (`showsPreviews`: none, whatever Show Link Previews says), GIFs (`RemoteGiphyMediaView`'s
+  `isHeld`, whatever the GIF setting says), stickers (`StickerLoadPolicy`, even an installed pack's),
+  custom-emoji reaction artwork (`CustomEmojiImageStore.loadReactions`), and profile pictures fetched
+  by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` and the
+  Settings window, a scene of its own, set `BlockedUsersViewModel.mediaPolicy`). Until the block list has loaded anyone may be blocked,
+  so all of these hold everyone else's content (`MediaAutoDownloadPolicy.isBlockListKnown`,
+  `BlockedUsersViewModel.knownBlockedAccountIDs`); never read an unloaded list as empty. A pending
+  invitation's avatars (its chat row, header, Chat Info and transcript) draw
+  a hand on the initials disc and are neither decoded nor requested until clicked
+  (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); the click itself requests them
+  (`AccountScope.loadInvitationPictures`), since an MDK that holds them fetches nothing until asked.
+  Requesting an avatar is what makes MDK fetch it and keep it fresh, so decide every request through
+  `AvatarDemand`: a blocked person's picture (a blocked member, a blocked peer's chat avatar) is
+  read if MDK already holds it but never requested. Until MDK's own hold ships, MDK still acquires
+  the chat-row avatar itself, which no host setting prevents. A received file opens in another app only after `AttachmentOpenSafety` passes
+  (otherwise the user confirms, told the kind macOS will open it as), its card labels the type by
+  extension, and every file handed off or saved is quarantined through `FileQuarantine`. Links
+  from message Markdown stay behind `MarkdownLinkPolicy` and `handleMessageLinkOpen`; there is no
+  WebView, and adding one needs a security review first.
 - Avatars come from MDK only. Where a snapshot carries an avatar asset (chat rows, the conversation
   header, identity sidecars) draw its bytes through `AvatarAssetStore` / `AvatarAssetReads`. Where
   only a kind:0 `picture` URL exists, `ProfileImageAvatarView` fetches it through

@@ -75499,6 +75499,72 @@
         }
       }
     },
+    "Load Photos" : {
+      "comment" : "Avatars: a pending invitation's pictures load only when clicked.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar fotos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lataa kuvat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger les photos"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica foto"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar fotos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузить фото"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğrafları yükle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "載入照片"
+          }
+        }
+      }
+    },
     "Load more" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -75566,6 +75632,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "載入更多"
+          }
+        }
+      }
+    },
+    "Load photos in this invitation" : {
+      "comment" : "Avatars: a pending invitation's pictures load only when clicked.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos in dieser Einladung laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar las fotos de esta invitación"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lataa tämän kutsun kuvat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger les photos de cette invitation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica le foto di questo invito"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar as fotos deste convite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузить фото в этом приглашении"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu davetteki fotoğrafları yükle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载此邀请中的照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "載入此邀請中的照片"
           }
         }
       }
@@ -93176,6 +93308,72 @@
         }
       }
     },
+    "Open Anyway" : {
+      "comment" : "Attachments: asking before a received file opens in another app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir de todos modos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaa silti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir quand même"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri comunque"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir mesmo assim"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё равно открыть"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yine de Aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍要打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍要開啟"
+          }
+        }
+      }
+    },
     "Open Chat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -94490,6 +94688,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入 Mac 時自動開啟 White Noise 視窗。"
+          }
+        }
+      }
+    },
+    "Open “%@”?" : {
+      "comment" : "Attachments: asking before a received file opens in another app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ öffnen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Abrir «%@»?"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avataanko ”%@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir « %@ » ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprire “%@”?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir “%@”?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть «%@»?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” açılsın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要打开“%@”吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要開啟「%@」嗎？"
           }
         }
       }
@@ -132585,6 +132849,72 @@
         }
       }
     },
+    "The sender said this is a %1$@ file, but its name makes it a %2$@ file, and your Mac will open it as one. Open it only if you trust the sender." : {
+      "comment" : "Attachments: asking before a received file opens in another app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laut Absender ist dies eine %1$@-Datei, ihr Name macht sie aber zu einer %2$@-Datei, und dein Mac öffnet sie auch so. Öffne sie nur, wenn du dem Absender vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El remitente indicó que es un archivo %1$@, pero su nombre lo convierte en un archivo %2$@ y tu Mac lo abrirá como tal. Ábrelo solo si confías en el remitente."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lähettäjän mukaan tämä on %1$@-tiedosto, mutta sen nimi tekee siitä %2$@-tiedoston, ja Mac avaa sen sellaisena. Avaa se vain, jos luotat lähettäjään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’expéditeur indique un fichier %1$@, mais son nom en fait un fichier %2$@, et votre Mac l’ouvrira comme tel. Ne l’ouvrez que si vous faites confiance à l’expéditeur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il mittente ha indicato un file %1$@, ma il suo nome lo rende un file %2$@ e il Mac lo aprirà come tale. Aprilo solo se ti fidi del mittente."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O remetente disse que este é um arquivo %1$@, mas o nome dele o torna um arquivo %2$@, e o seu Mac vai abri-lo como tal. Abra-o apenas se você confiar no remetente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправитель указал файл %1$@, но по имени это файл %2$@, и Mac откроет его именно так. Открывайте его, только если доверяете отправителю."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gönderen bunun bir %1$@ dosyası olduğunu belirtti, ancak adı onu bir %2$@ dosyası yapıyor ve Mac'iniz onu öyle açacak. Yalnızca gönderene güveniyorsanız açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送者称这是 %1$@ 文件，但它的名称使其成为 %2$@ 文件，你的 Mac 会按此类型打开它。仅在你信任发送者时才打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送者稱這是 %1$@ 檔案，但它的名稱使其成為 %2$@ 檔案，你的 Mac 會以此類型開啟它。僅在你信任傳送者時才開啟它。"
+          }
+        }
+      }
+    },
     "The service we checked took too long to respond." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -137344,6 +137674,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此邀請已不再待處理。"
+          }
+        }
+      }
+    },
+    "This is a %@ file. Files like this can run programs or change settings on your Mac. Open it only if you trust the sender and expected this file." : {
+      "comment" : "Attachments: asking before a received file opens in another app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies ist eine %@-Datei. Solche Dateien können Programme ausführen oder Einstellungen auf deinem Mac ändern. Öffne sie nur, wenn du dem Absender vertraust und diese Datei erwartet hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un archivo %@. Los archivos de este tipo pueden ejecutar programas o cambiar ajustes en tu Mac. Ábrelo solo si confías en el remitente y esperabas este archivo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä on %@-tiedosto. Tällaiset tiedostot voivat suorittaa ohjelmia tai muuttaa Macin asetuksia. Avaa se vain, jos luotat lähettäjään ja odotit tätä tiedostoa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est un fichier %@. Ce type de fichier peut exécuter des programmes ou modifier les réglages de votre Mac. Ne l’ouvrez que si vous faites confiance à l’expéditeur et attendiez ce fichier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo è un file %@. File di questo tipo possono eseguire programmi o modificare le impostazioni del Mac. Aprilo solo se ti fidi del mittente e ti aspettavi questo file."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este é um arquivo %@. Arquivos desse tipo podem executar programas ou alterar ajustes do seu Mac. Abra-o apenas se você confiar no remetente e estiver esperando este arquivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это файл %@. Такие файлы могут запускать программы или менять настройки на вашем Mac. Открывайте его, только если доверяете отправителю и ожидали этот файл."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bir %@ dosyası. Bu tür dosyalar program çalıştırabilir veya Mac’inizdeki ayarları değiştirebilir. Yalnızca gönderene güveniyorsanız ve bu dosyayı bekliyorsanız açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是一个 %@ 文件。此类文件可能会运行程序或更改 Mac 上的设置。仅在你信任发送者并且预期收到此文件时才打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是一個 %@ 檔案。此類檔案可能會執行程式或更改 Mac 上的設定。僅在你信任傳送者並且預期收到此檔案時才開啟它。"
           }
         }
       }

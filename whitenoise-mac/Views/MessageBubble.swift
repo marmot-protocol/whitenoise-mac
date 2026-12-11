@@ -42,6 +42,9 @@ struct MessageBubble: View {
     @Environment(\.conversationHoverSelectionCoordinator) private var hoverSelectionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    /// Custom emoji are uploaded media too: a pending invitation's, or a blocked sender's, do not
+    /// download as the message renders.
+    @Environment(\.mediaAutoDownloadPolicy) private var mediaAutoDownloadPolicy
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
@@ -136,7 +139,8 @@ struct MessageBubble: View {
             if let sticker = message.sticker, let stickers = conversationModel.stickers {
                 MessageStickerView(
                     library: stickers, loadingPreference: workspace.preferences.stickerLoading, sticker: sticker,
-                    isOutgoing: message.isOutgoing
+                    isOutgoing: message.isOutgoing,
+                    isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message)
                 )
                 .padding(.horizontal, 4)
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
@@ -171,8 +175,11 @@ struct MessageBubble: View {
                     isReactionViewerPresented = true
                 }
                 .background(ComposerControlAnchorView(anchor: reactionChipAnchor))
-                .task(id: message.reactions) {
-                    customEmojiImages.loadReactions(message.reactions)
+                // Keyed on the policy too, so accepting the invitation or unblocking a reactor
+                // loads what it held back.
+                .task(id: ReactionArtworkLoadKey(reactions: message.reactions, policy: mediaAutoDownloadPolicy)) {
+                    guard !mediaAutoDownloadPolicy.isPendingInvitation else { return }
+                    customEmojiImages.loadReactions(message.reactions, policy: mediaAutoDownloadPolicy)
                 }
                 // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS
                 // (`MessageRowContentStack`, M-195).
@@ -616,7 +623,9 @@ struct MessageBubble: View {
         MessageReactionDetailsDependencies(
             reactor: { [workspace] in workspace.reactionReactorDisplay(accountIdHex: $0) },
             emojiImage: { [customEmojiImages] in customEmojiImages.reactionImage(for: $0) },
-            loadEmojiImages: { [customEmojiImages] in customEmojiImages.loadReactions($0) },
+            loadEmojiImages: { [customEmojiImages, mediaAutoDownloadPolicy] in
+                customEmojiImages.loadReactions($0, policy: mediaAutoDownloadPolicy)
+            },
             requestProfiles: { [workspace] in workspace.requestPeerProfileRefresh($0) },
             removeOwnReaction: { reaction in
                 handleReactionPick(.remove(reaction), completeRead: reactionDetailsModel)
@@ -793,7 +802,13 @@ struct MessageBubble: View {
                         \.customEmojiGlyphs, CustomEmojiGlyphs.value(for: message, store: customEmojiImages))
             }
         }
-        .task(id: message.customEmoji.values.map(\.id).sorted()) {
+        .task(
+            id: CustomEmojiLoadKey(
+                value: message.customEmoji.values.map(\.id).sorted(),
+                isAllowed: !mediaAutoDownloadPolicy.requiresManualDownload(for: message)
+            )
+        ) {
+            guard !mediaAutoDownloadPolicy.requiresManualDownload(for: message) else { return }
             for attachment in message.customEmoji.values {
                 customEmojiImages.load(attachment.reference)
             }
@@ -905,6 +920,7 @@ struct MessageBubble: View {
                         RemoteGiphyMediaView(
                             media: giphyMedia,
                             mayLoadAutomatically: message.isOutgoing,
+                            isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message),
                             loadingPreference: workspace.preferences.remoteGIFLoading
                         )
                     } else if !message.trimmedBody.isEmpty {
@@ -1079,14 +1095,20 @@ struct MessageBubble: View {
 
     /// The first fetchable link in the message, while "Show Link Previews" is on.
     private var linkPreviewURL: URL? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return LinkPreviewMetadata.previewURL(in: message.contentMarkdown)
     }
 
     /// The first public Nostr event the message links, while "Show Link Previews" is on: loading
     /// it asks relays the sender chose, the same cost a web preview has.
     private var nostrEventReference: String? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return NostrEventPreview.previewReference(in: message.contentMarkdown)
     }
 
@@ -1225,4 +1247,18 @@ private struct MessageEditedLabel: View {
     }
     .font(MessageTypography.footer)
     .padding()
+}
+
+/// What a bubble's custom-emoji load runs for: the emoji, and whether they may load on their own,
+/// so accepting an invitation or unblocking a sender loads what was held back.
+private struct CustomEmojiLoadKey<Value: Equatable>: Equatable {
+    let value: Value
+    let isAllowed: Bool
+}
+
+/// What a bubble's reaction-image load runs for: the reactions, and the policy that decides whose
+/// images may load on their own.
+private struct ReactionArtworkLoadKey: Equatable {
+    let reactions: [MessageReaction]
+    let policy: MediaAutoDownloadPolicy
 }

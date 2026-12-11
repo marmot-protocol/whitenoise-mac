@@ -43,6 +43,8 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
 }
 
 enum MessageVisualMediaTileTapAction: Equatable {
+    /// Media that does not load on its own (a pending invitation, a blocked sender) loads on click.
+    case startDownload
     case retryDownload
     case openImageGallery
     case none
@@ -52,15 +54,19 @@ enum MessageVisualMediaTileInteraction {
     static func tapAction(
         downloadState: MediaDownloadState,
         attachmentKind: MessageMediaKind,
-        hasOverflowImage: Bool = false
+        hasOverflowImage: Bool = false,
+        requiresManualDownload: Bool = false
     ) -> MessageVisualMediaTileTapAction {
         if hasOverflowImage { return .openImageGallery }
         if case .failed = downloadState { return .retryDownload }
+        if requiresManualDownload, case .idle = downloadState { return .startDownload }
         return attachmentKind == .image ? .openImageGallery : .none
     }
 
     static func accessibilityLabel(for action: MessageVisualMediaTileTapAction, isGIF: Bool = false) -> String? {
         switch action {
+        case .startDownload:
+            return L10n.string("Download")
         case .retryDownload:
             return L10n.string("Retry download")
         case .openImageGallery:
@@ -144,6 +150,7 @@ struct MessageGIFAttachmentTile: View {
 struct MessageVisualMediaTile: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let downloadState: MediaDownloadStateStore
     let message: MessageItem
     let attachment: MessageMediaAttachment
@@ -240,7 +247,8 @@ struct MessageVisualMediaTile: View {
     private var tapAction: MessageVisualMediaTileTapAction {
         MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
-            attachmentKind: attachment.kind, hasOverflowImage: overflowImage != nil
+            attachmentKind: attachment.kind, hasOverflowImage: overflowImage != nil,
+            requiresManualDownload: autoDownloadPolicy.requiresManualDownload(for: message)
         )
     }
 
@@ -256,7 +264,7 @@ struct MessageVisualMediaTile: View {
 
     private func performPrimaryAction() {
         switch tapAction {
-        case .retryDownload:
+        case .startDownload, .retryDownload:
             Task { await workspace.loadMediaAttachment(attachment, for: message) }
         case .openImageGallery:
             let initial: MessageMediaAttachment
@@ -276,6 +284,8 @@ struct MessageVisualMediaTile: View {
     @ViewBuilder
     private var content: some View {
         switch downloadState.state {
+        case .idle where autoDownloadPolicy.requiresManualDownload(for: message):
+            MessageMediaDownloadPromptPlaceholder(isVideo: attachment.kind == .video)
         case .idle, .loading:
             placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
         case .failed:
@@ -365,6 +375,39 @@ struct MessageMediaDownloadFailedPlaceholder: View {
     }
 }
 
+/// A photo or video that waits for a click before it downloads: a pending invitation's or a
+/// blocked sender's. The whole tile downloads (`MessageVisualMediaTileTapAction.startDownload`);
+/// the capsule says where to click, as the failed placeholder's Retry does.
+struct MessageMediaDownloadPromptPlaceholder: View {
+    let isVideo: Bool
+
+    var body: some View {
+        ZStack {
+            WNColor.backgroundTertiary
+            VStack(spacing: 8) {
+                Image(systemName: isVideo ? "play.rectangle" : "photo")
+                    .font(.title2)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                    .accessibilityHidden(true)
+                Label(L10n.string("Download"), systemImage: "arrow.down.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(WNColor.backgroundPrimary, in: .capsule)
+            }
+            .padding(12)
+        }
+    }
+}
+
+#Preview("Media download prompt") {
+    MessageMediaDownloadPromptPlaceholder(isVideo: false)
+        .frame(width: 360, height: 240)
+        .clipShape(.rect(cornerRadius: 10))
+        .padding()
+}
+
 #Preview("Media download failed") {
     MessageMediaDownloadFailedPlaceholder(isVideo: false)
         .frame(width: 360, height: 240)
@@ -422,6 +465,7 @@ struct MessageGIFBadge: View {
 struct MessageMediaAttachmentView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let downloadState: MediaDownloadStateStore
     let message: MessageItem
     let attachment: MessageMediaAttachment
@@ -440,6 +484,31 @@ struct MessageMediaAttachmentView: View {
         } else {
             Group {
                 switch downloadState.state {
+                case .idle where autoDownloadPolicy.requiresManualDownload(for: message):
+                    // A pending invitation's or a blocked sender's file waits for a click.
+                    if attachment.kind == .audio {
+                        MessageAudioAttachmentPlaceholder(
+                            isOutgoing: isOutgoing,
+                            accessibilityLabel: attachment.previewLabel,
+                            retryAction: startDownload,
+                            retryHelp: L10n.string("Download"),
+                            retrySystemImage: "arrow.down"
+                        )
+                    } else {
+                        MessageAttachmentStatusRow(
+                            systemImage: fileSymbol,
+                            title: attachment.fileName,
+                            detail: AttachmentContentType.kindLabel(
+                                mediaType: attachment.mediaType,
+                                fileName: attachment.fileName
+                            ),
+                            isOutgoing: isOutgoing,
+                            isLoading: false,
+                            retryAction: startDownload,
+                            retrySystemImage: "arrow.down",
+                            retryHelp: L10n.string("Download")
+                        )
+                    }
                 case .idle, .loading:
                     // Audio keeps the player's shell while it downloads so the row does not reflow
                     // when the payload lands; every other kind still names the file it is fetching.
@@ -568,5 +637,9 @@ struct MessageMediaAttachmentView: View {
 
     private var fileSymbol: String {
         AttachmentFileSymbol.name(mediaType: attachment.mediaType, fileName: attachment.fileName)
+    }
+
+    private func startDownload() {
+        Task { await workspace.loadMediaAttachment(attachment, for: message) }
     }
 }

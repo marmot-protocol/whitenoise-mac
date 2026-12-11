@@ -182,6 +182,44 @@ struct GiphyTests: WorkspaceTestSupport {
         )
     }
 
+    /// A GIF in a pending invitation waits for a click even when GIFs load automatically: the
+    /// setting is consent for accepted chats, not for whoever sent an invitation.
+    @MainActor
+    /// Held means held: neither the automatic-loading setting nor the GIF being the account's own
+    /// starts a download; only a click does.
+    @Test func aHeldGIFWaitsForAClickWhateverTheSetting() async throws {
+        let calls = PrepareCallCounter()
+        let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
+        let playback = GiphyRemoteMediaLoader.PreparedPlayback(
+            data: try Self.animatedGIF(width: 4, height: 2), aspectRatio: 2)
+        let visibility = TranscriptCellVisibility()
+        visibility.isVisible = true
+        let preference = RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        preference.setAutomaticallyLoads(true)
+
+        let window = Self.hostingWindow(
+            RemoteGiphyMediaView(
+                media: media,
+                mayLoadAutomatically: true,
+                isHeld: true,
+                loadingPreference: preference,
+                cache: GiphyPlaybackCache(),
+                prepare: { _ in
+                    await calls.increment()
+                    return playback
+                }
+            )
+            .environment(\.transcriptCellVisibility, visibility)
+        )
+        defer { window.orderOut(nil) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await calls.count == 0)
+
+        preference.recordLoadRequest(for: media.url)
+        #expect(await Self.waitForPrepareCount(1, in: calls))
+    }
+
     /// Mounting a visible GIF bubble and flipping eligibility across the initial layout pass must
     /// invoke `prepare` once and render the playing GIF cleanly once the gate opens.
     @MainActor

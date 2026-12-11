@@ -536,7 +536,8 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
         // The native player takes focus as soon as its view is installed, before decoding frames.
         presentation.initialDownload = MessageMediaDownload(
-            payload: DownloadedMediaPayload(id: "viewer-focus", data: Data([0])),
+            // An MP4 signature: the player is only built for bytes that start like a movie.
+            payload: DownloadedMediaPayload(id: "viewer-focus", data: Data("\0\0\0\u{18}ftypmp42".utf8)),
             fileName: "clip.mp4", mediaType: "video/mp4", sizeBytes: 1)
         let model = AttachmentViewModel(
             accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))

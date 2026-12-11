@@ -22,10 +22,7 @@ final class ChatListViewModel {
     @ObservationIgnored private let runtime: any MarmotRuntime
     private let blockedUsersModel: BlockedUsersViewModel?
     var blockedAccountIDs: Set<String> { blockedUsersModel?.blockedAccountIDs ?? [] }
-    var hasKnownBlockList: Bool {
-        guard let blockedUsersModel else { return true }
-        return blockedUsersModel.isLoaded || blockedUsersModel.revision != nil
-    }
+    var hasKnownBlockList: Bool { blockedUsersModel?.isKnown ?? true }
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var windowTask: Task<Void, Never>?
     @ObservationIgnored private var windowCommandTask: Task<Void, Never>?

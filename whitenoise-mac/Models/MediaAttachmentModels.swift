@@ -81,10 +81,11 @@ nonisolated struct MessageMediaAttachment: Identifiable, Hashable {
             : L10n.string("Attachment couldn’t be read")
     }
 
+    /// The sender's file name with bidi and control characters removed: a right-to-left
+    /// override would otherwise draw `Invoice\u{202E}fdp.terminal` as `Invoicelanimret.pdf`.
     var fileName: String {
-        reference.fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? L10n.string("Attachment")
-            : reference.fileName
+        PeerDisplayText.sanitize(reference.fileName)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
+            ?? L10n.string("Attachment")
     }
 
     var mediaType: String {
@@ -172,14 +173,15 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         sizeBytes: UInt64
     ) {
         self.payload = payload
-        self.fileName = fileName
+        // As `MessageMediaAttachment.fileName`: a peer's name, without bidi or control characters.
+        self.fileName = PeerDisplayText.sanitize(fileName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
-        self.ownValuesDecideKind = mediaType.nilIfBlank != nil && fileName.nilIfBlank != nil
+        self.ownValuesDecideKind = mediaType.nilIfBlank != nil && self.fileName.nilIfBlank != nil
         self.ownFileExtensionKind =
             ownValuesDecideKind
-            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: fileName) : nil
+            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: self.fileName) : nil
     }
 
     init(
@@ -221,11 +223,18 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
     }
 }
 
-/// What kind of file an attachment is: its MIME type when the system knows it (never a dynamic
-/// type), then its file name's extension, then `.data`. The one resolution behind both a
-/// document card's icon and its kind label.
+/// What kind of file an attachment is, as macOS will treat it: its file name's extension when
+/// the system knows it (never a dynamic type), then its declared MIME type, then `.data`. The
+/// sender chooses both and nothing checks one against the other, but LaunchServices opens a file
+/// by its extension, so the card must describe the extension (`x.terminal` declared as
+/// `application/pdf` reads "TERMINAL", not "PDF"). The one resolution behind both a document
+/// card's icon and its kind label.
 nonisolated enum AttachmentContentType {
     static func resolve(mediaType: String, fileName: String) -> UTType {
+        let ext = (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ext.isEmpty, let extType = UTType(filenameExtension: ext), !extType.isDynamic {
+            return extType
+        }
         let trimmedMediaType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedMediaType.isEmpty,
             let mimeType = UTType(mimeType: trimmedMediaType),
@@ -233,20 +242,18 @@ nonisolated enum AttachmentContentType {
         {
             return mimeType
         }
-        let ext = URL(fileURLWithPath: fileName).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ext.isEmpty, let extType = UTType(filenameExtension: ext) {
             return extType
         }
         return .data
     }
 
-    /// A short, human-readable kind for a document: the file name's own extension when it is a
-    /// more specific name for the declared type ("SWIFT" for `main.swift` sent as `text/plain`),
-    /// else the type's preferred file extension ("PDF" for `application/pdf`), then the file
-    /// name's own extension, then the generic
-    /// "File", so a card never reads a MIME type such as `application/octet-stream`. Shared by
-    /// the loaded and the still-downloading document card, so the label does not change when
-    /// the bytes land.
+    /// A short, human-readable kind for a document: the file name's own extension, which is what
+    /// macOS opens it by ("SWIFT" for `main.swift` sent as `text/plain`, "TERMINAL" for
+    /// `x.terminal` sent as `application/pdf`), else the declared type's preferred file extension
+    /// ("PDF" for a nameless `application/pdf`), then the generic "File", so a card never reads a
+    /// MIME type such as `application/octet-stream`. Shared by the loaded and the
+    /// still-downloading document card, so the label does not change when the bytes land.
     static func kindLabel(mediaType: String, fileName: String) -> String {
         fileExtensionKind(mediaType: mediaType, fileName: fileName) ?? genericKindLabel
     }
@@ -259,22 +266,14 @@ nonisolated enum AttachmentContentType {
         L10n.string("File")
     }
 
-    /// The upper-cased extension naming the file's kind, or nil when neither the type nor the
-    /// name gives one. Reads the same resolved type as the card's icon. The name's extension
-    /// wins only when its type conforms to that resolved type, since it is then the same kind
-    /// said more precisely (`photo.jpg` reads "JPG", not "JPEG"); a name that contradicts the
-    /// declared type (`x.bin` sent as `application/pdf`) never overrides it. The name's
-    /// extension also covers a type with no preferred one (`public.data` for
-    /// `application/octet-stream`).
+    /// The upper-cased extension naming the file's kind, or nil when neither the name nor the
+    /// type gives one. The name's own extension always wins (`photo.jpg` reads "JPG", and
+    /// `x.bin` sent as `application/pdf` reads "BIN"): it is what decides which app opens the
+    /// file. Only a name with no extension falls back to the declared type's preferred one.
     static func fileExtensionKind(mediaType: String, fileName: String) -> String? {
-        let contentType = resolve(mediaType: mediaType, fileName: fileName)
-        let nameExtension = (fileName as NSString).pathExtension.nilIfBlank
-        let nameRefinesType =
-            nameExtension.flatMap { UTType(filenameExtension: $0) }?.conforms(to: contentType) ?? false
         let ext =
-            nameRefinesType
-            ? nameExtension
-            : contentType.preferredFilenameExtension?.nilIfBlank ?? nameExtension
+            (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
+            ?? resolve(mediaType: mediaType, fileName: fileName).preferredFilenameExtension?.nilIfBlank
         guard let ext, ext.count <= maxKindLabelLength else { return nil }
         return ext.uppercased()
     }

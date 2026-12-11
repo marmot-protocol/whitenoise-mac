@@ -88,6 +88,10 @@ struct ContentView: View {
                     .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
+            // The account's blocked people, for every avatar in the window and its sheets: none of
+            // their pictures is fetched (`ProfileImageAvatarView`), nor anyone's before the list has
+            // loaded. A transcript cell is its own hosting view and gets the conversation's policy.
+            .environment(\.mediaAutoDownloadPolicy, currentAccountScope?.blockedUsers.mediaPolicy ?? .unrestricted)
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the
@@ -110,6 +114,8 @@ struct ContentView: View {
             // Every download entry point in the window reports to the account's one toast. Transcript
             // rows live in their own hosting views and get it through `TranscriptRowCell`.
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
+            // Which invitations' pictures the user loaded, for every avatar in the window.
+            .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
             .environment(
                 \.openURL,
                 OpenURLAction { url in
