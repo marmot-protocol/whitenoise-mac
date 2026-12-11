@@ -173,7 +173,6 @@ struct SettingsSidebarView: View {
     private var switcherEntries: [SidebarProfileSwitcherPanel.AccountEntry] {
         let attention = SidebarProfileAttentionSummary.compute(
             signedInAccounts: signedInAccounts,
-            activeAccountId: account.id,
             unreadCountForAccountIdHex: { attentionModel?.unreadCount(accountIdHex: $0) }
         )
         return signedInAccounts.map {
