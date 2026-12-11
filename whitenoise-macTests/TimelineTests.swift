@@ -6067,6 +6067,43 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func deleteForMeLeavesNoHideForAnAccountRemovedDuringTheDiscard() async throws {
+        // Delete for Me hides after awaiting the selection's failed-send discards. An account
+        // removed in that time has had its hidden sets purged; the resumed hide must not write
+        // them back, or the messages stay hidden if the same account is added again.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whitenoise-hidden-removed-account-\(UUID().uuidString)", isDirectory: true)
+        let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first { $0.id == "group" })
+        state.selectChat(chat)
+        let removed = try #require(state.activeAccount)
+        func own(_ id: String, invalidationStatus: String?) -> MessageItem {
+            MessageItem(
+                id: id, groupIdHex: "group", sourceMessageIdHex: nil, senderAccountIdHex: account.accountIdHex,
+                senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
+                isOutgoing: true)
+        }
+        state.messageTimelineStores["group"] = .loaded(with: [
+            own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
+        ])
+        state.selectedTimelineMessageIds = ["failed", "delivered"]
+
+        await state.deleteSelectedMessages(scope: .forMe) { _ in
+            _ = await state.removeAccount(removed)
+        }
+
+        #expect(!state.accounts.contains { $0.id == removed.id })
+        #expect(state.hiddenMessageIds(accountId: removed.id, groupIdHex: "group").isEmpty)
+        #expect(try hiddenMessageStore.loadAll().keys.allSatisfy { $0.accountId != removed.id })
+    }
+
+    @MainActor
     @Test func switchingChatsEndsMessageSelection() {
         // The selection is per conversation; carrying it into another chat would leave the
         // toolbar acting on ids that are not in the transcript on screen.
