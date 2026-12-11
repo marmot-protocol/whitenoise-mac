@@ -205,7 +205,16 @@
         var catchingUpGroupIds: [String] = []
         var inboxCatchingUp = false
         var accountRecoveryStatusError: Error?
-        var accountRecoveryStatusCallCount = 0
+        var accountRecoveryStatusCallCount: Int {
+            get { recordedStateLock.withLock { _accountRecoveryStatusCallCount } }
+            set { recordedStateLock.withLock { _accountRecoveryStatusCallCount = newValue } }
+        }
+        var _accountRecoveryStatusCallCount = 0
+        var accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)? {
+            get { recordedStateLock.withLock { _accountRecoveryStatusHandler } }
+            set { recordedStateLock.withLock { _accountRecoveryStatusHandler = newValue } }
+        }
+        var _accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)?
         /// `cancelLeave`: the groups it was called for, and an optional refusal.
         var cancelLeaveGroupIds: [String] = []
         var cancelLeaveError: Error?
@@ -1180,11 +1189,19 @@
         }
         var setAuditLogSettingsError: Error?
         var userEmojiListSets: [EmojiSetFfi] = []
+        var nextEventHandler: (@Sendable (EventsSubscription) async throws -> MarmotEventFfi?)? {
+            get { recordedStateLock.withLock { _nextEventHandler } }
+            set { recordedStateLock.withLock { _nextEventHandler = newValue } }
+        }
+        var _nextEventHandler: (@Sendable (EventsSubscription) async throws -> MarmotEventFfi?)?
         func subscribeEvents() -> EventsSubscription {
             eventHub.subscribe()
         }
         func nextEvent(subscription: EventsSubscription) async throws -> MarmotEventFfi? {
-            await subscription.next()
+            if let nextEventHandler {
+                return try await nextEventHandler(subscription)
+            }
+            return await subscription.next()
         }
         func deleteAllLocalData() async throws {
             didDeleteAllLocalData = true

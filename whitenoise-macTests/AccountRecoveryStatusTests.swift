@@ -1,5 +1,6 @@
 import MarmotKit
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -121,5 +122,166 @@ struct AccountRecoveryStatusTests: WorkspaceTestSupport {
         #expect(second.catchingUpGroupIds.isEmpty)
         #expect(!second.isCatchingUp)
         await session.deactivate()
+    }
+
+    @Test func stopDropsCoalescedRefreshInsteadOfRestartingReadsAfterStop() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let firstReadGate = AsyncFfiGate()
+        firstReadGate.isEnabled = true
+        defer { firstReadGate.release() }
+        runtime.accountRecoveryStatusHandler = { callIndex in
+            if callIndex == 1 {
+                await firstReadGate.passIfArmed()
+            }
+            return AccountRecoveryStatusFfi(
+                catchingUpGroupIdsHex: ["stale-group"],
+                inboxCatchingUp: true,
+                notices: []
+            )
+        }
+        let model = makeModel(runtime)
+
+        let firstRefresh = Task { await model.refresh() }
+        await firstReadGate.waitUntilReached()
+
+        let coalescedRefresh = Task { await model.refresh() }
+        await Task.yield()
+
+        model.stop()
+        firstReadGate.release()
+        await firstRefresh.value
+        await coalescedRefresh.value
+
+        #expect(runtime.accountRecoveryStatusCallCount == 1)
+        #expect(model.catchingUpGroupIds.isEmpty)
+        #expect(!model.inboxCatchingUp)
+    }
+
+    @Test func staleReadUnwindingAfterStopAndRestartPreservesReplacementReadTaskAndNeverOverlaps() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let firstReadGate = AsyncFfiGate()
+        firstReadGate.isEnabled = true
+        let secondReadGate = AsyncFfiGate()
+        secondReadGate.isEnabled = true
+        defer {
+            firstReadGate.release()
+            secondReadGate.release()
+        }
+        runtime.accountRecoveryStatusHandler = { callIndex in
+            switch callIndex {
+            case 1:
+                await firstReadGate.passIfArmed()
+                return AccountRecoveryStatusFfi(
+                    catchingUpGroupIdsHex: ["stale-group"],
+                    inboxCatchingUp: true,
+                    notices: []
+                )
+            case 2:
+                await secondReadGate.passIfArmed()
+                return AccountRecoveryStatusFfi(
+                    catchingUpGroupIdsHex: ["intermediate-group"],
+                    inboxCatchingUp: false,
+                    notices: []
+                )
+            default:
+                return AccountRecoveryStatusFfi(
+                    catchingUpGroupIdsHex: ["fresh-group"],
+                    inboxCatchingUp: false,
+                    notices: []
+                )
+            }
+        }
+        let model = makeModel(runtime)
+
+        let firstRefresh = Task { await model.refresh() }
+        await firstReadGate.waitUntilReached()
+
+        model.stop()
+
+        let secondRefresh = Task { await model.refresh() }
+        await secondReadGate.waitUntilReached()
+
+        // Let the cancelled generation unwind while generation 2's read is still in flight.
+        firstReadGate.release()
+        await firstRefresh.value
+
+        // A concurrent refresh must coalesce behind generation 2's active read instead of starting
+        // a third overlapping FFI call while call 2 is suspended.
+        let thirdRefresh = Task { await model.refresh() }
+        await Task.yield()
+        #expect(runtime.accountRecoveryStatusCallCount == 2)
+
+        secondReadGate.release()
+        await secondRefresh.value
+        await thirdRefresh.value
+
+        #expect(runtime.accountRecoveryStatusCallCount == 3)
+        #expect(model.catchingUpGroupIds == ["fresh-group"])
+        #expect(!model.inboxCatchingUp)
+        model.stop()
+    }
+
+    @Test func cancelledEventObserverReturningAfterStopAndRestartDoesNotTriggerExtraRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let firstNextEventGate = AsyncFfiGate()
+        firstNextEventGate.isEnabled = true
+        let secondReadGate = AsyncFfiGate()
+        secondReadGate.isEnabled = true
+        let nextEventCalls = OSAllocatedUnfairLock(initialState: 0)
+        defer {
+            firstNextEventGate.release()
+            secondReadGate.release()
+        }
+
+        let accountIdHex = Self.account.accountIdHex
+        runtime.nextEventHandler = { subscription in
+            let call = nextEventCalls.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if call == 1 {
+                await firstNextEventGate.passIfArmed()
+                return .recoveryStatusChanged(accountIdHex: accountIdHex, accountLabel: "stale")
+            }
+            return await subscription.next()
+        }
+        runtime.accountRecoveryStatusHandler = { callIndex in
+            if callIndex == 2 {
+                await secondReadGate.passIfArmed()
+                return AccountRecoveryStatusFfi(
+                    catchingUpGroupIdsHex: ["restarted-group"],
+                    inboxCatchingUp: false,
+                    notices: []
+                )
+            }
+            return AccountRecoveryStatusFfi(
+                catchingUpGroupIdsHex: [],
+                inboxCatchingUp: false,
+                notices: []
+            )
+        }
+        let model = makeModel(runtime)
+
+        model.start()
+        defer { model.stop() }
+        await firstNextEventGate.waitUntilReached()
+        #expect(runtime.accountRecoveryStatusCallCount == 1)
+
+        model.stop()
+        model.start()
+        await secondReadGate.waitUntilReached()
+
+        // Let the cancelled observer's `nextEvent` return `.recoveryStatusChanged` while generation
+        // 1's read is in flight. Without cancellation/generation guards in `observe` and `refresh`,
+        // it would set `readRequested = true` and trigger an unsolicited third read after call 2.
+        firstNextEventGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        secondReadGate.release()
+        await Self.waitUntil { model.catchingUpGroupIds == ["restarted-group"] }
+        await Task.yield()
+
+        #expect(runtime.accountRecoveryStatusCallCount == 2)
     }
 }
