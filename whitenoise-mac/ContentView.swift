@@ -107,7 +107,8 @@ struct ContentView: View {
             // A bulk leave from the chat list publishes one commit per chat; the same surfaces wait
             // it out.
             .environment(\.isBulkLeavingChats, session.accountScope?.chatListSelection.isLeaving == true)
-            // Every download entry point in the window reports to the account's one toast.
+            // Every download entry point in the window reports to the account's one toast. Transcript
+            // rows live in their own hosting views and get it through `TranscriptRowCell`.
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
             .environment(
                 \.openURL,

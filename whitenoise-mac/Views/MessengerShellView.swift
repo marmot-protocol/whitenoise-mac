@@ -875,6 +875,8 @@ private struct TranscriptRowCell: View {
         .environment(\.openURL, openURL)
         .environment(\.conversationHoverSelectionCoordinator, hoverSelectionCoordinator)
         .environment(\.composerFocusRequester, composerFocusRequester)
+        // The hover strip's and context menu's Download report to the account's toast.
+        .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
     }
 }
 
