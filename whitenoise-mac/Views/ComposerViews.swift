@@ -3124,9 +3124,9 @@ struct ProfileImageAvatarView: View {
     @Environment(\.avatarImageHold) private var hold
 
     var body: some View {
-        if let hold, localImagePayload != nil || sanitizedPictureURL != nil {
-            // Neither decoded nor fetched until the user asks; with no picture there is nothing
-            // to hold, and the initials draw as usual.
+        if let hold {
+            // Neither decoded nor fetched until the user asks. Held even with no picture in hand:
+            // MDK fetches nothing of an invitation's until asked, so the click is what brings it.
             HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected, reveal: hold.reveal)
         } else {
             Group {

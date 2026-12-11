@@ -96,6 +96,8 @@ private struct DirectChatChoiceRow: View {
                     size: 36,
                     isSelected: false
                 )
+                // Another chat, shown inside an open one (perhaps an invitation): held by its own state.
+                .holdingInviteImages(chatID: choice.chat.id, isPendingInvitation: choice.chat.pendingConfirmation)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(choice.chat.title)

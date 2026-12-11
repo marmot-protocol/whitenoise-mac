@@ -52,6 +52,48 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
     }
 
+    @Test func aHeldAvatarMDKHasNoPictureForYetStillOffersTheClick() async throws {
+        // MDK fetches nothing of a pending invitation's until asked, so most of its avatars have no
+        // bytes and no URL yet: the click must still be there to ask.
+        let reveals = InviteImageReveals()
+        let side: CGFloat = 80
+        let host = HostedViewWindow(
+            ProfileImageAvatarView(
+                seed: "a1b2", initials: "Inviter", sanitizedPictureURL: nil, size: side, isSelected: false
+            )
+            .holdingInviteImages(chatID: "invite", isPendingInvitation: true)
+            .frame(width: side, height: side)
+            .environment(\.inviteImageReveals, reveals),
+            size: CGSize(width: side, height: side))
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        host.click(at: CGPoint(x: side / 2, y: side / 2))
+
+        #expect(reveals.revealedChatIDs == ["invite"])
+    }
+
+    @Test func anotherChatShownInsideAnInvitationIsNotHeld() async throws {
+        // Chat Info of an invitation lists the groups in common, which are chats of their own: a
+        // click on one opens it, and its picture draws.
+        let png = try #require(DrawnPixels.fixturePNG(side: 64))
+        let group = ChatItem(
+            id: "book-club", title: "Book club", subtitle: "", preview: "", updatedAt: nil,
+            avatarSeed: "book-club", pictureURL: nil, unreadCount: 0
+        ).replacingGroupImagePayload(DownloadedMediaPayload(id: "book-club-image", data: png))
+        let host = HostedViewWindow(
+            Form {
+                GroupsInCommonSection(groups: [group], isLoading: false, hadFailures: false, onOpen: { _ in })
+            }
+            .formStyle(.grouped)
+            .holdingInviteImages(chatID: "invite", isPendingInvitation: true)
+            .environment(\.inviteImageReveals, InviteImageReveals()),
+            size: CGSize(width: 400, height: 200))
+        defer { host.close() }
+
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+    }
+
     @Test func anAcceptedChatsAvatarDrawsItsPictureAtOnce() async throws {
         let png = try #require(DrawnPixels.fixturePNG(side: 64))
         let side: CGFloat = 80

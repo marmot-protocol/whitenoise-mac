@@ -100,14 +100,6 @@ nonisolated enum MediaContentSniffer {
         return nil
     }
 
-    /// Whether a decrypted file on disk starts with an allowed audio or video container.
-    static func isAllowedAudioVisualFile(at url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 16) else { return false }
-        return audioVisualFormat(of: head) != nil
-    }
-
     private static func ascii(_ bytes: [UInt8], _ range: Range<Int>) -> String? {
         guard bytes.count >= range.upperBound else { return nil }
         return String(bytes: bytes[range], encoding: .ascii)
