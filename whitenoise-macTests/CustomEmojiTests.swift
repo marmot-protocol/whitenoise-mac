@@ -389,6 +389,25 @@ struct CustomEmojiTests {
         #expect(await waitFor { store.reactionImage(for: party) != nil })
     }
 
+    /// A retry already waiting when its sender is blocked is not made: the server they chose would
+    /// see this Mac again.
+    @MainActor
+    @Test func aRetryWaitingWhenTheSenderIsBlockedIsNotMade() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
+        // MDK names the artwork but has no bytes for it, so the download fails and waits to retry.
+        runtime.reactionAttachments["kind7"] = Self.reactionEntry("kind7", reference: reference)
+        let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(200)])
+        let party = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7")
+
+        store.loadReactions([party], policy: .unrestricted)
+        #expect(await waitFor { runtime.downloadMediaCallCount == 1 })
+        store.loadReactions([party], policy: MediaAutoDownloadPolicy(blockedAccountIDs: ["alice"]))
+        try await Task.sleep(for: .milliseconds(500))
+
+        #expect(runtime.downloadMediaCallCount == 1)
+    }
+
     /// A kind-7 can project before its image, so a built-in reaction first drawn as the bundled
     /// glyph keeps it while the image MDK later finds is still downloading, never falling back to
     /// the literal `:marmot:` in between.

@@ -416,6 +416,7 @@ final class ConversationProjectionCoordinator {
             }
         )
         activePresenter = presenter
+        let blockListAtFirstInstall = blockedUsers.knownBlockedAccountIDs
         await model.setSnapshotObserver { snapshot in
             await presenter.install(snapshot)
         }
@@ -431,6 +432,11 @@ final class ConversationProjectionCoordinator {
         }
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
+            await presenter.install(snapshot)
+        }
+        // A block list that loaded or changed before the observer above was attached reached no
+        // one: present again, so avatars held while it was unknown are requested now.
+        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall, let snapshot = model.snapshot {
             await presenter.install(snapshot)
         }
         guard !presenter.isInvalidated,
