@@ -49,16 +49,17 @@ struct ChatListDrawerView: View {
     let globalSearch: SidebarGlobalSearchViewModel?
     let attentionModel: AccountAttentionViewModel?
     let deviceLinking: DeviceLinkingViewModel?
+    /// The New group draft's picture, owned by the account scope: this drawer is unmounted
+    /// whenever the sidebar is hidden, and the draft must come back with its picture.
+    let groupDraftImage: GroupDraftImageStore?
     let otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request]
     let onReviewOtherProfileLinkRequest: (ProfileLinkRequestsMonitor.Request) -> Void
     let onOpenSettings: () -> Void
     let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
     let onOpenGlobalSearchResult: (GlobalMessageSearchResult, String) -> Void
-    /// The New group draft's picture. Kept between the members and name panes, and dropped once
-    /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
-    /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
-    @State private var groupDraftImage: GroupDraftImage?
+    /// Holds the draft's picture only when no account scope gave this drawer one (previews, tests).
+    @State private var unscopedGroupDraftImage = GroupDraftImageStore()
     /// The sidebar's one search field, in its row under the toolbar (M-26).
     @FocusState private var isSearchFocused: Bool
     /// The chat result ↓ / ↑ have reached from the search field. Only marked, never opened, until
@@ -85,6 +86,7 @@ struct ChatListDrawerView: View {
         globalSearch: SidebarGlobalSearchViewModel? = nil,
         attentionModel: AccountAttentionViewModel? = nil,
         deviceLinking: DeviceLinkingViewModel? = nil,
+        groupDraftImage: GroupDraftImageStore? = nil,
         otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request] = [],
         onReviewOtherProfileLinkRequest: @escaping (ProfileLinkRequestsMonitor.Request) -> Void = { _ in },
         onOpenSettings: @escaping () -> Void = {},
@@ -100,6 +102,7 @@ struct ChatListDrawerView: View {
         self.globalSearch = globalSearch
         self.attentionModel = attentionModel
         self.deviceLinking = deviceLinking
+        self.groupDraftImage = groupDraftImage
         self.otherProfileLinkRequests = otherProfileLinkRequests
         self.onReviewOtherProfileLinkRequest = onReviewOtherProfileLinkRequest
         self.onOpenSettings = onOpenSettings
@@ -121,7 +124,8 @@ struct ChatListDrawerView: View {
                 case .chooseMembers:
                     ChooseMembersPanelView()
                 case .nameGroup:
-                    NameGroupPanelView(draftImage: $groupDraftImage)
+                    @Bindable var draftImageStore = draftImageStore
+                    NameGroupPanelView(draftImage: $draftImageStore.image)
                 }
             } else {
                 let filter = workspace.chatListFilter
@@ -498,6 +502,12 @@ struct ChatListDrawerView: View {
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
         // Selection would stay armed with no Done button on screen, and the conversation toolbar
         // leaves Escape to that missing button.
+        // A composer closed or restarted while the sidebar was hidden happened out of this drawer's
+        // sight: apply the draft picture's clearing rules on the way back.
+        .onAppear {
+            draftImageStore.sync(
+                isComposerVisible: workspace.isNewChatComposerVisible, pane: workspace.composePane)
+        }
         .onDisappear {
             selection?.end()
             // Settings (or anything else) in the sidebar's place: stop the message search. The
@@ -506,10 +516,10 @@ struct ChatListDrawerView: View {
             globalSearch?.dismiss()
         }
         .onChange(of: workspace.isNewChatComposerVisible) { _, isVisible in
+            draftImageStore.sync(isComposerVisible: isVisible, pane: workspace.composePane)
             if isVisible {
                 globalSearch?.dismiss()
             } else {
-                groupDraftImage = nil
                 // A chat or result opened from the search closed the composer it covered.
                 globalSearch?.releaseComposerCover()
                 syncMessageSearch()
@@ -523,9 +533,14 @@ struct ChatListDrawerView: View {
             SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
         }
         .onChange(of: workspace.composePane) { _, pane in
-            if pane == .newChat { groupDraftImage = nil }
+            draftImageStore.sync(isComposerVisible: workspace.isNewChatComposerVisible, pane: pane)
         }
         .modifier(ChatListSelectionDialogs(model: selection))
+    }
+
+    /// The account's draft picture, or this drawer's own when it has no account scope.
+    private var draftImageStore: GroupDraftImageStore {
+        groupDraftImage ?? unscopedGroupDraftImage
     }
 
     /// Whether the search field's row is under the toolbar: opened, or holding a query.

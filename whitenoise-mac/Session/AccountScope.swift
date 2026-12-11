@@ -34,6 +34,9 @@ final class AccountScope {
     let moderationReporter: ModerationReporter
     /// The download toast: what attachment downloads saved, and which failed in which chat.
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
+    /// The New group draft's picture. Held here rather than by the drawer that shows the composer,
+    /// so hiding the sidebar keeps it along with the draft's name and members.
+    let groupDraftImage = GroupDraftImageStore()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
