@@ -59,6 +59,15 @@ final class SessionState {
         pendingLinkPromptAction = .handleRepeatedRequests(accountIdHex: normalized)
     }
 
+    /// Whether the account with `accountId` is on screen without its scope. Launch puts the
+    /// workspace in `.ready`, chat list and all, before `bootstrap()` returns: it goes on to wait
+    /// for every profile's relay refresh. Until the shell activates the scope, a clicked chat has
+    /// no conversation model to open, so the account looks frozen.
+    func needsScope(forAccountId accountId: String?) -> Bool {
+        guard let accountId else { return false }
+        return accountScope?.account.id != accountId
+    }
+
     func activate(
         account: AccountItem?,
         runtime: (any MarmotRuntime)?,

@@ -148,6 +148,19 @@ struct whitenoise_macApp: App {
             settings.synchronize()
             addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
+            // Launch shows the chats as soon as they are read, but `bootstrap()` only returns once
+            // every profile's relay refresh has answered, which can take a long time. Waiting for
+            // it left the restored account without its scope: its chats were listed, but none
+            // would open until an account switch installed one. Activate it on `.ready` instead;
+            // the launch task's own synchronization then finds it in place.
+            guard workspace.phase == .ready, session.needsScope(forAccountId: workspace.activeAccount?.id) else {
+                return
+            }
+            accountUpdate?.cancel()
+            accountUpdate = Task {
+                guard !Task.isCancelled else { return }
+                await synchronizeAccountScope()
+            }
         }
         .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
         .onChange(of: workspace.isOffline, initial: true) {
