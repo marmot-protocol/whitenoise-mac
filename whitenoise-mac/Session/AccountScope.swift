@@ -200,7 +200,7 @@ final class AccountScope {
     /// and, when the invitation is open, its header and everyone in its transcript. MDK fetches a
     /// pending invitation's avatars only once asked; a blocked person's stay held (`AvatarDemand`).
     func loadInvitationPictures(chatID: String) {
-        let blocked = blockedUsers.blockedAccountIDs
+        let blocked = blockedUsers.knownBlockedAccountIDs
         var demand = AvatarDemand()
         if let row = chatListModel.presentedRow(groupIdHex: chatID) {
             demand.addChat(row.avatarAsset, presentation: row.presentation, blockedAccountIDs: blocked)

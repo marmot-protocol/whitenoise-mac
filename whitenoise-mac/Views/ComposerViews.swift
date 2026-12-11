@@ -3129,11 +3129,12 @@ struct ProfileImageAvatarView: View {
     /// conversation in each transcript cell).
     @Environment(\.mediaAutoDownloadPolicy) private var policy
 
-    /// The URL to fetch, or nil for a blocked person: for a person `seed` is their account id, and
-    /// fetching a picture from the server they chose would tell them this device is online. Bytes
-    /// MDK already holds (`localImagePayload`) still draw.
+    /// The URL to fetch, or nil for a person who is or may be blocked (the block list has not
+    /// loaded): for a person `seed` is their account id, and fetching a picture from the server
+    /// they chose would tell them this device is online. Bytes MDK already holds
+    /// (`localImagePayload`) still draw.
     private var fetchedPictureURL: URL? {
-        policy.blockedAccountIDs.contains(seed.lowercased()) ? nil : sanitizedPictureURL
+        policy.mayBeBlocked(seed) ? nil : sanitizedPictureURL
     }
 
     var body: some View {

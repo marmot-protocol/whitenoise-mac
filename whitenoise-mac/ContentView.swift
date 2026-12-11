@@ -89,12 +89,9 @@ struct ContentView: View {
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
             // The account's blocked people, for every avatar in the window and its sheets: none of
-            // their pictures is fetched (`ProfileImageAvatarView`). A transcript cell is its own
-            // hosting view and gets the conversation's policy instead.
-            .environment(
-                \.mediaAutoDownloadPolicy,
-                MediaAutoDownloadPolicy(blockedAccountIDs: currentAccountScope?.blockedUsers.blockedAccountIDs ?? [])
-            )
+            // their pictures is fetched (`ProfileImageAvatarView`), nor anyone's before the list has
+            // loaded. A transcript cell is its own hosting view and gets the conversation's policy.
+            .environment(\.mediaAutoDownloadPolicy, windowMediaPolicy)
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the
@@ -228,6 +225,12 @@ struct ContentView: View {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
             }
+    }
+
+    private var windowMediaPolicy: MediaAutoDownloadPolicy {
+        guard let blockedUsers = currentAccountScope?.blockedUsers else { return .unrestricted }
+        return MediaAutoDownloadPolicy(
+            blockedAccountIDs: blockedUsers.blockedAccountIDs, isBlockListKnown: blockedUsers.isKnown)
     }
 
     private var currentAccountScope: AccountScope? {

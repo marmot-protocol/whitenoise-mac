@@ -22,10 +22,13 @@ nonisolated struct AvatarDemand: Equatable {
 
     /// The avatars of an open conversation: its header and the people in its transcript. A pending
     /// invitation whose pictures the user has not loaded holds all of them.
+    ///
+    /// `blockedAccountIDs` is nil until the block list has loaded
+    /// (`BlockedUsersViewModel.knownBlockedAccountIDs`); until then every person's picture is held.
     static func conversation(
         _ snapshot: ConversationWindowSnapshotFfi,
         isHeldInvitation: Bool,
-        blockedAccountIDs: Set<String>
+        blockedAccountIDs: Set<String>?
     ) -> AvatarDemand {
         var demand = AvatarDemand()
         for identity in snapshot.identities {
@@ -41,25 +44,31 @@ nonisolated struct AvatarDemand: Equatable {
     }
 
     /// A chat's own avatar (its chat-list row or conversation header), held while it is the
-    /// picture of a peer the account blocked.
+    /// picture of a peer the account blocked, or may have (`blockedAccountIDs` nil).
     mutating func addChat(
-        _ asset: AvatarAssetFfi?, presentation: ConversationPresentationFfi, blockedAccountIDs: Set<String>
+        _ asset: AvatarAssetFfi?, presentation: ConversationPresentationFfi, blockedAccountIDs: Set<String>?
     ) {
         guard let asset else { return }
         assets.append(asset)
         let isPeerPicture = presentation.avatarSource == .peerProfile || presentation.avatarSource == .peerFallback
-        if isPeerPicture, let peer = presentation.peerId, blockedAccountIDs.contains(peer.lowercased()) {
+        if isPeerPicture, Self.mayBeBlocked(presentation.peerId, among: blockedAccountIDs) {
             heldTargets.insert(asset.target)
         }
     }
 
-    /// A member's own avatar, held while the account has blocked them.
-    mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>) {
+    /// A member's own avatar, held while the account has blocked them, or may have
+    /// (`blockedAccountIDs` nil).
+    mutating func addMember(_ asset: AvatarAssetFfi?, accountIdHex: String, blockedAccountIDs: Set<String>?) {
         guard let asset else { return }
         assets.append(asset)
-        if blockedAccountIDs.contains(accountIdHex.lowercased()) {
+        if Self.mayBeBlocked(accountIdHex, among: blockedAccountIDs) {
             heldTargets.insert(asset.target)
         }
+    }
+
+    private static func mayBeBlocked(_ accountIdHex: String?, among blockedAccountIDs: Set<String>?) -> Bool {
+        guard let blockedAccountIDs else { return true }
+        return accountIdHex.map { blockedAccountIDs.contains($0.lowercased()) } ?? false
     }
 
     mutating func append(_ other: AvatarDemand) {

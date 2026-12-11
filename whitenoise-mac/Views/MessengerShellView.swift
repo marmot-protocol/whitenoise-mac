@@ -1086,7 +1086,8 @@ private struct ConversationView: View {
     private var mediaAutoDownloadPolicy: MediaAutoDownloadPolicy {
         MediaAutoDownloadPolicy(
             isPendingInvitation: chat.pendingConfirmation,
-            blockedAccountIDs: blockedUsersModel.blockedAccountIDs
+            blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
+            isBlockListKnown: blockedUsersModel.isKnown
         )
     }
 

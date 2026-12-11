@@ -405,7 +405,7 @@ final class ConversationProjectionCoordinator {
                     .conversation(
                         snapshot,
                         isHeldInvitation: isHeld,
-                        blockedAccountIDs: blockedUsers?.blockedAccountIDs ?? []
+                        blockedAccountIDs: blockedUsers?.knownBlockedAccountIDs
                     ))
             },
             avatarBytesByReference: { [weak avatarAssets] in

@@ -110,22 +110,31 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
             })
         let url = try #require(URL(string: "https://pictures.example/blocked.png"))
         let side: CGFloat = 80
-        func avatar(blocked: Set<String>) -> some View {
+        func avatar(_ policy: MediaAutoDownloadPolicy) -> some View {
             ProfileImageAvatarView(
                 seed: "A1B2", initials: "Peer", sanitizedPictureURL: url, size: side, isSelected: false,
                 loader: loader
             )
             .frame(width: side, height: side)
-            .environment(\.mediaAutoDownloadPolicy, MediaAutoDownloadPolicy(blockedAccountIDs: blocked))
+            .environment(\.mediaAutoDownloadPolicy, policy)
         }
 
-        let blocked = HostedViewWindow(avatar(blocked: ["a1b2"]), size: CGSize(width: side, height: side))
+        let blocked = HostedViewWindow(
+            avatar(MediaAutoDownloadPolicy(blockedAccountIDs: ["a1b2"])), size: CGSize(width: side, height: side))
         let drawn = try #require(await blocked.steadyDrawing())
         blocked.close()
         #expect(DrawnPixels.fixturePixels(in: drawn) == 0)
         #expect(fetches.value == 0)
 
-        let unblocked = HostedViewWindow(avatar(blocked: []), size: CGSize(width: side, height: side))
+        // Nor before the block list has loaded, when they may be blocked.
+        let unknown = HostedViewWindow(
+            avatar(MediaAutoDownloadPolicy(isBlockListKnown: false)),
+            size: CGSize(width: side, height: side))
+        _ = await unknown.steadyDrawing()
+        unknown.close()
+        #expect(fetches.value == 0)
+
+        let unblocked = HostedViewWindow(avatar(.unrestricted), size: CGSize(width: side, height: side))
         defer { unblocked.close() }
         #expect(await unblocked.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
         #expect(fetches.value == 1)
@@ -255,6 +264,24 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
 
         let invitation = AvatarDemand.conversation(snapshot, isHeldInvitation: true, blockedAccountIDs: [])
         #expect(invitation.heldTargets == ["chat", "blocked-member", "member"])
+
+        // Until the block list has loaded, every person may be blocked; the group's image is not theirs.
+        let unknown = AvatarDemand.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: nil)
+        #expect(unknown.heldTargets == ["blocked-member", "member"])
+        snapshot.header.selected.avatarSource = .peerProfile
+        let unknownPeer = AvatarDemand.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: nil)
+        #expect(unknownPeer.heldTargets == ["chat", "blocked-member", "member"])
+    }
+
+    @Test func theBlockListIsUnknownUntilItsFirstSnapshot() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        #expect(model.knownBlockedAccountIDs == nil)
+
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.knownBlockedAccountIDs != nil }
+        #expect(model.knownBlockedAccountIDs == [])
     }
 
     @Test func aStoreAsksOnlyForTheMissingAvatarsItDoesNotHold() async {

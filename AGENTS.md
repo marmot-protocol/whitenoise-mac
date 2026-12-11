@@ -432,7 +432,10 @@ build.
   `isHeld`, whatever the GIF setting says), stickers (`StickerLoadPolicy`, even an installed pack's),
   custom-emoji reaction artwork (`CustomEmojiImageStore.loadReactions`), and profile pictures fetched
   by URL (`ProfileImageAvatarView` fetches none of a blocked person's; `ContentView` sets the
-  account's blocked people for the window). A pending invitation's avatars (its chat row, header, Chat Info and transcript) draw
+  account's blocked people for the window). Until the block list has loaded anyone may be blocked,
+  so all of these hold everyone else's content (`MediaAutoDownloadPolicy.isBlockListKnown`,
+  `BlockedUsersViewModel.knownBlockedAccountIDs`); never read an unloaded list as empty. A pending
+  invitation's avatars (its chat row, header, Chat Info and transcript) draw
   a hand on the initials disc and are neither decoded nor requested until clicked
   (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); the click itself requests them
   (`AccountScope.loadInvitationPictures`), since an MDK that holds them fetches nothing until asked.

@@ -107,6 +107,13 @@ import UniformTypeIdentifiers
             MediaAutoDownloadPolicy.unrestricted.allowsAutomaticDownload(senderAccountIdHex: "x", isOutgoing: false))
     }
 
+    @Test func untilTheBlockListLoadsEveryoneElsesMediaWaits() {
+        // Not loaded yet is not "nobody is blocked": the person may be, and a fetch cannot be undone.
+        let policy = MediaAutoDownloadPolicy(isBlockListKnown: false)
+        #expect(!policy.allowsAutomaticDownload(senderAccountIdHex: "friend", isOutgoing: false))
+        #expect(policy.allowsAutomaticDownload(senderAccountIdHex: "me", isOutgoing: true))
+    }
+
     @Test func anInvitationShowsNoLinkPreviewsUntilAccepted() {
         // A preview fetches the page (or a Nostr event from relays) the sender chose, so Show Link
         // Previews is consent for accepted chats only.

@@ -16,6 +16,9 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     var isPendingInvitation = false
     /// Lowercased hex account ids the account has blocked.
     var blockedAccountIDs: Set<String> = []
+    /// False until the account's block list has loaded (`BlockedUsersViewModel.knownBlockedAccountIDs`).
+    /// Until then anyone may be blocked, and a fetch made meanwhile cannot be taken back.
+    var isBlockListKnown = true
 
     /// No restriction: what an accepted chat with no blocked members gets.
     static let unrestricted = MediaAutoDownloadPolicy()
@@ -23,6 +26,11 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     func allowsAutomaticDownload(senderAccountIdHex: String, isOutgoing: Bool) -> Bool {
         if isPendingInvitation { return false }
         if isOutgoing { return true }
-        return !blockedAccountIDs.contains(senderAccountIdHex.lowercased())
+        return !mayBeBlocked(senderAccountIdHex)
+    }
+
+    /// Whether `accountIdHex` is blocked, or may be because the block list has not loaded yet.
+    func mayBeBlocked(_ accountIdHex: String) -> Bool {
+        !isBlockListKnown || blockedAccountIDs.contains(accountIdHex.lowercased())
     }
 }
