@@ -21,9 +21,14 @@ import SwiftUI
 @Observable
 final class InviteImageReveals {
     private(set) var revealedChatIDs: Set<String> = []
+    /// Asks MDK for the pictures of the chat just loaded. MDK fetches nothing of a pending
+    /// invitation's until asked, so lifting the hold alone would leave the initials. Set by the
+    /// account's scope (`AccountScope.loadInvitationPictures`).
+    @ObservationIgnored var loadPictures: @MainActor (String) -> Void = { _ in }
 
     func reveal(chatID: String) {
-        revealedChatIDs.insert(chatID)
+        guard revealedChatIDs.insert(chatID).inserted else { return }
+        loadPictures(chatID)
     }
 
     /// Whether the pictures of the chat `chatID` wait for a click.

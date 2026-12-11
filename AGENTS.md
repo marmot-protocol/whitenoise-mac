@@ -427,8 +427,12 @@ build.
   `MediaAutoDownloadPolicy`: never for a pending invitation or a blocked sender, whose media waits
   for a click. A pending invitation's avatars (its chat row, header, Chat Info and transcript) draw
   a hand on the initials disc and are neither decoded nor requested until clicked
-  (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); MDK still acquires the chat-row
-  avatar itself, which no host setting prevents. A received file opens in another app only after `AttachmentOpenSafety` passes
+  (`holdingInviteImages`, `InviteImageReveals` on `AccountScope`); the click itself requests them
+  (`AccountScope.loadInvitationPictures`), since an MDK that holds them fetches nothing until asked.
+  Requesting an avatar is what makes MDK fetch it and keep it fresh, so decide every request through
+  `AvatarDemand`: a blocked person's picture (a blocked member, a blocked peer's chat avatar) is
+  read if MDK already holds it but never requested. Until MDK's own hold ships, MDK still acquires
+  the chat-row avatar itself, which no host setting prevents. A received file opens in another app only after `AttachmentOpenSafety` passes
   (otherwise the user confirms, told the kind macOS will open it as), its card labels the type by
   extension, and every file handed off or saved is quarantined through `FileQuarantine`. Links
   from message Markdown stay behind `MarkdownLinkPolicy` and `handleMessageLinkOpen`; there is no

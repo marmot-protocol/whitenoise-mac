@@ -52,6 +52,8 @@ final class AccountScope {
     /// re-render a surface that rendered before the model existed.
     private(set) var endingGroupIds: Set<String> = []
     @ObservationIgnored private var attachmentPolicyTask: Task<Void, Never>?
+    /// Requests for the pictures of invitations the user chose to load, by chat id.
+    @ObservationIgnored private var invitationPictureLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
     @ObservationIgnored private var conversations: [String: (model: ConversationViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var attachments: [String: (model: AttachmentViewModel, cancellation: UUID)] = [:]
@@ -188,6 +190,30 @@ final class AccountScope {
         }
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
+        }
+        inviteImageReveals.loadPictures = { [weak self] chatID in
+            self?.loadInvitationPictures(chatID: chatID)
+        }
+    }
+
+    /// Asks MDK for the pictures of an invitation the user chose to load: its chat-list avatar
+    /// and, when the invitation is open, its header and everyone in its transcript. MDK fetches a
+    /// pending invitation's avatars only once asked; a blocked person's stay held (`AvatarDemand`).
+    func loadInvitationPictures(chatID: String) {
+        let blocked = blockedUsers.blockedAccountIDs
+        var demand = AvatarDemand()
+        if let row = chatListModel.presentedRow(groupIdHex: chatID) {
+            demand.addChat(row.avatarAsset, presentation: row.presentation, blockedAccountIDs: blocked)
+        }
+        if let model = selectedConversationModel, model.groupIdHex == chatID, let snapshot = model.snapshot {
+            demand.append(.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: blocked))
+        }
+        guard !demand.assets.isEmpty else { return }
+        invitationPictureLoads[chatID]?.cancel()
+        invitationPictureLoads[chatID] = Task { [weak self, avatarAssets] in
+            await avatarAssets.load(demand)
+            guard !Task.isCancelled else { return }
+            self?.invitationPictureLoads[chatID] = nil
         }
     }
 
@@ -399,6 +425,10 @@ final class AccountScope {
     func cancelAll() async {
         attachmentPolicyTask?.cancel()
         attachmentPolicyTask = nil
+        for load in invitationPictureLoads.values {
+            load.cancel()
+        }
+        invitationPictureLoads.removeAll()
         let pending = Array(cancellations.values)
         cancellations.removeAll()
         selectedConversationModel = nil

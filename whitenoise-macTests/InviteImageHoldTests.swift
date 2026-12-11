@@ -8,7 +8,7 @@ import Testing
 /// A pending invitation's pictures (its group image, the inviter's and members' profile pictures)
 /// are chosen by whoever sent it, so they are neither decoded nor requested until the user clicks.
 @MainActor
-struct InviteImageHoldTests {
+struct InviteImageHoldTests: WorkspaceTestSupport {
     @Test func onlyAPendingInvitationThatWasNotLoadedIsHeld() {
         let reveals = InviteImageReveals()
 
@@ -90,10 +90,120 @@ struct InviteImageHoldTests {
         ]
         let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
 
-        await store.load(assets: [ready, missing], requestsMissing: false)
+        await store.load(assets: [ready, missing], holding: ["ready-sender", "missing-sender"])
 
         // Asking MDK for a missing avatar is what fetches it from the sender's server.
         #expect(runtime.requestedAvatarTargetBatches.isEmpty)
         #expect(store.bytesByReference["ready-ref"]?.bytes == Data([1]))
+    }
+
+    @Test func loadingAnInvitationsPicturesAsksMDKForItsAvatar() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var invite = Self.presentedRow(groupIdHex: "invite", pendingConfirmation: true)
+        invite.avatarAsset = Self.missingAsset(target: "invite-avatar")
+        var blockedInvite = Self.presentedRow(groupIdHex: "blocked-invite", pendingConfirmation: true)
+        blockedInvite.presentation.avatarSource = .peerProfile
+        blockedInvite.presentation.peerId = "B10C"
+        blockedInvite.avatarAsset = Self.missingAsset(target: "blocked-invite-avatar")
+        runtime.blockedUsers = [BlockedUserFfi(publicKey: "b10c", isPrivate: true, createdAtMs: 1)]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [invite, blockedInvite],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: runtime)
+        scope.chatListModel.start()
+        scope.blockedUsers.start()
+        defer {
+            scope.chatListModel.stop()
+            scope.blockedUsers.stop()
+        }
+        await Self.waitUntil {
+            scope.chatListModel.presentedRow(groupIdHex: "blocked-invite") != nil
+                && scope.blockedUsers.blockedAccountIDs == ["b10c"]
+        }
+
+        // MDK leaves a pending invitation's avatar alone until asked, so the click has to ask:
+        // lifting the hold alone would leave the initials.
+        scope.inviteImageReveals.reveal(chatID: "invite")
+        await Self.waitUntil { !runtime.requestedAvatarTargetBatches.isEmpty }
+        #expect(runtime.requestedAvatarTargetBatches == [["invite-avatar"]])
+
+        // A blocked person's picture stays unfetched even in an invitation whose pictures were loaded.
+        scope.inviteImageReveals.reveal(chatID: "blocked-invite")
+        await Self.waitUntil { scope.avatarAssets.assetsByTarget["blocked-invite-avatar"] != nil }
+        #expect(runtime.requestedAvatarTargetBatches == [["invite-avatar"]])
+    }
+
+    @Test func aConversationAsksForNoBlockedPersonsAvatar() {
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: 1, title: "Bo")
+        snapshot.header.selected.avatarSource = .peerProfile
+        snapshot.header.selected.peerId = "b10c"
+        snapshot.header.avatarAsset = Self.missingAsset(target: "chat")
+        snapshot.identities = [
+            Self.identity("B10C", target: "blocked-member"),
+            Self.identity("a1ce", target: "member"),
+        ]
+
+        let open = AvatarDemand.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: ["b10c"])
+        #expect(Set(open.assets.map(\.target)) == ["chat", "blocked-member", "member"])
+        #expect(open.heldTargets == ["chat", "blocked-member"])
+
+        // A group's own image is not the blocked person's, even in a group they are in.
+        snapshot.header.selected.avatarSource = .group
+        let group = AvatarDemand.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: ["b10c"])
+        #expect(group.heldTargets == ["blocked-member"])
+
+        let invitation = AvatarDemand.conversation(snapshot, isHeldInvitation: true, blockedAccountIDs: [])
+        #expect(invitation.heldTargets == ["chat", "blocked-member", "member"])
+    }
+
+    @Test func aStoreAsksOnlyForTheMissingAvatarsItDoesNotHold() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
+
+        await store.load(
+            assets: [Self.missingAsset(target: "member"), Self.missingAsset(target: "blocked-member")],
+            holding: ["blocked-member"])
+
+        #expect(runtime.requestedAvatarTargetBatches == [["member"]])
+    }
+
+    private static func missingAsset(target: String) -> AvatarAssetFfi {
+        AvatarAssetFfi(
+            target: target, reference: nil, availability: .missing,
+            acquisition: .idle, contentRevision: 0, byteCount: 0
+        )
+    }
+
+    private static func identity(_ accountIdHex: String, target: String) -> ConversationIdentityFfi {
+        ConversationIdentityFfi(
+            accountIdHex: accountIdHex, displayName: accountIdHex,
+            avatar: .placeholder(stableSeed: accountIdHex, source: .peerFallback),
+            hasCachedProfile: true, avatarAsset: missingAsset(target: target)
+        )
+    }
+
+    private static func presentedRow(groupIdHex: String, pendingConfirmation: Bool) -> PresentedChatRowFfi {
+        PresentedChatRowFfi(
+            draftVersion: nil,
+            preview: .message,
+            actions: ChatListRowActionsFfi(
+                canMarkRead: false, canMarkUnread: true, canPin: true, canUnpin: false,
+                canMute: true, canUnmute: false, canArchive: true, canRestore: false,
+                canStartLeave: true, canDeleteLocal: false
+            ),
+            row: chatListRow(
+                groupIdHex: groupIdHex, title: groupIdHex, preview: "", sender: "s", timelineAt: 1,
+                pendingConfirmation: pendingConfirmation),
+            presentation: ConversationPresentationFfi(
+                title: .literal(text: groupIdHex),
+                avatar: .placeholder(stableSeed: groupIdHex, source: .group),
+                titleSource: .group,
+                avatarSource: .group,
+                peerId: nil,
+                resolution: .cached
+            ),
+            avatarAsset: nil
+        )
     }
 }

@@ -391,15 +391,22 @@ final class ConversationProjectionCoordinator {
             groupIdHex: model.groupIdHex,
             runtime: runtime,
             workspace: workspace,
-            loadAvatarAssets: { [weak avatarAssets, weak inviteImageReveals, weak workspace] assets in
+            loadAvatarAssets: {
+                [weak avatarAssets, weak inviteImageReveals, weak workspace, weak blockedUsers] snapshot in
                 // Asking MDK for a missing avatar fetches it, so an invitation whose pictures wait
-                // for a click reads only what MDK already holds (`InviteImageReveals`). Read at each
-                // snapshot, so accepting or loading the pictures takes effect on the next one.
+                // for a click (`InviteImageReveals`) and anyone blocked are only read from what MDK
+                // already holds (`AvatarDemand`). Decided at each snapshot, so accepting, loading
+                // the pictures or unblocking takes effect on the next one.
                 let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
                 let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
                 let isHeld =
                     inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
-                await avatarAssets?.load(assets: assets, requestsMissing: !isHeld)
+                await avatarAssets?.load(
+                    .conversation(
+                        snapshot,
+                        isHeldInvitation: isHeld,
+                        blockedAccountIDs: blockedUsers?.blockedAccountIDs ?? []
+                    ))
             },
             avatarBytesByReference: { [weak avatarAssets] in
                 avatarAssets?.bytesByReference ?? [:]
@@ -458,7 +465,7 @@ final class ConversationSnapshotPresenter {
     private let groupIdHex: String
     private let runtime: any MarmotRuntime
     private weak var workspace: WorkspaceState?
-    private let loadAvatarAssets: @MainActor ([AvatarAssetFfi]) async -> Void
+    private let loadAvatarAssets: @MainActor (ConversationWindowSnapshotFfi) async -> Void
     private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
     private let blockedAccountIDs: @MainActor () -> Set<String>
     private var latestInstallGeneration: UInt64 = 0
@@ -469,7 +476,7 @@ final class ConversationSnapshotPresenter {
         groupIdHex: String,
         runtime: any MarmotRuntime,
         workspace: WorkspaceState,
-        loadAvatarAssets: @escaping @MainActor ([AvatarAssetFfi]) async -> Void,
+        loadAvatarAssets: @escaping @MainActor (ConversationWindowSnapshotFfi) async -> Void,
         avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
         blockedAccountIDs: @escaping @MainActor () -> Set<String>
     ) {
@@ -498,11 +505,9 @@ final class ConversationSnapshotPresenter {
                 && workspace.selectedChat?.id == self.groupIdHex
         }
         guard let workspace, isCurrent() else { return }
-        // The header's avatar too: a chat opened from search or a notification may have no
-        // chat-list row whose retained asset the toolbar could draw.
-        let avatarAssetsInView =
-            snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
-        await loadAvatarAssets(avatarAssetsInView)
+        // The header's avatar too (`AvatarDemand.conversation`): a chat opened from search or a
+        // notification may have no chat-list row whose retained asset the toolbar could draw.
+        await loadAvatarAssets(snapshot)
         guard isCurrent() else { return }
         let timelineRecords = BlockedConversationPresentation.timelineRecords(
             snapshot: snapshot,

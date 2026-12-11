@@ -55,14 +55,15 @@ final class AvatarAssetStore {
 
     /// Installs the assets a snapshot carries. Readable ones are read; the rest are requested,
     /// because the core only acquires an identity avatar something on screen has asked for — the
-    /// chat list's own rows get background demand, message senders do not. With `requestsMissing`
-    /// false (a pending invitation whose pictures wait for a click) nothing is requested.
-    func load(assets: [AvatarAssetFfi], requestsMissing: Bool = true) async {
+    /// chat list's own rows get background demand, message senders do not. Targets in
+    /// `heldTargets` are read but never requested (`AvatarDemand`): asking MDK is what fetches them.
+    func load(assets: [AvatarAssetFfi], holding heldTargets: Set<String> = []) async {
         guard !assets.isEmpty, !Task.isCancelled else { return }
         let epoch = clearEpoch
         mergeAssets(assets)
         let unrequested = assets.filter { asset in
-            (asset.availability == .missing || asset.availability == .stale)
+            !heldTargets.contains(asset.target)
+                && (asset.availability == .missing || asset.availability == .stale)
                 && (asset.acquisition == nil || asset.acquisition == .idle)
         }
         do {
@@ -76,9 +77,14 @@ final class AvatarAssetStore {
             self.error = UserFacingError.message(for: error)
         }
         guard !Task.isCancelled, clearEpoch == epoch else { return }
-        if requestsMissing, !unrequested.isEmpty {
+        if !unrequested.isEmpty {
             await request(targets: unrequested.map(\.target), epoch: epoch)
         }
+    }
+
+    /// Installs a surface's avatars, requesting the missing ones `demand` does not hold.
+    func load(_ demand: AvatarDemand) async {
+        await load(assets: demand.assets, holding: demand.heldTargets)
     }
 
     private func mergeAssets(_ assets: [AvatarAssetFfi]) {
