@@ -5,7 +5,7 @@
 #if DEBUG
     import Foundation
 
-    extension DictationEngine {
+    nonisolated extension DictationEngine {
         /// `-uiFixtureDictation "<words>"` (or `words_like_this`): dictation "hears" these words, one at a time, the last
         /// one still a guess, and keeps listening until stopped; nil without the argument.
         static var uiFixtureScripted: DictationEngine? {

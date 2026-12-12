@@ -16,7 +16,7 @@ struct AgentRowActions {
     var navigateToMessage: @MainActor (_ messageIdHex: String) -> Void = { _ in }
     var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
     /// Copies an item's text the way the app copies any message: concealed from clipboard history.
-    var copyText: @MainActor (String) -> Void
+    var copyText: @MainActor @Sendable (String) -> Void
 
     static let inert = AgentRowActions(
         canAnswerSecret: true, isDirectChat: true, send: { _ in }, isSending: { _ in false }, openThread: { _ in },
@@ -234,7 +234,11 @@ private struct AgentItemBodyView: View {
             AgentPlainText(text: item.text)
         case .reasoning:
             AgentCollapsedText(
-                label: L10n.string("Reasoning"), text: item.text, monospaced: false, onCopy: actions.copyText)
+                label: L10n.string("Reasoning"),
+                text: item.text,
+                monospaced: false,
+                onCopy: { actions.copyText($0) }
+            )
         case .tool(let tool):
             AgentToolBodyView(item: item, tool: tool, actions: actions)
         case .approval(let approval):
@@ -281,7 +285,7 @@ struct AgentCollapsedText: View {
     var monospaced = true
     var note: String?
     /// Copies the full, untruncated `text` concealed from clipboard history.
-    var onCopy: (@MainActor (String) -> Void)?
+    var onCopy: (@MainActor @Sendable (String) -> Void)?
     @State private var isExpanded = false
     @State private var copyConfirmation = CopyConfirmation()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -468,18 +472,18 @@ private struct AgentToolBodyView: View {
                     label: L10n.string("Diff"),
                     text: diff,
                     note: AgentItemPresentation.diffCutNote(item),
-                    onCopy: actions.copyText
+                    onCopy: { actions.copyText($0) }
                 )
             }
             if let input = tool.input, !input.isEmpty, tool.kind != "command" {
-                AgentCollapsedText(label: L10n.string("Input"), text: input, onCopy: actions.copyText)
+                AgentCollapsedText(label: L10n.string("Input"), text: input, onCopy: { actions.copyText($0) })
             }
             if let output = tool.output, !output.isEmpty {
                 AgentCollapsedText(
                     label: L10n.string("Output"),
                     text: output,
                     note: AgentItemPresentation.outputCutNote(item, tool),
-                    onCopy: actions.copyText
+                    onCopy: { actions.copyText($0) }
                 )
             } else if let note = AgentItemPresentation.outputCutNote(item, tool) {
                 AgentDetailLine(text: note)
