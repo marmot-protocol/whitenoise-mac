@@ -1,13 +1,13 @@
 import Foundation
 import MarmotKit
 
-struct DiagnosticLogSnapshot: Sendable {
+nonisolated struct DiagnosticLogSnapshot: Sendable {
     let fileName: String
     let data: Data
 }
 
-enum DiagnosticLogExport {
-    enum ExportError: Error {
+nonisolated enum DiagnosticLogExport {
+    nonisolated enum ExportError: Error {
         case noLogs
         case fileChangedDuringRead
     }

@@ -95,7 +95,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     func install(runtime: (any MarmotRuntime)?) {
         install(
             download: runtime.map { runtime in
-                { url, maxBytes in try await runtime.downloadProfileImage(url: url, maxBytes: maxBytes) }
+                { @Sendable url, maxBytes in try await runtime.downloadProfileImage(url: url, maxBytes: maxBytes) }
             })
     }
 
@@ -301,63 +301,75 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         return .current
     }
 
+    private nonisolated enum DataLookupAction {
+        case resolved(FetchResult)
+        case awaitTask(Task<Data?, Never>, epoch: Int, urlVersion: Int)
+    }
+
     private func data(for url: URL, requiredEpoch: Int?, primedOnly: Bool) async -> FetchResult {
         let key = url.absoluteString
-        lock.lock()
-        let epoch = self.epoch
-        if let requiredEpoch, epoch != requiredEpoch {
-            lock.unlock()
-            return .obsoleteEpoch
-        }
-        let urlVersion = urlVersions[key, default: 0]
-        if let primed = primedSources.last(where: { $0.url == key }) {
-            lock.unlock()
-            return .bytes(primed.data, epoch: epoch, urlVersion: urlVersion)
-        }
-        if primedOnly {
-            lock.unlock()
-            return .unavailable
-        }
-        if let cached = sourceCache.data(forKey: key) {
-            lock.unlock()
-            return .bytes(cached, epoch: epoch, urlVersion: urlVersion)
-        }
-        if let failed = failedAt[key], now().timeIntervalSince(failed) < failureRetryInterval {
-            lock.unlock()
-            return .unavailable
-        }
-        guard let download else {
-            lock.unlock()
-            return .unavailable
-        }
-        let task: Task<Data?, Never>
-        if let existing = inFlight[key] {
-            task = existing
-        } else {
-            task = Task {
-                guard let data = try? await download(key, Self.maxBytes),
-                    !data.isEmpty, UInt64(data.count) <= Self.maxBytes
-                else { return nil }
-                return data
+        let action: DataLookupAction = lock.withLock {
+            let epoch = self.epoch
+            if let requiredEpoch, epoch != requiredEpoch {
+                return .resolved(.obsoleteEpoch)
             }
-            inFlight[key] = task
+            let urlVersion = urlVersions[key, default: 0]
+            if let primed = primedSources.last(where: { $0.url == key }) {
+                return .resolved(.bytes(primed.data, epoch: epoch, urlVersion: urlVersion))
+            }
+            if primedOnly {
+                return .resolved(.unavailable)
+            }
+            if let cached = sourceCache.data(forKey: key) {
+                return .resolved(.bytes(cached, epoch: epoch, urlVersion: urlVersion))
+            }
+            if let failed = failedAt[key], now().timeIntervalSince(failed) < failureRetryInterval {
+                return .resolved(.unavailable)
+            }
+            guard let download else {
+                return .resolved(.unavailable)
+            }
+            let task: Task<Data?, Never>
+            if let existing = inFlight[key] {
+                task = existing
+            } else {
+                task = Task {
+                    guard let data = try? await download(key, Self.maxBytes),
+                        !data.isEmpty, UInt64(data.count) <= Self.maxBytes
+                    else { return nil }
+                    return data
+                }
+                inFlight[key] = task
+            }
+            return .awaitTask(task, epoch: epoch, urlVersion: urlVersion)
         }
-        lock.unlock()
+
+        let task: Task<Data?, Never>
+        let epoch: Int
+        let urlVersion: Int
+        switch action {
+        case .resolved(let result):
+            return result
+        case .awaitTask(let pendingTask, let pendingEpoch, let pendingURLVersion):
+            task = pendingTask
+            epoch = pendingEpoch
+            urlVersion = pendingURLVersion
+        }
 
         let data = await task.value
 
-        lock.lock()
-        defer { lock.unlock() }
-        guard self.epoch == epoch else { return .obsoleteEpoch }
-        if inFlight[key] == task { inFlight.removeValue(forKey: key) }
-        guard urlVersions[key, default: 0] == urlVersion else {
-            return .supersededByPrime(epoch: epoch)
+        return lock.withLock {
+            guard self.epoch == epoch else { return .obsoleteEpoch }
+            if inFlight[key] == task { inFlight.removeValue(forKey: key) }
+            guard urlVersions[key, default: 0] == urlVersion else {
+                return .supersededByPrime(epoch: epoch)
+            }
+            guard let data else {
+                failedAt[key] = now()
+                return .unavailable
+            }
+            return .bytes(data, epoch: epoch, urlVersion: urlVersion)
         }
-        guard let data else {
-            failedAt[key] = now()
-            return .unavailable
-        }
-        return .bytes(data, epoch: epoch, urlVersion: urlVersion)
     }
 
     private func storeIfCurrent(_ data: Data, for url: URL, epoch: Int, urlVersion: Int) -> VersionState {

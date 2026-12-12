@@ -2,6 +2,7 @@
 // Drives the microphone and Apple's on-device recognizer, neither of which a unit test can run;
 // everything that decides what to do with the result lives in tested files beside this one.
 
+@preconcurrency import AVFAudio
 import AVFoundation
 import Foundation
 import OSLog

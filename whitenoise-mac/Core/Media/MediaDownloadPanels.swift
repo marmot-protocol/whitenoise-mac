@@ -8,7 +8,7 @@ import Foundation
 /// lets the app write outside its container only where the user picked a place in one of these
 /// panels: they are the permission grant, not a formality. Injected so tests can answer them with a temporary directory
 /// instead of showing a modal.
-struct MediaDownloadPanels {
+nonisolated struct MediaDownloadPanels: Sendable {
     /// A folder for one gesture's files, or the folder to remember, opened in `openIn` (the
     /// default folder). `nil` means cancelled.
     let chooseFolder: @MainActor (_ openIn: URL?) -> URL?

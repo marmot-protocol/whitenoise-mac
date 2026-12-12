@@ -266,7 +266,8 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             stopEscapeMonitor()
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
-                return MainActor.assumeIsolated { self.handleEscapeKey(event) ? nil : event }
+                let handled = MainActor.assumeIsolated { self.handleEscapeKey(event) }
+                return handled ? nil : event
             }
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHidden else { continue }
