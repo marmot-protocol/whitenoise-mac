@@ -221,19 +221,21 @@ where Row.ID == String {
             let accessory = NSSplitViewItemAccessoryViewController()
             // The footer lays out its own margins.
             accessory.automaticallyAppliesContentInsets = false
-            let footerHost = NSHostingView(rootView: Self.footer(bottomBar, environment: context.environment))
+            let footerHost = NSHostingView(
+                rootView: Self.footer(bottomBar, environment: context.environment, width: host.footerWidth))
             footerHost.sizingOptions = [.intrinsicContentSize]
             accessory.view = footerHost
             if #available(macOS 26.1, *) {
                 accessory.preferredScrollEdgeEffectStyle = .soft
             }
             host.bottomBarHost = footerHost
-            // The scroll knob ends above the footer, which grows and shrinks with it.
+            // The scroll knob ends above the footer, which grows and shrinks with it, and the
+            // footer is measured at the width the pane gives it.
             footerHost.postsFrameChangedNotifications = true
             host.footerFrameObserver = NotificationCenter.default.addObserver(
                 forName: NSView.frameDidChangeNotification, object: footerHost, queue: .main
             ) { [weak host] _ in
-                MainActor.assumeIsolated { host?.updateScrollerBand() }
+                MainActor.assumeIsolated { host?.footerFrameChanged() }
             }
             item.addBottomAlignedAccessoryViewController(accessory)
             host.updateScrollerBand()
@@ -247,7 +249,7 @@ where Row.ID == String {
     func updateNSViewController(_ controller: NSViewController, context: Context) {
         let host = context.coordinator
         if let bottomBar, let footerHost = host.bottomBarHost {
-            footerHost.rootView = Self.footer(bottomBar, environment: context.environment)
+            footerHost.rootView = Self.footer(bottomBar, environment: context.environment, width: host.footerWidth)
         }
         if let container = host.container as? TranscriptEdgeFadeContainer {
             applyFade(to: container, host: host)
@@ -346,9 +348,56 @@ where Row.ID == String {
 
     /// The footer hosted in its own `NSHostingView` sees none of the conversation's environment
     /// unless it is handed over: the workspace, session, locale and the rest come from here.
-    private static func footer(_ footer: AnyView, environment: EnvironmentValues) -> AnyView {
-        AnyView(footer.padding(.top, footerShadowAllowance).environment(\.self, environment))
+    private static func footer(_ footer: AnyView, environment: EnvironmentValues, width: TranscriptFooterWidth)
+        -> AnyView
+    {
+        AnyView(
+            TranscriptFooterWidthPin(
+                width: width,
+                content: AnyView(footer.padding(.top, footerShadowAllowance).environment(\.self, environment))
+            )
+        )
     }
+}
+
+/// The width AppKit last gave the footer accessory's host.
+@MainActor
+@Observable
+final class TranscriptFooterWidth {
+    var value: CGFloat = 0
+}
+
+/// Pins the footer's ideal width to the accessory's actual width.
+///
+/// The accessory takes its height from the host's intrinsic size, which SwiftUI reports at the
+/// footer's ideal width: with nothing pinning it, every line of text is unwrapped. A reply quote
+/// that wraps to two lines in the pane then measured as one, so the accessory came out shorter
+/// than the footer laid out at its real width, and every line the draft grew squeezed the
+/// composer further out of the accessory instead of growing it. Measured at the width it is laid
+/// out at, the footer's height is the one it needs.
+private struct TranscriptFooterWidthPin: View {
+    let width: TranscriptFooterWidth
+    let content: AnyView
+
+    var body: some View {
+        // Before the first layout there is no width yet; the ideal width stands in for one pass.
+        content.frame(width: width.value > 0 ? width.value : nil)
+    }
+}
+
+#Preview("Footer measured at the pane's width") {
+    let width = TranscriptFooterWidth()
+    width.value = 320
+    return TranscriptFooterWidthPin(
+        width: width,
+        content: AnyView(
+            Text("A reply quote long enough to wrap onto a second line at this width, as it does in the pane.")
+                .lineLimit(2)
+                .padding()
+                .background(Color(nsColor: .secondarySystemFill))
+        )
+    )
+    .padding()
 }
 
 /// Holds the transcript's scroll view on macOS 26 and later and fades rows out at both edges.
@@ -551,6 +600,15 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     /// knob keeps above the height it covers (`bottomObscuredHeight`) instead.
     var scrollerBottomFallback: CGFloat = 0
     var footerFrameObserver: NSObjectProtocol?
+    /// The footer host's width, which the footer is measured at (`TranscriptFooterWidthPin`).
+    let footerWidth = TranscriptFooterWidth()
+
+    func footerFrameChanged() {
+        if let width = bottomBarHost?.frame.width, width > 0, width != footerWidth.value {
+            footerWidth.value = width
+        }
+        updateScrollerBand()
+    }
 
     /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
     /// rows pass under them.

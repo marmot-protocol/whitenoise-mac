@@ -531,6 +531,133 @@ struct TranscriptTableViewTests {
         #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
         #expect(harness.offset(of: "row-0").map { $0 > 200 } == true)
     }
+
+    /// The footer accessory is as tall as the footer laid out at the pane's width. A reply quote
+    /// that wraps there used to be measured unwrapped, so the accessory came out a line short and
+    /// every line the draft grew pushed the composer further out of it.
+    @Test func theFooterAccessoryFitsAFooterThatWrapsAtThePanesWidth() throws {
+        guard #available(macOS 26, *) else { return }
+        let harness = TranscriptFooterHarness()
+        let accessory = try #require(harness.accessoryHost)
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .body))
+
+        for draftHeight: CGFloat in [20, 37, 54] {
+            harness.model.draftHeight = draftHeight
+            harness.settle()
+            #expect(harness.model.quoteHeight > 1.5 * lineHeight, "The quote should wrap at the pane's width.")
+            #expect(
+                abs(accessory.frame.height - harness.requiredAccessoryHeight) <= 1,
+                "Accessory \(accessory.frame.height) pt for a footer needing \(harness.requiredAccessoryHeight) pt"
+            )
+        }
+
+        // Narrower, the quote may wrap further; the accessory follows the new width.
+        harness.resize(width: 360)
+        #expect(abs(accessory.frame.height - harness.requiredAccessoryHeight) <= 1)
+    }
+}
+
+@MainActor
+@Observable
+final class TranscriptFooterHarnessModel {
+    var draftHeight: CGFloat = 20
+    /// The footer's height laid out at the width it is given, whatever height it is offered.
+    var neededHeight: CGFloat = 0
+    var quoteHeight: CGFloat = 0
+}
+
+/// A footer shaped like the composer with a reply: a quote that wraps with the pane's width above
+/// a draft of a given height.
+struct TranscriptFooterHarnessFooter: View {
+    let model: TranscriptFooterHarnessModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(String(repeating: "A quoted message long enough to wrap in the pane. ", count: 4))
+                .lineLimit(2)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    model.quoteHeight = $0
+                }
+            Color.clear.frame(height: model.draftHeight)
+        }
+        .padding(16)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            model.neededHeight = $0
+        }
+    }
+}
+
+struct TranscriptFooterHarnessView: View {
+    let model: TranscriptFooterHarnessModel
+
+    var body: some View {
+        TranscriptTableView(
+            rows: TableTestRow.range(0..<3),
+            scrollRequest: nil,
+            followsBottom: true,
+            onViewportChanged: { _ in },
+            onLiveScrollChanged: { _ in },
+            onScrollRequestApplied: { _ in },
+            bottomBar: AnyView(TranscriptFooterHarnessFooter(model: model)),
+            anchorsPosition: { _ in true },
+            onTopRowChanged: { _, _ in },
+            holdsTop: { _, _ in false },
+            cellContext: 0,
+            cell: { row in Text("Row \(row.index)").padding(8) }
+        )
+    }
+}
+
+@MainActor
+final class TranscriptFooterHarness {
+    let model = TranscriptFooterHarnessModel()
+    let window: NSWindow
+    let host: NSHostingView<TranscriptFooterHarnessView>
+
+    init() {
+        host = NSHostingView(rootView: TranscriptFooterHarnessView(model: model))
+        host.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
+        window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        settle()
+    }
+
+    /// The footer's own `NSHostingView`, in the split item's bottom accessory (the cells' hosts
+    /// are the same type, inside the scroll view).
+    var accessoryHost: NSView? {
+        Self.find(in: host) { $0 is NSHostingView<AnyView> && $0.enclosingScrollView == nil }
+    }
+
+    var requiredAccessoryHeight: CGFloat {
+        model.neededHeight + TranscriptTableView<TableTestRow, Text>.footerShadowAllowance
+    }
+
+    func settle() {
+        for _ in 0..<10 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+    }
+
+    func resize(width: CGFloat) {
+        window.setContentSize(NSSize(width: width, height: host.frame.height))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: host.frame.height)
+        settle()
+    }
+
+    private static func find(in view: NSView, where matches: (NSView) -> Bool) -> NSView? {
+        if matches(view) { return view }
+        for subview in view.subviews {
+            if let found = find(in: subview, where: matches) { return found }
+        }
+        return nil
+    }
 }
 
 struct TableTestRow: Identifiable, Equatable {
