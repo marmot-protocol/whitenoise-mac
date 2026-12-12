@@ -551,8 +551,10 @@ struct TranscriptTableViewTests {
             )
         }
 
-        // Narrower, the quote may wrap further; the accessory follows the new width.
+        // Narrower, the footer is measured again at the new width: one still laid out at the old
+        // width would match its own stale height.
         harness.resize(width: 360)
+        #expect(abs(harness.model.laidOutWidth - accessory.frame.width) <= 1)
         #expect(abs(accessory.frame.height - harness.requiredAccessoryHeight) <= 1)
     }
 }
@@ -563,6 +565,8 @@ final class TranscriptFooterHarnessModel {
     var draftHeight: CGFloat = 20
     /// The footer's height laid out at the width it is given, whatever height it is offered.
     var neededHeight: CGFloat = 0
+    /// The width the footer is laid out at, which is the width it was measured at.
+    var laidOutWidth: CGFloat = 0
     var quoteHeight: CGFloat = 0
 }
 
@@ -584,10 +588,11 @@ struct TranscriptFooterHarnessFooter: View {
         }
         .padding(16)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.height
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
         } action: {
-            model.neededHeight = $0
+            model.neededHeight = $0.height
+            model.laidOutWidth = $0.width
         }
     }
 }
