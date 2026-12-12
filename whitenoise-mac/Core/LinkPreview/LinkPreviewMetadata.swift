@@ -88,6 +88,8 @@ nonisolated struct LinkPreviewMetadata: Equatable, Sendable {
                 return items.flatMap { texts(in: $0.blocks.map(\.block)) }
             case .table(let header, let rows):
                 return header.map(\.text) + rows.flatMap { $0.cells.map(\.text) }
+            case .details(let summary, _, let nested):
+                return [summary] + texts(in: nested.map(\.block))
             case .thematicBreak, .codeBlock, .mathBlock:
                 return []
             }
