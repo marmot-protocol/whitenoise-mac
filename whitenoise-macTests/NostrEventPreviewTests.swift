@@ -1,6 +1,7 @@
 import Foundation
 import MarmotKit
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -282,13 +283,17 @@ struct NostrEventPreviewTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.cachedPublicEvents[Self.note] = Self.present(Self.note, content: "cached")
         var cardWhenAsked: String??
-        var store: NostrEventPreviewStore!
-        store = NostrEventPreviewStore(
+        @MainActor final class StoreHolder {
+            var store: NostrEventPreviewStore?
+        }
+        let holder = StoreHolder()
+        let store = NostrEventPreviewStore(
             accountRef: "account", runtime: runtime,
             mayFetch: {
-                cardWhenAsked = Self.noteText(store, Self.note)
+                cardWhenAsked = holder.store.map { Self.noteText($0, Self.note) }
                 return false
             })
+        holder.store = store
 
         store.load(Self.note)
 
@@ -303,9 +308,10 @@ struct NostrEventPreviewTests {
     @Test func aBlockedAuthorsPostDrawsNoCard() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.resolvablePublicEvents[Self.note] = Self.present(Self.note, content: "hidden")
-        var blocked: Set<String> = [Self.author]
+        let blocked = OSAllocatedUnfairLock<Set<String>>(initialState: [Self.author])
         let store = NostrEventPreviewStore(
-            accountRef: "account", runtime: runtime, mayFetch: { true }, isBlocked: { blocked.contains($0) })
+            accountRef: "account", runtime: runtime, mayFetch: { true },
+            isBlocked: { author in blocked.withLock { $0.contains(author) } })
 
         store.load(Self.note)
         #expect(
@@ -316,7 +322,7 @@ struct NostrEventPreviewTests {
         #expect(store.preview(for: Self.note) == nil)
         #expect(store.author(Self.author) == nil)
 
-        blocked = []
+        blocked.withLock { $0 = [] }
         #expect(Self.noteText(store, Self.note) == "hidden")
     }
 

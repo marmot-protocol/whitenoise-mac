@@ -300,8 +300,9 @@ struct GiphyTests: WorkspaceTestSupport {
         #expect(await Self.waitForPrepareCount(1, in: calls))
 
         visibility.isVisible = false
+        await Self.waitUntil { firstCancelled.withLock { $0 } }
         try #require(
-            await Self.waitUntil { firstCancelled.withLock { $0 } },
+            firstCancelled.withLock { $0 },
             "hiding the bubble should cancel the in-flight prepare task"
         )
         visibility.isVisible = true

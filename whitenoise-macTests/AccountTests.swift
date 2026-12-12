@@ -274,7 +274,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.isAuthenticating)
 
         runtime.releaseLoginGate()
-        await pendingLogin
+        _ = await pendingLogin
 
         #expect(state.authenticationActivity == nil)
         #expect(!state.isAuthenticating)
@@ -805,7 +805,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.isAuthenticating)
 
         runtime.releaseLoginGate()
-        await secondLogin.value
+        _ = await secondLogin.value
     }
 
     @MainActor

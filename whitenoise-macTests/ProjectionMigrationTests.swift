@@ -832,7 +832,7 @@ struct ProjectionMigrationTests {
         }
         model.deactivate()
         runtime.releaseSetAccountRelaysGate()
-        await publication.value
+        _ = await publication.value
 
         #expect(!didPublish)
     }

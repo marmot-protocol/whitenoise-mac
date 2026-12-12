@@ -321,7 +321,7 @@ import os
 
     // MARK: - Fixtures
 
-    private static let coordinate = "30031:author:party"
+    nonisolated private static let coordinate = "30031:author:party"
     private static let messageSize = CGSize(width: StickerMetrics.messageSide, height: StickerMetrics.messageSide)
     private static let popoverSize = CGSize(width: StickerMetrics.popoverWidth, height: StickerMetrics.popoverHeight)
     private static let wave = StickerKey(packCoordinate: coordinate, shortcode: "wave", plaintextSha256: "sha-wave")

@@ -19,7 +19,7 @@ private final class ReportCalls {
 @MainActor
 struct ModerationReportTests {
     private static let me = String(repeating: "1", count: 64)
-    private static let alice = String(repeating: "a", count: 64)
+    nonisolated private static let alice = String(repeating: "a", count: 64)
 
     private static func message(
         sender: String? = alice,

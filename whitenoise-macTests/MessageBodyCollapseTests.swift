@@ -430,7 +430,6 @@ import Testing
     }
 
     @MainActor @Test func streamFirstJumpEchoSuppressesAgentAutoExpand() async throws {
-        let local = AccountItem.samples[0].accountIdHex
         let agent = AgentPreviewFixtures.agent
         let session = AgentPreviewFixtures.record(
             id: AgentPreviewFixtures.eventId(1),
