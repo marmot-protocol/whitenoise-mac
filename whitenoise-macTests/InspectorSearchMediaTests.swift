@@ -16,6 +16,7 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -549,7 +550,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             keyWindow: host.window, conversationWindow: host.window)
         #expect(!countsAsVisible)
         if !beforeLayout {
-            let playerClass = try #require(NSClassFromString("AVPlayerView"))
+            let playerClass: AnyClass = try #require(NSClassFromString("AVPlayerView"))
             func player(in view: NSView) -> NSView? {
                 if view.isKind(of: playerClass) { return view }
                 return view.subviews.lazy.compactMap { player(in: $0) }.first
@@ -1082,13 +1083,13 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             timelineAt: 1_700_000_000,
             snippet: GlobalMessageSearchSnippet(leading: "", match: "hello", trailing: "")
         )
-        var shouldFail = true
+        let shouldFail = OSAllocatedUnfairLock(initialState: true)
         var searchRuns = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
             searchRunner: { _, _ in
                 searchRuns += 1
-                if shouldFail { throw FakeMarmotRuntimeError.unused }
+                if shouldFail.withLock({ $0 }) { throw FakeMarmotRuntimeError.unused }
                 return [hit]
             }
         )
@@ -1099,7 +1100,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(model.results.isEmpty)
 
         // Re-activating with a different query updates query; retry re-runs immediately.
-        shouldFail = false
+        shouldFail.withLock { $0 = false }
         model.retry()
         let recovered = await waitForSearchIdle(model)
         #expect(model.error == nil)

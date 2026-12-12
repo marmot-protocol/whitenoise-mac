@@ -499,7 +499,8 @@ struct ConversationActionsAndRichMediaTests {
         // Start submission synchronously (same entry point as the Report button), then dispatch a
         // queued Escape immediately — before the async task has even entered `reportToGroup` — and
         // again while the FFI call is held in flight. Neither may dismiss the sheet.
-        let submitTask = try #require(model.beginSubmit(onSubmitted: { dismissed = true }))
+        let pendingSubmit = model.beginSubmit(onSubmitted: { dismissed = true })
+        let submitTask = try #require(pendingSubmit)
         #expect(model.isSending)
 
         let escapeEvent = try #require(

@@ -11,9 +11,9 @@ import Testing
 /// `.serialized` and `@MainActor` because rasterizing switches `NSAppearance`, which off the main
 /// thread takes the test host down.
 @Suite(.serialized) @MainActor struct PollVotesSheetRenderTests {
-    private static let alice = String(repeating: "a", count: 64)
-    private static let bob = String(repeating: "b", count: 64)
-    private static let carol = String(repeating: "c", count: 64)
+    nonisolated private static let alice = String(repeating: "a", count: 64)
+    nonisolated private static let bob = String(repeating: "b", count: 64)
+    nonisolated private static let carol = String(repeating: "c", count: 64)
 
     private static let poll = MessagePoll(
         question: "Where should we have lunch on Friday?",
@@ -29,7 +29,7 @@ import Testing
         isOpen: true
     )
 
-    private static let page = PollVotePageFfi(
+    nonisolated private static let page = PollVotePageFfi(
         votes: [
             PollVoteFfi(voterAccountIdHex: alice, optionIds: ["0"], votedAt: 1_760_000_000),
             PollVoteFfi(voterAccountIdHex: bob, optionIds: ["0", "1"], votedAt: 1_760_000_100),

@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -1887,14 +1888,14 @@ struct SettingsTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        var buildConfig = telemetryBuildConfig(environment: "production")
+        let buildConfig = OSAllocatedUnfairLock(initialState: telemetryBuildConfig(environment: "production"))
         let state = WorkspaceState(
-            telemetryBuildConfigProvider: { buildConfig },
+            telemetryBuildConfigProvider: { buildConfig.withLock { $0 } },
             clientFactory: { runtime }
         )
         await state.bootstrap()
 
-        buildConfig = telemetryBuildConfig(environment: "staging")
+        buildConfig.withLock { $0 = telemetryBuildConfig(environment: "staging") }
         runtime.productAnalyticsRuntimeConfigGateEnabled = true
         async let stalePrimaryConfiguration: Void = state.configureObservabilityRuntime()
         while !runtime.didReachProductAnalyticsRuntimeConfigGate {
