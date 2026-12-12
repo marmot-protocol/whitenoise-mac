@@ -173,9 +173,50 @@ private struct MarkdownBlockView: View {
 
         case .mathBlock(let content):
             MarkdownCodeBlock(content: content)
+
+        case .details(let summary, let isInitiallyOpen, let blocks):
+            MarkdownDetailsView(
+                summary: summary,
+                isInitiallyOpen: isInitiallyOpen,
+                blocks: blocks,
+                layoutID: layoutID
+            )
         }
     }
 
+}
+
+private struct MarkdownDetailsView: View {
+    @Environment(\.messageBubblePolarity) private var bubblePolarity
+    private let summary: AttributedString
+    private let blocks: [MarkdownDisplayBlockNode]
+    private let layoutID: String
+    @State private var isExpanded: Bool
+
+    init(summary: AttributedString, isInitiallyOpen: Bool, blocks: [MarkdownDisplayBlockNode], layoutID: String) {
+        self.summary = summary
+        self.blocks = blocks
+        self.layoutID = layoutID
+        self._isExpanded = State(initialValue: isInitiallyOpen)
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(blocks) { inner in
+                    MarkdownBlockView(block: inner.block, layoutID: "\(layoutID).d\(inner.id)")
+                }
+            }
+            .padding(.top, 4)
+        } label: {
+            if summary.characters.isEmpty {
+                Text(L10n.string("Details"))
+            } else {
+                MarkdownInlineText(text: summary, layoutID: "\(layoutID).ds")
+            }
+        }
+        .tint(MarkdownSecondaryContent.color(on: bubblePolarity))
+    }
 }
 
 /// Renders a run of inline nodes as a single wrapping `Text`.
