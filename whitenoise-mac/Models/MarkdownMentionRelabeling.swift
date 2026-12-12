@@ -126,6 +126,13 @@ nonisolated extension MarkdownDisplayBlock {
             }
             return .table(header: relabeledHeader, rows: relabeledRows)
 
+        case .details(let summary, let isInitiallyOpen, let nodes):
+            return .details(
+                summary: Self.relabeling(summary, link: link, label: label, didChange: &didChange),
+                isInitiallyOpen: isInitiallyOpen,
+                blocks: Self.relabeling(nodes, link: link, label: label, didChange: &didChange)
+            )
+
         case .thematicBreak, .codeBlock, .mathBlock:
             return self
         }

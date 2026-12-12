@@ -4907,6 +4907,92 @@ struct PureValueTests {
         #expect(relabeled.relabelingMention(bech32: alice, name: "Mum") == nil)
     }
 
+    @Test func detailsBlockMapsSummaryOpenStateAndBoundsNestingDepth() {
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "More info")],
+                        open: true,
+                        body: [.paragraph(inlines: [.text(content: "Hidden body")])],
+                        blankLinesBefore: Data([0])
+                    ),
+                    .details(
+                        summary: [],
+                        open: false,
+                        body: [.paragraph(inlines: [.text(content: "Collapsed body")])],
+                        blankLinesBefore: Data([0])
+                    ),
+                ],
+                truncated: false
+            )
+        )
+        #expect(!document.truncated)
+        #expect(document.blocks.count == 2)
+        guard case .details(let firstSummary, let firstOpen, let firstBody) = document.blocks[0].block,
+            case .details(let secondSummary, let secondOpen, let secondBody) = document.blocks[1].block
+        else {
+            Issue.record("expected two details blocks")
+            return
+        }
+        #expect(String(firstSummary.characters) == "More info")
+        #expect(firstOpen)
+        #expect(firstBody.count == 1)
+        #expect(secondSummary.characters.isEmpty)
+        #expect(!secondOpen)
+        #expect(secondBody.count == 1)
+
+        var deep: MarkdownBlockFfi = .paragraph(inlines: [.text(content: "leaf")])
+        for _ in 0..<40 {
+            deep = .details(summary: [.text(content: "level")], open: false, body: [deep], blankLinesBefore: Data([0]))
+        }
+        let bounded = MarkdownDisplayDocument(document: MarkdownDocumentFfi(blocks: [deep], truncated: false))
+        #expect(bounded.truncated)
+    }
+
+    @Test func detailsBlockSupportsMentionRelabelTimestampsLinksAndCollapseFields() throws {
+        let alice = "npub1alyce"
+        let mention: MarkdownInlineFfi = .nostrMention(
+            entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alice)
+        )
+        let timestamp: MarkdownInlineFfi = .timestamp(unixSeconds: 1_700_000_000, style: .relative)
+        let link: MarkdownInlineFfi = .autolink(
+            url: "https://example.com/details",
+            kind: .uri,
+            classification: .web
+        )
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [mention, .text(content: " "), timestamp],
+                        open: false,
+                        body: [
+                            .paragraph(inlines: [mention, .text(content: " "), link])
+                        ],
+                        blankLinesBefore: Data([0])
+                    )
+                ],
+                truncated: false
+            ),
+            mentionNames: [alice: "Alice"]
+        )
+
+        #expect(document.timestamps == .relative)
+        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
+        let flattened = markdownDisplayText(relabeled)
+        #expect(!flattened.contains("@Alice"))
+        #expect(flattened.components(separatedBy: "@Mum").count - 1 == 2)
+
+        let linkTexts = LinkPreviewMetadata.texts(in: document.blocks.map(\.block))
+        #expect(linkTexts.contains { String($0.characters).contains("https://example.com/details") })
+
+        let fields = document.blocks.flatMap { $0.block.excerptFields }
+        #expect(fields.count == 2)
+        #expect(fields[0].contains("@Alice"))
+        #expect(fields[1].contains("https://example.com/details"))
+    }
+
     @Test func normalMarkdownTableIsNotTruncatedByDisplayBudget() async throws {
         let document = wideMarkdownTable(columns: 4, rows: 3)
         let display = MarkdownDisplayDocument(document: document)
@@ -6936,6 +7022,9 @@ private func markdownDisplayText(_ document: MarkdownDisplayDocument) -> String 
             let headerText = header.map { String($0.text.characters) }
             let rowText = rows.flatMap { $0.cells.map { String($0.text.characters) } }
             return (headerText + rowText).joined(separator: "\n")
+        case .details(let summary, _, let inner):
+            let parts = (summary.characters.isEmpty ? [] : [String(summary.characters)]) + [text(of: inner)]
+            return parts.filter { !$0.isEmpty }.joined(separator: "\n")
         case .codeBlock(let value), .mathBlock(let value):
             return value
         case .thematicBreak:
@@ -6956,6 +7045,8 @@ private func markdownDisplayNodeCount(_ document: MarkdownDisplayDocument) -> In
     func countBlock(_ block: MarkdownDisplayBlock) -> Int {
         switch block {
         case .blockQuote(let inner):
+            return countBlocks(inner)
+        case .details(_, _, let inner):
             return countBlocks(inner)
         case .list(let items):
             return items.reduce(0) { partial, item in

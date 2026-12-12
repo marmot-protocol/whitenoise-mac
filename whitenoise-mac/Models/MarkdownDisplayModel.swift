@@ -145,6 +145,7 @@ nonisolated enum MarkdownDisplayBlock {
     case list(items: [MarkdownDisplayListItem])
     case table(header: [MarkdownDisplayTableCell], rows: [MarkdownDisplayTableRow])
     case mathBlock(String)
+    case details(summary: AttributedString, isInitiallyOpen: Bool, blocks: [MarkdownDisplayBlockNode])
 
     fileprivate init(
         _ block: MarkdownBlockFfi,
@@ -222,6 +223,21 @@ nonisolated enum MarkdownDisplayBlock {
             self = .table(header: displayHeader, rows: displayRows)
         case .mathBlock(let content):
             self = .mathBlock(PeerDisplayText.strippingBidiControls(content))
+        case .details(let summary, let open, let body, _):
+            let summaryText = MarkdownDisplayInlineBuilder.attributedString(
+                from: summary,
+                remainingDepth: remainingDepth,
+                mentionNames: mentionNames,
+                truncated: &truncated
+            )
+            let bodyBlocks = MarkdownDisplayDocument.makeBlocks(
+                from: body,
+                remainingDepth: remainingDepth - 1,
+                mentionNames: mentionNames,
+                budget: &budget,
+                truncated: &truncated
+            )
+            self = .details(summary: summaryText, isInitiallyOpen: open, blocks: bodyBlocks)
         @unknown default:
             self = .paragraph(AttributedString())
         }
