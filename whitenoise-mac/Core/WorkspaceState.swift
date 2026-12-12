@@ -1935,7 +1935,7 @@ extension ProfileDraft {
     }
 }
 
-extension RelaySettingsSnapshot {
+nonisolated extension RelaySettingsSnapshot {
     init(lists: AccountRelayListsFfi) {
         self.init(
             nip65: lists.nip65.relays.isEmpty ? lists.defaultRelays : lists.nip65.relays,
@@ -1950,7 +1950,7 @@ extension RelaySettingsSnapshot {
     }
 }
 
-extension MissingRelayListKindFfi {
+nonisolated extension MissingRelayListKindFfi {
     /// User-facing name for a relay list the account hasn't published yet, in the same
     /// vocabulary the Relays page names the list's role in — `NIP-65` is the kind number, not
     /// something a reader of that page has been shown.

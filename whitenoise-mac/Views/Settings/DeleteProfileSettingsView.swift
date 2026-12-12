@@ -66,7 +66,7 @@ struct DeleteProfileSettingsView: View {
 }
 
 /// One thing deletion does, as iOS words it. Catalog keys, localized at the row.
-struct DeleteProfileConsequence: Identifiable, Equatable {
+nonisolated struct DeleteProfileConsequence: Identifiable, Equatable, Sendable {
     let title: String
     let detail: String
 

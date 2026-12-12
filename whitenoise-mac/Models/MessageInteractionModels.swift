@@ -45,7 +45,7 @@ nonisolated struct ReactionReactorDisplay: Identifiable, Hashable, Sendable {
     var id: String { accountIdHex }
 }
 
-nonisolated struct MessageReaction: Identifiable, Hashable {
+nonisolated struct MessageReaction: Identifiable, Hashable, Sendable {
     let emoji: String
     /// Exact number of distinct reactors, which can exceed `senders.count`: the prepared
     /// conversation window carries only a bounded reactor preview per emoji.
@@ -135,7 +135,7 @@ nonisolated struct PreparedMessageReactions: Hashable {
     let omittedKinds: Int
 }
 
-nonisolated struct MessageReplyContext: Hashable {
+nonisolated struct MessageReplyContext: Hashable, Sendable {
     let targetMessageId: String
     /// `var` so a private-nickname write can relabel a quote already on screen without
     /// re-projecting the timeline. See `MessageItem.applyingSenderNickname(_:)`.
@@ -156,7 +156,7 @@ nonisolated struct MessageEditContext: Hashable {
     let preservedMediaAttachments: [PendingMediaAttachment]
 }
 
-nonisolated enum MessagePresentation: Hashable {
+nonisolated enum MessagePresentation: Hashable, Sendable {
     case chat
     case agentActivity
     case agentOperation

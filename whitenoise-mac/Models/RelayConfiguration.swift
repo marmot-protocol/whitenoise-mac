@@ -33,7 +33,7 @@ import Foundation
 ///
 /// The prototype's `Use For` set. Sentence-cased labels rather than its title case, following
 /// the rest of this app's settings copy.
-enum RelayRole: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum RelayRole: String, CaseIterable, Identifiable, Sendable {
     /// The NIP-65 relay list (kind 10002): where this account's profile and relay list live.
     case profile
     /// The inbox relay list (kind 10050): where invitations to new chats arrive.

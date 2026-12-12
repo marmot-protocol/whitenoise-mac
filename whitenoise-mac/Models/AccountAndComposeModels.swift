@@ -1,7 +1,7 @@
 import Foundation
 import MarmotKit
 
-struct AccountItem: Identifiable, Hashable {
+nonisolated struct AccountItem: Identifiable, Hashable, Sendable {
     let id: String
     let accountRef: String
     let displayName: String
@@ -21,7 +21,7 @@ struct AccountItem: Identifiable, Hashable {
     /// signed out for good: signing in to it fails with `AccountUnlinked` until it is deleted here.
     let unlinked: Bool
 
-    nonisolated init(
+    init(
         id: String,
         accountRef: String,
         displayName: String,
@@ -53,7 +53,7 @@ struct AccountItem: Identifiable, Hashable {
     }
 }
 
-extension AccountItem {
+nonisolated extension AccountItem {
     static let samples: [AccountItem] = [
         AccountItem(
             id: "account-jeff",
@@ -79,7 +79,7 @@ extension AccountItem {
     ]
 }
 
-struct NewChatRecipient: Equatable {
+nonisolated struct NewChatRecipient: Equatable, Sendable {
     let sourceQuery: String
     let memberRef: String
     let accountIdHex: String
@@ -180,7 +180,7 @@ enum ComposePane: Equatable {
 
 /// A person reachable from the compose flow. Derived from already-loaded chats (direct-chat
 /// peers and group rosters) because the core exposes no contact-enumeration call.
-struct ComposeContact: Identifiable, Equatable {
+nonisolated struct ComposeContact: Identifiable, Equatable, Sendable {
     let accountIdHex: String
     private(set) var npub: String
     let displayName: String?

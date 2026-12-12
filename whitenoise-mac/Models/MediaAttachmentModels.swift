@@ -23,7 +23,7 @@ nonisolated enum MessageMediaKind: Hashable, Sendable {
     }
 }
 
-nonisolated struct MessageMediaAttachment: Identifiable, Hashable {
+nonisolated struct MessageMediaAttachment: Identifiable, Hashable, Sendable {
     let id: String
     let reference: MediaAttachmentReferenceFfi
     let rejectionKind: MediaAttachmentRejectionKindFfi?
