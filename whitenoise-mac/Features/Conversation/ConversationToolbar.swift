@@ -490,7 +490,7 @@ struct ConversationToolbarIdentity: View {
 }
 
 /// The destructive alert in front of the selection bar's Delete (M-1, M-31). It offers the scopes
-/// the whole selection allows, as the single-message confirmation does for one row: Delete for Me
+/// the whole selection allows, as the single-message confirmation does for one row: Delete From This Device
 /// always, and Delete for Everyone only when every selected message can go for everyone. It acts
 /// only on the selection it describes: it closes as soon as the account, chat, selection or any
 /// message's eligibility changes, and the confirm checks the live selection again before deleting.
@@ -552,7 +552,7 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
 /// not at all, in one scope the user picks: every selected message must be one the user may at
 /// least delete for themselves, and a selected row that has scrolled out of the loaded window
 /// counts as one that can't go. Delete for Everyone is offered only when every selected message
-/// allows it (all the user's own, or an admin in a group); otherwise only Delete for Me is. Failed
+/// allows it (all the user's own, or an admin in a group); otherwise only Delete From This Device is. Failed
 /// sends among them are discarded on this device in either scope, as `deleteSelectedMessages` does.
 struct SelectedMessagesDeletion: Equatable {
     /// One button of the confirmation, first one rightmost, as `NoDefaultConfirmationContent`
@@ -569,7 +569,7 @@ struct SelectedMessagesDeletion: Equatable {
     let chatId: String
     /// Who loses the messages under Delete for Everyone, named in the alert (M-1).
     let subject: ChatConfirmationSubject
-    /// Messages others received: hidden here for Delete for Me, retracted for Delete for Everyone.
+    /// Messages others received: hidden here for Delete From This Device, retracted for Delete for Everyone.
     let deliveredIds: Set<String>
     /// Failed sends nobody received, discarded on this device only.
     let unsentIds: Set<String>
@@ -605,7 +605,7 @@ struct SelectedMessagesDeletion: Equatable {
             return [Choice(scope: .forMe, titleKey: "Remove", isDestructive: true)]
         }
         // Hides the messages here alone, so it stays a plain button, as for one message (M-1).
-        var choices = [Choice(scope: .forMe, titleKey: "Delete for Me", isDestructive: false)]
+        var choices = [Choice(scope: .forMe, titleKey: "Delete From This Device", isDestructive: false)]
         if canDeleteForEveryone {
             choices.append(Choice(scope: .forEveryone, titleKey: "Delete for Everyone", isDestructive: true))
         }
@@ -683,31 +683,31 @@ struct SelectedMessagesDeletion: Equatable {
         case .namedGroup(let name):
             let format = L10n.string(
                 isOne
-                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in “%@”."
-                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in “%@”.",
+                    ? "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in “%@”."
+                    : "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for everyone in “%@”.",
                 locale: locale
             )
             return String(format: format, PeerDisplayText.templateFragment(name))
         case .directChat(let peerName):
             let format = L10n.string(
                 isOne
-                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for you and %@."
-                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for you and %@.",
+                    ? "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for you and %@."
+                    : "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for you and %@.",
                 locale: locale
             )
             return String(format: format, PeerDisplayText.templateFragment(peerName))
         case .unnamedGroup:
             return L10n.string(
                 isOne
-                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this group."
-                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this group.",
+                    ? "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in this group."
+                    : "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for everyone in this group.",
                 locale: locale
             )
         case .unnamedChat:
             return L10n.string(
                 isOne
-                    ? "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in this chat."
-                    : "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in this chat.",
+                    ? "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in this chat."
+                    : "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for everyone in this chat.",
                 locale: locale
             )
         }

@@ -6068,7 +6068,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func deleteForMeLeavesNoHideForAnAccountRemovedDuringTheDiscard() async throws {
-        // Delete for Me hides after awaiting the selection's failed-send discards. An account
+        // Delete From This Device hides after awaiting the selection's failed-send discards. An account
         // removed in that time has had its hidden sets purged; the resumed hide must not write
         // them back, or the messages stay hidden if the same account is added again.
         let account = desktopAccount()
@@ -8105,7 +8105,7 @@ struct TimelineTests: WorkspaceTestSupport {
         }
 
         let everyone = L10n.string("Delete for Everyone", locale: locale)
-        let local = L10n.string("Delete for Me", locale: locale)
+        let local = L10n.string("Delete From This Device", locale: locale)
         #expect(state.canDeleteMessage(message))
         let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
         delete.run()
