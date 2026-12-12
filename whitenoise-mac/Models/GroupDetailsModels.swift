@@ -23,7 +23,7 @@ nonisolated struct ChatPeerProfile: Hashable, Sendable {
     }
 }
 
-struct GroupMemberItem: Identifiable, Hashable {
+nonisolated struct GroupMemberItem: Identifiable, Hashable, Sendable {
     let id: String
     /// The viewer's private nickname for this member when one is set, else the published name.
     /// `private(set)` so the only in-place writer is `applyingNickname`.

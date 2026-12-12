@@ -46,7 +46,7 @@ nonisolated struct SignUpDraft: Equatable {
 /// Holds the prepared bytes for the eventual upload and a `DownloadedMediaPayload` for the pane to
 /// draw right now, so the avatar shows the picture the moment it is chosen rather than after a
 /// round trip that cannot happen yet.
-nonisolated struct SignUpProfileImage {
+nonisolated struct SignUpProfileImage: Sendable {
     let data: Data
     let mediaType: String
     /// The same bytes, in the form `ProfileImageAvatarView` draws a local image from.
@@ -59,7 +59,7 @@ nonisolated struct SignUpProfileImage {
     }
 }
 
-extension SignUpProfileImage: Equatable {
+nonisolated extension SignUpProfileImage: Equatable {
     /// By digest, not by bytes. The synthesized conformance would compare the `Data` itself, and
     /// this value sits in observable state that SwiftUI diffs on every draft keystroke — which
     /// would memcmp a multi-megabyte image per character typed into the name field.

@@ -6,7 +6,7 @@ enum WorkspaceSelection: Equatable {
     case settings(SettingsPage)
 }
 
-enum SettingsPage: Equatable, Hashable, Identifiable {
+nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
     var id: Self { self }
     case overview
     case preferences
@@ -407,7 +407,7 @@ struct ProfileDraft: Equatable {
     }
 }
 
-struct RelaySettingsSnapshot: Equatable {
+nonisolated struct RelaySettingsSnapshot: Equatable, Sendable {
     var nip65: [String]
     var inbox: [String]
     var defaultRelays: [String]
@@ -460,7 +460,7 @@ struct RelaySettingsSnapshot: Equatable {
             ?? MarmotClient.seedRelays
     }
 
-    nonisolated private static func normalizedRelayURLs(_ relays: [String]) -> [String] {
+    private static func normalizedRelayURLs(_ relays: [String]) -> [String] {
         var seen = Set<String>()
         return
             relays
