@@ -1022,6 +1022,22 @@
             sweepExpiredRetentionCallCount += 1
             return retentionSweepReport
         }
+        func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
+            nextRetentionSweepDueCallCount += 1
+            if let nextRetentionSweepDueError { throw nextRetentionSweepDueError }
+            return nextRetentionSweepDueResult
+        }
+        func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws {
+            if let dismissReinitSuccessorError { throw dismissReinitSuccessorError }
+            dismissedReinitSuccessorGroupIds.append(groupIdHex)
+            if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
+                groups[index].successorStatus = .dismissed
+            }
+            if var details = groupDetailsById[groupIdHex] {
+                details.group.successorStatus = .dismissed
+                groupDetailsById[groupIdHex] = details
+            }
+        }
         func releaseSecureDeleteExpiredGate() {
             secureDeleteExpiredGate.release()
         }

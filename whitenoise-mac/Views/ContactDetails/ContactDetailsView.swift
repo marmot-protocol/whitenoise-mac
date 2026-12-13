@@ -111,6 +111,21 @@ struct ContactDetailsView: View {
                 showsBlockedNotice: isBlocked && !isLocalProfile
             )
 
+            if let alertsModel = session.accountScope?.peerPqKeyAlerts {
+                let contactAlerts = alertsModel.alerts(forAccountIdHex: contact.accountIdHex)
+                if !contactAlerts.isEmpty {
+                    Section {
+                        PeerPqKeyAlertsBanner(
+                            alerts: contactAlerts,
+                            model: alertsModel,
+                            displayName: { _ in
+                                contact.displayName ?? workspace.displayName(forAccountIdHex: contact.accountIdHex)
+                            }
+                        )
+                    }
+                }
+            }
+
             if workspace.lastError != nil {
                 Section {
                     SettingsErrorView(error: workspace.lastError)

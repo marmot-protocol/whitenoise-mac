@@ -124,6 +124,14 @@ final class ConversationViewModel {
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
     @ObservationIgnored private var discardingMessageIds: Set<String> = []
     private(set) var cancelLeaveFailure: String?
+    /// ReInit post-quantum successor status for a reinitialized chat, read on chat open because
+    /// MDK computes the day-elapsed transition on read.
+    private(set) var reinitSuccessorStatus: ReInitSuccessorStatusFfi?
+    /// The successor group id when this chat has been reinitialized, used to follow the successor
+    /// seamlessly when MDK stitches the chat.
+    private(set) var reinitSuccessorGroupIdHex: String?
+    private(set) var isDismissingReinitNotice = false
+    private(set) var dismissReinitNoticeFailure: String?
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
@@ -213,6 +221,29 @@ final class ConversationViewModel {
         cancelLeaveFailure = BlockedLeaveCancellation.failureMessage(for: outcome)
     }
 
+    func refreshReinitSuccessorStatus() async {
+        guard let details = try? await runtime.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex)
+        else { return }
+        reinitSuccessorGroupIdHex = details.group.successorGroupIdHex
+        reinitSuccessorStatus = details.group.successorStatus
+    }
+
+    func dismissReinitSuccessorNotice() async {
+        guard !isDismissingReinitNotice else { return }
+        isDismissingReinitNotice = true
+        dismissReinitNoticeFailure = nil
+        defer { isDismissingReinitNotice = false }
+        do {
+            try await runtime.dismissReinitSuccessorNotice(accountRef: account.accountRef, groupIdHex: groupIdHex)
+            await refreshReinitSuccessorStatus()
+            if reinitSuccessorStatus == .notReceived {
+                reinitSuccessorStatus = .dismissed
+            }
+        } catch {
+            dismissReinitNoticeFailure = UserFacingError.message(for: error)
+        }
+    }
+
     func start(mode: ConversationOpenModeFfi = .automatic, messageIdHex: String? = nil) {
         stopWindow()
         isLoading = snapshot == nil
@@ -226,6 +257,9 @@ final class ConversationViewModel {
                 messageIdHex: messageIdHex,
                 timing: timing
             )
+        }
+        Task { [weak self] in
+            await self?.refreshReinitSuccessorStatus()
         }
     }
 

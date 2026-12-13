@@ -1032,7 +1032,12 @@ func richMarkdownDocumentForPerformance() -> MarkdownDocumentFfi {
                     dest: "https://example.com/perf",
                     title: nil,
                     children: [.text(content: "perf notes")],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/perf",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 ),
                 .text(content: "."),
             ]),
@@ -1370,7 +1375,11 @@ func mediaDownloadFixture(
                     plaintext: attachment.data,
                     fileName: attachment.fileName,
                     mediaType: attachment.mediaType,
-                    sizeBytes: UInt64(attachment.data.count)
+                    sizeBytes: UInt64(attachment.data.count),
+                    verification: AttachmentVerificationFfi.fixtureDefault(
+                        mediaType: attachment.mediaType,
+                        fileName: attachment.fileName
+                    )
                 )
             )
         }

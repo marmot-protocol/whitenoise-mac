@@ -63,7 +63,7 @@
                 await hook()
             }
             if attachmentLocalAssetResults.isEmpty {
-                return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0) }
+                return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil) }
             }
             return attachmentLocalAssetResults
         }

@@ -1,0 +1,346 @@
+import Foundation
+import MarmotKit
+import Testing
+
+@testable import whitenoise_mac
+
+@Suite("Post-Quantum & Multi-Device Adoption")
+@MainActor
+struct PostQuantumAndMultiDeviceAdoptionTests {
+    private static func makeGroup(
+        groupIdHex: String,
+        name: String,
+        adminId: String,
+        reinitialized: Bool = false,
+        successorGroupIdHex: String? = nil,
+        successorStatus: ReInitSuccessorStatusFfi? = nil
+    ) -> AppGroupRecordFfi {
+        var group = AppGroupRecordFfi(
+            groupIdHex: groupIdHex,
+            endpoint: "wss://relay.example",
+            name: name,
+            description: "",
+            admins: [adminId],
+            relays: ["wss://relay.example"],
+            nostrGroupIdHex: groupIdHex,
+            avatarUrl: nil,
+            avatarDim: nil,
+            avatarThumbhash: nil,
+            imageHashHex: nil,
+            encryptedMedia: AppGroupEncryptedMediaComponentFfi(
+                componentId: 0x8004,
+                component: "encrypted_media",
+                required: false,
+                mediaFormat: "mip04",
+                allowedLocatorKinds: [],
+                defaultBlobEndpoints: []
+            ),
+            disappearingMessageSecs: 0,
+            archived: false,
+            pendingConfirmation: false,
+            selfMembership: .member,
+            welcomerAccountIdHex: nil,
+            viaWelcomeMessageIdHex: nil
+        )
+        group.reinitialized = reinitialized
+        group.successorGroupIdHex = successorGroupIdHex
+        group.successorStatus = successorStatus
+        return group
+    }
+
+    private static func makeAccountSummary(label: String, accountIdHex: String) -> AccountSummaryFfi {
+        AccountSummaryFfi(
+            label: label,
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+    }
+
+    // MARK: - 1. ReInit & PQ chat upgrades
+
+    @Test func reinitializedLifecycleDisablesMessagingAndAllowsLocalDelete() {
+        let lifecycle = GroupLifecycle(lifecycleState: .reinitialized, disbanding: false)
+        #expect(lifecycle == .reinitialized)
+        #expect(!lifecycle.allowsMessaging)
+        #expect(lifecycle.sidebarBadgeLabel == L10n.string("Upgrading"))
+        #expect(lifecycle.symbolName == "lock.shield")
+        #expect(
+            GroupLifecycle.reinitializedSystemText()
+                == L10n.string("This chat was upgraded to post-quantum encryption")
+        )
+        #expect(
+            ChatDestructiveActions.action(
+                membership: .member,
+                leaveRequestPending: false,
+                lifecycle: .reinitialized
+            ) == .deleteLocally
+        )
+    }
+
+    @Test func conversationViewModelReadsAndDismissesReinitSuccessorNotReceived() async throws {
+        let accountId = String(repeating: "a", count: 64)
+        let account = AccountItem(
+            id: "acc",
+            accountRef: "acc-ref",
+            displayName: "Alice",
+            accountIdHex: accountId
+        )
+        let groupId = String(repeating: "1", count: 64)
+        let successorId = String(repeating: "2", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let group = Self.makeGroup(
+            groupIdHex: groupId,
+            name: "PQ Chat",
+            adminId: accountId,
+            reinitialized: true,
+            successorGroupIdHex: successorId,
+            successorStatus: .notReceived
+        )
+        runtime.groups = [group]
+        runtime.groupDetailsById[groupId] = GroupDetailsFfi(group: group, members: [])
+
+        let model = ConversationViewModel(account: account, groupIdHex: groupId, runtime: runtime)
+        await model.refreshReinitSuccessorStatus()
+        #expect(model.reinitSuccessorGroupIdHex == successorId)
+        #expect(model.reinitSuccessorStatus == .notReceived)
+
+        await model.dismissReinitSuccessorNotice()
+        #expect(runtime.dismissedReinitSuccessorGroupIds == [groupId])
+        #expect(model.reinitSuccessorStatus == .dismissed)
+        #expect(model.dismissReinitNoticeFailure == nil)
+    }
+
+    @Test func workspaceFollowsStitchedReinitSuccessor() async throws {
+        let accountId = String(repeating: "a", count: 64)
+        let oldGroupId = String(repeating: "1", count: 64)
+        let successorId = String(repeating: "2", count: 64)
+        let account = Self.makeAccountSummary(label: "Alice", accountIdHex: accountId)
+        let successorGroup = Self.makeGroup(
+            groupIdHex: successorId,
+            name: "Upgraded Chat",
+            adminId: accountId
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.groups = [successorGroup]
+        // Per MDK's ReInit contract, looking up the predecessor id after stitch returns the
+        // successor's record whose `groupIdHex` differs from the requested id.
+        runtime.groupDetailsById[oldGroupId] = GroupDetailsFfi(group: successorGroup, members: [])
+        runtime.groupDetailsById[successorId] = GroupDetailsFfi(group: successorGroup, members: [])
+
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        guard let activeAccount = workspace.activeAccount else {
+            Issue.record("expected active account")
+            return
+        }
+        workspace.selection = .chat(oldGroupId)
+        await workspace.resolveAndFollowReinitSuccessorIfMoved(
+            from: oldGroupId,
+            account: activeAccount,
+            client: runtime
+        )
+        #expect(workspace.selection == .chat(successorId))
+    }
+
+    @Test func groupDisbandingAndExternalSignerUnansweredErrorsAreRetryable() {
+        let disbandingMsg = UserFacingError.message(for: MarmotKitError.GroupDisbanding(groupIdHex: "g1"))
+        #expect(disbandingMsg == L10n.string("This chat is updating or ending. Try again in a moment."))
+
+        let signerMsg = UserFacingError.message(for: MarmotKitError.ExternalSignerUnanswered(account: "acc"))
+        #expect(signerMsg == L10n.string("Your signer didn’t answer in time. Check it and try again."))
+
+        let pqKeyMsg = UserFacingError.message(for: MarmotKitError.PeerPqKeyUnconfirmed)
+        #expect(
+            pqKeyMsg
+                == L10n.string("Confirm this contact’s changed security key before accepting this invitation.")
+        )
+    }
+
+    // MARK: - 2. Contact key-change alerts
+
+    @Test func peerPqKeyAlertsViewModelFiltersConfirmsAndDismisses() async throws {
+        let alice = String(repeating: "a", count: 64)
+        let bob = String(repeating: "b", count: 64)
+        let groupId = String(repeating: "c", count: 64)
+        let newKeyHash = String(repeating: "f", count: 64)
+        let welcomeAlert = PeerPqKeyAlertFfi(
+            accountIdHex: alice,
+            observedPqKeyHashHex: newKeyHash,
+            pinnedPqKeyHashHex: String(repeating: "0", count: 64),
+            groupIdHex: groupId,
+            leafIndex: 1,
+            source: .welcome,
+            firstSeenAt: 1_760_000_000
+        )
+        let kpAlert = PeerPqKeyAlertFfi(
+            accountIdHex: bob,
+            observedPqKeyHashHex: nil,
+            pinnedPqKeyHashHex: String(repeating: "9", count: 64),
+            groupIdHex: nil,
+            leafIndex: nil,
+            source: .keyPackage,
+            firstSeenAt: 1_760_000_001
+        )
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.peerPqKeyAlertsList = [welcomeAlert, kpAlert]
+
+        let model = PeerPqKeyAlertsViewModel(
+            accountRef: "acc-ref",
+            accountIdHex: String(repeating: "e", count: 64),
+            runtime: runtime
+        )
+        model.refresh()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(model.alerts.count == 2)
+        #expect(model.welcomeAlerts(forGroupIdHex: groupId) == [welcomeAlert])
+        #expect(model.alerts(forAccountIdHex: bob) == [kpAlert])
+        #expect(model.alerts(forGroupIdHex: groupId, memberAccountIds: [bob]).count == 2)
+
+        await model.confirm(welcomeAlert)
+        #expect(runtime.confirmedPeerPqKeys.count == 1)
+        #expect(runtime.confirmedPeerPqKeys.first?.peerAccountIdHex == alice)
+        #expect(runtime.confirmedPeerPqKeys.first?.observedPqKeyHashHex == newKeyHash)
+        #expect(model.welcomeAlerts(forGroupIdHex: groupId).isEmpty)
+
+        await model.dismiss(kpAlert)
+        #expect(runtime.dismissedPeerPqKeyAlerts.count == 1)
+        #expect(runtime.dismissedPeerPqKeyAlerts.first?.peerAccountIdHex == bob)
+        #expect(runtime.dismissedPeerPqKeyAlerts.first?.observedPqKeyHashHex == nil)
+        #expect(model.alerts.isEmpty)
+    }
+
+    // MARK: - 3 & 4. Device linking end reasons and reset repair outcomes
+
+    @Test func deviceLinkEndReasonsAndPromptStatesMapToActionableCopy() {
+        #expect(
+            DeviceLinkPresentation.message(for: .cannotLink)
+                == L10n.string("This account’s device group needs a reset before new devices can join.")
+        )
+        #expect(
+            DeviceLinkPresentation.message(for: .updateOtherDevice)
+                == L10n.string("Update White Noise on your other device first, then try again.")
+        )
+        #expect(
+            DeviceLinkPresentation.message(for: .answeredElsewhere)
+                == L10n.string(
+                    "Another of your devices is handling this link request. Approve it on the device you intended."
+                )
+        )
+        #expect(
+            DeviceLinkPresentation.title(for: DeviceLinkPromptStateFfi.ended(reason: .answeredElsewhere))
+                == L10n.string("Answered on Another Device")
+        )
+        #expect(
+            DeviceLinkPresentation.message(for: .updateNewDevice)
+                == L10n.string("Update White Noise on the new device first, then try linking again.")
+        )
+        #expect(
+            DeviceLinkPresentation.message(for: .updateThisDevice)
+                == L10n.string("Update White Noise on this Mac first, then try linking again.")
+        )
+        #expect(
+            DeviceLinkPresentation.message(for: .cannotLink(missing: ["device_group:0x8011"]))
+                == L10n.string(
+                    "This account’s device group needs a reset before new devices can join. Reset it in Settings → Devices, then link again."
+                )
+        )
+    }
+
+    @Test func resetForRepairReportsSucceededBusyAndUnclearOutcomes() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = DeviceLinkingViewModel(
+            accountRef: "acc-ref",
+            accountIdHex: String(repeating: "a", count: 64),
+            runtime: runtime
+        )
+
+        // Succeeded
+        await model.resetForRepair()
+        #expect(model.resetOutcome == .succeeded)
+
+        // Busy
+        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
+            details: "device group refused: device_group_busy"
+        )
+        await model.resetForRepair()
+        #expect(model.resetOutcome == .busy)
+
+        // Unclear (reset succeeded, key package rotation failed)
+        runtime.deviceLinking.nextActionError = nil
+        runtime.deviceLinking.keyPackageRotationError = MarmotKitError.Publish(details: "offline")
+        await model.resetForRepair()
+        if case .unclear = model.resetOutcome {
+            // expected
+        } else {
+            Issue.record("expected .unclear outcome when key package rotation fails after reset")
+        }
+    }
+
+    // MARK: - 5. Smaller additions (link verdicts, verified attachment kind, next retention sweep)
+
+    @Test func markdownLinkVerdictTriggersConfirmationOnlyWhenReasonsPresent() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+
+        let suspiciousURL = "https://xn--pypal-4ve.example/login"
+        let displayHost = MarkdownLinkDisplayHostFfi(ascii: "xn--pypal-4ve.example", unicode: "pаypal.example")
+        let attributed = MarkdownDisplayInlineBuilder.attributedString(
+            from: [
+                .link(
+                    dest: suspiciousURL,
+                    title: nil,
+                    children: [.text(content: "paypal.com")],
+                    classification: .web,
+                    verdict: .external(
+                        url: suspiciousURL,
+                        displayHost: displayHost,
+                        confirmationReasons: [.labelNotUrl, .internationalizedHost]
+                    )
+                )
+            ],
+            remainingDepth: 32
+        )
+        let linkURL = attributed.runs.compactMap(\.link).first
+        #expect(linkURL?.absoluteString == suspiciousURL)
+
+        if let linkURL {
+            _ = workspace.handleMessageLinkOpen(linkURL)
+            #expect(workspace.pendingExternalLinkConfirmation?.url == linkURL)
+            #expect(
+                workspace.pendingExternalLinkConfirmation?.formattedHost
+                    == "pаypal.example (xn--pypal-4ve.example)"
+            )
+            #expect(
+                workspace.pendingExternalLinkConfirmation?.confirmationReasons
+                    == [.labelNotUrl, .internationalizedHost]
+            )
+        }
+    }
+
+    @Test func attachmentVerificationMapsVerifiedKindToCanonicalMimeType() {
+        #expect(AttachmentVerificationMediaType.mimeType(for: .png) == "image/png")
+        #expect(AttachmentVerificationMediaType.mimeType(for: .pdf) == "application/pdf")
+        #expect(AttachmentVerificationMediaType.mimeType(for: .executable) == "application/octet-stream")
+        #expect(AttachmentVerificationMediaType.mimeType(for: .unknown) == "application/octet-stream")
+    }
+
+    @Test func scheduleNextRetentionSweepQueriesMdkDueTime() async {
+        let account = Self.makeAccountSummary(
+            label: "Alice",
+            accountIdHex: String(repeating: "a", count: 64)
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+
+        await workspace.scheduleNextRetentionSweep()
+        #expect(runtime.nextRetentionSweepDueCallCount >= 1)
+        #expect(workspace.retentionSweepScheduleTask == nil)
+    }
+}

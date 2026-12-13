@@ -769,6 +769,26 @@ final class WorkspaceState {
     /// need members to identify direct chats and provide member-name fallbacks, so cache just
     /// that membership slice and invalidate it on membership-changing subscription events.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
+    /// Best-effort display name for a peer account id (nickname, cached profile name, or short npub).
+    func displayName(forAccountIdHex accountIdHex: String) -> String {
+        if let cached = client?.displayName(accountIdHex: accountIdHex),
+            let sanitized = PeerDisplayText.sanitize(cached)
+        {
+            return sanitized
+        }
+        if let npub = client?.npub(accountIdHex: accountIdHex) {
+            return MarkdownMentionText.shortBech32(npub)
+        }
+        return String(accountIdHex.prefix(12))
+    }
+    /// Known ReInit predecessor -> successor group id mappings observed before a stitch lands, so
+    /// the open chat can follow its successor synchronously without flashing to another chat.
+    @ObservationIgnored var reinitSuccessorByPredecessorId: [String: String] = [:]
+    /// Scheduled background retention sweep driven by `Marmot.nextRetentionSweepDue`.
+    @ObservationIgnored var retentionSweepScheduleTask: Task<Void, Never>?
+    /// External Markdown link awaiting user confirmation because MDK's `MarkdownLinkVerdictFfi`
+    /// reported non-empty `confirmationReasons`.
+    var pendingExternalLinkConfirmation: PendingExternalLinkConfirmation?
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's
     /// identity is available, since a chat-list row carries no welcomer. Written and invalidated

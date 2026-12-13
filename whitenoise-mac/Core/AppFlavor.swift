@@ -74,6 +74,10 @@ nonisolated enum AppFlavor: String, Sendable, CaseIterable {
     /// White Noise's deployment. Production passes it through untouched; staging and development
     /// keep every service and only move the account secrets to their own keychain service, so their
     /// "delete all data" can never reach a production key.
+    ///
+    /// Note: `marmotDeploymentWhiteNoise()` carries both push servers' push-v2 KEM keys; the macOS
+    /// app never sets its own KEM pin.
+    /// TODO(marmotkit-next-rc): Adopt push-key items when they land in the next MarmotKit RC.
     func marmotDeployment() -> MarmotDeploymentFfi {
         var deployment = marmotDeploymentWhiteNoise()
         guard self != .production else { return deployment }

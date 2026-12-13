@@ -225,6 +225,8 @@ extension WorkspaceState {
         // group id under the new identity. See #429.
         lastMarkedReadMarkers.removeAll()
         lastConfirmedReadMarkers.removeAll()
+        retentionSweepScheduleTask?.cancel()
+        retentionSweepScheduleTask = nil
         refreshObservabilityRuntime()
     }
 
@@ -254,7 +256,8 @@ extension WorkspaceState {
         )
     }
 
-    /// Runs MDK's account-wide, fail-closed retention policy without delaying local-ready UI.
+    /// Runs MDK's account-wide, fail-closed retention policy without delaying local-ready UI,
+    /// then schedules the next wake from `nextRetentionSweepDue`.
     func sweepExpiredRetentionBestEffort() async {
         guard let client, let activeAccount else { return }
         let accountId = activeAccount.id
@@ -264,30 +267,73 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 nowMs: nowMs
             ), activeAccountId == accountId
-        else { return }
+        else {
+            await scheduleNextRetentionSweep(afterFailure: true)
+            return
+        }
 
+        let hadFailure = report.groups.contains { $0.status == .failed }
         let pruned = report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }
-        guard !pruned.isEmpty else { return }
-
-        let prunedGroupIds = Set(pruned.map(\.groupIdHex))
-        for groupIdHex in prunedGroupIds {
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
-            // Leave the open chat's timeline store alone: its active ConversationViewModel owns
-            // its window replacement and may already have applied the post-sweep snapshot.
-            if selectedChat?.id != groupIdHex {
-                messageTimelineStores[groupIdHex]?.clear()
+        if !pruned.isEmpty {
+            let prunedGroupIds = Set(pruned.map(\.groupIdHex))
+            for groupIdHex in prunedGroupIds {
+                clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
+                // Leave the open chat's timeline store alone: its active ConversationViewModel owns
+                // its window replacement and may already have applied the post-sweep snapshot.
+                if selectedChat?.id != groupIdHex {
+                    messageTimelineStores[groupIdHex]?.clear()
+                }
             }
+
+            // The host cache is keyed by attachment references rather than MDK's returned
+            // ciphertext hashes, so purge this account when any swept message owned media.
+            if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
+                resetMediaDownloadStateStores()
+                await mediaDiskCache.purgeAccount(accountId)
+                await refreshMediaCacheFootprint()
+            }
+
+            await reloadChats(forceFreshSnapshot: true)
         }
 
-        // The host cache is keyed by attachment references rather than MDK's returned
-        // ciphertext hashes, so purge this account when any swept message owned media.
-        if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
-            resetMediaDownloadStateStores()
-            await mediaDiskCache.purgeAccount(accountId)
-            await refreshMediaCacheFootprint()
+        await scheduleNextRetentionSweep(afterFailure: hadFailure)
+    }
+
+    /// Queries MDK for when the next disappearing-message retention sweep is due and schedules
+    /// a single cancellable background wake, with defensive minimum gaps and failure backoff.
+    func scheduleNextRetentionSweep(afterFailure: Bool = false) async {
+        retentionSweepScheduleTask?.cancel()
+        retentionSweepScheduleTask = nil
+        guard let client, let activeAccount else { return }
+        let accountId = activeAccount.id
+        let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
+        let minimumGapMs: UInt64 = afterFailure ? 60_000 : 30_000
+        let fallbackDelayMs: UInt64 = 5 * 60_000
+
+        let delayMs: UInt64
+        do {
+            let due = try await client.nextRetentionSweepDue(
+                accountRef: activeAccount.accountRef,
+                nowMs: nowMs
+            )
+            guard activeAccountId == accountId else { return }
+            guard let dueAtMs = due.dueAtMs else { return }
+            let remainingMs = dueAtMs > nowMs ? dueAtMs - nowMs : 0
+            delayMs = max(minimumGapMs, remainingMs)
+        } catch {
+            guard activeAccountId == accountId else { return }
+            delayMs = fallbackDelayMs
         }
 
-        await reloadChats(forceFreshSnapshot: true)
+        retentionSweepScheduleTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(Int64(min(delayMs, UInt64(Int64.max)))))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, self.activeAccountId == accountId else { return }
+            await self.sweepExpiredRetentionBestEffort()
+        }
     }
 
     func showLogin() {

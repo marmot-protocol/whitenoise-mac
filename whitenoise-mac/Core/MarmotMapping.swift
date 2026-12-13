@@ -1007,6 +1007,8 @@ nonisolated extension MessageItem {
             // MDK's own text for this row is unlocalized English; the chat-list row draws the same
             // localized wording for an ended group, so the two always agree.
             return GroupLifecycle.disbandedSystemText()
+        case GroupLifecycle.reinitializedSystemType:
+            return GroupLifecycle.reinitializedSystemText()
         case "disappearing_timer_changed":
             if let text = disappearingTimerChangedText(
                 event,
@@ -1691,6 +1693,8 @@ nonisolated extension MessageItem {
             return L10n.string("Disappearing timer changed")
         case GroupLifecycle.disbandedSystemType:
             return GroupLifecycle.disbandedSystemText()
+        case GroupLifecycle.reinitializedSystemType:
+            return GroupLifecycle.reinitializedSystemText()
         default:
             return L10n.string("Group updated")
         }

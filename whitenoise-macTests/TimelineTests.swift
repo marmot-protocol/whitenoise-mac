@@ -1279,7 +1279,14 @@ struct TimelineTests: WorkspaceTestSupport {
                                 dest: "https://example.com",
                                 title: nil,
                                 children: [.text(content: "link text")],
-                                classification: .web
+                                classification: .web,
+                                verdict: .external(
+                                    url: "https://example.com",
+                                    displayHost: MarkdownLinkDisplayHostFfi(
+                                        ascii: "example.com", unicode: "example.com"
+                                    ),
+                                    confirmationReasons: [.labelNotUrl]
+                                )
                             )
                         ])
                     ])

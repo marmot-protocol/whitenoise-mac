@@ -275,12 +275,13 @@ extension WorkspaceState {
         // both lists are truly removed — clearing drafts for a moved chat drops its composer draft.
         let removedChatIds = previousActiveChatIds.union(previousArchivedChatIds)
             .subtracting(nextActiveChatIds.union(nextArchivedChatIds))
-        let selectedChatWasRemoved: Bool
-        if case .chat(let selectedGroupId) = selection {
-            selectedChatWasRemoved = removedChatIds.contains(selectedGroupId)
+        let removedSelectedGroupId: String?
+        if case .chat(let selectedGroupId) = selection, removedChatIds.contains(selectedGroupId) {
+            removedSelectedGroupId = selectedGroupId
         } else {
-            selectedChatWasRemoved = false
+            removedSelectedGroupId = nil
         }
+        let selectedChatWasRemoved = removedSelectedGroupId != nil
         let selectedActiveChatMovedToArchive: Bool
         if case .chat(let selectedGroupId) = selection {
             selectedActiveChatMovedToArchive =
@@ -290,6 +291,16 @@ extension WorkspaceState {
             selectedActiveChatMovedToArchive = false
         }
 
+        let knownSuccessorId: String?
+        if let removedSelectedGroupId,
+            let candidate = reinitSuccessorByPredecessorId[removedSelectedGroupId],
+            nextActiveChatIds.union(nextArchivedChatIds).contains(candidate)
+        {
+            knownSuccessorId = candidate
+        } else {
+            knownSuccessorId = nil
+        }
+
         for groupId in removedChatIds {
             teardownRemovedChatPerChatState(groupIdHex: groupId, accountId: account.id)
         }
@@ -297,9 +308,21 @@ extension WorkspaceState {
         let sortedActiveItems = sortedActiveChatItems(activeItems, forAccountId: account.id)
         setChats(sortedActiveItems, forAccountId: account.id)
         setArchivedChats(sortedChatItems(archivedItems), forAccountId: account.id)
-        if selectedChatWasRemoved || selectedActiveChatMovedToArchive {
+        if let knownSuccessorId, let removedSelectedGroupId {
+            reinitSuccessorByPredecessorId[removedSelectedGroupId] = nil
+            followReinitSuccessor(successorGroupIdHex: knownSuccessorId)
+        } else if selectedChatWasRemoved || selectedActiveChatMovedToArchive {
             transitionAfterSelectedActiveChatBecameUnavailable(
                 remainingActiveChats: chatsByAccount[account.id] ?? [])
+            if let removedSelectedGroupId, let client {
+                Task { [weak self] in
+                    await self?.resolveAndFollowReinitSuccessorIfMoved(
+                        from: removedSelectedGroupId,
+                        account: account,
+                        client: client
+                    )
+                }
+            }
         }
         dismissGroupImagePickerIfSelectedChatUnavailable()
         cancelVoiceRecordingIfSelectedMembershipEnded()
@@ -311,6 +334,8 @@ extension WorkspaceState {
             // for unresolved DM peers and group last-message senders. On a newly linked device,
             // chats arrive before MDK's directory has seen those peers, so request their profiles
             // here rather than waiting for the user to open each chat.
+            // TODO(marmotkit-next-rc): Switch to MDK's batched profile refresh API (#4231) once it
+            // lands in the next MarmotKit RC.
             requestPeerProfileRefresh(
                 PresentedChatRowFfi.unresolvedPeerProfileIds(
                     in: preparedRows.values,
@@ -538,6 +563,39 @@ extension WorkspaceState {
             !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
         }
         purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
+    }
+
+    /// Follows a ReInit successor group seamlessly after MDK stitches `G_old -> G_new`.
+    func followReinitSuccessor(successorGroupIdHex: String) {
+        leaveActiveConversation()
+        closeGroupImagePicker()
+        selection = .chat(successorGroupIdHex)
+        pruneMessageCache(keeping: successorGroupIdHex)
+        beginTimelineInitialLoadIfNeeded(groupIdHex: successorGroupIdHex)
+    }
+
+    /// Asks MDK whether a removed selected group id now resolves to a stitched ReInit successor.
+    /// Per MDK's ReInit contract, `group` / `groupDetails` given the old id returns the successor's
+    /// record once stitched, so a differing `groupIdHex` tells the host the chat moved.
+    func resolveAndFollowReinitSuccessorIfMoved(
+        from predecessorGroupIdHex: String,
+        account: AccountItem,
+        client: any MarmotRuntime
+    ) async {
+        guard
+            let details = try? await client.groupDetails(
+                accountRef: account.accountRef,
+                groupIdHex: predecessorGroupIdHex
+            )
+        else { return }
+        let resolvedId = details.group.groupIdHex
+        guard resolvedId != predecessorGroupIdHex,
+            activeAccountId == account.id
+        else { return }
+        let allKnownIds = Set((chatsByAccount[account.id] ?? []).map(\.id))
+            .union((archivedChatsByAccount[account.id] ?? []).map(\.id))
+        guard allKnownIds.contains(resolvedId) else { return }
+        followReinitSuccessor(successorGroupIdHex: resolvedId)
     }
 
     /// When the selected active chat is removed or archived, leave its live resources and select
@@ -804,6 +862,8 @@ extension WorkspaceState {
         // from the directory on every row read — so fetching that sender's kind:0 now makes
         // the prefix correct on the next delta without any further client work.
         if let sender = row.lastMessage?.sender {
+            // TODO(marmotkit-next-rc): Switch to MDK's batched profile refresh API (#4231) once it
+            // lands in the next MarmotKit RC.
             requestPeerProfileRefresh(sender)
         }
         let groupImagePayload =

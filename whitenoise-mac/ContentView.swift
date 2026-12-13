@@ -129,6 +129,23 @@ struct ContentView: View {
             .onOpenURL { url in
                 workspace.handleDeepLinkURL(url)
             }
+            .alert(
+                L10n.string("Open External Link?"),
+                isPresented: Binding(
+                    get: { workspace.pendingExternalLinkConfirmation != nil },
+                    set: { if !$0 { workspace.cancelPendingExternalLinkConfirmation() } }
+                ),
+                presenting: workspace.pendingExternalLinkConfirmation
+            ) { _ in
+                Button(L10n.string("Open Link")) {
+                    workspace.confirmAndOpenPendingExternalLink()
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    workspace.cancelPendingExternalLinkConfirmation()
+                }
+            } message: { confirmation in
+                Text(confirmation.message)
+            }
             .onAppear {
                 settings.installPresentationActions(
                     showSettings: { openSettings() },

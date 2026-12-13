@@ -4531,7 +4531,12 @@ struct PureValueTests {
                     dest: "https://evil.example/phish",
                     title: nil,
                     children: [.text(content: spoofedLinkLabel)],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://evil.example/phish",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "evil.example", unicode: "evil.example"),
+                        confirmationReasons: [.labelNotUrl, .labelHiddenCharacters]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4542,13 +4547,23 @@ struct PureValueTests {
 
         let spoofedAutolinkURL = "\(rtlOverride)https://example.com\(ltrIsolate)"
         let autolinkAttributed = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: spoofedAutolinkURL, kind: .uri, classification: .web)],
+            from: [
+                .autolink(
+                    url: spoofedAutolinkURL,
+                    kind: .uri,
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelHiddenCharacters]
+                    )
+                )
+            ],
             remainingDepth: 32
         )
         #expect(!containsBidiEmbeddingOrIsolate(String(autolinkAttributed.characters)))
         #expect(String(autolinkAttributed.characters) == "https://example.com")
-        let expectedAutolink = MarkdownLinkPolicy.sanitizedURL(from: spoofedAutolinkURL)
-        #expect(links(in: autolinkAttributed) == (expectedAutolink.map { [$0] } ?? []))
+        #expect(links(in: autolinkAttributed).map(\.absoluteString) == ["https://example.com/"])
 
         let familyEmoji = "👨\(zwj)👩\(zwj)👧"
         let plainAttributed = MarkdownDisplayInlineBuilder.attributedString(
@@ -4589,7 +4604,18 @@ struct PureValueTests {
 
     @Test func markdownDisplayUnderlinesLinksButNotMentions() async throws {
         let webAutolink = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "https://example.com", kind: .uri, classification: .web)],
+            from: [
+                .autolink(
+                    url: "https://example.com",
+                    kind: .uri,
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: []
+                    )
+                )
+            ],
             remainingDepth: 32
         )
         #expect(links(in: webAutolink).map(\.absoluteString) == ["https://example.com"])
@@ -4604,7 +4630,12 @@ struct PureValueTests {
                         .strong(children: [.text(content: "bold")]),
                         .text(content: " plain"),
                     ],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/docs",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4662,7 +4693,12 @@ struct PureValueTests {
                         .text(content: "see "),
                         .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub)),
                     ],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4687,7 +4723,8 @@ struct PureValueTests {
                         dest: "https://example.com",
                         title: nil,
                         children: [.text(content: "label")],
-                        classification: classification
+                        classification: classification,
+                        verdict: .inert
                     )
                 ],
                 remainingDepth: 32
@@ -4699,9 +4736,8 @@ struct PureValueTests {
 
     @Test func markdownDisplayLeavesContactAndForeignAppAutolinksInert() async throws {
         let contactAutolinks: [MarkdownInlineFfi] = [
-            .autolink(url: "a@b.com", kind: .email, classification: .contact),
-            .autolink(url: "mailto:foo@bar.com", kind: .uri, classification: .contact),
-            .autolink(url: "tel:+15551234567", kind: .uri, classification: .contact),
+            .autolink(url: "tel:+15551234567", kind: .uri, classification: .contact, verdict: .inert),
+            .autolink(url: "javascript:alert(1)", kind: .uri, classification: .dangerous, verdict: .inert),
         ]
         for inline in contactAutolinks {
             let attributed = MarkdownDisplayInlineBuilder.attributedString(
@@ -4712,18 +4748,16 @@ struct PureValueTests {
             #expect(underlineStyles(in: attributed) == [nil], "expected no underline for \(inline)")
         }
 
-        // `whitenoise://` classifies as `.app` and stays inert — this app registers `marmot://`.
-        let foreignAppScheme = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "whitenoise://group/abc", kind: .uri, classification: .app)],
-            remainingDepth: 32
-        )
-        #expect(links(in: foreignAppScheme).isEmpty)
-        #expect(underlineStyles(in: foreignAppScheme) == [nil])
-
-        // ...while `marmot://profile/<nprofile>` is the `.app` form the app does consume, so the
-        // branch is not dead.
+        // `marmot://profile/<nprofile>` is an in-app route verdict.
         let profileLink = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "marmot://profile/nprofile1alyce", kind: .uri, classification: .app)],
+            from: [
+                .autolink(
+                    url: "marmot://profile/nprofile1alyce",
+                    kind: .uri,
+                    classification: .app,
+                    verdict: .inApp(url: "marmot://profile/nprofile1alyce")
+                )
+            ],
             remainingDepth: 32
         )
         #expect(links(in: profileLink).map(\.absoluteString) == ["marmot://profile/nprofile1alyce"])
@@ -4737,7 +4771,12 @@ struct PureValueTests {
                     dest: "https://example.com/profile",
                     title: nil,
                     children: [.text(content: "safe")],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/profile",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ], remainingDepth: 32)
         #expect(String(safe.characters) == "safe")
@@ -4749,7 +4788,8 @@ struct PureValueTests {
                     dest: "file:///Applications/Calculator.app",
                     title: nil,
                     children: [.text(content: "unsafe")],
-                    classification: .dangerous
+                    classification: .dangerous,
+                    verdict: .inert
                 )
             ], remainingDepth: 32)
         #expect(String(unsafe.characters) == "unsafe")
@@ -4757,7 +4797,7 @@ struct PureValueTests {
 
         let unsafeAutolink = MarkdownDisplayInlineBuilder.attributedString(
             from: [
-                .autolink(url: "smb://attacker/share", kind: .uri, classification: .unknown)
+                .autolink(url: "smb://attacker/share", kind: .uri, classification: .unknown, verdict: .inert)
             ], remainingDepth: 32)
         #expect(String(unsafeAutolink.characters) == "smb://attacker/share")
         #expect(links(in: unsafeAutolink).isEmpty)
@@ -4768,7 +4808,8 @@ struct PureValueTests {
                     dest: "https://relay.damus.io@evil.example/phish",
                     title: nil,
                     children: [.text(content: "spoof")],
-                    classification: .web
+                    classification: .web,
+                    verdict: .inert
                 )
             ], remainingDepth: 32)
         #expect(String(hostConfusion.characters) == "spoof")
@@ -4794,11 +4835,12 @@ struct PureValueTests {
                     from: [
                         .link(
                             dest: payload, title: nil, children: [.text(content: "clip")],
-                            classification: classification)
+                            classification: classification, verdict: .inert)
                     ], remainingDepth: 32)
                 #expect(links(in: link).isEmpty, "link \(payload) as \(classification)")
                 let autolink = MarkdownDisplayInlineBuilder.attributedString(
-                    from: [.autolink(url: payload, kind: .uri, classification: classification)], remainingDepth: 32)
+                    from: [.autolink(url: payload, kind: .uri, classification: classification, verdict: .inert)],
+                    remainingDepth: 32)
                 #expect(links(in: autolink).isEmpty, "autolink \(payload) as \(classification)")
             }
             #expect(MarkdownLinkPolicy.sanitizedURL(from: payload) == nil)

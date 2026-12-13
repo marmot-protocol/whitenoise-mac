@@ -190,6 +190,14 @@ nonisolated protocol MarmotRuntime: Sendable {
     func startedFresh(accountRef: String) async throws -> Bool
     func compromiseWarning(accountRef: String) async throws -> [CompromiseWarningItemFfi]
     func dismissCompromiseWarning(accountRef: String) async throws
+    func peerPqKeyAlerts(accountRef: String) async throws -> [PeerPqKeyAlertFfi]
+    func confirmPeerPqKey(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws
+    func dismissPeerPqKeyAlert(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws
+    func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws
     /// Publishes a fresh KeyPackage for this device; linking needs one after a device-group reset.
     func rotateKeyPackage(accountRef: String) async throws -> UInt64
     /// What turning on account-devices in the group waits on, so linked devices can join.
@@ -588,6 +596,7 @@ nonisolated protocol MarmotRuntime: Sendable {
         -> SendSummaryFfi
     func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi
+    func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi
     func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws -> ChatListRowFfi?
     func chatNotificationSettings(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi
     func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
@@ -1171,6 +1180,34 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func dismissCompromiseWarning(accountRef: String) async throws {
         try await marmot.dismissCompromiseWarning(accountRef: accountRef)
+    }
+
+    func peerPqKeyAlerts(accountRef: String) async throws -> [PeerPqKeyAlertFfi] {
+        try await marmot.peerPqKeyAlerts(accountRef: accountRef)
+    }
+
+    func confirmPeerPqKey(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws {
+        try await marmot.confirmPeerPqKey(
+            accountRef: accountRef,
+            peerAccountIdHex: peerAccountIdHex,
+            observedPqKeyHashHex: observedPqKeyHashHex
+        )
+    }
+
+    func dismissPeerPqKeyAlert(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws {
+        try await marmot.dismissPeerPqKeyAlert(
+            accountRef: accountRef,
+            peerAccountIdHex: peerAccountIdHex,
+            observedPqKeyHashHex: observedPqKeyHashHex
+        )
+    }
+
+    func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws {
+        try await marmot.dismissReinitSuccessorNotice(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
     func rotateKeyPackage(accountRef: String) async throws -> UInt64 {
@@ -2193,6 +2230,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
         try await marmot.sweepExpiredRetention(accountRef: accountRef, nowMs: nowMs)
+    }
+
+    func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
+        try await marmot.nextRetentionSweepDue(accountRef: accountRef, nowMs: nowMs)
     }
 
     func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws -> ChatListRowFfi? {

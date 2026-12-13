@@ -716,7 +716,7 @@
                 // that always said "unpinned" would erase the pin on the next snapshot.
                 pinned: pinnedPosition != nil,
                 pinnedPosition: pinnedPosition,
-                lifecycleState: group.disbanded ? .disbanded : .stable,
+                lifecycleState: group.reinitialized ? .reinitialized : (group.disbanded ? .disbanded : .stable),
                 disbanding: group.disbanding,
                 disbandRequest: group.disbandRequest
             )

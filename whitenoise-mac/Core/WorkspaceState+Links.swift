@@ -5,17 +5,109 @@
 //  Link-opening policy for untrusted message Markdown.
 //
 
+import AppKit
 import Foundation
+import MarmotKit
 import SwiftUI
+
+/// Confirmation payload carried from MDK's `MarkdownLinkVerdictFfi.external` when
+/// `confirmationReasons` is non-empty.
+nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
+    let url: URL
+    let displayHost: MarkdownLinkDisplayHostFfi?
+    let confirmationReasons: [MarkdownLinkConfirmationReasonFfi]
+
+    var formattedHost: String {
+        guard let displayHost else { return "" }
+        if displayHost.unicode != displayHost.ascii, !displayHost.unicode.isEmpty, !displayHost.ascii.isEmpty {
+            return "\(displayHost.unicode) (\(displayHost.ascii))"
+        }
+        return displayHost.unicode.isEmpty ? displayHost.ascii : displayHost.unicode
+    }
+
+    var message: String {
+        var lines: [String] = []
+        if !formattedHost.isEmpty {
+            lines.append(String(format: L10n.string("Destination: %@"), formattedHost))
+        }
+        lines.append(url.absoluteString)
+        let reasons = confirmationReasons.map(Self.reasonDescription)
+        if !reasons.isEmpty {
+            lines.append("")
+            lines.append(contentsOf: reasons.map { "• \($0)" })
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func reasonDescription(_ reason: MarkdownLinkConfirmationReasonFfi) -> String {
+        switch reason {
+        case .labelNotUrl:
+            L10n.string("The link text doesn’t match the destination address.")
+        case .labelHiddenCharacters:
+            L10n.string("The link text contains hidden or bidirectional control characters.")
+        case .internationalizedHost:
+            L10n.string("The domain uses internationalized characters that can look like another site.")
+        case .ipAddressHost:
+            L10n.string("The link points directly to an IP address.")
+        case .nonPublicHost:
+            L10n.string("The link points to a local or non-public network address.")
+        case .userinfo:
+            L10n.string("The link includes a username or password before the domain.")
+        case .nonDefaultPort:
+            L10n.string("The link uses a non-standard port.")
+        @unknown default:
+            L10n.string("Check this address carefully before opening it.")
+        }
+    }
+}
+
+/// Bounded thread-safe registry mapping canonical external URLs to MDK's `MarkdownLinkVerdictFfi`
+/// confirmation metadata so SwiftUI's `OpenURLAction` can present the verdict confirmation without
+/// reclassifying destinations in the host.
+nonisolated final class MarkdownLinkVerdictRegistry: @unchecked Sendable {
+    static let shared = MarkdownLinkVerdictRegistry()
+
+    private let lock = NSLock()
+    private var entries: [String: PendingExternalLinkConfirmation] = [:]
+    private var order: [String] = []
+    private let maxEntries = 512
+
+    func record(
+        url: URL,
+        displayHost: MarkdownLinkDisplayHostFfi?,
+        confirmationReasons: [MarkdownLinkConfirmationReasonFfi]
+    ) {
+        guard !confirmationReasons.isEmpty else { return }
+        let key = url.absoluteString
+        let entry = PendingExternalLinkConfirmation(
+            url: url,
+            displayHost: displayHost,
+            confirmationReasons: confirmationReasons
+        )
+        lock.withLock {
+            if entries[key] == nil {
+                order.append(key)
+            }
+            entries[key] = entry
+            while order.count > maxEntries {
+                let evicted = order.removeFirst()
+                entries.removeValue(forKey: evicted)
+            }
+        }
+    }
+
+    func confirmation(for url: URL) -> PendingExternalLinkConfirmation? {
+        lock.withLock { entries[url.absoluteString] }
+    }
+}
 
 @MainActor
 extension WorkspaceState {
     /// Gate every tappable link rendered from peer-controlled Markdown before SwiftUI can fall
-    /// through to LaunchServices. Only browser-safe web links may use the system action; Nostr
-    /// and marmot profile links are consumed in-app, and every other scheme is dropped.
+    /// through to LaunchServices. Acts on MDK's `MarkdownLinkVerdictFfi`: in-app routes open
+    /// directly, external links with `confirmationReasons` ask before opening, and clean external
+    /// `http`/`https`/`mailto` links open via the system action.
     func handleMessageLinkOpen(_ url: URL) -> OpenURLAction.Result {
-        guard MarkdownLinkPolicy.isAllowed(url) else { return .discarded }
-
         if MarkdownLinkPolicy.isInternalNostrURL(url) {
             // A note, event or article has no in-app view: it opens on njump.me, on the user's
             // click alone, through the same system dispatch a web link in the message uses.
@@ -33,8 +125,25 @@ extension WorkspaceState {
             return .handled
         }
 
+        let scheme = url.scheme?.lowercased()
+        let isExternalScheme = scheme == "http" || scheme == "https" || scheme == "mailto"
+        if let confirmation = MarkdownLinkVerdictRegistry.shared.confirmation(for: url), isExternalScheme {
+            pendingExternalLinkConfirmation = confirmation
+            return .handled
+        }
+
         guard MarkdownLinkPolicy.isAllowedExternalURL(url) else { return .discarded }
         return .systemAction
+    }
+
+    func confirmAndOpenPendingExternalLink() {
+        guard let confirmation = pendingExternalLinkConfirmation else { return }
+        pendingExternalLinkConfirmation = nil
+        NSWorkspace.shared.open(confirmation.url)
+    }
+
+    func cancelPendingExternalLinkConfirmation() {
+        pendingExternalLinkConfirmation = nil
     }
 
     private func handleNostrMessageLink(_ url: URL) async {
