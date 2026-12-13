@@ -187,45 +187,98 @@ struct ChatMuteMenu: View {
     var showsRowIcon = false
     let isCurrent: () -> Bool
 
+    private var modeStore: ChatNotificationModeStore {
+        ChatNotificationModeStore.store(for: actions.workspace.client)
+    }
+
+    private var notificationMode: ChatNotificationMode {
+        guard let accountIdHex = actions.workspace.activeAccount?.accountIdHex else { return .all }
+        return modeStore.mode(accountIdHex: accountIdHex, groupIdHex: actions.chat.id)
+    }
+
+    private var symbolName: String {
+        if actions.chat.muted { return "bell.slash" }
+        return notificationMode == .directMentionsOnly ? "bell.badge" : "bell"
+    }
+
     var body: some View {
-        Group {
+        Menu {
+            Toggle(
+                isOn: Binding(
+                    get: { !actions.chat.muted && notificationMode == .all },
+                    set: { _ in
+                        Task {
+                            guard isCurrent() else { return }
+                            await ChatNotificationActions.selectAll(
+                                chat: actions.chat,
+                                workspace: actions.workspace,
+                                store: modeStore
+                            )
+                        }
+                    }
+                )
+            ) {
+                Text(L10n.string("All", locale: locale))
+            }
+
+            Toggle(
+                isOn: Binding(
+                    get: { !actions.chat.muted && notificationMode == .directMentionsOnly },
+                    set: { _ in
+                        Task {
+                            guard isCurrent() else { return }
+                            await ChatNotificationActions.selectDirectMentionsOnly(
+                                chat: actions.chat,
+                                workspace: actions.workspace,
+                                store: modeStore
+                            )
+                        }
+                    }
+                )
+            ) {
+                Text(L10n.string("Only Direct Mentions", locale: locale))
+            }
+
+            Divider()
+
             if actions.chat.muted {
                 Button {
                     Task {
                         guard isCurrent() else { return }
-                        await actions.workspace.clearChatMuted(actions.chat)
+                        await ChatNotificationActions.unmute(chat: actions.chat, workspace: actions.workspace)
                     }
                 } label: {
-                    label(.unmute)
+                    Text(L10n.string("Unmute", locale: locale))
                 }
-            } else {
-                Menu {
-                    ForEach(ChatMuteDuration.allCases) { duration in
-                        Button {
-                            Task {
-                                guard isCurrent() else { return }
-                                await actions.workspace.setChatMuted(actions.chat, duration: duration.interval)
-                            }
-                        } label: {
-                            // Durations are text only; the Mute item itself carries the symbol (M-30).
-                            Text(L10n.string(duration.titleKey, locale: locale))
+
+                Divider()
+            }
+
+            Section(L10n.string("Mute", locale: locale)) {
+                ForEach(ChatMuteDuration.allCases) { duration in
+                    Button {
+                        Task {
+                            guard isCurrent() else { return }
+                            await ChatNotificationActions.mute(
+                                chat: actions.chat,
+                                duration: duration.interval,
+                                workspace: actions.workspace
+                            )
                         }
+                    } label: {
+                        // Durations are text only; the Notifications item itself carries the symbol (M-30).
+                        Text(L10n.string(duration.titleKey, locale: locale))
                     }
-                } label: {
-                    label(.mute)
                 }
+            }
+        } label: {
+            if showsRowIcon {
+                Label(L10n.string("Notifications", locale: locale), systemImage: symbolName)
+            } else {
+                Text(L10n.string("Notifications", locale: locale))
             }
         }
         .disabled(!actions.canChangePreferences)
-    }
-
-    @ViewBuilder
-    private func label(_ action: ChatRowMenuAction) -> some View {
-        if showsRowIcon {
-            ChatRowMenuLabel(action: action)
-        } else {
-            Text(L10n.string(action.titleKey, locale: locale))
-        }
     }
 }
 

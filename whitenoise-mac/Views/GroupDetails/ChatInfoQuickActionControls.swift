@@ -137,12 +137,38 @@ struct ChatMuteMenuItems: View {
     let onMute: (TimeInterval?) -> Void
     /// Set while the chat is muted: draws Off, which unmutes (M-172).
     var onUnmute: (() -> Void)? = nil
+    var selectedMode: ChatNotificationMode? = nil
+    var isMuted = false
+    var onSelectAll: (() -> Void)? = nil
+    var onSelectDirectMentionsOnly: (() -> Void)? = nil
 
     var body: some View {
         // Menus draw their symbols only when asked to (K03, M-166).
         Group {
             if let onUnmute {
                 Button(L10n.string("Off", locale: locale), systemImage: "bell", action: onUnmute)
+                Divider()
+            }
+
+            if let onSelectAll, let onSelectDirectMentionsOnly {
+                Toggle(
+                    isOn: Binding(
+                        get: { !isMuted && selectedMode == .all },
+                        set: { _ in onSelectAll() }
+                    )
+                ) {
+                    Label(L10n.string("All", locale: locale), systemImage: "bell")
+                }
+
+                Toggle(
+                    isOn: Binding(
+                        get: { !isMuted && selectedMode == .directMentionsOnly },
+                        set: { _ in onSelectDirectMentionsOnly() }
+                    )
+                ) {
+                    Label(L10n.string("Only Direct Mentions", locale: locale), systemImage: "bell.badge")
+                }
+
                 Divider()
             }
 

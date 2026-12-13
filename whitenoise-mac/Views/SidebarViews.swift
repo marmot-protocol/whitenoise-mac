@@ -1488,10 +1488,19 @@ private struct ChatSidebarRowContent: View {
     let searchResult: GlobalMessageSearchResult?
     var titleHighlight: MessageSearchHighlight?
 
+    private var notificationMode: ChatNotificationMode {
+        guard let accountIdHex = workspace.activeAccount?.accountIdHex else { return .all }
+        return ChatNotificationModeStore.store(for: workspace.client).mode(
+            accountIdHex: accountIdHex,
+            groupIdHex: chat.id
+        )
+    }
+
     var body: some View {
         ChatRowContent(
             chat: chat,
             isPinned: !isArchived && workspace.isChatPinned(chat),
+            notificationMode: notificationMode,
             searchResult: searchResult,
             titleHighlight: titleHighlight
         )
@@ -1598,6 +1607,7 @@ struct ChatRowContent: View {
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let chat: ChatItem
     var isPinned = false
+    var notificationMode: ChatNotificationMode = .all
     var searchResult: GlobalMessageSearchResult?
     /// While searching, the query marked in the chat's name, as a matched message is (M-26).
     var titleHighlight: MessageSearchHighlight?
@@ -1652,6 +1662,11 @@ struct ChatRowContent: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .accessibilityLabel(L10n.string("Muted"))
+                    } else if notificationMode == .directMentionsOnly {
+                        Image(systemName: "bell.badge")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(L10n.string("Only Direct Mentions", locale: locale))
                     }
                     Spacer(minLength: 6)
                     ChatTimestampText(

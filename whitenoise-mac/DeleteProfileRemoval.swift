@@ -33,6 +33,7 @@ enum DeleteProfileRemoval {
             // for that account's page instead of being reported here as a failed deletion.
             guard workspace.accounts.contains(where: { $0.id == account.id }) else {
                 noticeStore?.clear(accountIdHex: account.accountIdHex)
+                ChatNotificationModeStore.store(for: workspace.client).clear(accountIdHex: account.accountIdHex)
                 DeviceLinkRequestLedger(defaults: workspace.preferences.defaults).clear(
                     accountIdHex: account.accountIdHex)
                 return nil

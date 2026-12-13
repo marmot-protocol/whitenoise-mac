@@ -64,6 +64,13 @@ extension WorkspaceState {
         }
 
         guard settings.localNotificationsEnabled else { return }
+        let chatNotificationMode = ChatNotificationModeStore.store(for: client).mode(
+            accountIdHex: update.accountIdHex,
+            groupIdHex: update.groupIdHex
+        )
+        guard ChatNotificationPolicy.shouldPost(update: update, mode: chatNotificationMode) else {
+            return
+        }
 
         // The preview is the message's plaintext, where a mention is still `@npub1…`. Name the
         // people it mentions from the group's roster, read only when a full preview may show them;

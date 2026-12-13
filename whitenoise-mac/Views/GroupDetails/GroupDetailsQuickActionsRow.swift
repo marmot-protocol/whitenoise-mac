@@ -42,19 +42,52 @@ struct GroupDetailsQuickActionsRow: View {
             capabilities: timerCapabilities)
         // Equal columns, each filled by its pill, so the pills share one width and one gap (M-174).
         ChatInfoQuickActionsLayout {
-            // One native menu either way: the durations, and while muted the pill is filled and the
-            // menu leads with Off, which unmutes (M-172).
-            ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
+            // One native menu either way: All, Only Direct Mentions, and Mute durations; while muted
+            // the pill is filled and the menu leads with Off, which unmutes (M-172).
+            let modeStore = ChatNotificationModeStore.store(for: workspace.client)
+            let notificationMode =
+                workspace.activeAccount.map {
+                    modeStore.mode(accountIdHex: $0.accountIdHex, groupIdHex: chat.id)
+                } ?? .all
+            let muteCaption =
+                chat.muted
+                ? L10n.string("Unmute", locale: locale)
+                : L10n.string(notificationMode == .directMentionsOnly ? "Mentions" : "Mute", locale: locale)
+            let muteSymbol =
+                chat.muted ? "bell.slash" : (notificationMode == .directMentionsOnly ? "bell.badge" : "bell")
+            let muteHelp =
+                chat.muted
+                ? L10n.string("Unmute", locale: locale)
+                : L10n.string(notificationMode == .directMentionsOnly ? "Only Direct Mentions" : "Mute", locale: locale)
+            ChatInfoQuickAction(caption: muteCaption) {
                 ChatInfoGlassMenu(
-                    symbol: chat.muted ? "bell.slash" : "bell",
-                    help: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale),
-                    isFilled: chat.muted
+                    symbol: muteSymbol,
+                    help: muteHelp,
+                    isFilled: chat.muted || notificationMode == .directMentionsOnly
                 ) {
                     ChatMuteMenuItems(
                         onMute: { interval in
-                            Task { await workspace.setChatMuted(chat, duration: interval) }
+                            Task {
+                                await ChatNotificationActions.mute(
+                                    chat: chat, duration: interval, workspace: workspace)
+                            }
                         },
-                        onUnmute: chat.muted ? { Task { await workspace.clearChatMuted(chat) } } : nil
+                        onUnmute: chat.muted
+                            ? { Task { await ChatNotificationActions.unmute(chat: chat, workspace: workspace) } } : nil,
+                        selectedMode: notificationMode,
+                        isMuted: chat.muted,
+                        onSelectAll: {
+                            Task {
+                                await ChatNotificationActions.selectAll(
+                                    chat: chat, workspace: workspace, store: modeStore)
+                            }
+                        },
+                        onSelectDirectMentionsOnly: {
+                            Task {
+                                await ChatNotificationActions.selectDirectMentionsOnly(
+                                    chat: chat, workspace: workspace, store: modeStore)
+                            }
+                        }
                     )
                 }
                 .disabled(workspace.isMutatingChatPreferences(chat))
