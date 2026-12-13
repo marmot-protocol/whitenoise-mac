@@ -312,7 +312,7 @@ nonisolated struct ChatLocalDeleteTarget: Equatable, Identifiable {
         switch lifecycle {
         // Nobody can re-add this account while the group is ending, and nobody ever can once it
         // has ended, so only the plain local-history wording is true for either.
-        case .ending, .ended:
+        case .ending, .ended, .reinitialized:
             L10n.string("Deletes this chat's local history from this device.")
         case .active:
             L10n.string(
@@ -544,7 +544,7 @@ nonisolated enum ChatDestructiveActions {
         leaveRequestPending: Bool,
         lifecycle: GroupLifecycle = .active
     ) -> Action? {
-        if lifecycle == .ended { return .deleteLocally }
+        if lifecycle == .ended || lifecycle == .reinitialized { return .deleteLocally }
         guard membership == .member else { return .deleteLocally }
         guard lifecycle == .active else { return nil }
         // Still a member with a request outstanding: the SelfRemove has not reached the group, so

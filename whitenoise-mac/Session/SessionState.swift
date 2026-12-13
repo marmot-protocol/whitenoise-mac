@@ -79,7 +79,8 @@ final class SessionState {
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -104,7 +105,8 @@ final class SessionState {
             groupDisbandHooks: groupDisbandHooks,
             chatsDidChange: chatsDidChange,
             globalMessageSearchScopes: globalMessageSearchScopes,
-            globalMessageSearchNicknames: globalMessageSearchNicknames
+            globalMessageSearchNicknames: globalMessageSearchNicknames,
+            sweepExpiredRetention: sweepExpiredRetention
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction

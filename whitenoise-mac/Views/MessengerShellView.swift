@@ -3511,6 +3511,8 @@ private enum ConversationScrollEdges {
 /// notice that replaces it. Reports its height, which the transcript's foot row reserves so the
 /// newest message rests above it on every system.
 private struct ConversationFooter<Composer: View>: View {
+    @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
     let chat: ChatItem
     let model: ConversationViewModel
     let deviceLinking: DeviceLinkingViewModel
@@ -3564,6 +3566,25 @@ private struct ConversationFooter<Composer: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if let alertsModel = session.accountScope?.peerPqKeyAlerts {
+                let memberIds = Set(
+                    (workspace.groupMemberDetailsCache[chat.id]?.map(\.memberIdHex) ?? [])
+                        + (chat.directPeerAccountIdHex.map { [$0] } ?? [])
+                )
+                let chatAlerts = alertsModel.alerts(forGroupIdHex: chat.id, memberAccountIds: memberIds)
+                    .filter { !(chat.pendingConfirmation && $0.source == .welcome) }
+                if !chatAlerts.isEmpty {
+                    PeerPqKeyAlertsBanner(
+                        alerts: chatAlerts,
+                        model: alertsModel,
+                        displayName: { accountIdHex in
+                            alertsModel.displayName(forAccountIdHex: accountIdHex)
+                        }
+                    )
+                    .padding(.horizontal, ConversationFooterLayout.horizontalInset)
+                }
+            }
+
             ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                 .padding(.horizontal, ConversationFooterLayout.horizontalInset)
 
@@ -3578,9 +3599,15 @@ private struct ConversationFooter<Composer: View>: View {
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
                     if !chat.lifecycle.allowsMessaging {
-                        // A disband ends the group for everyone, members included, so it
-                        // outranks where this account stood in it.
-                        GroupLifecycleComposerNotice(lifecycle: chat.lifecycle)
+                        // A disband or ReInit ends messaging on this group id for everyone,
+                        // members included, so it outranks where this account stood in it.
+                        GroupLifecycleComposerNotice(
+                            lifecycle: chat.lifecycle,
+                            reinitSuccessorStatus: model.reinitSuccessorStatus,
+                            isDismissingReinitNotice: model.isDismissingReinitNotice,
+                            dismissReinitNoticeFailure: model.dismissReinitNoticeFailure,
+                            onDismissReinitNotice: { Task { await model.dismissReinitSuccessorNotice() } }
+                        )
                     } else if chat.isNoLongerMember {
                         MembershipEndedComposerNotice(membership: chat.selfMembership)
                     } else if isBlockedDirectPeer {

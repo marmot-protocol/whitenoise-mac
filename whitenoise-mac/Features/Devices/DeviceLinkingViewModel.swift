@@ -62,6 +62,13 @@ final class DeviceLinkingViewModel {
         case moveSibling(slotIdHex: String)
     }
 
+    /// Outcome of the user's explicit "Reset Device Group" repair action.
+    enum ResetOutcome: Equatable {
+        case succeeded
+        case busy
+        case unclear(String)
+    }
+
     static let recentlyLinkedNoticeWindowSeconds: TimeInterval = 72 * 60 * 60
 
     let isAvailable: Bool
@@ -80,6 +87,8 @@ final class DeviceLinkingViewModel {
     private(set) var inFlight: Set<Action> = []
     /// The last failed action's message, shown by the surface that made it. Cleared by the next action.
     private(set) var actionError: String?
+    /// Result of the most recent explicit "Reset Device Group" attempt (busy, unclear, or success).
+    private(set) var resetOutcome: ResetOutcome?
     /// Which sheet the shell presents. Set by the user's actions and by a prompt that needs them.
     var presentedSheet: DeviceLinkSheet?
     /// Per-chat breakdown of chats on this device that cannot yet take linked devices.
@@ -1103,13 +1112,51 @@ final class DeviceLinkingViewModel {
         return succeeded
     }
 
-    /// Discards this device's stalled copy of the device group and publishes a fresh KeyPackage, the
-    /// two steps MDK requires before a fresh link. The link itself is the user's next step.
+    /// Discards this device's local copy of the hidden device group and publishes a fresh
+    /// KeyPackage, the two steps MDK requires before a fresh link. The link itself is the user's
+    /// next step. Reports busy, unclear, and success outcomes explicitly.
     func resetForRepair() async {
-        await perform(.reset) { runtime, accountRef in
-            let snapshot = try await runtime.resetDeviceGroupForRepair(accountRef: accountRef)
+        guard let runtime else { return }
+        guard !inFlight.contains(.reset) else { return }
+        inFlight.insert(.reset)
+        actionError = nil
+        resetOutcome = nil
+        defer { inFlight.remove(.reset) }
+        var resetCompleted = false
+        do {
+            let newSnapshot = try await runtime.resetDeviceGroupForRepair(accountRef: accountRef)
+            resetCompleted = true
+            install(newSnapshot)
             _ = try await runtime.rotateKeyPackage(accountRef: accountRef)
-            return snapshot
+            resetOutcome = .succeeded
+        } catch is CancellationError {
+            if resetCompleted {
+                resetOutcome = .unclear(
+                    L10n.string(
+                        "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again."
+                    )
+                )
+            }
+        } catch let error as MarmotKitError {
+            if case .Runtime(let details) = error,
+                details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
+            {
+                resetOutcome = .busy
+            } else if resetCompleted {
+                resetOutcome = .unclear(
+                    L10n.string(
+                        "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again."
+                    )
+                )
+            } else {
+                let message = DeviceLinkPresentation.errorMessage(for: error)
+                resetOutcome = .unclear(message)
+                actionError = message
+            }
+        } catch {
+            let message = DeviceLinkPresentation.errorMessage(for: error)
+            resetOutcome = .unclear(message)
+            actionError = message
         }
         // The reset may have gone through even if the KeyPackage didn't: read what it left.
         await refresh(.link)

@@ -419,11 +419,11 @@ nonisolated enum MarkdownDisplayInlineBuilder {
                 mentionNames: mentionNames,
                 truncated: &truncated
             )
-        case .link(let dest, _, let children, let classification):
+        case .link(_, _, let children, _, let verdict):
             return concat(
                 children,
                 intent: intent,
-                link: actionableURL(from: dest, classification: classification),
+                link: actionableURL(from: verdict),
                 remainingDepth: remainingDepth - 1,
                 mentionNames: mentionNames,
                 truncated: &truncated
@@ -440,8 +440,8 @@ nonisolated enum MarkdownDisplayInlineBuilder {
                 )
             }
             return styled(title ?? "", intent: intent, link: link)
-        case .autolink(let url, _, let classification):
-            return styled(url, intent: intent, link: actionableURL(from: url, classification: classification))
+        case .autolink(let url, _, _, let verdict):
+            return styled(url, intent: intent, link: actionableURL(from: verdict))
         case .math(let content):
             return styled(content, intent: intent.union(.code), link: link)
         case .nostrMention(let entity), .nostrUri(let entity):
@@ -461,15 +461,32 @@ nonisolated enum MarkdownDisplayInlineBuilder {
     }
 
     private static func actionableURL(
-        from destination: String,
-        classification: MarkdownLinkDestinationKindFfi
+        from verdict: MarkdownLinkVerdictFfi
     ) -> MarkdownDisplayLink? {
-        switch classification {
-        case .web, .app, .nostr:
-            guard let url = MarkdownLinkPolicy.sanitizedURL(from: destination) else { return nil }
-            return MarkdownDisplayLink(url: url, presentation: .underlined)
-        case .contact, .relative, .unknown, .dangerous, .sensitive:
+        switch verdict {
+        case .inert:
             return nil
+        case .inApp(let urlString):
+            guard let url = URL(string: urlString) else { return nil }
+            return MarkdownDisplayLink(url: url, presentation: .underlined)
+        case .external(let urlString, let displayHost, let confirmationReasons):
+            guard let url = URL(string: urlString) else { return nil }
+            let scheme = url.scheme?.lowercased()
+            if scheme == "http" || scheme == "https" {
+                guard MarkdownLinkPolicy.isAllowedExternalURL(url) else { return nil }
+            } else if scheme != "mailto" {
+                return nil
+            }
+            if !confirmationReasons.isEmpty {
+                MarkdownLinkVerdictRegistry.shared.recordFlagged(
+                    url: url,
+                    displayHost: displayHost,
+                    confirmationReasons: confirmationReasons
+                )
+            } else {
+                MarkdownLinkVerdictRegistry.shared.recordClean(url: url)
+            }
+            return MarkdownDisplayLink(url: url, presentation: .underlined)
         @unknown default:
             return nil
         }

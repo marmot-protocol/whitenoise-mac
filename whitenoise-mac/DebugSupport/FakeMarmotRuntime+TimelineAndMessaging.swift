@@ -326,7 +326,11 @@
                 path: url.path,
                 byteCount: UInt64(attachment.plaintext.count),
                 mediaType: attachment.mediaType,
-                fileName: attachment.fileName
+                fileName: attachment.fileName,
+                verification: AttachmentVerificationFfi.fixtureDefault(
+                    mediaType: attachment.mediaType,
+                    fileName: attachment.fileName
+                )
             )
         }
         /// The group a current revision selects. A revision a later write replaced is stale, as in

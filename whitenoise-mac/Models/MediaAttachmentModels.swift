@@ -149,12 +149,42 @@ nonisolated final class DownloadedMediaPayload: @unchecked Sendable, Hashable {
     }
 }
 
+/// Maps MDK's byte-verified `AttachmentKindFfi` to its canonical MIME type so previews and
+/// saved files follow the verified bytes rather than a sender-declared media type.
+nonisolated enum AttachmentVerificationMediaType {
+    static func mimeType(for kind: AttachmentKindFfi) -> String {
+        switch kind {
+        case .jpeg: "image/jpeg"
+        case .png: "image/png"
+        case .gif: "image/gif"
+        case .webp: "image/webp"
+        case .heic: "image/heic"
+        case .avif: "image/avif"
+        case .mp4: "video/mp4"
+        case .m4a: "audio/mp4"
+        case .mp3: "audio/mpeg"
+        case .ogg: "audio/ogg"
+        case .wave: "audio/wav"
+        case .pdf: "application/pdf"
+        case .plainText: "text/plain"
+        case .zip: "application/zip"
+        case .apk: "application/vnd.android.package-archive"
+        case .executable, .unknown: "application/octet-stream"
+        @unknown default: "application/octet-stream"
+        }
+    }
+}
+
 nonisolated struct MessageMediaDownload: Hashable, Sendable {
     let payload: DownloadedMediaPayload
     let fileName: String
     let mediaType: String
     let sizeBytes: UInt64
     let sizeLabel: String
+    /// MDK's byte-verified kind and open class when downloaded through `downloadMedia`, or `nil`
+    /// for locally cached / outgoing copies.
+    let verifiedKind: AttachmentKindFfi?
+    let verifiedOpenClass: AttachmentOpenClassFfi?
     /// Whether this download's own type and name are both set, so they alone decide the kind
     /// and the caller's fallbacks never apply.
     private let ownValuesDecideKind: Bool
@@ -170,7 +200,9 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         payload: DownloadedMediaPayload,
         fileName: String,
         mediaType: String,
-        sizeBytes: UInt64
+        sizeBytes: UInt64,
+        verifiedKind: AttachmentKindFfi? = nil,
+        verifiedOpenClass: AttachmentOpenClassFfi? = nil
     ) {
         self.payload = payload
         // As `MessageMediaAttachment.fileName`: a peer's name, without bidi or control characters.
@@ -178,6 +210,8 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
+        self.verifiedKind = verifiedKind
+        self.verifiedOpenClass = verifiedOpenClass
         self.ownValuesDecideKind = mediaType.nilIfBlank != nil && self.fileName.nilIfBlank != nil
         self.ownFileExtensionKind =
             ownValuesDecideKind

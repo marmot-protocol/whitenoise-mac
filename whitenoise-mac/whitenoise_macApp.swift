@@ -336,6 +336,12 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return .none }
                 return workspace.activeContactNicknames
+            },
+            sweepExpiredRetention: { [weak workspace] in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return false }
+                return await workspace.sweepExpiredRetentionBestEffort()
             }
         )
         guard let scope = session.accountScope else { return }

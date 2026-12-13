@@ -419,7 +419,14 @@
                             plaintext: imageData,
                             fileName: reference.fileName,
                             mediaType: reference.mediaType,
-                            sizeBytes: UInt64(imageData.count)
+                            sizeBytes: UInt64(imageData.count),
+                            verification: AttachmentVerificationFfi(
+                                kind: .png,
+                                declaredMediaType: reference.mediaType,
+                                declaredMatch: .matches,
+                                openClass: .media,
+                                fileName: reference.fileName
+                            )
                         )
                     )
                 }
@@ -482,7 +489,12 @@
                             dest: "https://example.com/perf/\(index)",
                             title: nil,
                             children: [.text(content: "perf notes")],
-                            classification: .web
+                            classification: .web,
+                            verdict: .external(
+                                url: "https://example.com/perf/\(index)",
+                                displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                                confirmationReasons: [.labelNotUrl]
+                            )
                         ),
                         .text(content: "."),
                     ]),

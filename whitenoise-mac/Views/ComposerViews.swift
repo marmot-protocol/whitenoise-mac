@@ -2920,9 +2920,24 @@ struct PendingGroupInviteComposerNotice: View {
     }
 
     var body: some View {
+        let alertsModel = session.accountScope?.peerPqKeyAlerts
+        let welcomeAlerts = alertsModel?.welcomeAlerts(forGroupIdHex: chat.id) ?? []
+        let acceptBlockedByKeyAlert = !welcomeAlerts.isEmpty
+
         // At the empty states' sizes (M-186): the envelope, the invitation and its consequence,
         // then the answer row a step further off.
         VStack(spacing: 20) {
+            if let alertsModel, !welcomeAlerts.isEmpty {
+                PeerPqKeyAlertsBanner(
+                    alerts: welcomeAlerts,
+                    model: alertsModel,
+                    displayName: { accountIdHex in
+                        alertsModel.displayName(forAccountIdHex: accountIdHex)
+                    }
+                )
+                .frame(maxWidth: 460)
+            }
+
             ComposerReplacementHeader(
                 systemImage: "envelope",
                 title: {
@@ -2932,7 +2947,13 @@ struct PendingGroupInviteComposerNotice: View {
                         onOpenProfile: openInviterProfile
                     )
                 },
-                detail: L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale)
+                detail: acceptBlockedByKeyAlert
+                    ? L10n.string(
+                        "Accepting this invitation is blocked until you confirm the changed security key above.",
+                        locale: locale
+                    )
+                    : L10n.string(
+                        "If you decline, this chat will be removed from your chat list.", locale: locale)
             )
 
             PendingInviteActionButtons(
@@ -2943,6 +2964,7 @@ struct PendingGroupInviteComposerNotice: View {
                 },
                 isAccepting: workspace.isAcceptingGroupInvite,
                 isDeclining: workspace.isDecliningGroupInvite,
+                isAcceptDisabled: acceptBlockedByKeyAlert,
                 usesGlass: true
             )
             // M-4: the largest capsules here, where the row stands alone like a sheet footer.

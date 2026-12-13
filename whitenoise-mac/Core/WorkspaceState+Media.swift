@@ -1234,14 +1234,18 @@ extension WorkspaceState {
                     groupIdHex: groupIdHex,
                     reference: reference
                 )
+                let verifiedFileName = download.verification.fileName.nilIfBlank ?? download.fileName
+                let verifiedMediaType = AttachmentVerificationMediaType.mimeType(for: download.verification.kind)
                 return MessageMediaDownload(
                     payload: DownloadedMediaPayload(
                         id: "\(mediaDownloadKey)|\(UUID().uuidString)",
                         data: download.plaintext
                     ),
-                    fileName: download.fileName,
-                    mediaType: download.mediaType,
-                    sizeBytes: download.sizeBytes
+                    fileName: verifiedFileName,
+                    mediaType: verifiedMediaType,
+                    sizeBytes: download.sizeBytes,
+                    verifiedKind: download.verification.kind,
+                    verifiedOpenClass: download.verification.openClass
                 )
             }
         }

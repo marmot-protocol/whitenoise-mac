@@ -22,9 +22,12 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
     case active
     case ending
     case ended
+    case reinitialized
 
-    init(lifecycleState: GroupLifecycleStateFfi, disbanding: Bool) {
-        if lifecycleState == .disbanded {
+    init(lifecycleState: GroupLifecycleStateFfi, disbanding: Bool, reinitialized: Bool = false) {
+        if lifecycleState == .reinitialized || reinitialized {
+            self = .reinitialized
+        } else if lifecycleState == .disbanded {
             self = .ended
         } else if disbanding {
             self = .ending
@@ -33,7 +36,8 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
         }
     }
 
-    /// The core blocks every send while a group is ending and after it has ended.
+    /// The core blocks every send while a group is ending, after it has ended, and once it has
+    /// been reinitialized to a successor group.
     var allowsMessaging: Bool { self == .active }
 
     /// What stands in for the composer once messaging is over, or `nil` while it is not.
@@ -42,18 +46,21 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
         case .active: nil
         case .ending: L10n.string("This group is ending. New messages are disabled.")
         case .ended: L10n.string("This group has ended. New messages are disabled.")
+        case .reinitialized:
+            L10n.string("This chat was upgraded to post-quantum encryption. New messages are disabled.")
         }
     }
 
     /// The capsule a sidebar row wears for this state, or `nil` when it wears none.
     ///
-    /// Only `.ending` does. An ended group says "Group ended" on the row's preview line instead
-    /// (`ChatItem.previewNotice(locale:)`), the same words its timeline's system row uses, so a
-    /// capsule beside the title would only repeat it.
+    /// Only `.ending` and `.reinitialized` do. An ended group says "Group ended" on the row's
+    /// preview line instead (`ChatItem.previewNotice(locale:)`), the same words its timeline's
+    /// system row uses, so a capsule beside the title would only repeat it.
     var sidebarBadgeLabel: String? {
         switch self {
         case .active, .ended: nil
         case .ending: L10n.string("Ending")
+        case .reinitialized: L10n.string("Upgraded")
         }
     }
 
@@ -62,6 +69,7 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
         case .active: nil
         case .ending: "hourglass"
         case .ended: "xmark.circle.fill"
+        case .reinitialized: "lock.shield"
         }
     }
 
@@ -70,11 +78,19 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
     /// as a free `String`, so a mismatch here would compile and silently match nothing.
     static let disbandedSystemType = "group_disbanded"
 
+    /// MDK's `system_type` for the timeline row a ReInit post-quantum upgrade leaves behind.
+    static let reinitializedSystemType = "group_reinitialized"
+
     /// How the disband reads wherever it stands in for a message: the timeline's system row, and
     /// a chat-list row's last-message line. One wording for both, so the row says exactly what the
     /// reader finds when they open the chat.
     static func disbandedSystemText(locale: Locale = AppLanguage.currentLocale) -> String {
         L10n.string("Group ended", locale: locale)
+    }
+
+    /// How a post-quantum ReInit upgrade reads in the timeline and chat-list preview.
+    static func reinitializedSystemText(locale: Locale = AppLanguage.currentLocale) -> String {
+        L10n.string("This chat was upgraded to post-quantum encryption", locale: locale)
     }
 }
 
@@ -139,15 +155,22 @@ nonisolated struct GroupDisbandState: Hashable {
     /// on either wins over a pending request on the other, because the failure is the later fact
     /// and the one the user still has to dismiss.
     init(managementState state: GroupManagementStateFfi, group: AppGroupRecordFfi? = nil) {
+        let reinitialized = state.lifecycleState == .reinitialized || group?.reinitialized == true
         let disbanded = state.lifecycleState == .disbanded || group?.disbanded == true
         let requests = [state.disbandRequest, group?.disbandRequest].compactMap { $0 }
-        self.init(
-            lifecycle: disbanded
-                ? .ended
-                : GroupLifecycle(
+        let lifecycle: GroupLifecycle =
+            if reinitialized {
+                .reinitialized
+            } else if disbanded {
+                .ended
+            } else {
+                GroupLifecycle(
                     lifecycleState: state.lifecycleState,
                     disbanding: state.disbanding || group?.disbanding == true
-                ),
+                )
+            }
+        self.init(
+            lifecycle: lifecycle,
             isSelfAdmin: state.isSelfAdmin,
             canDisband: state.canDisband,
             canEnableDisbanding: state.canEnableDisbanding,

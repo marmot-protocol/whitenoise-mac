@@ -53,7 +53,12 @@ struct ChatListMarkdownPreviewTests {
                         dest: "https://example.com",
                         title: nil,
                         children: [.text(content: "the doc")],
-                        classification: .web
+                        classification: .web,
+                        verdict: .external(
+                            url: "https://example.com/",
+                            displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                            confirmationReasons: [.labelNotUrl]
+                        )
                     ),
                     .softBreak,
                     .text(content: "next line"),

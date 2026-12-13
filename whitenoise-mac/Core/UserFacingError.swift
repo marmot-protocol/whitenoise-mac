@@ -113,6 +113,8 @@ nonisolated enum UserFacingError {
             L10n.string("Couldn’t read or write a file on this Mac. Please try again.")
         case .ExternalSignerUnavailable:
             L10n.string("Your signer is unavailable.")
+        case .ExternalSignerUnanswered:
+            L10n.string("Your signer didn’t answer in time. Check it and try again.")
         case .ExternalSignerMismatch:
             L10n.string("Your signer is signed in to a different account.")
         case .ExternalSignerRejected:
@@ -144,6 +146,8 @@ nonisolated enum UserFacingError {
             L10n.string("This chat is no longer available on this Mac.")
         case .GroupInviteNotPending:
             L10n.string("This invitation is no longer pending.")
+        case .PeerPqKeyUnconfirmed:
+            L10n.string("Confirm this contact’s changed security key before accepting this invitation.")
         case .CreatedGroupProjectionUnavailable:
             L10n.string("The chat was created but isn’t showing yet. It will appear shortly, so don’t create it again.")
         // Only a prepared-image create that reuses an upload consumed before 0.17.0 answers this;
@@ -171,7 +175,7 @@ nonisolated enum UserFacingError {
         case .AccountDevicesActivationRefused:
             L10n.string("This group can’t use multiple devices yet.")
         case .GroupDisbanding:
-            L10n.string("This group is ending, so it can’t be changed.")
+            L10n.string("This chat is updating or ending. Try again in a moment.")
         case .GroupRemoved:
             L10n.string("You were removed from this group and can no longer send messages here.")
         case .GroupCatchingUp:

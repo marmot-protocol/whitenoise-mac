@@ -124,6 +124,14 @@ final class ConversationViewModel {
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
     @ObservationIgnored private var discardingMessageIds: Set<String> = []
     private(set) var cancelLeaveFailure: String?
+    /// ReInit post-quantum successor status for a reinitialized chat, read on chat open because
+    /// MDK computes the day-elapsed transition on read.
+    private(set) var reinitSuccessorStatus: ReInitSuccessorStatusFfi?
+    /// The successor group id when this chat has been reinitialized, used to follow the successor
+    /// seamlessly when MDK stitches the chat.
+    private(set) var reinitSuccessorGroupIdHex: String?
+    private(set) var isDismissingReinitNotice = false
+    private(set) var dismissReinitNoticeFailure: String?
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
@@ -133,6 +141,7 @@ final class ConversationViewModel {
     /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
     /// both paging and expiry work without a separate staleness generation.
     @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var reinitStatusTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
     @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
@@ -213,6 +222,26 @@ final class ConversationViewModel {
         cancelLeaveFailure = BlockedLeaveCancellation.failureMessage(for: outcome)
     }
 
+    func refreshReinitSuccessorStatus() async {
+        guard let details = try? await runtime.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex)
+        else { return }
+        reinitSuccessorGroupIdHex = details.group.successorGroupIdHex
+        reinitSuccessorStatus = details.group.successorStatus
+    }
+
+    func dismissReinitSuccessorNotice() async {
+        guard !isDismissingReinitNotice else { return }
+        isDismissingReinitNotice = true
+        dismissReinitNoticeFailure = nil
+        defer { isDismissingReinitNotice = false }
+        do {
+            try await runtime.dismissReinitSuccessorNotice(accountRef: account.accountRef, groupIdHex: groupIdHex)
+            await refreshReinitSuccessorStatus()
+        } catch {
+            dismissReinitNoticeFailure = UserFacingError.message(for: error)
+        }
+    }
+
     func start(mode: ConversationOpenModeFfi = .automatic, messageIdHex: String? = nil) {
         stopWindow()
         isLoading = snapshot == nil
@@ -248,6 +277,8 @@ final class ConversationViewModel {
         subscriptionTask = nil
         retentionExpiryTask?.cancel()
         retentionExpiryTask = nil
+        reinitStatusTask?.cancel()
+        reinitStatusTask = nil
         if let subscription {
             self.subscription = nil
             let runtime = runtime
@@ -663,6 +694,12 @@ final class ConversationViewModel {
             expandedBodies.insert(messageIdHex)
         }
         scheduleRetentionExpiry(for: replacement)
+        if replacement.header.lifecycle == .reinitialized {
+            reinitStatusTask?.cancel()
+            reinitStatusTask = Task { [weak self] in
+                await self?.refreshReinitSuccessorStatus()
+            }
+        }
         clearProjectedPollSelections(in: replacement)
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()

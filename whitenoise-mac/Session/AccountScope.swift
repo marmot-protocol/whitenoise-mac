@@ -30,6 +30,10 @@ final class AccountScope {
     let recoveryStatus: AccountRecoveryStatusViewModel
     /// Toasts for queued sends MDK dropped once their group settled (`QueuedIntentRefused`).
     let refusedIntents: RefusedIntentNoticesViewModel
+    /// Peer post-quantum key-change alerts (`Marmot.peerPqKeyAlerts`).
+    let peerPqKeyAlerts: PeerPqKeyAlertsViewModel
+    /// Background disappearing-message retention sweep scheduler driven by `nextRetentionSweepDue`.
+    @ObservationIgnored let retentionSweep: RetentionSweepScheduler
     /// Reports to the White Noise team and Block and Report, with their transient feedback.
     let moderationReporter: ModerationReporter
     /// The download toast: what attachment downloads saved, and which failed in which chat.
@@ -75,7 +79,8 @@ final class AccountScope {
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
     ) {
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
         self.preferences = resolvedPreferences
@@ -167,6 +172,17 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        self.peerPqKeyAlerts = PeerPqKeyAlertsViewModel(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime
+        )
+        self.retentionSweep = RetentionSweepScheduler(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime,
+            onSweep: sweepExpiredRetention
+        )
         self.productAnalytics = productAnalytics
         self.moderationReporter = ModerationReporter(
             accountRef: account.accountRef,
@@ -225,6 +241,8 @@ final class AccountScope {
         historyNotices.start()
         recoveryStatus.start()
         refusedIntents.start()
+        peerPqKeyAlerts.start()
+        retentionSweep.start()
         deviceLinking.start()
         agentRequests.start()
         let diagnosticsTask = Task { [settingsModel] in
@@ -233,10 +251,14 @@ final class AccountScope {
         addCancellation {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
-                refusedIntents, productAnalytics, settingsModel, groupChangeAdvisory, moderationReporter, stickers,
+                refusedIntents, peerPqKeyAlerts, retentionSweep, productAnalytics, settingsModel,
+                groupChangeAdvisory,
+                moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests
             ] in
             agentRequests.stop()
+            peerPqKeyAlerts.stop()
+            retentionSweep.stop()
             chatListModel.stop()
             chatListSelection.stop()
             chatListSearch.stop()

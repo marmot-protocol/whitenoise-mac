@@ -255,8 +255,11 @@ extension WorkspaceState {
     }
 
     /// Runs MDK's account-wide, fail-closed retention policy without delaying local-ready UI.
-    func sweepExpiredRetentionBestEffort() async {
-        guard let client, let activeAccount else { return }
+    /// Returns `true` if any group sweep failed (or the sweep call itself failed) so
+    /// `RetentionSweepScheduler` can back off before retrying.
+    @discardableResult
+    func sweepExpiredRetentionBestEffort() async -> Bool {
+        guard let client, let activeAccount else { return false }
         let accountId = activeAccount.id
         let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
         guard
@@ -264,30 +267,35 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 nowMs: nowMs
             ), activeAccountId == accountId
-        else { return }
+        else {
+            return true
+        }
 
+        let hadFailure = report.groups.contains { $0.status == .failed }
         let pruned = report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }
-        guard !pruned.isEmpty else { return }
-
-        let prunedGroupIds = Set(pruned.map(\.groupIdHex))
-        for groupIdHex in prunedGroupIds {
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
-            // Leave the open chat's timeline store alone: its active ConversationViewModel owns
-            // its window replacement and may already have applied the post-sweep snapshot.
-            if selectedChat?.id != groupIdHex {
-                messageTimelineStores[groupIdHex]?.clear()
+        if !pruned.isEmpty {
+            let prunedGroupIds = Set(pruned.map(\.groupIdHex))
+            for groupIdHex in prunedGroupIds {
+                clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
+                // Leave the open chat's timeline store alone: its active ConversationViewModel owns
+                // its window replacement and may already have applied the post-sweep snapshot.
+                if selectedChat?.id != groupIdHex {
+                    messageTimelineStores[groupIdHex]?.clear()
+                }
             }
+
+            // The host cache is keyed by attachment references rather than MDK's returned
+            // ciphertext hashes, so purge this account when any swept message owned media.
+            if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
+                resetMediaDownloadStateStores()
+                await mediaDiskCache.purgeAccount(accountId)
+                await refreshMediaCacheFootprint()
+            }
+
+            await reloadChats(forceFreshSnapshot: true)
         }
 
-        // The host cache is keyed by attachment references rather than MDK's returned
-        // ciphertext hashes, so purge this account when any swept message owned media.
-        if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
-            resetMediaDownloadStateStores()
-            await mediaDiskCache.purgeAccount(accountId)
-            await refreshMediaCacheFootprint()
-        }
-
-        await reloadChats(forceFreshSnapshot: true)
+        return hadFailure
     }
 
     func showLogin() {

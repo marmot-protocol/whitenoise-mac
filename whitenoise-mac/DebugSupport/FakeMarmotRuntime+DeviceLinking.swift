@@ -258,6 +258,30 @@
             deviceLinking.compromiseItems = []
         }
 
+        func peerPqKeyAlerts(accountRef: String) async throws -> [PeerPqKeyAlertFfi] {
+            peerPqKeyAlertsList
+        }
+
+        func confirmPeerPqKey(
+            accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+        ) async throws {
+            if let peerPqKeyActionError { throw peerPqKeyActionError }
+            confirmedPeerPqKeys.append((peerAccountIdHex, observedPqKeyHashHex))
+            peerPqKeyAlertsList.removeAll {
+                $0.accountIdHex == peerAccountIdHex && $0.observedPqKeyHashHex == observedPqKeyHashHex
+            }
+        }
+
+        func dismissPeerPqKeyAlert(
+            accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+        ) async throws {
+            if let peerPqKeyActionError { throw peerPqKeyActionError }
+            dismissedPeerPqKeyAlerts.append((peerAccountIdHex, observedPqKeyHashHex))
+            peerPqKeyAlertsList.removeAll {
+                $0.accountIdHex == peerAccountIdHex && $0.observedPqKeyHashHex == observedPqKeyHashHex
+            }
+        }
+
         func chatHistoryImports(accountRef: String) async throws -> [ChatHistoryImportFfi] {
             try deviceLinking.read()
             return deviceLinking.historyImports

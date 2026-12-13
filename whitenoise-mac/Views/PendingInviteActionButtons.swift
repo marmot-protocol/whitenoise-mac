@@ -30,6 +30,8 @@ struct PendingInviteActionButtons: View {
     let isAccepting: Bool
     /// A decline of this invitation is waiting on the core.
     let isDeclining: Bool
+    /// Disables Accept while a peer post-quantum key-change alert holds the invitation.
+    var isAcceptDisabled = false
     /// The invitation footer's Liquid Glass pair (M-186): Decline in clear glass, Accept in the
     /// ink's prominent glass. Elsewhere, and before macOS 26, the bordered pair.
     var usesGlass = false
@@ -72,6 +74,7 @@ struct PendingInviteActionButtons: View {
                     isAccepting ? L10n.string("Accepting…") : L10n.string("Accept invite")
                 )
                 .accessibilityIdentifier("invite.accept")
+                .disabled(isAcceptDisabled)
             }
         }
         // The control size comes from the caller: large capsules in the conversation footer (M-4).

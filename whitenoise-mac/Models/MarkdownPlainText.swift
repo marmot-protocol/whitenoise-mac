@@ -109,7 +109,7 @@ nonisolated enum MarkdownPlainText {
                 state.appendBreak()
             case .emph(let children), .strong(let children), .strikethrough(let children):
                 appendInlines(children, to: &state, remainingDepth: remainingDepth - 1)
-            case .link(_, _, let children, _):
+            case .link(_, _, let children, _, _):
                 appendInlines(children, to: &state, remainingDepth: remainingDepth - 1)
             case .image(_, let title, let alt, _):
                 if alt.isEmpty {
@@ -117,7 +117,7 @@ nonisolated enum MarkdownPlainText {
                 } else {
                     appendInlines(alt, to: &state, remainingDepth: remainingDepth - 1)
                 }
-            case .autolink(let url, _, _):
+            case .autolink(let url, _, _, _):
                 state.append(url)
             case .nostrMention(let entity), .nostrUri(let entity):
                 state.append(label(for: entity, mentionNames: state.mentionNames))

@@ -731,6 +731,71 @@
         }
       }
     },
+    "%@ appeared without a post-quantum security key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erschien ohne Post-Quanten-Sicherheitsschlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ apareció sin una clave de seguridad poscuántica"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ilmestyi ilman kvanttiturvallista suojausavainta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est apparu sans clé de sécurité post-quantique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è apparso senza una chiave di sicurezza post-quantistica"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ apareceu sem uma chave de segurança pós-quântica"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ появился без постквантового ключа безопасности"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kuantum sonrası güvenlik anahtarı olmadan göründü"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未携带后量子安全密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未攜帶後量子安全金鑰"
+          }
+        }
+      }
+    },
     "%@ became an admin" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3766,6 +3831,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: "
+          }
+        }
+      }
+    },
+    "%@’s security key changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Sicherheitsschlüssel von %@ hat sich geändert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clave de seguridad de %@ cambió"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käyttäjän %@ suojausavain muuttui"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé de sécurité de %@ a changé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La chiave di sicurezza di %@ è cambiata"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chave de segurança de %@ mudou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ключ безопасности %@ изменился"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kullanıcısının güvenlik anahtarı değişti"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的安全密钥已更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的安全金鑰已變更"
           }
         }
       }
@@ -16234,6 +16364,71 @@
         }
       }
     },
+    "Accepting this invitation is blocked until you confirm the changed security key above." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Annehmen dieser Einladung ist blockiert, bis du den geänderten Sicherheitsschlüssel oben bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceptar esta invitación está bloqueado hasta que confirmes la clave de seguridad cambiada arriba."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän kutsun hyväksyminen on estetty, kunnes vahvistat yllä olevan muuttuneen suojausavaimen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’acceptation de cette invitation est bloquée tant que vous n’avez pas confirmé la nouvelle clé de sécurité ci-dessus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accettazione di questo invito è bloccata finché non confermi la chiave di sicurezza cambiata sopra."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A aceitação deste convite está bloqueada até que você confirme a chave de segurança alterada acima."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Принятие этого приглашения заблокировано, пока вы не подтвердите изменённый ключ безопасности выше."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yukarıdaki değişen güvenlik anahtarını onaylayana kadar bu daveti kabul etme engellendi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在您确认上方更改后的安全密钥之前，无法接受此邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在您確認上方變更後的安全金鑰之前，無法接受此邀請。"
+          }
+        }
+      }
+    },
     "Accepting…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20549,6 +20744,71 @@
         }
       }
     },
+    "Another device is using your account with a different post-quantum key. Link it from this Mac, or your contacts will see a security warning." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderes Gerät verwendet dein Konto mit einem anderen Post-Quanten-Schlüssel. Verknüpfe es von diesem Mac aus, sonst sehen deine Kontakte eine Sicherheitswarnung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro dispositivo está usando tu cuenta con una clave poscuántica diferente. Vincúlalo desde este Mac o tus contactos verán una advertencia de seguridad."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toinen laite käyttää tiliäsi eri kvanttiturvallisella avaimella. Linkitä se tältä Macilta, tai yhteystietosi näkevät suojausvaroituksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre appareil utilise votre compte avec une clé post-quantique différente. Associez-le depuis ce Mac, sinon vos contacts verront un avertissement de sécurité."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un altro dispositivo sta usando il tuo account con una chiave post-quantistica diversa. Collegalo da questo Mac, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro dispositivo está usando sua conta com uma chave pós-quântica diferente. Vincule-o neste Mac ou seus contatos verão um aviso de segurança."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другое устройство использует вашу учётную запись с другим постквантовым ключом. Свяжите его с этого Mac, иначе ваши контакты увидят предупреждение безопасности."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir cihaz hesabınızı farklı bir kuantum sonrası anahtarla kullanıyor. Bu Mac’ten bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台设备正在使用不同的后量子密钥登录您的账号。请从此 Mac 关联它，否则您的联系人将看到安全警告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一部裝置正在使用不同的後量子金鑰登入您的帳號。請從此 Mac 連結它，否則您的聯絡人會看到安全警告。"
+          }
+        }
+      }
+    },
     "Another installation may exist." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20616,6 +20876,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可能存在另一處安裝。"
+          }
+        }
+      }
+    },
+    "Another of your devices is handling this link request. Approve it on the device you intended." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderes deiner Geräte bearbeitet diese Verknüpfungsanfrage. Bestätige sie auf dem vorgesehenen Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro de tus dispositivos está gestionando esta solicitud de vinculación. Apruébala en el dispositivo previsto."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toinen laitteistasi käsittelee tätä linkityspyyntöä. Hyväksy se tarkoittamallasi laitteella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre de vos appareils traite cette demande d’association. Approuvez-la sur l’appareil prévu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un altro dei tuoi dispositivi sta gestendo questa richiesta di collegamento. Approvala sul dispositivo previsto."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro dos seus dispositivos está tratando esta solicitação de vinculação. Aprove-a no dispositivo desejado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другое ваше устройство обрабатывает этот запрос на связывание. Подтвердите его на нужном устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer cihazlarınızdan biri bu bağlama isteğini işliyor. İsteği amaçladığınız cihazda onaylayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的另一台设备正在处理此关联请求。请在您指定的设备上批准它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的另一部裝置正在處理此連結要求。請在您指定的裝置上核准它。"
           }
         }
       }
@@ -21012,6 +21337,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 %@ 回答"
+          }
+        }
+      }
+    },
+    "Answered on Another Device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf einem anderen Gerät beantwortet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respondido en otro dispositivo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastattu toisella laitteella"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répondu sur un autre appareil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risposto su un altro dispositivo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respondido em outro dispositivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отвечено на другом устройстве"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka Bir Cihazda Yanıtlandı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一台设备上响应"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一部裝置上回應"
           }
         }
       }
@@ -30806,6 +31196,266 @@
         }
       }
     },
+    "Check this address carefully before opening it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe diese Adresse sorgfältig, bevor du sie öffnest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa esta dirección con cuidado antes de abrirla."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarkista tämä osoite huolellisesti ennen sen avaamista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez attentivement cette adresse avant de l’ouvrir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla attentamente questo indirizzo prima di aprirlo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifique este endereço com cuidado antes de abri-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Внимательно проверьте этот адрес перед открытием."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açmadan önce bu adresi dikkatlice kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开前请仔细检查此地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟前請仔細檢查此網址。"
+          }
+        }
+      }
+    },
+    "Check with them before confirming. Accepting this invitation is blocked until you confirm their key." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frage vor der Bestätigung bei dieser Person nach. Das Annehmen dieser Einladung ist blockiert, bis du ihren Schlüssel bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compruébalo con esa persona antes de confirmar. Aceptar esta invitación está bloqueado hasta que confirmes su clave."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varmista asia häneltä ennen vahvistamista. Tämän kutsun hyväksyminen on estetty, kunnes vahvistat hänen avaimensa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez auprès de cette personne avant de confirmer. L’acceptation de cette invitation est bloquée jusqu’à la confirmation de sa clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica con questa persona prima di confermare. L’accettazione di questo invito è bloccata finché non confermi la sua chiave."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme com essa pessoa antes de aceitar. A aceitação deste convite está bloqueada até você confirmar a chave dela."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уточните у собеседника перед подтверждением. Принятие этого приглашения заблокировано, пока вы не подтвердите его ключ."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylamadan önce kendisiyle doğrulayın. Anahtarını onaylayana kadar bu daveti kabul etme engellendi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认前请先与对方核实。在您确认对方的密钥之前，无法接受此邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認前請先與對方核實。在您確認對方的金鑰之前，無法接受此邀請。"
+          }
+        }
+      }
+    },
+    "Check with them before confirming. Inviting them to new chats is blocked until you confirm their key." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frage vor der Bestätigung bei dieser Person nach. Das Einladen zu neuen Chats ist blockiert, bis du ihren Schlüssel bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compruébalo con esa persona antes de confirmar. Invitarla a nuevos chats está bloqueado hasta que confirmes su clave."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varmista asia häneltä ennen vahvistamista. Kutsuminen uusiin keskusteluihin on estetty, kunnes vahvistat hänen avaimensa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez auprès de cette personne avant de confirmer. L’inviter à de nouvelles discussions est bloqué jusqu’à la confirmation de sa clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica con questa persona prima di confermare. Invitarla a nuove chat è bloccato finché non confermi la sua chiave."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme com essa pessoa antes de aceitar. Convidá-la para novas conversas está bloqueado até você confirmar a chave dela."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уточните у собеседника перед подтверждением. Приглашение в новые чаты заблокировано, пока вы не подтвердите его ключ."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylamadan önce kendisiyle doğrulayın. Anahtarını onaylayana kadar yeni sohbetlere davet etme engellendi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认前请先与对方核实。在您确认对方的密钥之前，无法邀请对方加入新聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認前請先與對方核實。在您確認對方的金鑰之前，無法邀請對方加入新聊天。"
+          }
+        }
+      }
+    },
+    "Check with them to make sure this is really them before confirming." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frage bei dieser Person nach, um sicherzugehen, dass sie es wirklich ist, bevor du bestätigst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compruébalo con esa persona para asegurarte de que realmente es ella antes de confirmar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varmista häneltä ennen vahvistamista, että kyseessä on varmasti hän."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez auprès de cette personne qu’il s’agit bien d’elle avant de confirmer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica con questa persona che sia davvero lei prima di confermare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme com essa pessoa para ter certeza de que é realmente ela antes de confirmar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Свяжитесь с собеседником и убедитесь, что это действительно он, прежде чем подтверждать."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylamadan önce gerçekten o olduğundan emin olmak için kendisiyle doğrulayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认前请与对方核实，确保确实是本人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認前請與對方核實，確保確實是本人。"
+          }
+        }
+      }
+    },
     "Checking" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34947,6 +35597,71 @@
         }
       }
     },
+    "Confirm New Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuen Schlüssel bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar nueva clave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vahvista uusi avain"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer la nouvelle clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferma nuova chiave"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar nova chave"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердить новый ключ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni Anahtarı Onayla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认新密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認新金鑰"
+          }
+        }
+      }
+    },
     "Confirm Password" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35008,6 +35723,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確認密碼"
+          }
+        }
+      }
+    },
+    "Confirm Without Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Schlüssel bestätigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar sin clave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vahvista ilman avainta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer sans clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferma senza chiave"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmar sem chave"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердить без ключа"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtar Olmadan Onayla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无密钥确认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無金鑰確認"
+          }
+        }
+      }
+    },
+    "Confirm this contact’s changed security key before accepting this invitation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige den geänderten Sicherheitsschlüssel dieses Kontakts, bevor du diese Einladung annimmst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirma la clave de seguridad cambiada de este contacto antes de aceptar esta invitación."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vahvista tämän yhteystiedon muuttunut suojausavain ennen kutsun hyväksymistä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmez la nouvelle clé de sécurité de ce contact avant d’accepter cette invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferma la chiave di sicurezza cambiata di questo contatto prima di accettare questo invito."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme a chave de segurança alterada deste contato antes de aceitar este convite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердите изменённый ключ безопасности этого контакта перед принятием приглашения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu daveti kabul etmeden önce bu kişinin değişen güvenlik anahtarını onaylayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先确认此联系人更改后的安全密钥，然后再接受此邀请。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先確認此聯絡人變更後的安全金鑰，然後再接受此邀請。"
           }
         }
       }
@@ -47735,6 +48580,71 @@
         }
       }
     },
+    "Destination: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ziel: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destino: %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kohde: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destinazione: %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destino: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Назначение: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標：%@"
+          }
+        }
+      }
+    },
     "Details" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48125,6 +49035,71 @@
         }
       }
     },
+    "Device Group Repair" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerätegruppe reparieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reparación del grupo de dispositivos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laiteryhmän korjaus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réparation du groupe d’appareils"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riparazione del gruppo di dispositivi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reparo do grupo de dispositivos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановление группы устройств"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz Grubu Onarımı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备组修复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置群組修復"
+          }
+        }
+      }
+    },
     "Device Linked" : {
       "comment" : "Device linking: Settings → Devices and the link sheets.",
       "extractionState" : "manual",
@@ -48253,6 +49228,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置名稱"
+          }
+        }
+      }
+    },
+    "Device group reset. Link your devices again to sync." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerätegruppe zurückgesetzt. Verknüpfe deine Geräte erneut zum Synchronisieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grupo de dispositivos restablecido. Vuelve a vincular tus dispositivos para sincronizar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laiteryhmä nollattu. Linkitä laitteesi uudelleen synkronointia varten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe d’appareils réinitialisé. Associez à nouveau vos appareils pour synchroniser."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppo di dispositivi ripristinato. Collega di nuovo i tuoi dispositivi per sincronizzare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grupo de dispositivos redefinido. Vincule seus dispositivos novamente para sincronizar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группа устройств сброшена. Свяжите устройства снова для синхронизации."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz grubu sıfırlandı. Eşitlemek için cihazlarınızı yeniden bağlayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备组已重置。请重新关联您的设备以同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置群組已重設。請重新連結您的裝置以同步。"
           }
         }
       }
@@ -50255,6 +51295,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "捨棄並略過"
+          }
+        }
+      }
+    },
+    "Discards only this Mac’s copy of the hidden device group. It does not sign you out, delete chats, or remove your keys." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwirft nur die Kopie der versteckten Gerätegruppe auf diesem Mac. Du wirst nicht abgemeldet, und Chats sowie Schlüssel bleiben erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarta solo la copia de este Mac del grupo de dispositivos oculto. No cierra tu sesión, no elimina chats ni borra tus claves."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poistaa vain tämän Macin kopion piilotetusta laiteryhmästä. Se ei kirjaa sinua ulos, poista keskusteluja eikä poista avaimiasi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprime uniquement la copie de ce Mac du groupe d’appareils masqué. Cela ne vous déconnecte pas, ne supprime pas vos discussions ni vos clés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina solo la copia di questo Mac del gruppo di dispositivi nascosto. Non esegue la disconnessione, non elimina le chat e non rimuove le chiavi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarta apenas a cópia deste Mac do grupo de dispositivos oculto. Não encerra sua sessão, não apaga conversas nem remove suas chaves."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаляет только копию скрытой группы устройств на этом Mac. Выход из аккаунта, удаление чатов и ключей не выполняются."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca bu Mac’teki gizli cihaz grubu kopyasını siler. Oturumunuzu kapatmaz, sohbetleri silmez veya anahtarlarınızı kaldırmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅丢弃此 Mac 上的隐藏设备组副本。不会退出登录、删除聊天或移除您的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅捨棄此 Mac 上的隱藏裝置群組副本。不會登出、刪除聊天或移除您的金鑰。"
           }
         }
       }
@@ -93837,6 +94942,71 @@
         }
       }
     },
+    "Open External Link?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Externen Link öffnen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Abrir enlace externo?"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avataanko ulkoinen linkki?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le lien externe ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprire il link esterno?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir link externo?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть внешнюю ссылку?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harici Bağlantı Açılsın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开外部链接？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟外部連結？"
+          }
+        }
+      }
+    },
     "Open GIF" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109610,6 +110780,136 @@
         }
       }
     },
+    "Reset Device Group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerätegruppe zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer grupo de dispositivos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nollaa laiteryhmä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser le groupe d’appareils"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina gruppo di dispositivi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir grupo de dispositivos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить группу устройств"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz Grubunu Sıfırla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置设备组"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設裝置群組"
+          }
+        }
+      }
+    },
+    "Reset Device Group…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerätegruppe zurücksetzen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer grupo de dispositivos…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nollaa laiteryhmä…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser le groupe d’appareils…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina gruppo di dispositivi…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir grupo de dispositivos…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить группу устройств…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz Grubunu Sıfırla…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置设备组…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設裝置群組…"
+          }
+        }
+      }
+    },
     "Reset Device List…" : {
       "comment" : "Device linking: Settings → Devices and the link sheets.",
       "extractionState" : "manual",
@@ -109738,6 +111038,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重設這台 Mac 上的裝置列表副本，然後重新連結。你的聊天和訊息會保留在這台 Mac 上。"
+          }
+        }
+      }
+    },
+    "Reset this Mac’s device group?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerätegruppe dieses Mac zurücksetzen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer el grupo de dispositivos de este Mac?"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nollataanko tämän Macin laiteryhmä?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser le groupe d’appareils de ce Mac ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristinare il gruppo di dispositivi di questo Mac?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir o grupo de dispositivos deste Mac?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сбросить группу устройств этого Mac?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’in cihaz grubu sıfırlansın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置此 Mac 的设备组？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設此 Mac 的裝置群組？"
           }
         }
       }
@@ -130762,6 +132127,71 @@
         }
       }
     },
+    "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gerätegruppe wurde zurückgesetzt, aber das Veröffentlichen eines neuen Schlüsselpakets wurde nicht abgeschlossen. Prüfe deine Verbindung und versuche die Verknüpfung erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El grupo de dispositivos se restableció, pero no se terminó de publicar un nuevo paquete de claves. Revisa tu conexión e intenta vincular de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laiteryhmä nollattiin, mutta uuden avainpaketin julkaiseminen ei valmistunut. Tarkista yhteytesi ja yritä linkitystä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe d’appareils a été réinitialisé, mais la publication d’un nouveau paquet de clés n’a pas abouti. Vérifiez votre connexion et réessayez d’associer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gruppo di dispositivi è stato ripristinato, ma la pubblicazione di un nuovo pacchetto di chiavi non è stata completata. Controlla la connessione e riprova a collegare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O grupo de dispositivos foi redefinido, mas a publicação de um novo pacote de chaves não foi concluída. Verifique sua conexão e tente vincular novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группа устройств сброшена, но публикация нового пакета ключей не завершилась. Проверьте соединение и попробуйте связать устройства снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz grubu sıfırlandı ancak yeni bir anahtar paketi yayımlama tamamlanamadı. Bağlantınızı kontrol edip yeniden bağlamayı deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备组已重置，但发布新的密钥包未能完成。请检查网络连接后重试关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置群組已重設，但發佈新的金鑰套件未能完成。請檢查網路連線後重試連結。"
+          }
+        }
+      }
+    },
     "The devices couldn’t verify each other, so they weren’t linked. Try again." : {
       "comment" : "Device linking: Settings → Devices and the link sheets.",
       "extractionState" : "manual",
@@ -130824,6 +132254,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置無法相互驗證，因此未連結。請重試。"
+          }
+        }
+      }
+    },
+    "The domain uses internationalized characters that can look like another site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Domain verwendet internationale Zeichen, die einer anderen Website ähneln können."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dominio usa caracteres internacionalizados que pueden parecerse a otro sitio."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verkkotunnus käyttää kansainvälisiä merkkejä, jotka voivat näyttää toiselta sivustolta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le domaine utilise des caractères internationalisés pouvant ressembler à un autre site."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il dominio utilizza caratteri internazionalizzati che possono assomigliare a un altro sito."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O domínio usa caracteres internacionalizados que podem parecer outro site."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Домен содержит интернационализированные символы, похожие на другой сайт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alan adı başka bir siteye benzeyebilecek uluslararası karakterler kullanıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该域名包含可能与其他网站相似的国际化字符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該網域包含可能與其他網站相似的國際化字元。"
           }
         }
       }
@@ -131769,6 +133264,201 @@
         }
       }
     },
+    "The link includes a username or password before the domain." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link enthält einen Benutzernamen oder ein Passwort vor der Domain."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace incluye un nombre de usuario o contraseña antes del dominio."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkki sisältää käyttäjätunnuksen tai salasanan ennen verkkotunnusta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien inclut un nom d’utilisateur ou un mot de passe avant le domaine."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link include un nome utente o una password prima del dominio."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O link inclui um nome de usuário ou senha antes do domínio."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка содержит имя пользователя или пароль перед доменом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı alan adından önce bir kullanıcı adı veya parola içeriyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该链接在域名前包含用户名或密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結在網域前包含使用者名稱或密碼。"
+          }
+        }
+      }
+    },
+    "The link points directly to an IP address." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link verweist direkt auf eine IP-Adresse."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace apunta directamente a una dirección IP."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkki osoittaa suoraan IP-osoitteeseen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien pointe directement vers une adresse IP."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link punta direttamente a un indirizzo IP."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O link aponta diretamente para um endereço IP."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка ведёт напрямую на IP-адрес."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı doğrudan bir IP adresine işaret ediyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该链接直接指向 IP 地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結直接指向 IP 位址。"
+          }
+        }
+      }
+    },
+    "The link points to a local or non-public network address." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link verweist auf eine lokale oder nicht öffentliche Netzwerkadresse."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace apunta a una dirección de red local o no pública."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkki osoittaa paikalliseen tai ei-julkiseen verkko-osoitteeseen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien pointe vers une adresse réseau locale ou non publique."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link punta a un indirizzo di rete locale o non pubblico."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O link aponta para um endereço de rede local ou não público."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка ведёт на локальный или непубличный сетевой адрес."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı yerel veya herkese açık olmayan bir ağ adresine işaret ediyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该链接指向本地或非公开网络地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結指向本機或非公開網路位址。"
+          }
+        }
+      }
+    },
     "The link request was declined. If someone else has your private key, they can sign in to your profile on their own device." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -131830,6 +133520,201 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "該連結請求已遭拒絕。如果其他人掌握了你的私鑰，他們就能在自己的裝置上登入你的個人檔案。"
+          }
+        }
+      }
+    },
+    "The link text contains hidden or bidirectional control characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Linktext enthält versteckte oder bidirektionale Steuerzeichen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto del enlace contiene caracteres ocultos o de control bidireccional."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkkiteksti sisältää piilotettuja tai kaksisuuntaisia ohjausmerkkejä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte du lien contient des caractères cachés ou de contrôle bidirectionnel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il testo del link contiene caratteri nascosti o di controllo bidirezionale."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O texto do link contém caracteres ocultos ou de controle bidirecional."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текст ссылки содержит скрытые или двунаправленные управляющие символы."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı metni gizli veya çift yönlü denetim karakterleri içeriyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接文本包含隐藏字符或双向控制字符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結文字包含隱藏字元或雙向控制字元。"
+          }
+        }
+      }
+    },
+    "The link text doesn’t match the destination address." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Linktext stimmt nicht mit der Zieladresse überein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto del enlace no coincide con la dirección de destino."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkkiteksti ei vastaa kohdeosoitetta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte du lien ne correspond pas à l’adresse de destination."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il testo del link non corrisponde all’indirizzo di destinazione."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O texto do link não corresponde ao endereço de destino."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текст ссылки не совпадает с адресом назначения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı metni hedef adresle eşleşmiyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接文本与目标地址不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結文字與目標網址不相符。"
+          }
+        }
+      }
+    },
+    "The link uses a non-standard port." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link verwendet einen nicht standardmäßigen Port."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El enlace utiliza un puerto no estándar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkki käyttää epästandardia porttia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien utilise un port non standard."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link utilizza una porta non standard."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O link usa uma porta não padrão."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка использует нестандартный порт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı standart olmayan bir bağlantı noktası kullanıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该链接使用了非标准端口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結使用了非標準連接埠。"
           }
         }
       }
@@ -132976,6 +134861,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "我們查詢的服務回應逾時。"
+          }
+        }
+      }
+    },
+    "Their device was added or updated in this chat with a different key. Check with them to make sure this is really them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihr Gerät wurde mit einem anderen Schlüssel zu diesem Chat hinzugefügt oder aktualisiert. Frage bei ihnen nach, um sicherzugehen, dass sie es wirklich sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su dispositivo se añadió o actualizó en este chat con una clave diferente. Compruébalo con esa persona para asegurarte de que realmente es ella."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hänen laitteensa lisättiin tai päivitettiin tähän keskusteluun eri avaimella. Varmista häneltä, että kyseessä on varmasti hän."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son appareil a été ajouté ou mis à jour dans cette discussion avec une clé différente. Vérifiez auprès de cette personne qu’il s’agit bien d’elle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il suo dispositivo è stato aggiunto o aggiornato in questa chat con una chiave diversa. Verifica con questa persona che sia davvero lei."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O dispositivo dela foi adicionado ou atualizado nesta conversa com uma chave diferente. Confirme com ela para ter certeza de que é realmente ela."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Его устройство было добавлено или обновлено в этом чате с другим ключом. Уточните у собеседника, что это действительно он."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazı bu sohbete farklı bir anahtarla eklendi veya güncellendi. Gerçekten o olduğundan emin olmak için kendisiyle doğrulayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方的设备使用不同密钥加入或更新了此聊天。请与对方核实，确保确实是本人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對方的裝置使用不同金鑰加入或更新了此聊天。請與對方核實，確保確實是本人。"
           }
         }
       }
@@ -135226,6 +137176,201 @@
         }
       }
     },
+    "This account’s device group needs a reset before new devices can join, or one of your devices needs an update." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gerätegruppe dieses Kontos muss zurückgesetzt werden, bevor neue Geräte beitreten können, oder eines deiner Geräte benötigt ein Update."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El grupo de dispositivos de esta cuenta necesita restablecerse antes de que puedan unirse nuevos dispositivos, o uno de tus dispositivos necesita actualizarse."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän tilin laiteryhmä on nollattava ennen kuin uudet laitteet voivat liittyä, tai jokin laitteistasi vaatii päivityksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe d’appareils de ce compte doit être réinitialisé avant que de nouveaux appareils puissent le rejoindre, ou l’un de vos appareils doit être mis à jour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gruppo di dispositivi di questo account deve essere ripristinato prima che nuovi dispositivi possano unirsi, oppure uno dei tuoi dispositivi deve essere aggiornato."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O grupo de dispositivos desta conta precisa ser redefinido antes que novos dispositivos possam entrar, ou um dos seus dispositivos precisa ser atualizado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группу устройств этой учётной записи нужно сбросить перед подключением новых устройств, либо одно из ваших устройств требует обновления."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni cihazların katılabilmesi için bu hesabın cihaz grubunun sıfırlanması gerekiyor veya cihazlarınızdan birinin güncellenmesi gerekiyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号的设备组需要先重置才能加入新设备，或者您的某台设备需要更新。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號的裝置群組需要先重設才能加入新裝置，或者您的某部裝置需要更新。"
+          }
+        }
+      }
+    },
+    "This account’s device group needs a reset before new devices can join." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gerätegruppe dieses Kontos muss zurückgesetzt werden, bevor neue Geräte beitreten können."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El grupo de dispositivos de esta cuenta necesita restablecerse antes de que puedan unirse nuevos dispositivos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän tilin laiteryhmä on nollattava ennen kuin uudet laitteet voivat liittyä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe d’appareils de ce compte doit être réinitialisé avant que de nouveaux appareils puissent le rejoindre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gruppo di dispositivi di questo account deve essere ripristinato prima che nuovi dispositivi possano unirsi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O grupo de dispositivos desta conta precisa ser redefinido antes que novos dispositivos possam entrar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группу устройств этой учётной записи нужно сбросить, прежде чем смогут присоединиться новые устройства."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni cihazların katılabilmesi için bu hesabın cihaz grubunun sıfırlanması gerekiyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号的设备组需要先重置，才能加入新设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號的裝置群組需要先重設，才能加入新裝置。"
+          }
+        }
+      }
+    },
+    "This account’s device group needs a reset before new devices can join. Reset it in Settings → Devices, then link again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gerätegruppe dieses Kontos muss zurückgesetzt werden, bevor neue Geräte beitreten können. Setze sie in Einstellungen → Geräte zurück und verknüpfe erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El grupo de dispositivos de esta cuenta necesita restablecerse antes de que puedan unirse nuevos dispositivos. Restablécelo en Ajustes → Dispositivos y vuelve a vincular."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän tilin laiteryhmä on nollattava ennen kuin uudet laitteet voivat liittyä. Nollaa se kohdassa Asetukset → Laitteet ja linkitä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe d’appareils de ce compte doit être réinitialisé avant que de nouveaux appareils puissent le rejoindre. Réinitialisez-le dans Réglages → Appareils, puis associez à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gruppo di dispositivi di questo account deve essere ripristinato prima che nuovi dispositivi possano unirsi. Ripristinalo in Impostazioni → Dispositivi, quindi collega di nuovo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O grupo de dispositivos desta conta precisa ser redefinido antes que novos dispositivos possam entrar. Redefina em Ajustes → Dispositivos e vincule novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группу устройств этой учётной записи нужно сбросить перед подключением новых устройств. Сбросьте её в Настройки → Устройства и свяжите снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni cihazların katılabilmesi için bu hesabın cihaz grubunun sıfırlanması gerekiyor. Ayarlar → Cihazlar bölümünden sıfırlayıp yeniden bağlayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号的设备组需要先重置，才能加入新设备。请在“设置 → 设备”中重置，然后重新关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號的裝置群組需要先重設，才能加入新裝置。請在「設定 → 裝置」中重設，然後重新連結。"
+          }
+        }
+      }
+    },
     "This account’s private key isn’t stored on this Mac." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -135820,6 +137965,136 @@
         }
       }
     },
+    "This chat is updating or ending. Try again in a moment." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat wird aktualisiert oder beendet. Versuche es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat se está actualizando o finalizando. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä keskustelu päivittyy tai päättyy. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion est en cours de mise à jour ou de fermeture. Réessayez dans un instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat si sta aggiornando o terminando. Riprova tra un momento."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa está sendo atualizada ou encerrada. Tente novamente em instantes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат обновляется или завершается. Попробуйте снова через мгновение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet güncelleniyor veya sonlandırılıyor. Birazdan tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天正在更新或结束。请稍后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天正在更新或結束。請稍後重試。"
+          }
+        }
+      }
+    },
+    "This chat is upgrading to post-quantum encryption. Waiting for the upgraded chat to arrive…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat wird auf Post-Quanten-Verschlüsselung aktualisiert. Warten auf den aktualisierten Chat…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat se está actualizando a cifrado poscuántico. Esperando a que llegue el chat actualizado…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä keskustelu päivittyy kvanttiturvalliseen salaukseen. Odotetaan päivitettyä keskustelua…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion passe au chiffrement post-quantique. En attente de la discussion mise à niveau…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat si sta aggiornando alla crittografia post-quantistica. In attesa della chat aggiornata…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa está sendo atualizada para criptografia pós-quântica. Aguardando a chegada da conversa atualizada…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат переходит на постквантовое шифрование. Ожидание обновлённого чата…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet kuantum sonrası şifrelemeye yükseltiliyor. Yükseltilen sohbetin gelmesi bekleniyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天正在升级为后量子加密。正在等待升级后的聊天到达…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天正在升級為後量子加密。正在等待升級後的聊天抵達…"
+          }
+        }
+      }
+    },
     "This chat may be out of date" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -135952,6 +138227,201 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此聊天載入時間過長。請再試一次。"
+          }
+        }
+      }
+    },
+    "This chat was upgraded to post-quantum encryption" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat se actualizó a cifrado poscuántico"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä keskustelu päivitettiin kvanttiturvalliseen salaukseen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion a été mise à niveau vers le chiffrement post-quantique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat è stata aggiornata alla crittografia post-quantistica"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa foi atualizada para criptografia pós-quântica"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат переведён на постквантовое шифрование"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet kuantum sonrası şifrelemeye yükseltildi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升级为后量子加密"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升級為後量子加密"
+          }
+        }
+      }
+    },
+    "This chat was upgraded to post-quantum encryption, but the upgraded chat didn’t arrive on this Mac. Dismiss this notice to keep this chat as read-only history; a new invitation can bring you back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert, aber der aktualisierte Chat ist auf diesem Mac nicht angekommen. Schließe diesen Hinweis, um den Chat als schreibgeschützten Verlauf zu behalten; eine neue Einladung kann dich zurückbringen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat se actualizó a cifrado poscuántico, pero el chat actualizado no llegó a este Mac. Descarta este aviso para conservarlo como historial de solo lectura; una nueva invitación puede devolverte al chat."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä keskustelu päivitettiin kvanttiturvalliseen salaukseen, mutta päivitetty keskustelu ei saapunut tälle Macille. Hylkää tämä ilmoitus säilyttääksesi keskustelun vain luku -historiana; uusi kutsu voi tuoda sinut takaisin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion a été mise à niveau vers le chiffrement post-quantique, mais la discussion mise à niveau n’est pas arrivée sur ce Mac. Ignorez cet avis pour conserver l’historique en lecture seule ; une nouvelle invitation peut vous réintégrer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat è stata aggiornata alla crittografia post-quantistica, ma la chat aggiornata non è arrivata su questo Mac. Ignora questo avviso per conservarla come cronologia in sola lettura; un nuovo invito può farti rientrare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa foi atualizada para criptografia pós-quântica, mas a conversa atualizada não chegou a este Mac. Dispense este aviso para mantê-la como histórico somente leitura; um novo convite pode trazê-lo de volta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат был переведён на постквантовое шифрование, но обновлённый чат не дошёл до этого Mac. Скройте это уведомление, чтобы оставить чат только для чтения; новое приглашение вернёт вас в чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet kuantum sonrası şifrelemeye yükseltildi ancak yükseltilen sohbet bu Mac’e ulaşmadı. Bu sohbeti salt okunur geçmiş olarak tutmak için bu bildirimi kapatın; yeni bir davet sizi geri getirebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升级为后量子加密，但升级后的聊天未到达此 Mac。关闭此提示可将此聊天保留为只读历史记录；新的邀请可让您重新加入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升級為後量子加密，但升級後的聊天未抵達此 Mac。關閉此提示可將此聊天保留為唯讀歷史記錄；新的邀請可讓您重新加入。"
+          }
+        }
+      }
+    },
+    "This chat was upgraded to post-quantum encryption. New messages are disabled." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert. Neue Nachrichten sind deaktiviert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat se actualizó a cifrado poscuántico. Los mensajes nuevos están desactivados."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä keskustelu päivitettiin kvanttiturvalliseen salaukseen. Uudet viestit on poistettu käytöstä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion a été mise à niveau vers le chiffrement post-quantique. Les nouveaux messages sont désactivés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat è stata aggiornata alla crittografia post-quantistica. I nuovi messaggi sono disattivati."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa foi atualizada para criptografia pós-quântica. Novas mensagens estão desativadas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат переведён на постквантовое шифрование. Отправка новых сообщений отключена."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet kuantum sonrası şifrelemeye yükseltildi. Yeni mesajlar devre dışı bırakıldı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升级为后量子加密。已停用发送新消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已升級為後量子加密。已停用傳送新訊息。"
           }
         }
       }
@@ -136355,6 +138825,71 @@
         }
       }
     },
+    "This device holds a different post-quantum key. Link it, or your contacts will see a security warning." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät besitzt einen anderen Post-Quanten-Schlüssel. Verknüpfe es, sonst sehen deine Kontakte eine Sicherheitswarnung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo tiene una clave poscuántica diferente. Vincúlalo o tus contactos verán una advertencia de seguridad."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tällä laitteella on eri kvanttiturvallinen avain. Linkitä se, tai yhteystietosi näkevät suojausvaroituksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil détient une clé post-quantique différente. Associez-le, sinon vos contacts verront un avertissement de sécurité."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo possiede una chiave post-quantistica diversa. Collegalo, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo possui uma chave pós-quântica diferente. Vincule-o ou seus contatos verão um aviso de segurança."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом устройстве используется другой постквантовый ключ. Свяжите его, иначе ваши контакты увидят предупреждение безопасности."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz farklı bir kuantum sonrası anahtara sahip. Bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备持有不同的后量子密钥。请关联它，否则您的联系人将看到安全警告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置持有不同的後量子金鑰。請連結它，否則您的聯絡人會看到安全警告。"
+          }
+        }
+      }
+    },
     "This device is no longer in this chat" : {
       "comment" : "Shown when this Mac was removed from a chat that the account is still in through another device.",
       "extractionState" : "manual",
@@ -136630,6 +139165,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此裝置可能還沒有該群組的最新變更。現在邀請可能會讓所有人的群組分裂，並讓你邀請的人收到無法使用的邀請。要等待同步完成，還是仍要繼續？"
+          }
+        }
+      }
+    },
+    "This discards only this Mac’s copy of the hidden device group. It does not sign you out, delete chats, or remove your keys. Afterwards, link your devices again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies verwirft nur die Kopie der versteckten Gerätegruppe auf diesem Mac. Du wirst nicht abgemeldet, und Chats sowie Schlüssel bleiben erhalten. Verknüpfe danach deine Geräte erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto descarta solo la copia de este Mac del grupo de dispositivos oculto. No cierra tu sesión, no elimina chats ni borra tus claves. Después, vuelve a vincular tus dispositivos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä poistaa vain tämän Macin kopion piilotetusta laiteryhmästä. Se ei kirjaa sinua ulos, poista keskusteluja eikä poista avaimiasi. Linkitä laitteesi uudelleen sen jälkeen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela supprime uniquement la copie de ce Mac du groupe d’appareils masqué. Cela ne vous déconnecte pas, ne supprime pas vos discussions ni vos clés. Ensuite, associez à nouveau vos appareils."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo elimina solo la copia di questo Mac del gruppo di dispositivi nascosto. Non esegue la disconnessione, non elimina le chat e non rimuove le chiavi. Poi collega di nuovo i tuoi dispositivi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso descarta apenas a cópia deste Mac do grupo de dispositivos oculto. Não encerra sua sessão, não apaga conversas nem remove suas chaves. Depois, vincule seus dispositivos novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это удалит только копию скрытой группы устройств на этом Mac. Выход из аккаунта, удаление чатов и ключей не выполняются. Затем снова свяжите устройства."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlem yalnızca bu Mac’teki gizli cihaz grubu kopyasını siler. Oturumunuzu kapatmaz, sohbetleri silmez veya anahtarlarınızı kaldırmaz. Ardından cihazlarınızı yeniden bağlayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这只会丢弃此 Mac 上的隐藏设备组副本。不会退出登录、删除聊天或移除您的密钥。之后请重新关联您的设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這只會捨棄此 Mac 上的隱藏裝置群組副本。不會登出、刪除聊天或移除您的金鑰。之後請重新連結您的裝置。"
           }
         }
       }
@@ -145370,6 +147970,71 @@
         }
       }
     },
+    "Unusual activity was detected on your account %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungewöhnliche Aktivität in deinem Konto wurde erkannt (%@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se detectó actividad inusual en tu cuenta %@."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tililläsi havaittiin epätavallista toimintaa %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une activité inhabituelle a été détectée sur votre compte %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È stata rilevata un’attività insolita sul tuo account %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foi detectada atividade incomum na sua conta %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В вашей учётной записи обнаружена необычная активность %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabınızda olağan dışı etkinlik algılandı (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测到您的账号存在异常活动（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偵測到您的帳號有異常活動（%@）。"
+          }
+        }
+      }
+    },
     "Update" : {
       "comment" : "Button that installs a newer version of an emoji set.",
       "extractionState" : "manual",
@@ -145432,6 +148097,201 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新"
+          }
+        }
+      }
+    },
+    "Update White Noise on the new device first, then try linking again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere zuerst White Noise auf dem neuen Gerät und versuche die Verknüpfung dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza primero White Noise en el nuevo dispositivo y vuelve a intentar la vinculación."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitä ensin White Noise uudella laitteella ja yritä linkitystä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez d’abord à jour White Noise sur le nouvel appareil, puis réessayez d’associer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna prima White Noise sul nuovo dispositivo, poi riprova a collegare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize primeiro o White Noise no novo dispositivo e tente vincular novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала обновите White Noise на новом устройстве, затем повторите связывание."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce yeni cihazda White Noise’u güncelleyin, ardından yeniden bağlamayı deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在新设备上更新 White Noise，然后重试关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在新裝置上更新 White Noise，然後重試連結。"
+          }
+        }
+      }
+    },
+    "Update White Noise on this Mac first, then try linking again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere zuerst White Noise auf diesem Mac und versuche die Verknüpfung dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza primero White Noise en este Mac y vuelve a intentar la vinculación."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitä ensin White Noise tällä Macilla ja yritä linkitystä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez d’abord à jour White Noise sur ce Mac, puis réessayez d’associer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna prima White Noise su questo Mac, poi riprova a collegare."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize primeiro o White Noise neste Mac e tente vincular novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала обновите White Noise на этом Mac, затем повторите связывание."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce bu Mac’te White Noise’u güncelleyin, ardından yeniden bağlamayı deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在此 Mac 上更新 White Noise，然后重试关联。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在此 Mac 上更新 White Noise，然後重試連結。"
+          }
+        }
+      }
+    },
+    "Update White Noise on your other device first, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere zuerst White Noise auf deinem anderen Gerät und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza primero White Noise en tu otro dispositivo e inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitä ensin White Noise toisella laitteellasi ja yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez d’abord à jour White Noise sur votre autre appareil, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna prima White Noise sull’altro dispositivo, poi riprova."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize primeiro o White Noise no seu outro dispositivo e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала обновите White Noise на другом устройстве, затем попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce diğer cihazınızda White Noise’u güncelleyin, ardından tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在您的另一台设备上更新 White Noise，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在您的另一部裝置上更新 White Noise，然後重試。"
           }
         }
       }
@@ -145699,6 +148559,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在更新群組名稱..."
+          }
+        }
+      }
+    },
+    "Upgraded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizado"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitetty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis à niveau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornato"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлён"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yükseltildi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已升级"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已升級"
+          }
+        }
+      }
+    },
+    "Upgraded chat didn’t arrive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisierter Chat nicht angekommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No llegó el chat actualizado"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitetty keskustelu ei saapunut"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La discussion mise à niveau n’est pas arrivée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat aggiornata non ricevuta"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conversa atualizada não chegou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлённый чат не получен"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yükseltilen sohbet ulaşmadı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升级后的聊天未到达"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升級後的聊天未抵達"
           }
         }
       }
@@ -146563,6 +149553,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請使用長而獨特的密碼。開啟加密檔案時需要它。"
+          }
+        }
+      }
+    },
+    "Use this if device linking is stuck or to move to a post-quantum device group." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwende dies, wenn die Geräteverknüpfung hängt oder um zu einer Post-Quanten-Gerätegruppe zu wechseln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa esto si la vinculación de dispositivos está bloqueada o para pasar a un grupo de dispositivos poscuántico."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytä tätä, jos laitteiden linkitys on jumissa tai haluat siirtyä kvanttiturvalliseen laiteryhmään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez ceci si l’association d’appareils est bloquée ou pour passer à un groupe d’appareils post-quantique."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa questa opzione se il collegamento dei dispositivi è bloccato o per passare a un gruppo di dispositivi post-quantistico."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use isto se a vinculação de dispositivos estiver travada ou para migrar para um grupo de dispositivos pós-quântico."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используйте это, если связывание устройств зависло или для перехода в постквантовую группу устройств."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihaz bağlama takıldıysa veya kuantum sonrası cihaz grubuna geçmek için bunu kullanın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果设备关联卡住，或要迁移到后量子设备组，请使用此操作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果裝置連結卡住，或要移轉至後量子裝置群組，請使用此操作。"
           }
         }
       }
@@ -156882,6 +159937,71 @@
         }
       }
     },
+    "Your devices are still syncing an earlier change. Try resetting again in a moment." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Geräte synchronisieren noch eine frühere Änderung. Versuche das Zurücksetzen gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos siguen sincronizando un cambio anterior. Intenta restablecer de nuevo en un momento."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laitteesi synkronoivat yhä aiempaa muutosta. Yritä nollausta hetken kuluttua uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos appareils synchronisent encore une modification précédente. Réessayez de réinitialiser dans un instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi dispositivi stanno ancora sincronizzando una modifica precedente. Riprova a ripristinare tra un momento."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus dispositivos ainda estão sincronizando uma alteração anterior. Tente redefinir novamente em instantes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши устройства ещё синхронизируют предыдущее изменение. Попробуйте сбросить снова через мгновение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cihazlarınız hâlâ önceki bir değişikliği eşitliyor. Birazdan yeniden sıfırlamayı deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的设备仍在同步先前的更改。请稍后重试重置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的裝置仍在同步先前的變更。請稍後重試重設。"
+          }
+        }
+      }
+    },
     "Your devices couldn’t sync this Mac’s new key package. After 30 days, people may not be able to add this Mac to chats." : {
       "comment" : "Device linking: Settings → Devices and the link sheets.",
       "extractionState" : "manual",
@@ -158941,6 +162061,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的簽署器拒絕了請求。"
+          }
+        }
+      }
+    },
+    "Your signer didn’t answer in time. Check it and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Signierer hat nicht rechtzeitig geantwortet. Überprüfe ihn und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu firmante no respondió a tiempo. Revísalo e inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allekirjoittajasi ei vastannut ajoissa. Tarkista se ja yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre signataire n’a pas répondu à temps. Vérifiez-le et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo firmatario non ha risposto in tempo. Controllalo e riprova."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu assinante não respondeu a tempo. Verifique-o e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш подписант не ответил вовремя. Проверьте его и попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İmzalayıcınız zamanında yanıt vermedi. Kontrol edip tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的签名器未及时响应。请检查后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的簽署器未及時回應。請檢查後重試。"
           }
         }
       }

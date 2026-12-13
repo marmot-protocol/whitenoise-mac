@@ -733,6 +733,15 @@
         /// Whether `disbandGroup` records the request on the group's details and management state
         /// before returning. `false` stands in for a core whose projections lag the durable acceptance.
         var disbandGroupUpdatesState = true
+        var peerPqKeyAlertsList: [PeerPqKeyAlertFfi] = []
+        var confirmedPeerPqKeys: [(peerAccountIdHex: String, observedPqKeyHashHex: String?)] = []
+        var dismissedPeerPqKeyAlerts: [(peerAccountIdHex: String, observedPqKeyHashHex: String?)] = []
+        var peerPqKeyActionError: Error?
+        var dismissedReinitSuccessorGroupIds: [String] = []
+        var dismissReinitSuccessorError: Error?
+        var nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
+        var nextRetentionSweepDueError: Error?
+        var nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
         var lastPackageFetchBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
