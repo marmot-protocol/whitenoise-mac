@@ -471,12 +471,20 @@ nonisolated enum MarkdownDisplayInlineBuilder {
             return MarkdownDisplayLink(url: url, presentation: .underlined)
         case .external(let urlString, let displayHost, let confirmationReasons):
             guard let url = URL(string: urlString) else { return nil }
+            let scheme = url.scheme?.lowercased()
+            if scheme == "http" || scheme == "https" {
+                guard MarkdownLinkPolicy.isAllowedExternalURL(url) else { return nil }
+            } else if scheme != "mailto" {
+                return nil
+            }
             if !confirmationReasons.isEmpty {
-                MarkdownLinkVerdictRegistry.shared.record(
+                MarkdownLinkVerdictRegistry.shared.recordFlagged(
                     url: url,
                     displayHost: displayHost,
                     confirmationReasons: confirmationReasons
                 )
+            } else {
+                MarkdownLinkVerdictRegistry.shared.recordClean(url: url)
             }
             return MarkdownDisplayLink(url: url, presentation: .underlined)
         @unknown default:

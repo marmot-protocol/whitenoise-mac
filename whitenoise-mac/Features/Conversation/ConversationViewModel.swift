@@ -141,6 +141,7 @@ final class ConversationViewModel {
     /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
     /// both paging and expiry work without a separate staleness generation.
     @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var reinitStatusTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
     @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
@@ -236,9 +237,6 @@ final class ConversationViewModel {
         do {
             try await runtime.dismissReinitSuccessorNotice(accountRef: account.accountRef, groupIdHex: groupIdHex)
             await refreshReinitSuccessorStatus()
-            if reinitSuccessorStatus == .notReceived {
-                reinitSuccessorStatus = .dismissed
-            }
         } catch {
             dismissReinitNoticeFailure = UserFacingError.message(for: error)
         }
@@ -257,9 +255,6 @@ final class ConversationViewModel {
                 messageIdHex: messageIdHex,
                 timing: timing
             )
-        }
-        Task { [weak self] in
-            await self?.refreshReinitSuccessorStatus()
         }
     }
 
@@ -282,6 +277,8 @@ final class ConversationViewModel {
         subscriptionTask = nil
         retentionExpiryTask?.cancel()
         retentionExpiryTask = nil
+        reinitStatusTask?.cancel()
+        reinitStatusTask = nil
         if let subscription {
             self.subscription = nil
             let runtime = runtime
@@ -697,6 +694,12 @@ final class ConversationViewModel {
             expandedBodies.insert(messageIdHex)
         }
         scheduleRetentionExpiry(for: replacement)
+        if replacement.header.lifecycle == .reinitialized {
+            reinitStatusTask?.cancel()
+            reinitStatusTask = Task { [weak self] in
+                await self?.refreshReinitSuccessorStatus()
+            }
+        }
         clearProjectedPollSelections(in: replacement)
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()

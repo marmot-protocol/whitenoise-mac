@@ -3578,7 +3578,7 @@ private struct ConversationFooter<Composer: View>: View {
                         alerts: chatAlerts,
                         model: alertsModel,
                         displayName: { accountIdHex in
-                            workspace.displayName(forAccountIdHex: accountIdHex)
+                            alertsModel.displayName(forAccountIdHex: accountIdHex)
                         }
                     )
                     .padding(.horizontal, ConversationFooterLayout.horizontalInset)

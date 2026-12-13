@@ -66,7 +66,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         let lifecycle = GroupLifecycle(lifecycleState: .reinitialized, disbanding: false)
         #expect(lifecycle == .reinitialized)
         #expect(!lifecycle.allowsMessaging)
-        #expect(lifecycle.sidebarBadgeLabel == L10n.string("Upgrading"))
+        #expect(lifecycle.sidebarBadgeLabel == L10n.string("Upgraded"))
         #expect(lifecycle.symbolName == "lock.shield")
         #expect(
             GroupLifecycle.reinitializedSystemText()
@@ -114,18 +114,24 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(model.dismissReinitNoticeFailure == nil)
     }
 
-    @Test func workspaceFollowsStitchedReinitSuccessor() async throws {
+    @Test func workspaceFollowsStitchedReinitSuccessorAndRespectsUserNavigation() async throws {
         let accountId = String(repeating: "a", count: 64)
         let oldGroupId = String(repeating: "1", count: 64)
         let successorId = String(repeating: "2", count: 64)
+        let otherGroupId = String(repeating: "3", count: 64)
         let account = Self.makeAccountSummary(label: "Alice", accountIdHex: accountId)
         let successorGroup = Self.makeGroup(
             groupIdHex: successorId,
             name: "Upgraded Chat",
             adminId: accountId
         )
+        let otherGroup = Self.makeGroup(
+            groupIdHex: otherGroupId,
+            name: "Other Chat",
+            adminId: accountId
+        )
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.groups = [successorGroup]
+        runtime.groups = [successorGroup, otherGroup]
         // Per MDK's ReInit contract, looking up the predecessor id after stitch returns the
         // successor's record whose `groupIdHex` differs from the requested id.
         runtime.groupDetailsById[oldGroupId] = GroupDetailsFfi(group: successorGroup, members: [])
@@ -137,13 +143,38 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
             Issue.record("expected active account")
             return
         }
-        workspace.selection = .chat(oldGroupId)
+
+        // Migrate in-memory draft before predecessor teardown
+        let oldKey = WorkspaceState.ComposerDraftKey(accountId: activeAccount.id, chatId: oldGroupId)
+        let newKey = WorkspaceState.ComposerDraftKey(accountId: activeAccount.id, chatId: successorId)
+        workspace.draftTextByConversation[oldKey] = "unsent draft"
+        workspace.migrateHostLocalStateForReinitSuccessor(
+            from: oldGroupId,
+            to: successorId,
+            accountId: activeAccount.id
+        )
+        #expect(workspace.draftTextByConversation[newKey] == "unsent draft")
+        #expect(workspace.draftTextByConversation[oldKey] == nil)
+
+        // Follows when selection still matches the fallback chosen at removal time
+        workspace.selection = .chat(otherGroupId)
         await workspace.resolveAndFollowReinitSuccessorIfMoved(
             from: oldGroupId,
+            expectedSelection: .chat(otherGroupId),
             account: activeAccount,
             client: runtime
         )
         #expect(workspace.selection == .chat(successorId))
+
+        // Does NOT yank the user if they already navigated elsewhere while groupDetails awaited
+        workspace.selection = .chat(otherGroupId)
+        await workspace.resolveAndFollowReinitSuccessorIfMoved(
+            from: oldGroupId,
+            expectedSelection: nil,
+            account: activeAccount,
+            client: runtime
+        )
+        #expect(workspace.selection == .chat(otherGroupId))
     }
 
     @Test func groupDisbandingAndExternalSignerUnansweredErrorsAreRetryable() {
@@ -193,8 +224,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
             accountIdHex: String(repeating: "e", count: 64),
             runtime: runtime
         )
-        model.refresh()
-        try await Task.sleep(for: .milliseconds(50))
+        await model.refreshNow()
 
         #expect(model.alerts.count == 2)
         #expect(model.welcomeAlerts(forGroupIdHex: groupId) == [welcomeAlert])
@@ -283,10 +313,12 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
 
     // MARK: - 5. Smaller additions (link verdicts, verified attachment kind, next retention sweep)
 
-    @Test func markdownLinkVerdictTriggersConfirmationOnlyWhenReasonsPresent() async {
+    @Test func markdownLinkVerdictConfirmsFlaggedEnforcesPolicyAndAllowsCleanMailto() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let workspace = WorkspaceState(clientFactory: { runtime })
+        let controller = ExternalLinkConfirmationController()
 
+        // Flagged external web link triggers confirmation with unicode + ascii host
         let suspiciousURL = "https://xn--pypal-4ve.example/login"
         let displayHost = MarkdownLinkDisplayHostFfi(ascii: "xn--pypal-4ve.example", unicode: "pаypal.example")
         let attributed = MarkdownDisplayInlineBuilder.attributedString(
@@ -309,16 +341,53 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(linkURL?.absoluteString == suspiciousURL)
 
         if let linkURL {
-            _ = workspace.handleMessageLinkOpen(linkURL)
-            #expect(workspace.pendingExternalLinkConfirmation?.url == linkURL)
-            #expect(
-                workspace.pendingExternalLinkConfirmation?.formattedHost
-                    == "pаypal.example (xn--pypal-4ve.example)"
-            )
-            #expect(
-                workspace.pendingExternalLinkConfirmation?.confirmationReasons
-                    == [.labelNotUrl, .internationalizedHost]
-            )
+            _ = workspace.handleMessageLinkOpen(linkURL, confirmationController: controller)
+            #expect(controller.pending?.url == linkURL)
+            #expect(controller.pending?.formattedHost == "pаypal.example (xn--pypal-4ve.example)")
+            #expect(controller.pending?.confirmationReasons == [.labelNotUrl, .internationalizedHost])
+        }
+
+        // Userinfo URLs remain blocked by MarkdownLinkPolicy even if MDK returned an external verdict
+        let userinfoAttributed = MarkdownDisplayInlineBuilder.attributedString(
+            from: [
+                .link(
+                    dest: "https://relay.damus.io@evil.example/phish",
+                    title: nil,
+                    children: [.text(content: "spoof")],
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://relay.damus.io@evil.example/phish",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "evil.example", unicode: "evil.example"),
+                        confirmationReasons: [.userinfo]
+                    )
+                )
+            ],
+            remainingDepth: 32
+        )
+        #expect(userinfoAttributed.runs.compactMap(\.link).isEmpty)
+
+        // Clean MDK-verified mailto opens; unverified mailto stays discarded
+        let cleanMailto = "mailto:verified-pq@example.com"
+        let mailtoAttributed = MarkdownDisplayInlineBuilder.attributedString(
+            from: [
+                .autolink(
+                    url: cleanMailto,
+                    kind: .email,
+                    classification: .contact,
+                    verdict: .external(
+                        url: cleanMailto,
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: []
+                    )
+                )
+            ],
+            remainingDepth: 32
+        )
+        let mailtoURL = mailtoAttributed.runs.compactMap(\.link).first
+        #expect(mailtoURL?.absoluteString == cleanMailto)
+        if let mailtoURL {
+            let result = workspace.handleMessageLinkOpen(mailtoURL, confirmationController: controller)
+            #expect(String(describing: result).contains("systemAction"))
         }
     }
 
@@ -329,18 +398,26 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(AttachmentVerificationMediaType.mimeType(for: .unknown) == "application/octet-stream")
     }
 
-    @Test func scheduleNextRetentionSweepQueriesMdkDueTime() async {
-        let account = Self.makeAccountSummary(
-            label: "Alice",
-            accountIdHex: String(repeating: "a", count: 64)
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
+    @Test func retentionSweepSchedulerQueriesMdkDueTimeAndArmsWakeOnlyWhenDue() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
         runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        await workspace.bootstrap()
+        let scheduler = RetentionSweepScheduler(
+            accountRef: "acc-ref",
+            accountIdHex: String(repeating: "a", count: 64),
+            runtime: runtime,
+            onSweep: { false }
+        )
 
-        await workspace.scheduleNextRetentionSweep()
-        #expect(runtime.nextRetentionSweepDueCallCount >= 1)
-        #expect(workspace.retentionSweepScheduleTask == nil)
+        await scheduler.scheduleNext()
+        #expect(runtime.nextRetentionSweepDueCallCount == 1)
+        #expect(!scheduler.hasScheduledWake)
+
+        let futureMs = UInt64(Date().timeIntervalSince1970 * 1_000) + 120_000
+        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: futureMs)
+        await scheduler.scheduleNext()
+        #expect(runtime.nextRetentionSweepDueCallCount == 2)
+        #expect(scheduler.hasScheduledWake)
+        scheduler.stop()
+        #expect(!scheduler.hasScheduledWake)
     }
 }

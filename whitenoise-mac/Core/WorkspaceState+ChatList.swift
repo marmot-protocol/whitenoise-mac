@@ -291,33 +291,37 @@ extension WorkspaceState {
             selectedActiveChatMovedToArchive = false
         }
 
-        let knownSuccessorId: String?
-        if let removedSelectedGroupId,
-            let candidate = reinitSuccessorByPredecessorId[removedSelectedGroupId],
-            nextActiveChatIds.union(nextArchivedChatIds).contains(candidate)
-        {
-            knownSuccessorId = candidate
-        } else {
-            knownSuccessorId = nil
-        }
-
+        let nextAllChatIds = nextActiveChatIds.union(nextArchivedChatIds)
+        var migratedSuccessorsByPredecessor: [String: String] = [:]
         for groupId in removedChatIds {
+            if let successorId = conversationMetadataByChat[groupId]?.reinitSuccessorGroupIdHex,
+                nextAllChatIds.contains(successorId)
+            {
+                migratedSuccessorsByPredecessor[groupId] = successorId
+                migrateHostLocalStateForReinitSuccessor(
+                    from: groupId,
+                    to: successorId,
+                    accountId: account.id
+                )
+            }
             teardownRemovedChatPerChatState(groupIdHex: groupId, accountId: account.id)
         }
+        let knownSuccessorId = removedSelectedGroupId.flatMap { migratedSuccessorsByPredecessor[$0] }
         mirrorPinnedChatIds(from: rows, forAccountId: account.id)
         let sortedActiveItems = sortedActiveChatItems(activeItems, forAccountId: account.id)
         setChats(sortedActiveItems, forAccountId: account.id)
         setArchivedChats(sortedChatItems(archivedItems), forAccountId: account.id)
-        if let knownSuccessorId, let removedSelectedGroupId {
-            reinitSuccessorByPredecessorId[removedSelectedGroupId] = nil
+        if let knownSuccessorId {
             followReinitSuccessor(successorGroupIdHex: knownSuccessorId)
         } else if selectedChatWasRemoved || selectedActiveChatMovedToArchive {
             transitionAfterSelectedActiveChatBecameUnavailable(
                 remainingActiveChats: chatsByAccount[account.id] ?? [])
             if let removedSelectedGroupId, let client {
+                let fallbackSelection = selection
                 Task { [weak self] in
                     await self?.resolveAndFollowReinitSuccessorIfMoved(
                         from: removedSelectedGroupId,
+                        expectedSelection: fallbackSelection,
                         account: account,
                         client: client
                     )
@@ -565,6 +569,46 @@ extension WorkspaceState {
         purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
     }
 
+    /// Migrates host-local in-memory composer state from a stitched ReInit predecessor to its
+    /// successor BEFORE ordinary removal teardown clears the predecessor key.
+    func migrateHostLocalStateForReinitSuccessor(
+        from predecessorGroupIdHex: String,
+        to successorGroupIdHex: String,
+        accountId: String
+    ) {
+        let oldKey = ComposerDraftKey(accountId: accountId, chatId: predecessorGroupIdHex)
+        let newKey = ComposerDraftKey(accountId: accountId, chatId: successorGroupIdHex)
+        if let draft = draftTextByConversation.removeValue(forKey: oldKey), draftTextByConversation[newKey] == nil {
+            draftTextByConversation[newKey] = draft
+        }
+        if let mentions = composerMentionSelectionsByConversation.removeValue(forKey: oldKey),
+            composerMentionSelectionsByConversation[newKey] == nil
+        {
+            composerMentionSelectionsByConversation[newKey] = mentions
+        }
+        if let reply = replyDraftContextByConversation.removeValue(forKey: oldKey),
+            replyDraftContextByConversation[newKey] == nil
+        {
+            replyDraftContextByConversation[newKey] = reply
+        }
+        if let media = pendingMediaAttachmentsByConversation.removeValue(forKey: oldKey),
+            pendingMediaAttachmentsByConversation[newKey] == nil
+        {
+            pendingMediaAttachmentsByConversation[newKey] = media
+        }
+        if let edit = editingMessageContextByConversation.removeValue(forKey: oldKey),
+            editingMessageContextByConversation[newKey] == nil
+        {
+            editingMessageContextByConversation[newKey] = edit
+        }
+        if let pendingText = pendingOutgoingTextMessagesByConversation.removeValue(forKey: oldKey) {
+            pendingOutgoingTextMessagesByConversation[newKey, default: []].append(contentsOf: pendingText)
+        }
+        if let pendingMedia = pendingOutgoingMediaMessagesByConversation.removeValue(forKey: oldKey) {
+            pendingOutgoingMediaMessagesByConversation[newKey, default: []].append(contentsOf: pendingMedia)
+        }
+    }
+
     /// Follows a ReInit successor group seamlessly after MDK stitches `G_old -> G_new`.
     func followReinitSuccessor(successorGroupIdHex: String) {
         leaveActiveConversation()
@@ -577,8 +621,12 @@ extension WorkspaceState {
     /// Asks MDK whether a removed selected group id now resolves to a stitched ReInit successor.
     /// Per MDK's ReInit contract, `group` / `groupDetails` given the old id returns the successor's
     /// record once stitched, so a differing `groupIdHex` tells the host the chat moved.
+    ///
+    /// Fenced by `expectedSelection` so user navigation while `groupDetails` awaits is never
+    /// overridden.
     func resolveAndFollowReinitSuccessorIfMoved(
         from predecessorGroupIdHex: String,
+        expectedSelection: WorkspaceSelection?,
         account: AccountItem,
         client: any MarmotRuntime
     ) async {
@@ -590,7 +638,8 @@ extension WorkspaceState {
         else { return }
         let resolvedId = details.group.groupIdHex
         guard resolvedId != predecessorGroupIdHex,
-            activeAccountId == account.id
+            activeAccountId == account.id,
+            selection == expectedSelection
         else { return }
         let allKnownIds = Set((chatsByAccount[account.id] ?? []).map(\.id))
             .union((archivedChatsByAccount[account.id] ?? []).map(\.id))

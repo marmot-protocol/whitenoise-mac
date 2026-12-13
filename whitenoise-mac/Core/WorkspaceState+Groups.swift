@@ -83,13 +83,11 @@ extension WorkspaceState {
                 conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
             else { return }
-            if let successorId = resolvedDetails.group.successorGroupIdHex {
-                reinitSuccessorByPredecessorId[chat.id] = successorId
-            }
             conversationMetadataByChat[chat.id] = ConversationMetadata(
                 memberCount: resolvedDetails.members.count,
                 disappearingMessageSecs: resolvedDetails.group.disappearingMessageSecs,
-                isSelfAdmin: resolvedManagement.isSelfAdmin
+                isSelfAdmin: resolvedManagement.isSelfAdmin,
+                reinitSuccessorGroupIdHex: resolvedDetails.group.successorGroupIdHex
             )
         } catch {
             guard

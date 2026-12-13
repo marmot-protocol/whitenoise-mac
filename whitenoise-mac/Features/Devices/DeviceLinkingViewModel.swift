@@ -1130,7 +1130,13 @@ final class DeviceLinkingViewModel {
             _ = try await runtime.rotateKeyPackage(accountRef: accountRef)
             resetOutcome = .succeeded
         } catch is CancellationError {
-            // Cancelled before completion.
+            if resetCompleted {
+                resetOutcome = .unclear(
+                    L10n.string(
+                        "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again."
+                    )
+                )
+            }
         } catch let error as MarmotKitError {
             if case .Runtime(let details) = error,
                 details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"

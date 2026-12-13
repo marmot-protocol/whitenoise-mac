@@ -118,8 +118,11 @@ struct ContactDetailsView: View {
                         PeerPqKeyAlertsBanner(
                             alerts: contactAlerts,
                             model: alertsModel,
-                            displayName: { _ in
-                                contact.displayName ?? workspace.displayName(forAccountIdHex: contact.accountIdHex)
+                            displayName: { accountIdHex in
+                                alertsModel.displayName(
+                                    forAccountIdHex: accountIdHex,
+                                    fallback: contact.displayName
+                                )
                             }
                         )
                     }

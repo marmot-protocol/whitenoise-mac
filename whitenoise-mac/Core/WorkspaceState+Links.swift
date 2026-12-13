@@ -8,17 +8,19 @@
 import AppKit
 import Foundation
 import MarmotKit
+import Observation
 import SwiftUI
 
 /// Confirmation payload carried from MDK's `MarkdownLinkVerdictFfi.external` when
-/// `confirmationReasons` is non-empty.
+/// `confirmationReasons` is non-empty (or synthesized fail-closed if a flagged verdict was
+/// evicted).
 nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
     let url: URL
     let displayHost: MarkdownLinkDisplayHostFfi?
     let confirmationReasons: [MarkdownLinkConfirmationReasonFfi]
 
     var formattedHost: String {
-        guard let displayHost else { return "" }
+        guard let displayHost else { return url.host ?? "" }
         if displayHost.unicode != displayHost.ascii, !displayHost.unicode.isEmpty, !displayHost.ascii.isEmpty {
             return "\(displayHost.unicode) (\(displayHost.ascii))"
         }
@@ -35,6 +37,9 @@ nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
         if !reasons.isEmpty {
             lines.append("")
             lines.append(contentsOf: reasons.map { "• \($0)" })
+        } else {
+            lines.append("")
+            lines.append("• \(L10n.string("Check this address carefully before opening it."))")
         }
         return lines.joined(separator: "\n")
     }
@@ -61,18 +66,53 @@ nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
     }
 }
 
-/// Bounded thread-safe registry mapping canonical external URLs to MDK's `MarkdownLinkVerdictFfi`
-/// confirmation metadata so SwiftUI's `OpenURLAction` can present the verdict confirmation without
-/// reclassifying destinations in the host.
+/// Shell-owned observable controller for presenting external-link confirmation alerts without
+/// adding stored properties to `WorkspaceState`.
+@MainActor
+@Observable
+final class ExternalLinkConfirmationController {
+    var pending: PendingExternalLinkConfirmation?
+
+    func confirmAndOpen() {
+        guard let confirmation = pending else { return }
+        pending = nil
+        let scheme = confirmation.url.scheme?.lowercased()
+        let allowed =
+            (scheme == "mailto" && MarkdownLinkVerdictRegistry.shared.isVerifiedMailto(confirmation.url))
+            || MarkdownLinkPolicy.isAllowedExternalURL(confirmation.url)
+        guard allowed else { return }
+        NSWorkspace.shared.open(confirmation.url)
+    }
+
+    func cancel() {
+        pending = nil
+    }
+}
+
+/// Bounded thread-safe registry of MDK `MarkdownLinkVerdictFfi.external` verdicts.
+///
+/// Fails closed on eviction: if `flagged` ever evicts an entry, any subsequent external URL not
+/// explicitly recorded as clean requires confirmation rather than silently opening.
 nonisolated final class MarkdownLinkVerdictRegistry: @unchecked Sendable {
     static let shared = MarkdownLinkVerdictRegistry()
 
-    private let lock = NSLock()
-    private var entries: [String: PendingExternalLinkConfirmation] = [:]
-    private var order: [String] = []
-    private let maxEntries = 512
+    enum LookupResult: Equatable, Sendable {
+        case flagged(PendingExternalLinkConfirmation)
+        case clean
+        case unknownAfterEviction
+        case unknown
+    }
 
-    func record(
+    private let lock = NSLock()
+    private var flagged: [String: PendingExternalLinkConfirmation] = [:]
+    private var flaggedOrder: [String] = []
+    private var hasEvictedFlagged = false
+    private var clean: Set<String> = []
+    private var cleanOrder: [String] = []
+    private let maxFlaggedEntries = 512
+    private let maxCleanEntries = 1024
+
+    func recordFlagged(
         url: URL,
         displayHost: MarkdownLinkDisplayHostFfi?,
         confirmationReasons: [MarkdownLinkConfirmationReasonFfi]
@@ -85,29 +125,72 @@ nonisolated final class MarkdownLinkVerdictRegistry: @unchecked Sendable {
             confirmationReasons: confirmationReasons
         )
         lock.withLock {
-            if entries[key] == nil {
-                order.append(key)
+            clean.remove(key)
+            if flagged[key] == nil {
+                flaggedOrder.append(key)
             }
-            entries[key] = entry
-            while order.count > maxEntries {
-                let evicted = order.removeFirst()
-                entries.removeValue(forKey: evicted)
+            flagged[key] = entry
+            while flaggedOrder.count > maxFlaggedEntries {
+                let evicted = flaggedOrder.removeFirst()
+                flagged.removeValue(forKey: evicted)
+                hasEvictedFlagged = true
             }
         }
     }
 
-    func confirmation(for url: URL) -> PendingExternalLinkConfirmation? {
-        lock.withLock { entries[url.absoluteString] }
+    func recordClean(url: URL) {
+        let key = url.absoluteString
+        lock.withLock {
+            // If this URL was already seen with confirmation reasons elsewhere, keep it flagged.
+            guard flagged[key] == nil else { return }
+            if clean.insert(key).inserted {
+                cleanOrder.append(key)
+                while cleanOrder.count > maxCleanEntries {
+                    let evicted = cleanOrder.removeFirst()
+                    clean.remove(evicted)
+                }
+            }
+        }
+    }
+
+    func lookup(for url: URL) -> LookupResult {
+        let key = url.absoluteString
+        return lock.withLock {
+            if let entry = flagged[key] {
+                return .flagged(entry)
+            }
+            if clean.contains(key) {
+                return .clean
+            }
+            return hasEvictedFlagged ? .unknownAfterEviction : .unknown
+        }
+    }
+
+    func isVerifiedMailto(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "mailto" else { return false }
+        switch lookup(for: url) {
+        case .flagged, .clean: return true
+        case .unknown, .unknownAfterEviction: return false
+        }
     }
 }
 
 @MainActor
 extension WorkspaceState {
     /// Gate every tappable link rendered from peer-controlled Markdown before SwiftUI can fall
-    /// through to LaunchServices. Acts on MDK's `MarkdownLinkVerdictFfi`: in-app routes open
-    /// directly, external links with `confirmationReasons` ask before opening, and clean external
-    /// `http`/`https`/`mailto` links open via the system action.
+    /// through to LaunchServices. Acts on MDK's `MarkdownLinkVerdictFfi` while preserving
+    /// `MarkdownLinkPolicy.isAllowedExternalURL` for web links: in-app routes open directly,
+    /// external links with `confirmationReasons` (or unknown after eviction) ask before opening,
+    /// clean MDK-verified `mailto:` links open, and unverified `mailto:` or disallowed schemes are
+    /// discarded.
     func handleMessageLinkOpen(_ url: URL) -> OpenURLAction.Result {
+        handleMessageLinkOpen(url, confirmationController: nil)
+    }
+
+    func handleMessageLinkOpen(
+        _ url: URL,
+        confirmationController: ExternalLinkConfirmationController?
+    ) -> OpenURLAction.Result {
         if MarkdownLinkPolicy.isInternalNostrURL(url) {
             // A note, event or article has no in-app view: it opens on njump.me, on the user's
             // click alone, through the same system dispatch a web link in the message uses.
@@ -126,24 +209,39 @@ extension WorkspaceState {
         }
 
         let scheme = url.scheme?.lowercased()
-        let isExternalScheme = scheme == "http" || scheme == "https" || scheme == "mailto"
-        if let confirmation = MarkdownLinkVerdictRegistry.shared.confirmation(for: url), isExternalScheme {
-            pendingExternalLinkConfirmation = confirmation
-            return .handled
+        let isMailto = scheme == "mailto"
+        let lookup = MarkdownLinkVerdictRegistry.shared.lookup(for: url)
+
+        if isMailto {
+            switch lookup {
+            case .flagged(let confirmation):
+                guard let confirmationController else { return .discarded }
+                confirmationController.pending = confirmation
+                return .handled
+            case .clean:
+                return .systemAction
+            case .unknown, .unknownAfterEviction:
+                return .discarded
+            }
         }
 
         guard MarkdownLinkPolicy.isAllowedExternalURL(url) else { return .discarded }
-        return .systemAction
-    }
-
-    func confirmAndOpenPendingExternalLink() {
-        guard let confirmation = pendingExternalLinkConfirmation else { return }
-        pendingExternalLinkConfirmation = nil
-        NSWorkspace.shared.open(confirmation.url)
-    }
-
-    func cancelPendingExternalLinkConfirmation() {
-        pendingExternalLinkConfirmation = nil
+        switch lookup {
+        case .flagged(let confirmation):
+            guard let confirmationController else { return .discarded }
+            confirmationController.pending = confirmation
+            return .handled
+        case .unknownAfterEviction:
+            guard let confirmationController else { return .discarded }
+            confirmationController.pending = PendingExternalLinkConfirmation(
+                url: url,
+                displayHost: nil,
+                confirmationReasons: []
+            )
+            return .handled
+        case .clean, .unknown:
+            return .systemAction
+        }
     }
 
     private func handleNostrMessageLink(_ url: URL) async {

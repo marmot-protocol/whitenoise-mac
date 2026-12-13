@@ -23,6 +23,7 @@ struct ContentView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @Environment(\.openSettings) private var openSettings
+    @State private var externalLinkConfirmation = ExternalLinkConfirmationController()
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
@@ -119,7 +120,7 @@ struct ContentView: View {
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    workspace.handleMessageLinkOpen(url)
+                    workspace.handleMessageLinkOpen(url, confirmationController: externalLinkConfirmation)
                 }
             )
             // No blanket `.tint` or `.foregroundStyle` on the window root (F01–F07 / #1034 / #1035):
@@ -132,16 +133,16 @@ struct ContentView: View {
             .alert(
                 L10n.string("Open External Link?"),
                 isPresented: Binding(
-                    get: { workspace.pendingExternalLinkConfirmation != nil },
-                    set: { if !$0 { workspace.cancelPendingExternalLinkConfirmation() } }
+                    get: { externalLinkConfirmation.pending != nil },
+                    set: { if !$0 { externalLinkConfirmation.cancel() } }
                 ),
-                presenting: workspace.pendingExternalLinkConfirmation
+                presenting: externalLinkConfirmation.pending
             ) { _ in
                 Button(L10n.string("Open Link")) {
-                    workspace.confirmAndOpenPendingExternalLink()
+                    externalLinkConfirmation.confirmAndOpen()
                 }
                 Button(L10n.string("Cancel"), role: .cancel) {
-                    workspace.cancelPendingExternalLinkConfirmation()
+                    externalLinkConfirmation.cancel()
                 }
             } message: { confirmation in
                 Text(confirmation.message)

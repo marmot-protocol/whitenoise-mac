@@ -60,7 +60,7 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
         switch self {
         case .active, .ended: nil
         case .ending: L10n.string("Ending")
-        case .reinitialized: L10n.string("Upgrading")
+        case .reinitialized: L10n.string("Upgraded")
         }
     }
 

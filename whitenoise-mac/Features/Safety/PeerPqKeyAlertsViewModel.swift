@@ -30,6 +30,7 @@ nonisolated struct PeerPqKeyAlertKey: Hashable, Sendable {
 @Observable
 final class PeerPqKeyAlertsViewModel {
     private(set) var alerts: [PeerPqKeyAlertFfi] = []
+    private(set) var peerDisplayNames: [String: String] = [:]
     private(set) var busyKeys: Set<PeerPqKeyAlertKey> = []
     private(set) var lastError: String?
 
@@ -39,7 +40,7 @@ final class PeerPqKeyAlertsViewModel {
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var readRequested = false
-    @ObservationIgnored private var readGeneration: UInt64 = 0
+    @ObservationIgnored private var isStopped = false
 
     init(accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?) {
         self.accountRef = accountRef
@@ -47,14 +48,19 @@ final class PeerPqKeyAlertsViewModel {
         self.runtime = runtime
     }
 
-    static func preview(alerts: [PeerPqKeyAlertFfi] = []) -> PeerPqKeyAlertsViewModel {
+    static func preview(
+        alerts: [PeerPqKeyAlertFfi] = [],
+        peerDisplayNames: [String: String] = [:]
+    ) -> PeerPqKeyAlertsViewModel {
         let model = PeerPqKeyAlertsViewModel(accountRef: "preview", accountIdHex: "preview", runtime: nil)
         model.alerts = alerts
+        model.peerDisplayNames = peerDisplayNames
         return model
     }
 
     func start() {
         guard runtime != nil else { return }
+        isStopped = false
         refresh()
         guard eventsTask == nil else { return }
         eventsTask = Task { [weak self] in
@@ -63,7 +69,7 @@ final class PeerPqKeyAlertsViewModel {
     }
 
     func stop() {
-        readGeneration &+= 1
+        isStopped = true
         readRequested = false
         eventsTask?.cancel()
         eventsTask = nil
@@ -72,15 +78,35 @@ final class PeerPqKeyAlertsViewModel {
     }
 
     func refresh() {
-        guard runtime != nil else { return }
+        guard runtime != nil, !isStopped else { return }
         if readTask != nil {
             readRequested = true
             return
         }
-        let generation = readGeneration
         readTask = Task { [weak self] in
-            await self?.drainReads(generation: generation)
+            await self?.drainReads()
         }
+    }
+
+    /// Performs an immediate refresh and awaits its completion. Cancels any older in-flight read
+    /// first so stale snapshots cannot overwrite newer state.
+    func refreshNow() async {
+        guard runtime != nil, !isStopped else { return }
+        readRequested = false
+        readTask?.cancel()
+        readTask = nil
+        await readNow()
+    }
+
+    /// Resolved display name for an alert's peer, computed off the view body during refresh.
+    func displayName(forAccountIdHex peerAccountIdHex: String, fallback: String? = nil) -> String {
+        if let resolved = peerDisplayNames[peerAccountIdHex.lowercased()] {
+            return resolved
+        }
+        if let fallback, !fallback.isEmpty {
+            return fallback
+        }
+        return String(peerAccountIdHex.prefix(12))
     }
 
     /// Alerts relevant to a chat: every alert scoped to `groupIdHex` (Welcome or Commit), plus any
@@ -132,7 +158,7 @@ final class PeerPqKeyAlertsViewModel {
                 peerAccountIdHex: alert.accountIdHex,
                 observedPqKeyHashHex: alert.observedPqKeyHashHex
             )
-            await readNow()
+            await refreshNow()
         } catch {
             lastError = UserFacingError.message(for: error)
         }
@@ -152,29 +178,48 @@ final class PeerPqKeyAlertsViewModel {
                 peerAccountIdHex: alert.accountIdHex,
                 observedPqKeyHashHex: alert.observedPqKeyHashHex
             )
-            await readNow()
+            await refreshNow()
         } catch {
             lastError = UserFacingError.message(for: error)
         }
     }
 
-    private func drainReads(generation: UInt64) async {
+    private func drainReads() async {
         defer {
-            if readGeneration == generation {
+            if !Task.isCancelled {
                 readTask = nil
             }
         }
         repeat {
             readRequested = false
             await readNow()
-        } while readRequested && !Task.isCancelled && readGeneration == generation
+        } while readRequested && !Task.isCancelled && !isStopped
     }
 
     private func readNow() async {
         guard let runtime else { return }
         do {
             let latest = try await runtime.peerPqKeyAlerts(accountRef: accountRef)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !isStopped else { return }
+            let accountIds = Set(latest.map(\.accountIdHex))
+            let resolvedNames: [String: String] = await Task.detached(priority: .utility) {
+                var names: [String: String] = [:]
+                for accountIdHex in accountIds {
+                    let normalized = accountIdHex.lowercased()
+                    if let cached = runtime.displayName(accountIdHex: accountIdHex),
+                        let sanitized = PeerDisplayText.sanitize(cached)
+                    {
+                        names[normalized] = sanitized
+                    } else if let npub = runtime.npub(accountIdHex: accountIdHex) {
+                        names[normalized] = MarkdownMentionText.shortBech32(npub)
+                    } else {
+                        names[normalized] = String(accountIdHex.prefix(12))
+                    }
+                }
+                return names
+            }.value
+            guard !Task.isCancelled, !isStopped else { return }
+            peerDisplayNames = resolvedNames
             alerts = latest
         } catch {
             // Keep the last known list on transient read failure; the next event retries.
@@ -185,7 +230,7 @@ final class PeerPqKeyAlertsViewModel {
         guard let runtime else { return }
         do {
             let subscription = try runtime.subscribeEvents()
-            while !Task.isCancelled {
+            while !Task.isCancelled && !isStopped {
                 guard let event = try await runtime.nextEvent(subscription: subscription) else { return }
                 if case .peerPqKeyAlertsChanged(let eventAccountIdHex, _) = event,
                     eventAccountIdHex.lowercased() == accountIdHex
