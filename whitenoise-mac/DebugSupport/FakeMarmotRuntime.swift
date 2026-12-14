@@ -413,6 +413,23 @@
         var conversationWindowUpdateDelayNanoseconds: UInt64 = 0
         var openedConversationWindowModes: [String: [ConversationOpenModeFfi]] = [:]
         var openedConversationWindows: [String: FakeConversationWindowSubscription] = [:]
+        var openConversationWindowCallCount: Int {
+            get { recordedStateLock.withLock { _openConversationWindowCallCount } }
+            set { recordedStateLock.withLock { _openConversationWindowCallCount = newValue } }
+        }
+        var _openConversationWindowCallCount = 0
+        var openConversationWindowHandler:
+            (
+                @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
+            )?
+        {
+            get { recordedStateLock.withLock { _openConversationWindowHandler } }
+            set { recordedStateLock.withLock { _openConversationWindowHandler = newValue } }
+        }
+        var _openConversationWindowHandler:
+            (
+                @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
+            )?
         var messageEditHistoryPages: [String: [TimelineEditHistoryPageFfi]] = [:]
         var messageEditHistoryRequests:
             [(messageIdHex: String, beforeEditedAt: UInt64?, beforeMessageIdHex: String?, limit: UInt32)] = []
