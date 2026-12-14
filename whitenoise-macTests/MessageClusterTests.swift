@@ -223,6 +223,38 @@ struct TranscriptClusterRowTests {
         #expect(clusters["pending"] == MessageClusterPosition(startsCluster: false, endsCluster: true))
     }
 
+    @Test func aFailedSendLeavesTheCommittedRowAboveItsTime() throws {
+        let failed = PendingOutgoingTextMessage(
+            text: "never went out", createdAt: Self.start.addingTimeInterval(20), state: .failed)
+        let rows = TranscriptRow.rows(
+            displayItems: [Self.item("mine", from: nil, at: 0)],
+            paging: .empty, pendingOutgoingRows: [.text(failed)], unreadDividerMessageId: nil,
+            context: Self.context)
+        let clusters = Self.clusters(rows)
+        let mine = try #require(clusters["mine"])
+        #expect(mine.showsFooter(isDeleted: false, isEdited: false, hasReports: false, indicator: .delivered))
+        #expect(clusters["pending"] == .standalone)
+    }
+
+    @Test func consecutiveFailedSendsStillShareARun() {
+        let first = PendingOutgoingTextMessage(
+            text: "one", createdAt: Self.start.addingTimeInterval(20), state: .failed)
+        let second = PendingOutgoingMediaMessage(
+            attachments: [], caption: "two", createdAt: Self.start.addingTimeInterval(30), state: .failed)
+        let rows = TranscriptRow.rows(
+            displayItems: [Self.item("mine", from: nil, at: 0)],
+            paging: .empty, pendingOutgoingRows: [.text(first), .media(second)], unreadDividerMessageId: nil,
+            context: Self.context)
+        let pending = rows.compactMap { row -> MessageClusterPosition? in
+            if case .pending(_, let cluster) = row { cluster } else { nil }
+        }
+        #expect(
+            pending == [
+                MessageClusterPosition(startsCluster: true, endsCluster: false),
+                MessageClusterPosition(startsCluster: false, endsCluster: true),
+            ])
+    }
+
     @Test func rowsInARunSitCloserThanRuns() {
         let rows = TranscriptRow.rows(
             displayItems: [
