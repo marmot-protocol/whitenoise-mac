@@ -2,7 +2,7 @@
 //  WorkspaceState+HiddenMessages.swift
 //  whitenoise-mac
 //
-//  "Delete for me" — a local, per-account/group set of hidden message ids. Hiding publishes
+//  "Delete From This Device" — a local, per-account/group set of hidden message ids. Hiding publishes
 //  nothing; the ids are filtered from the timeline projection so a hide survives reprojection
 //  and restart, and persisted in protected, backup-excluded per-chat files.
 //
@@ -77,7 +77,7 @@ extension WorkspaceState {
     /// window immediately. A selection takes one write of the hidden set and one transcript
     /// projection, not one per message.
     func hideMessageLocally(accountId: String, groupIdHex: String, messageIds: some Collection<String>) {
-        // A bulk Delete for Me hides only after awaiting the selection's failed-send discards, and
+        // A bulk Delete From This Device hides only after awaiting the selection's failed-send discards, and
         // the account may have been removed meanwhile; its hidden sets are already purged, so a
         // write now would leave a file behind that hides these messages if the account is added
         // again. Checked against the account list, not `activeAccountId`: an account merely

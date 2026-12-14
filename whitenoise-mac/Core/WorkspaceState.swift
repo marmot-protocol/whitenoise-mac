@@ -529,7 +529,7 @@ final class WorkspaceState {
     /// Survives cache clearing so a late pre-teardown refresh cannot regain ownership when the
     /// same account and group recreate an identical per-chat generation token.
     @ObservationIgnored var conversationMetadataEpoch: UInt64 = 0
-    /// Message ids the local account hid via "Delete for me", stored in protected, backup-excluded
+    /// Message ids the local account hid via "Delete From This Device", stored in protected, backup-excluded
     /// per-chat files so a local hide survives reprojection and restart without exposing account /
     /// group associations in preferences or filenames.
     var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]

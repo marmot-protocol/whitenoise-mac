@@ -20,11 +20,11 @@ struct SelectedMessagesDeletionTests {
         // The title counts the delivered messages the scopes act on; the body counts the unsent one.
         #expect(answer.title(locale: english) == "Delete 2 Messages?")
         #expect(answer.choices.map(\.scope) == [.forMe, .forEveryone])
-        #expect(answer.choices.map { $0.title(locale: english) } == ["Delete for Me", "Delete for Everyone"])
+        #expect(answer.choices.map { $0.title(locale: english) } == ["Delete From This Device", "Delete for Everyone"])
         #expect(answer.choices.map(\.isDestructive) == [false, true])
         #expect(
             answer.message(locale: english)
-                == "Delete for Me hides them only on this Mac. Delete for Everyone removes them for everyone in "
+                == "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for everyone in "
                 + "“\(PeerDisplayText.templateFragment(chat.title))”. "
                 + "1 unsent message will be removed from this device only.")
     }
@@ -38,7 +38,7 @@ struct SelectedMessagesDeletionTests {
         #expect(answer.title(locale: english) == "Delete 1 Message?")
         #expect(
             answer.message(locale: english)
-                == "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in "
+                == "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in "
                 + "“\(PeerDisplayText.templateFragment(chat.title))”. "
                 + "1 unsent message will be removed from this device only.")
     }
@@ -51,7 +51,7 @@ struct SelectedMessagesDeletionTests {
         #expect(answer.title(locale: english) == "Delete 2 Messages?")
         #expect(
             answer.message(locale: english)
-                == "Delete for Me hides them only on this Mac. Delete for Everyone removes them for you and "
+                == "Delete From This Device hides them only on this Mac. Delete for Everyone removes them for you and "
                 + "\(PeerDisplayText.templateFragment(chat.title)).")
 
         // The alert quotes the peer's name, so a rename closes it.
@@ -69,14 +69,14 @@ struct SelectedMessagesDeletionTests {
 
         #expect(
             body
-                == "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in "
+                == "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in "
                 + (direct ? "this chat." : "this group."))
         #expect(!body.contains(chat.id))
     }
 
     @Test func someoneElsesMessageLeavesOnlyDeleteForMe() {
         // In a group where the user is not an admin, a message from another member can only be
-        // hidden here, so the whole selection is offered Delete for Me and nothing else.
+        // hidden here, so the whole selection is offered Delete From This Device and nothing else.
         let chat = ChatItem.samples[0]
         let first = message("first", in: chat)
         let second = message("second", in: chat)
@@ -88,10 +88,10 @@ struct SelectedMessagesDeletionTests {
         #expect(!answer.canDeleteForEveryone)
         #expect(answer.title(locale: english) == "Delete 3 Messages?")
         #expect(answer.choices.map(\.scope) == [.forMe])
-        #expect(answer.choices.map { $0.title(locale: english) } == ["Delete for Me"])
+        #expect(answer.choices.map { $0.title(locale: english) } == ["Delete From This Device"])
         #expect(answer.message(locale: english) == "These messages will be hidden on this Mac only.")
 
-        // Delete for Me never names the chat, so a rename must not close its alert.
+        // Delete From This Device never names the chat, so a rename must not close its alert.
         var renamed = chat
         renamed.title = "Renamed group"
         #expect(answer == SelectedMessagesDeletion(workspace: workspace, chat: renamed))
@@ -114,7 +114,7 @@ struct SelectedMessagesDeletionTests {
         #expect(answer.choices.map(\.scope) == [.forMe, .forEveryone])
         #expect(
             answer.message(locale: english)
-                == "Delete for Me hides it only on this Mac. Delete for Everyone removes it for everyone in "
+                == "Delete From This Device hides it only on this Mac. Delete for Everyone removes it for everyone in "
                 + "“\(PeerDisplayText.templateFragment(chat.title))”.")
     }
 
