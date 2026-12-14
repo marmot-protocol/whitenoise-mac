@@ -25,9 +25,10 @@ struct SharedMediaViewerSender: Hashable {
 final class SharedMediaViewerHost {
     struct Content: Identifiable {
         let presentation: SharedMediaViewerPresentation
-        let model: AttachmentViewModel
+        let model: any RetainedAttachmentProviding
         /// Senders known when the viewer opened, keyed by account id hex.
         let senders: [String: SharedMediaViewerSender]
+        let onShowInChat: ((RetainedAttachmentItem) -> Void)?
 
         var id: String { presentation.id }
     }
@@ -37,12 +38,18 @@ final class SharedMediaViewerHost {
 
     func present(
         _ presentation: SharedMediaViewerPresentation,
-        model: AttachmentViewModel,
-        senders: [String: SharedMediaViewerSender]
+        model: any RetainedAttachmentProviding,
+        senders: [String: SharedMediaViewerSender],
+        onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     ) {
         // Capture the editing control and selection before the shell disables the background.
         if content == nil { windowButtons?.setConcealed(true) }
-        content = Content(presentation: presentation, model: model, senders: senders)
+        content = Content(
+            presentation: presentation,
+            model: model,
+            senders: senders,
+            onShowInChat: onShowInChat
+        )
     }
 
     func dismiss() {
@@ -114,6 +121,7 @@ struct SharedMediaViewerLayer: View {
                     presentation: content.presentation,
                     model: content.model,
                     senders: content.senders,
+                    onShowInChat: content.onShowInChat,
                     onClose: host.dismiss
                 )
                 .id(content.id)
