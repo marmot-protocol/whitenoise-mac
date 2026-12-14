@@ -176,12 +176,20 @@ import Testing
             // again, without delivering a stale choice or starting a switch.
             _ = try await runtime.signOut(accountRef: other.accountRef, deleteKeyPackages: false)
             try await workspace.accountRoster.reload(from: runtime)
-            try #require(
-                await host.settleDrawing { drawing in
-                    guard let add = DrawnText.bounds(of: addTitle, in: drawing) else { return false }
-                    return (row.minY...row.maxY).contains(add.midY)
-                        && DrawnText.bounds(of: categoryTitle, in: drawing) != nil
-                } != nil)
+            let reopened = await host.settleDrawing { drawing in
+                guard let add = DrawnText.bounds(of: addTitle, in: drawing) else { return false }
+                return (row.minY...row.maxY).contains(add.midY)
+                    && DrawnText.bounds(of: categoryTitle, in: drawing) != nil
+            }
+            guard reopened != nil else {
+                let drawing = host.snapshot()
+                if let png = drawing?.representation(using: .png, properties: [:]) {
+                    Attachment.record(png, named: "profile-card.png")
+                }
+                let read = drawing.map { DrawnText.recognized(in: $0) } ?? "no drawing"
+                Issue.record("The card never offered \(addTitle) on its row. Recognized: \(read)")
+                return
+            }
             let addProfile = AddProfileSheetModel()
             coordinator.installAddProfileAction { addProfile.begin(in: workspace) }
             coordinator.installPresentationActions(showSettings: {}, showMain: {})
