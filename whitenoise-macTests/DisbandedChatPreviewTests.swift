@@ -131,9 +131,56 @@ struct DisbandedChatPreviewTests {
         }
     }
 
-    /// The timeline's disband row reads in the same words the chat-list row uses.
+    /// With no actor on the event, the timeline's disband row reads in the same words the chat-list
+    /// row uses.
     @MainActor
     @Test func timelineDisbandRowUsesTheSameWordingAsTheChatRow() {
+        let body = disbandRowBody(actor: nil)
+
+        #expect(body == GroupLifecycle.disbandedSystemText())
+        #expect(GroupLifecycle.disbandedSystemText(locale: english) == "Group ended")
+    }
+
+    /// The active account ended the group: its own sentence, never "You" spliced into the
+    /// third-person template.
+    @MainActor
+    @Test func timelineDisbandRowByTheActiveAccountSaysYouEndedIt() {
+        let body = disbandRowBody(actor: selfId, activeAccountIdHex: selfId)
+
+        #expect(body == L10n.string("You ended the group"))
+        #expect(L10n.string("You ended the group", locale: english) == "You ended the group")
+    }
+
+    /// Someone else ended the group: the row names them, by the same name the other system rows use.
+    @MainActor
+    @Test func timelineDisbandRowByAnotherMemberNamesThem() {
+        let profiles = [alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil)]
+
+        let body = disbandRowBody(actor: alice, activeAccountIdHex: selfId, senderProfiles: profiles)
+
+        #expect(body == String(format: L10n.string("%@ ended the group"), isolated("Alice")))
+        #expect(String(format: L10n.string("%@ ended the group", locale: english), "Alice") == "Alice ended the group")
+    }
+
+    /// An actor with no profile still gets named, by the short-key fallback, not left as "Group ended".
+    @MainActor
+    @Test func timelineDisbandRowByAnUnknownMemberFallsBackToTheirShortKey() {
+        let body = disbandRowBody(actor: alice, activeAccountIdHex: selfId)
+
+        #expect(body == String(format: L10n.string("%@ ended the group"), isolated(DisplayText.short(alice))))
+        #expect(body != GroupLifecycle.disbandedSystemText())
+    }
+
+    private let alice = String(repeating: "a", count: 64)
+
+    private let selfId = String(repeating: "c", count: 64)
+
+    @MainActor
+    private func disbandRowBody(
+        actor: String?,
+        activeAccountIdHex: String = "self",
+        senderProfiles: [String: ChatPeerProfile] = [:]
+    ) -> String? {
         let page = TimelinePageFfi(
             messages: [
                 timelineMessage(
@@ -144,9 +191,9 @@ struct DisbandedChatPreviewTests {
                     kind: 1210,
                     recordedAt: 1_700_000_000,
                     groupSystem: groupSystemEvent(
-                        systemType: "group_disbanded",
+                        systemType: GroupLifecycle.disbandedSystemType,
                         text: "Group disbanded",
-                        actorAccountIdHex: String(repeating: "a", count: 64)
+                        actorAccountIdHex: actor
                     )
                 )
             ],
@@ -154,9 +201,13 @@ struct DisbandedChatPreviewTests {
             hasMoreAfter: false
         )
 
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self", senderProfiles: [:])
-
-        #expect(messages.map(\.body) == [GroupLifecycle.disbandedSystemText()])
+        let messages = MessageItem.timeline(
+            from: page,
+            activeAccountIdHex: activeAccountIdHex,
+            senderProfiles: senderProfiles
+        )
+        #expect(messages.count == 1)
+        return messages.first?.body
     }
 
     private func groupChat(
