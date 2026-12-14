@@ -160,7 +160,7 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     /// inside the serialized `whitenoise_macTests` suite and restore the previous domain on exit.
     @discardableResult
     static func setDefaults(_ defaults: UserDefaults) -> UserDefaults {
-        let previous = cachedLocale.withLock { cache -> UserDefaults in
+        let previous = cachedLocale.withLockUnchecked { cache -> UserDefaults in
             let old = cache.defaults
             cache.defaults = defaults
             cache.generation &+= 1
@@ -175,7 +175,7 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     /// Recompute the cached locale only when `defaults` is the active domain `AppLanguage` reads
     /// from, so isolated workspaces do not clobber the process-wide locale cache.
     static func refreshCachedLocale(ifUsing defaults: UserDefaults) {
-        let matches = cachedLocale.withLock { $0.defaults === defaults }
+        let matches = cachedLocale.withLockUnchecked { $0.defaults === defaults }
         guard matches else { return }
         refreshCachedLocale()
     }
@@ -204,7 +204,7 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     private static func resolvedLocaleFromDefaults() -> Locale {
-        let defaults = cachedLocale.withLock { $0.defaults }
+        let defaults = cachedLocale.withLockUnchecked { $0.defaults }
         return resolvedLocale(in: defaults)
     }
 

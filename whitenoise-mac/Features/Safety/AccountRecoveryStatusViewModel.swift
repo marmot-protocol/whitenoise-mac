@@ -19,7 +19,7 @@ import Observation
 @Observable
 final class AccountRecoveryStatusViewModel {
     /// How long a chat or the inbox must stay catching up before it shows.
-    static let defaultShowDelay: Duration = .seconds(2)
+    nonisolated static let defaultShowDelay: Duration = .seconds(2)
 
     /// MDK's last status, as read.
     private(set) var catchingUpGroupIds: Set<String> = []

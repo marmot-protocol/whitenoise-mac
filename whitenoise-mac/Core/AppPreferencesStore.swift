@@ -13,7 +13,7 @@ import os
 
 /// An in-memory `UserDefaults` subclass that never talks to `cfprefsd` or creates `.plist` files
 /// in `~/Library/Preferences`. Used by `-uiFixture` launches, previews, and unit tests.
-nonisolated final class EphemeralUserDefaults: UserDefaults, @unchecked Sendable {
+nonisolated final class EphemeralUserDefaults: UserDefaults {
     private let storage = OSAllocatedUnfairLock<[String: Any]>(initialState: [:])
 
     override init?(suiteName suitename: String?) {
