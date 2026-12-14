@@ -108,12 +108,17 @@ struct ChatListFilterMenuTests {
     }
 
     private func toolbar(with host: SidebarToolbarMorphHost) -> HostedViewWindow {
-        HostedViewWindow(
+        let size = CGSize(width: 250, height: 72)
+        // The fixture fills the window. A window's hosting view resizes it to fit content smaller
+        // than the window, on a later layout pass, and the open menu closes when its window
+        // resizes: the test would then race the harness rather than drive the menu.
+        return HostedViewWindow(
             HStack {
                 SidebarToolbarMorphAnchor(host: host, shape: .capsule).frame(width: 72, height: 32)
                 SidebarToolbarMorphAnchor(host: host, shape: .newChat).frame(width: 32, height: 32)
-            },
-            size: CGSize(width: 250, height: 72)
+            }
+            .frame(width: size.width, height: size.height),
+            size: size
         )
     }
 
