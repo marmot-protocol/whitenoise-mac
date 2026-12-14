@@ -98,7 +98,7 @@ struct AvatarAssetTests {
     /// (`select_chat_presentation`): the peer's picture when they publish one, otherwise a
     /// placeholder sourced from the peer. It never sends `.group` for this row — that source means
     /// the group has its own image, and then no placeholder is drawn at all.
-    static let namedPairAvatars: [(SelectedAvatarFfi, PresentationSourceFfi)] = [
+    nonisolated static let namedPairAvatars: [(SelectedAvatarFfi, PresentationSourceFfi)] = [
         (.placeholder(stableSeed: "9f", source: .peerFallback), .peerFallback),
         (.remoteImage(url: "https://example.com/alice.png", cacheKey: "alice-cache-key"), .peerProfile),
     ]
@@ -365,7 +365,7 @@ struct AvatarAssetTests {
         rev1Gate.isEnabled = true
         defer { rev1Gate.release() }
         let readCalls = OSAllocatedUnfairLock(initialState: 0)
-        runtime.readAvatarAssetsHandler = { _ in
+        runtime.readAvatarAssetsHandler = { [rev1Bytes, rev2Bytes] _ in
             let call = readCalls.withLock { count -> Int in
                 count += 1
                 return count

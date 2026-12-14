@@ -15,7 +15,7 @@ final class HostedViewWindow {
     private var clickNumber = 0
     let window: NSWindow
     /// Snapshot pixels per point.
-    static let scale: CGFloat = 2
+    nonisolated static let scale: CGFloat = 2
 
     init(_ view: some View, size: CGSize) {
         window = NSWindow(

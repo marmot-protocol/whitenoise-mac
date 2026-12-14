@@ -39,10 +39,10 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
 
         var download: ProfileImageLoader.Download {
             { [self] url, maxBytes in
-                lock.lock()
-                calls.append((url, maxBytes))
-                let data = bytesByURL[url]
-                lock.unlock()
+                let data: Data? = lock.withLock {
+                    calls.append((url, maxBytes))
+                    return bytesByURL[url]
+                }
                 guard let data else { throw MarmotKitError.MediaDownloadFailed(details: "unreachable") }
                 return data
             }

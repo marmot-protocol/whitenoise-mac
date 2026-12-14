@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -3617,11 +3618,11 @@ struct ChatListTests: WorkspaceTestSupport {
         // Prime the memo against a cold roster, so the next read is a memo hit.
         #expect(state.cachedMentionNames(groupIdHex: "group-1").isEmpty)
 
-        var changed = false
+        let changed = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
             _ = state.cachedMentionNames(groupIdHex: "group-1")
         } onChange: {
-            changed = true
+            changed.withLock { $0 = true }
         }
         state.storeGroupMembers(
             [
@@ -3639,7 +3640,7 @@ struct ChatListTests: WorkspaceTestSupport {
             for: "group-1"
         )
 
-        #expect(changed)
+        #expect(changed.withLock { $0 })
         #expect(state.cachedMentionNames(groupIdHex: "group-1") == ["npub1alyce": "Alice"])
     }
 
@@ -4113,11 +4114,11 @@ struct ChatListTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: accountItem, runtime: FakeMarmotRuntime(accounts: [account]))
         model.rememberedDirectPeer = { state.rememberedDirectPeer(groupIdHex: $0, accountId: accountItem.id) }
 
-        var rowInvalidated = false
+        let rowInvalidated = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
             _ = model.chatItems(for: [left], nicknames: .none)
         } onChange: {
-            rowInvalidated = true
+            rowInvalidated.withLock { $0 = true }
         }
         #expect(model.chatItems(for: [left], nicknames: .none).first?.title == L10n.string("Unnamed group"))
 
@@ -4134,7 +4135,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let recorded = state.rememberedDirectPeer(groupIdHex: "direct-group", accountId: accountItem.id)
         #expect(recorded?.accountIdHex == aliceId)
-        #expect(rowInvalidated)
+        #expect(rowInvalidated.withLock { $0 })
         let row = try #require(model.chatItems(for: [left], nicknames: .none).first)
         #expect(row.title == "Alice Actual")
         #expect(row.directPeerAccountIdHex == aliceId)

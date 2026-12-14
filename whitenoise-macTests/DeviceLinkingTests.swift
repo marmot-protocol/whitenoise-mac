@@ -179,12 +179,13 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         defer { model.stop() }
         await Self.waitUntil { model.devices.count == 2 }
 
+        let accountIdHex = Self.account.accountIdHex
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await model.remove(slotIdHex: slot) }
             for _ in 0..<8 {
                 group.addTask {
                     runtime.eventHub.emit(
-                        .linkedDevicesChanged(accountIdHex: Self.account.accountIdHex, accountLabel: "jeff"))
+                        .linkedDevicesChanged(accountIdHex: accountIdHex, accountLabel: "jeff"))
                     await model.refreshAll()
                 }
             }
@@ -3405,7 +3406,7 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
 
 @MainActor
 struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
-    private static let accountA = AccountSummaryFfi(
+    nonisolated private static let accountA = AccountSummaryFfi(
         label: "Account A",
         accountIdHex: String(repeating: "a", count: 64),
         localSigning: true,
@@ -3414,7 +3415,7 @@ struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
         running: true,
         unlinked: false
     )
-    private static let accountB = AccountSummaryFfi(
+    nonisolated private static let accountB = AccountSummaryFfi(
         label: "Account B",
         accountIdHex: String(repeating: "b", count: 64),
         localSigning: true,
