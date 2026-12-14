@@ -12,7 +12,7 @@ typealias MarkdownMentionNames = [String: String]
 // module's default main-actor isolation — otherwise constructing it from `MessageItem.init`
 // (nonisolated) warns about calling a main-actor initializer from a nonisolated context.
 
-nonisolated struct MarkdownDisplayDocument {
+nonisolated struct MarkdownDisplayDocument: Sendable {
     let blocks: [MarkdownDisplayBlockNode]
     let truncated: Bool
     /// Whether any run is a MarmotKit 0.13 `<t:…>` timestamp, so views only re-format documents
@@ -131,12 +131,12 @@ nonisolated fileprivate struct MarkdownDisplayBudget {
     }
 }
 
-nonisolated struct MarkdownDisplayBlockNode: Identifiable {
+nonisolated struct MarkdownDisplayBlockNode: Identifiable, Sendable {
     let id: Int
     let block: MarkdownDisplayBlock
 }
 
-nonisolated enum MarkdownDisplayBlock {
+nonisolated enum MarkdownDisplayBlock: Sendable {
     case paragraph(AttributedString)
     case heading(level: UInt8, text: AttributedString)
     case thematicBreak
@@ -295,23 +295,23 @@ nonisolated enum MarkdownDisplayBlock {
     }
 }
 
-nonisolated struct MarkdownDisplayListItem: Identifiable {
+nonisolated struct MarkdownDisplayListItem: Identifiable, Sendable {
     let id: Int
     let marker: MarkdownDisplayListMarker
     let blocks: [MarkdownDisplayBlockNode]
 }
 
-nonisolated enum MarkdownDisplayListMarker {
+nonisolated enum MarkdownDisplayListMarker: Sendable {
     case checkbox(Bool)
     case text(String)
 }
 
-nonisolated struct MarkdownDisplayTableCell: Identifiable {
+nonisolated struct MarkdownDisplayTableCell: Identifiable, Sendable {
     let id: Int
     let text: AttributedString
 }
 
-nonisolated struct MarkdownDisplayTableRow: Identifiable {
+nonisolated struct MarkdownDisplayTableRow: Identifiable, Sendable {
     let id: Int
     let cells: [MarkdownDisplayTableCell]
 }

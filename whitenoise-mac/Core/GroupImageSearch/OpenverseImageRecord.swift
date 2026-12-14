@@ -1,6 +1,6 @@
 import Foundation
 
-struct OpenverseImageRecord: Decodable {
+nonisolated struct OpenverseImageRecord: Decodable, Sendable {
     let id: String
     let title: String?
     let url: String?
@@ -14,7 +14,7 @@ struct OpenverseImageRecord: Decodable {
     let width: Int?
     let height: Int?
 
-    enum CodingKeys: String, CodingKey {
+    nonisolated enum CodingKeys: String, CodingKey {
         case id
         case title
         case url

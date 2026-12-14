@@ -2,8 +2,8 @@ import Foundation
 import MarmotKit
 import OSLog
 
-extension AccountItem {
-    nonisolated init(summary: AccountSummaryFfi) {
+nonisolated extension AccountItem {
+    init(summary: AccountSummaryFfi) {
         let accountRef = summary.label.isEmpty ? summary.accountIdHex : summary.label
         let title = summary.label.isEmpty ? DisplayText.short(accountRef) : summary.label
         self.init(
