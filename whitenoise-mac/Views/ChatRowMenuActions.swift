@@ -182,18 +182,24 @@ struct ChatMenuActions {
 }
 
 struct ChatMuteMenu: View {
+    @Environment(SessionState.self) private var session: SessionState?
     let actions: ChatMenuActions
     let locale: Locale
     var showsRowIcon = false
+    var notificationModes: AccountChatNotificationModes? = nil
     let isCurrent: () -> Bool
 
-    private var modeStore: ChatNotificationModeStore {
-        ChatNotificationModeStore.store(for: actions.workspace.client)
+    private var resolvedNotificationModes: AccountChatNotificationModes? {
+        let candidate = notificationModes ?? session?.accountScope?.chatNotificationModes
+        guard let candidate,
+            let activeAccount = actions.workspace.activeAccount,
+            candidate.accountIdHex == ChatNotificationModeStore.normalized(activeAccount.accountIdHex)
+        else { return nil }
+        return candidate
     }
 
     private var notificationMode: ChatNotificationMode {
-        guard let accountIdHex = actions.workspace.activeAccount?.accountIdHex else { return .all }
-        return modeStore.mode(accountIdHex: accountIdHex, groupIdHex: actions.chat.id)
+        resolvedNotificationModes?.mode(for: actions.chat.id) ?? .all
     }
 
     private var symbolName: String {
@@ -212,7 +218,7 @@ struct ChatMuteMenu: View {
                             await ChatNotificationActions.selectAll(
                                 chat: actions.chat,
                                 workspace: actions.workspace,
-                                store: modeStore
+                                notificationModes: resolvedNotificationModes
                             )
                         }
                     }
@@ -230,7 +236,7 @@ struct ChatMuteMenu: View {
                             await ChatNotificationActions.selectDirectMentionsOnly(
                                 chat: actions.chat,
                                 workspace: actions.workspace,
-                                store: modeStore
+                                notificationModes: resolvedNotificationModes
                             )
                         }
                     }

@@ -44,11 +44,14 @@ struct GroupDetailsQuickActionsRow: View {
         ChatInfoQuickActionsLayout {
             // One native menu either way: All, Only Direct Mentions, and Mute durations; while muted
             // the pill is filled and the menu leads with Off, which unmutes (M-172).
-            let modeStore = ChatNotificationModeStore.store(for: workspace.client)
-            let notificationMode =
-                workspace.activeAccount.map {
-                    modeStore.mode(accountIdHex: $0.accountIdHex, groupIdHex: chat.id)
-                } ?? .all
+            let notificationModes: AccountChatNotificationModes? = {
+                guard let activeAccount = workspace.activeAccount,
+                    let modes = session.accountScope?.chatNotificationModes,
+                    modes.accountIdHex == ChatNotificationModeStore.normalized(activeAccount.accountIdHex)
+                else { return nil }
+                return modes
+            }()
+            let notificationMode = notificationModes?.mode(for: chat.id) ?? .all
             let muteCaption =
                 chat.muted
                 ? L10n.string("Unmute", locale: locale)
@@ -79,13 +82,13 @@ struct GroupDetailsQuickActionsRow: View {
                         onSelectAll: {
                             Task {
                                 await ChatNotificationActions.selectAll(
-                                    chat: chat, workspace: workspace, store: modeStore)
+                                    chat: chat, workspace: workspace, notificationModes: notificationModes)
                             }
                         },
                         onSelectDirectMentionsOnly: {
                             Task {
                                 await ChatNotificationActions.selectDirectMentionsOnly(
-                                    chat: chat, workspace: workspace, store: modeStore)
+                                    chat: chat, workspace: workspace, notificationModes: notificationModes)
                             }
                         }
                     )

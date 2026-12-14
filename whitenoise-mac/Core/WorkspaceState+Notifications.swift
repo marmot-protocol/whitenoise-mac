@@ -64,7 +64,7 @@ extension WorkspaceState {
         }
 
         guard settings.localNotificationsEnabled else { return }
-        let chatNotificationMode = ChatNotificationModeStore.store(for: client).mode(
+        let chatNotificationMode = ChatNotificationModeStore(storageRootPath: client?.storageRootPath).mode(
             accountIdHex: update.accountIdHex,
             groupIdHex: update.groupIdHex
         )

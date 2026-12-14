@@ -18,7 +18,7 @@ final class AccountScope {
     let chatListSearch: ChatListSearchViewModel
     let globalMessageSearch: SidebarGlobalSearchViewModel
     let attentionModel: AccountAttentionViewModel
-    let chatNotificationModes: ChatNotificationModeStore
+    let chatNotificationModes: AccountChatNotificationModes
     let attachmentPolicy: AttachmentPolicyController
     let avatarAssets: AvatarAssetStore
     let blockedUsers: BlockedUsersViewModel
@@ -145,7 +145,10 @@ final class AccountScope {
             }
         }
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
-        self.chatNotificationModes = ChatNotificationModeStore.store(for: runtime)
+        self.chatNotificationModes = AccountChatNotificationModes(
+            accountIdHex: account.accountIdHex,
+            storageRootPath: runtime.storageRootPath
+        )
         self.attachmentPolicy = attachmentPolicy
         self.avatarAssets = avatarAssets
         self.blockedUsers = blockedUsers

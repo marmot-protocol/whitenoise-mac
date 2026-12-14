@@ -178,6 +178,7 @@ struct MessengerShellView: View {
                 MessengerCommandContext(
                     workspace: workspace,
                     accountID: $0,
+                    notificationModes: session.accountScope?.chatNotificationModes,
                     selectedConversation: { session.accountScope?.selectedConversationModel },
                     onSearchAllMessages: openSidebarGlobalSearch,
                     isComposerCovered: { session.accountScope?.globalMessageSearch.coversComposer == true },
@@ -1111,6 +1112,7 @@ private struct ConversationView: View {
         MessengerCommandContext(
             workspace: workspace,
             accountID: workspace.activeAccountId ?? "",
+            notificationModes: session.accountScope?.chatNotificationModes,
             selectedConversation: { model },
             isMessengerWindowTarget: { true }
         )

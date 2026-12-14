@@ -1351,6 +1351,7 @@
         var setChatManuallyUnreadError: Error?
         var setChatMutedError: Error?
         var clearChatMutedError: Error?
+        let clearChatMutedGate = BlockingFfiGate()
         /// Every `setChatPinned` call in order, and the pinned section it leaves behind per account.
         var setChatPinnedCalls: [(accountRef: String, groupIdHex: String, pinned: Bool)] = []
         /// Not account-scoped where it is read: `chatListRow(for:)` reports a group as pinned when

@@ -52,11 +52,13 @@ nonisolated enum ChatNotificationPolicy {
     }
 }
 
-/// Observable, backup-excluded store of per-chat `ChatNotificationMode` preferences partitioned by
-/// owning `accountIdHex`.
-@MainActor
-@Observable
-final class ChatNotificationModeStore {
+/// Persistence backend for per-account, per-conversation `ChatNotificationMode` preferences.
+///
+/// Each account's set of `.directMentionsOnly` group IDs is stored in a separate
+/// `ProtectedLocalMetadataFileStore` record keyed by normalized `accountIdHex`. The store holds
+/// no shared multi-account observable cache in memory; `AccountScope` owns the active account's
+/// `@Observable` `AccountChatNotificationModes` instance and discards it on account switches.
+nonisolated final class ChatNotificationModeStore {
     private struct Record: Codable {
         let version: Int
         let accountIdHex: String
@@ -65,32 +67,12 @@ final class ChatNotificationModeStore {
 
     private static let directoryName = "Chat Notification Modes"
     private static let currentVersion = 1
-    private static let storesByRuntime = NSMapTable<AnyObject, ChatNotificationModeStore>.weakToStrongObjects()
 
-    @ObservationIgnored private let records: ProtectedLocalMetadataFileStore<Record>?
-    @ObservationIgnored private var loaded = false
-    private var directMentionsOnlyByAccountIdHex: [String: Set<String>] = [:]
+    private let records: ProtectedLocalMetadataFileStore<Record>?
 
-    /// Returns the shared observable store bound to `runtime`'s lifetime and `storageRootPath`.
-    /// Pre-bootstrap callers (`runtime == nil`) receive a non-persisting in-memory store so previews
-    /// and unbootstrapped workspaces never touch the user's Application Support directory.
-    static func store(for runtime: (any MarmotRuntime)?) -> ChatNotificationModeStore {
-        guard let runtime else {
-            return ChatNotificationModeStore()
-        }
-        let key = runtime as AnyObject
-        if let existing = storesByRuntime.object(forKey: key) {
-            return existing
-        }
-        let store = ChatNotificationModeStore(storageRootPath: runtime.storageRootPath)
-        storesByRuntime.setObject(store, forKey: key)
-        return store
-    }
-
-    /// Creates a non-persisting in-memory store for previews and unbootstrapped workspaces.
+    /// Creates a non-persisting store for previews and pre-bootstrap states.
     init() {
         records = nil
-        loaded = true
     }
 
     init(fileManager: FileManager = .default, directoryURL: URL) {
@@ -101,50 +83,61 @@ final class ChatNotificationModeStore {
         )
     }
 
-    convenience init(fileManager: FileManager = .default, storageRootPath: String) {
-        self.init(
-            fileManager: fileManager,
-            directoryURL: URL(fileURLWithPath: storageRootPath, isDirectory: true)
-                .appendingPathComponent(Self.directoryName, isDirectory: true)
-        )
+    convenience init(fileManager: FileManager = .default, storageRootPath: String?) {
+        if let storageRootPath, !storageRootPath.isEmpty {
+            self.init(
+                fileManager: fileManager,
+                directoryURL: URL(fileURLWithPath: storageRootPath, isDirectory: true)
+                    .appendingPathComponent(Self.directoryName, isDirectory: true)
+            )
+        } else {
+            self.init()
+        }
+    }
+
+    func directMentionsOnlyGroupIds(forAccountIdHex accountIdHex: String) -> Set<String> {
+        let account = Self.normalized(accountIdHex)
+        guard !account.isEmpty, let records else { return [] }
+        do {
+            let decoded = try records.loadAll()
+            var groups: Set<String> = []
+            for record in decoded where Self.normalized(record.accountIdHex) == account {
+                groups.formUnion(record.directMentionsOnlyGroupIds.map(Self.normalized).filter { !$0.isEmpty })
+            }
+            return groups
+        } catch {
+            chatNotificationModeLogger.error(
+                "Failed to load chat notification modes: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            return []
+        }
     }
 
     func mode(accountIdHex: String, groupIdHex: String) -> ChatNotificationMode {
-        let account = Self.normalized(accountIdHex)
         let group = Self.normalized(groupIdHex)
-        guard !account.isEmpty, !group.isEmpty else { return .all }
-        loadIfNeeded()
-        return directMentionsOnlyByAccountIdHex[account]?.contains(group) == true ? .directMentionsOnly : .all
+        guard !group.isEmpty else { return .all }
+        return directMentionsOnlyGroupIds(forAccountIdHex: accountIdHex).contains(group)
+            ? .directMentionsOnly : .all
     }
 
     func setMode(_ mode: ChatNotificationMode, accountIdHex: String, groupIdHex: String) {
         let account = Self.normalized(accountIdHex)
         let group = Self.normalized(groupIdHex)
         guard !account.isEmpty, !group.isEmpty else { return }
-        loadIfNeeded()
 
-        var groupIds = directMentionsOnlyByAccountIdHex[account] ?? []
+        var groupIds = directMentionsOnlyGroupIds(forAccountIdHex: account)
         switch mode {
         case .all:
             guard groupIds.remove(group) != nil else { return }
         case .directMentionsOnly:
             guard groupIds.insert(group).inserted else { return }
         }
-
-        if groupIds.isEmpty {
-            directMentionsOnlyByAccountIdHex.removeValue(forKey: account)
-        } else {
-            directMentionsOnlyByAccountIdHex[account] = groupIds
-        }
         persist(groupIds: groupIds, forAccountIdHex: account)
     }
 
     func clear(accountIdHex: String) {
         let account = Self.normalized(accountIdHex)
-        guard !account.isEmpty else { return }
-        loadIfNeeded()
-        directMentionsOnlyByAccountIdHex.removeValue(forKey: account)
-        guard let records else { return }
+        guard !account.isEmpty, let records else { return }
         do {
             try records.remove(forKey: account)
         } catch {
@@ -155,40 +148,12 @@ final class ChatNotificationModeStore {
     }
 
     func removeAll() {
-        directMentionsOnlyByAccountIdHex.removeAll()
-        loaded = true
         guard let records else { return }
         do {
             try records.removeAll()
         } catch {
             chatNotificationModeLogger.error(
                 "Failed to remove all chat notification modes: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-            )
-        }
-    }
-
-    private func loadIfNeeded() {
-        guard !loaded else { return }
-        guard let records else {
-            loaded = true
-            return
-        }
-        do {
-            let decoded = try records.loadAll()
-            var next: [String: Set<String>] = [:]
-            for record in decoded {
-                let account = Self.normalized(record.accountIdHex)
-                guard !account.isEmpty else { continue }
-                let groups = Set(record.directMentionsOnlyGroupIds.map(Self.normalized).filter { !$0.isEmpty })
-                if !groups.isEmpty {
-                    next[account, default: []].formUnion(groups)
-                }
-            }
-            directMentionsOnlyByAccountIdHex = next
-            loaded = true
-        } catch {
-            chatNotificationModeLogger.error(
-                "Failed to load chat notification modes: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
     }
@@ -213,7 +178,48 @@ final class ChatNotificationModeStore {
         }
     }
 
-    private static func normalized(_ identifier: String) -> String {
+    static func normalized(_ identifier: String) -> String {
         identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
+/// Scope-owned observable notification-mode state for a single active account.
+///
+/// Owned by `AccountScope` so switching profiles, signing out, or deleting an account tears
+/// down its in-memory state cleanly without a shared multi-account registry.
+@MainActor
+@Observable
+final class AccountChatNotificationModes {
+    let accountIdHex: String
+    private(set) var directMentionsOnlyGroupIds: Set<String>
+    @ObservationIgnored private let store: ChatNotificationModeStore
+
+    init(accountIdHex: String, store: ChatNotificationModeStore = ChatNotificationModeStore()) {
+        let normalizedAccount = ChatNotificationModeStore.normalized(accountIdHex)
+        self.accountIdHex = normalizedAccount
+        self.store = store
+        self.directMentionsOnlyGroupIds = store.directMentionsOnlyGroupIds(forAccountIdHex: normalizedAccount)
+    }
+
+    convenience init(accountIdHex: String, storageRootPath: String?) {
+        self.init(accountIdHex: accountIdHex, store: ChatNotificationModeStore(storageRootPath: storageRootPath))
+    }
+
+    func mode(for groupIdHex: String) -> ChatNotificationMode {
+        let group = ChatNotificationModeStore.normalized(groupIdHex)
+        guard !group.isEmpty else { return .all }
+        return directMentionsOnlyGroupIds.contains(group) ? .directMentionsOnly : .all
+    }
+
+    func setMode(_ mode: ChatNotificationMode, groupIdHex: String) {
+        let group = ChatNotificationModeStore.normalized(groupIdHex)
+        guard !accountIdHex.isEmpty, !group.isEmpty else { return }
+        switch mode {
+        case .all:
+            guard directMentionsOnlyGroupIds.remove(group) != nil else { return }
+        case .directMentionsOnly:
+            guard directMentionsOnlyGroupIds.insert(group).inserted else { return }
+        }
+        store.setMode(mode, accountIdHex: accountIdHex, groupIdHex: group)
     }
 }

@@ -720,6 +720,9 @@ extension WorkspaceState {
             purgePinnedChats(accountId: removedAccountId)
             purgeContactNicknames(ownerAccountIdHex: removedAccountIdHex)
             purgeRememberedDirectPeers(accountId: removedAccountId)
+            ChatNotificationModeStore(storageRootPath: client.storageRootPath).clear(
+                accountIdHex: removedAccountIdHex
+            )
             await mediaDiskCache.purgeAccount(removedAccountId)
             clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
@@ -1046,7 +1049,7 @@ extension WorkspaceState {
     }
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
-        ChatNotificationModeStore.store(for: client).removeAll()
+        ChatNotificationModeStore(storageRootPath: storageRootPath).removeAll()
         client = nil
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
@@ -1201,7 +1204,6 @@ extension WorkspaceState {
         GiphyPlaybackCache.shared.removeAll()
         preferences.resetFeaturePreferences()
         LinkPreviewLoader.shared.clearCache()
-        ChatNotificationModeStore.store(for: client).removeAll()
         ChatNotificationModeStore(storageRootPath: storageRootPath).removeAll()
         settingsLoadTask?.cancel()
         settingsLoadTask = nil

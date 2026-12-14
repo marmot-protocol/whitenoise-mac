@@ -7,6 +7,7 @@ import SwiftUI
 struct MessengerCommandContext {
     let workspace: WorkspaceState
     let accountID: String
+    var notificationModes: AccountChatNotificationModes? = nil
     var selectedConversation: () -> ConversationViewModel? = { nil }
     var onSearchAllMessages: () -> Void = {}
     /// Whether the sidebar search (`⇧⌘F`) is in front of an open New Chat / New Group draft.
@@ -368,7 +369,12 @@ struct ConversationMenuItems: View {
             )
         )
 
-        ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
+        ChatMuteMenu(
+            actions: actions,
+            locale: locale,
+            notificationModes: messenger.notificationModes,
+            isCurrent: isCurrent
+        )
 
         Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
             Task {

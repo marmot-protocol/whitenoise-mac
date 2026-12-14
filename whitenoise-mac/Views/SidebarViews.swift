@@ -1483,17 +1483,18 @@ private struct ChatSidebarRow: View {
 
 private struct ChatSidebarRowContent: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session: SessionState?
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
     var titleHighlight: MessageSearchHighlight?
 
     private var notificationMode: ChatNotificationMode {
-        guard let accountIdHex = workspace.activeAccount?.accountIdHex else { return .all }
-        return ChatNotificationModeStore.store(for: workspace.client).mode(
-            accountIdHex: accountIdHex,
-            groupIdHex: chat.id
-        )
+        guard let activeAccount = workspace.activeAccount,
+            let scopeModes = session?.accountScope?.chatNotificationModes,
+            scopeModes.accountIdHex == ChatNotificationModeStore.normalized(activeAccount.accountIdHex)
+        else { return .all }
+        return scopeModes.mode(for: chat.id)
     }
 
     var body: some View {

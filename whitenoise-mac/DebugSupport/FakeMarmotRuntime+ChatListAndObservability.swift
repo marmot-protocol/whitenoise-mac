@@ -617,6 +617,7 @@
         }
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
             clearChatMutedCallCount += 1
+            clearChatMutedGate.passIfArmed()
             if let clearChatMutedError { throw clearChatMutedError }
             return ChatNotificationSettingsFfi(
                 accountRef: accountRef,
