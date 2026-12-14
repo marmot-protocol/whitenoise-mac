@@ -224,22 +224,10 @@ struct MessageLinkText: View {
         }
     }
 
-    /// What the tooltip says for `url`: the address as the browser will be handed it, with an
-    /// internationalized host in its ASCII (punycode) form, so a look-alike host cannot pass for
-    /// the real one. A long address is cut in the middle of what follows its host, never in the
-    /// host: a sender could pad the host so the domain that matters falls in the cut.
+    /// What the tooltip says for `url`: the same address the click confirmation names
+    /// (`ExternalLinkAddress.displayString(for:)`).
     static func tooltip(for url: URL) -> String {
-        let limit = 300
-        guard url.absoluteString.count > limit else { return url.absoluteString }
-        // The host's range indexes the components' own string, so cut that one.
-        let components = URLComponents(string: url.absoluteString)
-        let text = components?.string ?? url.absoluteString
-        let hostEnd = (components?.rangeOfPort ?? components?.rangeOfHost)?.upperBound ?? text.startIndex
-        let origin = text[..<hostEnd]
-        let rest = text[hostEnd...]
-        let kept = max(limit - origin.count, 60) / 2
-        guard rest.count > kept * 2 else { return text }
-        return origin + rest.prefix(kept) + "…" + rest.suffix(kept)
+        ExternalLinkAddress.displayString(for: url)
     }
 
     /// Whether a hover update leaves the pointer on one of the text's recorded links.

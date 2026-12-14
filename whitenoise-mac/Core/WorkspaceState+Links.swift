@@ -32,7 +32,7 @@ nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
         if !formattedHost.isEmpty {
             lines.append(String(format: L10n.string("Destination: %@"), formattedHost))
         }
-        lines.append(url.absoluteString)
+        lines.append(ExternalLinkAddress.displayString(for: url))
         let reasons = confirmationReasons.map(Self.reasonDescription)
         if !reasons.isEmpty {
             lines.append("")
@@ -73,6 +73,13 @@ nonisolated struct PendingExternalLinkConfirmation: Equatable, Sendable {
 final class ExternalLinkConfirmationController {
     var pending: PendingExternalLinkConfirmation?
 
+    /// Where Copy Link writes; the general pasteboard outside tests.
+    @ObservationIgnored private let pasteboard: NSPasteboard
+
+    init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+    }
+
     func confirmAndOpen() {
         guard let confirmation = pending else { return }
         pending = nil
@@ -82,6 +89,14 @@ final class ExternalLinkConfirmationController {
             || MarkdownLinkPolicy.isAllowedExternalURL(confirmation.url)
         guard allowed else { return }
         NSWorkspace.shared.open(confirmation.url)
+    }
+
+    /// Copies the destination the alert names, without opening it, and closes the alert.
+    func copyLink() {
+        guard let confirmation = pending else { return }
+        pending = nil
+        pasteboard.clearContents()
+        pasteboard.setString(confirmation.url.absoluteString, forType: .string)
     }
 
     func cancel() {
