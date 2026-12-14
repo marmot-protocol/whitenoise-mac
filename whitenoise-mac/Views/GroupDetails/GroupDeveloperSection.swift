@@ -2,8 +2,8 @@
 //  GroupDeveloperSection.swift
 //  whitenoise-mac
 //
-//  Group info's developer-mode section: transcript export and the raw group state, folded away
-//  behind one row until asked for.
+//  Group info's developer-mode section: transcript export, member list copy and the raw group
+//  state, folded away behind one row until asked for.
 //
 
 import SwiftUI
@@ -14,6 +14,7 @@ struct GroupDeveloperSection: View {
     /// The MLS epoch from the live conversation header, so it advances with every commit
     /// without a separate `groupMlsState` read. `nil` until the window's header arrives.
     let epoch: UInt64?
+    let memberListModel: GroupMemberListViewModel
     /// Folded away like Relays: it is a long list nobody but a developer reads.
     @State private var isExpanded = false
 
@@ -21,17 +22,19 @@ struct GroupDeveloperSection: View {
         Section {
             DetailsExpandableRow(title: L10n.string("Developer"), isExpanded: $isExpanded)
             if isExpanded {
-                GroupDeveloperRows(snapshot: snapshot, epoch: epoch)
+                GroupDeveloperRows(
+                    snapshot: snapshot, epoch: epoch, memberListModel: memberListModel)
             }
         }
     }
 }
 
-/// The developer rows: transcript export and the raw group state.
+/// The developer rows: transcript export, member list copy and the raw group state.
 private struct GroupDeveloperRows: View {
     @Environment(WorkspaceState.self) private var workspace
     let snapshot: GroupDetailsSnapshot
     let epoch: UInt64?
+    let memberListModel: GroupMemberListViewModel
 
     var body: some View {
         Group {
@@ -56,6 +59,28 @@ private struct GroupDeveloperRows: View {
                     }
                 } else if let status = workspace.groupTranscriptExportStatus {
                     Label(status, systemImage: "checkmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionSuccessContent)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    memberListModel.copy(snapshot: snapshot, workspace: workspace)
+                } label: {
+                    Label(L10n.string("Copy Member List"), systemImage: "doc.on.doc")
+                }
+                .disabled(memberListModel.isCopying || snapshot.members.isEmpty || workspace.client == nil)
+
+                if memberListModel.isCopying {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let error = memberListModel.errorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionErrorContent)
+                } else if memberListModel.didCopy {
+                    Label(L10n.string("Copied"), systemImage: "checkmark.circle")
                         .font(.callout)
                         .foregroundStyle(WNColor.intentionSuccessContent)
                 }
