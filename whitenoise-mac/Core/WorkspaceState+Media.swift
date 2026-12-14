@@ -1260,8 +1260,7 @@ extension WorkspaceState {
                     fileName: verifiedFileName,
                     mediaType: verifiedMediaType,
                     sizeBytes: download.sizeBytes,
-                    verifiedKind: download.verification.kind,
-                    verifiedOpenClass: download.verification.openClass
+                    verification: download.verification
                 )
             }
         }

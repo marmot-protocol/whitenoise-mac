@@ -98,6 +98,7 @@ struct AttachmentHandoffTests {
         let leased = AttachmentHandoffLease(handoff, releaser: releaser)
         #expect(leased.url.lastPathComponent == "Report.pdf")
         #expect(leased.url.isFileURL)
+        #expect(leased.verification == handoff.verification)
 
         let first = leased.release()
         #expect(first != nil)

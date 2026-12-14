@@ -180,6 +180,121 @@ import UniformTypeIdentifiers
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "noextension") == .none)
     }
 
+    // MARK: MDK's verdict decides when it has one
+
+    private static func verdict(
+        _ kind: AttachmentKindFfi,
+        declared: String,
+        match: AttachmentDeclaredMatchFfi = .matches,
+        openClass: AttachmentOpenClassFfi,
+        fileName: String
+    ) -> AttachmentVerificationFfi {
+        AttachmentVerificationFfi(
+            kind: kind, declaredMediaType: declared, declaredMatch: match, openClass: openClass, fileName: fileName)
+    }
+
+    @Test func mdkSaysWhatRunsCodeEvenWhenTheLocalListWouldNot() {
+        // A name no local list knows, but MDK judged it something that runs.
+        #expect(!AttachmentOpenSafety.isHazardous(fileName: "notes.wnx"))
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(.zip, declared: "text/plain", openClass: .runsCode, fileName: "notes.wnx"))
+                == .mayRunCode(actualKind: "WNX"))
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(
+                    .plainText, declared: "application/pdf", match: .differs, openClass: .runsCode,
+                    fileName: "Invoice.terminal"))
+                == .mayRunCode(actualKind: "TERMINAL"))
+    }
+
+    @Test func anArchiveAlwaysAsksBecauseNothingVouchesForItsContents() {
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(.zip, declared: "application/zip", openClass: .archive, fileName: "photos.zip"))
+                == .archive(actualKind: "ZIP"))
+        // An archive declared as something else is still named as the archive it is.
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(
+                    .zip, declared: "application/pdf", match: .differs, openClass: .archive,
+                    fileName: "Invoice.zip"))
+                == .archive(actualKind: "ZIP"))
+    }
+
+    @Test func aVerifiedDocumentAsksOnlyWhenItIsNotWhatTheSenderSaid() {
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(.pdf, declared: "application/pdf", openClass: .document, fileName: "report.pdf"))
+                == .none)
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(.pdf, declared: "image/png", match: .differs, openClass: .document, fileName: "scan.pdf"))
+                == .typeMismatch(declaredKind: "PNG", actualKind: "PDF"))
+        // Bytes MDK does not recognize, under a name that runs nothing, open as before.
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(
+                    .unknown, declared: "application/x-foo", match: .unrecognized, openClass: .document,
+                    fileName: "data.foo"))
+                == .none)
+        #expect(
+            AttachmentOpenSafety.assess(
+                Self.verdict(.png, declared: "image/png", openClass: .media, fileName: "photo.png")) == .none)
+    }
+
+    @Test func theOpenRiskUsesTheVerdictAndFallsBackToTheNameWithoutOne() {
+        let url = URL(fileURLWithPath: "/tmp/handoff/Invoice.zip")
+        #expect(
+            MessageDocumentAttachmentRow.openRisk(
+                verification: Self.verdict(
+                    .zip, declared: "application/zip", openClass: .archive, fileName: "Invoice.zip"),
+                declaredMediaType: "application/zip", fileURL: url)
+                == .archive(actualKind: "ZIP"))
+        #expect(
+            MessageDocumentAttachmentRow.openRisk(
+                verification: nil, declaredMediaType: "application/pdf", fileURL: url)
+                == .typeMismatch(declaredKind: "PDF", actualKind: "ZIP"))
+    }
+
+    @Test func anExtensionThatRunsCodeStillAsksWhenMDKCalledTheBytesHarmless() {
+        // macOS opens by the name on disk; a verdict for other bytes cannot vouch for it.
+        let url = URL(fileURLWithPath: "/tmp/handoff/Invoice.command")
+        #expect(
+            MessageDocumentAttachmentRow.openRisk(
+                verification: Self.verdict(
+                    .pdf, declared: "application/pdf", openClass: .document, fileName: "Invoice.pdf"),
+                declaredMediaType: "application/pdf", fileURL: url)
+                == .mayRunCode(actualKind: "COMMAND"))
+    }
+
+    @Test func theCardIconFollowsMDKsOpenClass() {
+        #expect(
+            AttachmentFileSymbol.name(mediaType: "text/plain", fileName: "notes.docm", openClass: .runsCode)
+                == "exclamationmark.triangle")
+        #expect(
+            AttachmentFileSymbol.name(mediaType: "application/x-7z-compressed", fileName: "a.7z", openClass: .archive)
+                == "archivebox")
+        #expect(
+            AttachmentFileSymbol.name(mediaType: "application/pdf", fileName: "report.pdf", openClass: .document)
+                == "doc.richtext")
+    }
+
+    @Test func aDownloadKeepsMDKsVerdict() {
+        let verdict = Self.verdict(.zip, declared: "application/zip", openClass: .archive, fileName: "a.zip")
+        let download = MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "p", data: Data()), fileName: "a.zip",
+            mediaType: "application/zip", sizeBytes: 0, verification: verdict)
+        #expect(download.verification == verdict)
+    }
+
+    @Test func archiveWarningNamesTheKind() {
+        let pending = PendingRiskyAttachmentOpen(
+            fileName: "photos.zip", risk: .archive(actualKind: "ZIP"), open: {}, cancel: {})
+        #expect(pending.message.contains("ZIP"))
+        #expect(!pending.message.isEmpty)
+    }
+
     @Test func aRightToLeftOverrideCannotDisguiseAFileName() {
         let disguised = "Invoice\u{202E}fdp.terminal"
         let attachment = MessageMediaAttachment(

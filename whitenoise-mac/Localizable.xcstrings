@@ -140408,6 +140408,72 @@
         }
       }
     },
+    "This is a %@ archive. Opening it unpacks its contents, and White Noise can’t check what’s inside. Open it only if you trust the sender and expected this file." : {
+      "comment" : "Attachments: asking before a received file opens in another app.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies ist ein %@-Archiv. Beim Öffnen wird sein Inhalt entpackt, und White Noise kann nicht prüfen, was darin ist. Öffne es nur, wenn du dem Absender vertraust und diese Datei erwartet hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un archivo comprimido %@. Al abrirlo se extrae su contenido, y White Noise no puede comprobar lo que hay dentro. Ábrelo solo si confías en el remitente y esperabas este archivo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä on %@-arkisto. Sen avaaminen purkaa sen sisällön, eikä White Noise voi tarkistaa, mitä sen sisällä on. Avaa se vain, jos luotat lähettäjään ja odotit tätä tiedostoa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une archive %@. L’ouvrir en extrait le contenu, et White Noise ne peut pas vérifier ce qu’elle contient. Ne l’ouvrez que si vous faites confiance à l’expéditeur et attendiez ce fichier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo è un archivio %@. Aprendolo se ne estrae il contenuto, e White Noise non può controllare cosa contiene. Aprilo solo se ti fidi del mittente e ti aspettavi questo file."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este é um arquivo compactado %@. Abri-lo extrai o conteúdo, e o White Noise não consegue verificar o que há dentro. Abra-o apenas se você confiar no remetente e estiver esperando este arquivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это архив %@. При открытии его содержимое будет распаковано, и White Noise не может проверить, что внутри. Открывайте его, только если доверяете отправителю и ожидали этот файл."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bir %@ arşivi. Açıldığında içeriği çıkarılır ve White Noise içinde ne olduğunu denetleyemez. Yalnızca gönderene güveniyorsanız ve bu dosyayı bekliyorsanız açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是一个 %@ 压缩文件。打开它会解压其中的内容，而 White Noise 无法检查里面有什么。仅在你信任发送者并且预期收到此文件时才打开它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是一個 %@ 壓縮檔。開啟它會解壓縮其中的內容，而 White Noise 無法檢查裡面有什麼。僅在你信任傳送者並且預期收到此檔案時才開啟它。"
+          }
+        }
+      }
+    },
     "This is a %@ file. Files like this can run programs or change settings on your Mac. Open it only if you trust the sender and expected this file." : {
       "comment" : "Attachments: asking before a received file opens in another app.",
       "extractionState" : "manual",

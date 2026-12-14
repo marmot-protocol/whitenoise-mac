@@ -3,24 +3,56 @@
 //  whitenoise-mac
 //
 //  What opening a received file in another app will really do. The sender picks the file's name
-//  and declared type, and MDK keeps both unchecked, while LaunchServices goes by the extension
-//  alone: `Invoice.terminal` declared as `application/pdf` reads "PDF" but runs in Terminal. A
-//  file whose extension can run code or change the Mac, or that is not the kind the sender said,
-//  is opened only after the user confirms, with its real kind named.
+//  and declared type, while LaunchServices goes by the extension alone: `Invoice.terminal`
+//  declared as `application/pdf` reads "PDF" but runs in Terminal. MDK sniffs the bytes it holds
+//  and says what the file is (`AttachmentVerificationFfi`): its kind, whether that is what the
+//  sender declared, the class of thing opening it does, and the name to write it under. A file
+//  that can run code, an archive (whose contents nothing vouches for), or one that is not the
+//  kind the sender said is opened only after the user confirms, with its real kind named.
+//
+//  MDK's verdict decides whenever there is one. Only bytes MDK has not judged (an own send it does
+//  not hold yet, a copy cached before verification) fall back to the extension checks below.
 //
 
 import Foundation
+import MarmotKit
 import UniformTypeIdentifiers
 
 nonisolated enum AttachmentOpenRisk: Equatable, Sendable {
     case none
-    /// The extension can run code, install something, or open an arbitrary location.
+    /// Opening it can run code, install something, change settings or open an arbitrary location.
     case mayRunCode(actualKind: String)
-    /// The extension names another kind of file than the sender declared.
+    /// An archive: opening it unpacks contents nothing has checked.
+    case archive(actualKind: String)
+    /// The file is another kind than the sender declared.
     case typeMismatch(declaredKind: String, actualKind: String)
 }
 
 nonisolated enum AttachmentOpenSafety {
+    /// MDK's verdict on bytes it holds. The kind named is the written file's extension, which MDK
+    /// sets from the verified kind (or keeps when it is the one the user is warned about), so it
+    /// is what macOS will open the file as.
+    static func assess(_ verification: AttachmentVerificationFfi) -> AttachmentOpenRisk {
+        let actualKind = kindName(forFileName: verification.fileName)
+        switch verification.openClass {
+        case .runsCode:
+            return .mayRunCode(actualKind: actualKind)
+        case .archive:
+            return .archive(actualKind: actualKind)
+        case .media, .document:
+            break
+        }
+        guard verification.declaredMatch == .differs else { return .none }
+        let declaredKind =
+            declaredType(verification.declaredMediaType)?.preferredFilenameExtension
+            .map { kindName(forExtension: $0) }
+            ?? verification.declaredMediaType.nilIfBlank
+            ?? AttachmentContentType.genericKindLabel
+        return .typeMismatch(declaredKind: declaredKind, actualKind: actualKind)
+    }
+
+    // MARK: Bytes MDK has not judged
+
     /// Types whose files run, install, mount or redirect when opened, or render active content
     /// in a browser from a local file.
     private static let hazardousTypes: [UTType] = [
@@ -52,6 +84,7 @@ nonisolated enum AttachmentOpenSafety {
     /// The longest extension shown as a kind; anything longer reads as a plain "File".
     private static let maxKindLength = 12
 
+    /// The fallback for bytes with no MDK verdict, by the file name's extension.
     static func assess(declaredMediaType: String, fileName: String) -> AttachmentOpenRisk {
         let ext = (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespaces).lowercased()
         guard !ext.isEmpty else { return .none }
@@ -99,6 +132,11 @@ nonisolated enum AttachmentOpenSafety {
         return [UTType.image, .audiovisualContent, .text].contains { family in
             declared.conforms(to: family) && actual.conforms(to: family)
         }
+    }
+
+    private static func kindName(forFileName fileName: String) -> String {
+        let ext = (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespaces).lowercased()
+        return ext.isEmpty ? AttachmentContentType.genericKindLabel : kindName(forExtension: ext)
     }
 
     private static func kindName(forExtension ext: String) -> String {

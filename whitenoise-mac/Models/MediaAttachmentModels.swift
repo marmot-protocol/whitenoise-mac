@@ -181,10 +181,9 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
     let mediaType: String
     let sizeBytes: UInt64
     let sizeLabel: String
-    /// MDK's byte-verified kind and open class when downloaded through `downloadMedia`, or `nil`
-    /// for locally cached / outgoing copies.
-    let verifiedKind: AttachmentKindFfi?
-    let verifiedOpenClass: AttachmentOpenClassFfi?
+    /// MDK's verdict on the bytes (kind, declared match, open class, safe name) when downloaded
+    /// through `downloadMedia`, or `nil` for locally cached / outgoing copies.
+    let verification: AttachmentVerificationFfi?
     /// Whether this download's own type and name are both set, so they alone decide the kind
     /// and the caller's fallbacks never apply.
     private let ownValuesDecideKind: Bool
@@ -201,8 +200,7 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         fileName: String,
         mediaType: String,
         sizeBytes: UInt64,
-        verifiedKind: AttachmentKindFfi? = nil,
-        verifiedOpenClass: AttachmentOpenClassFfi? = nil
+        verification: AttachmentVerificationFfi? = nil
     ) {
         self.payload = payload
         // As `MessageMediaAttachment.fileName`: a peer's name, without bidi or control characters.
@@ -210,8 +208,7 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
-        self.verifiedKind = verifiedKind
-        self.verifiedOpenClass = verifiedOpenClass
+        self.verification = verification
         self.ownValuesDecideKind = mediaType.nilIfBlank != nil && self.fileName.nilIfBlank != nil
         self.ownFileExtensionKind =
             ownValuesDecideKind

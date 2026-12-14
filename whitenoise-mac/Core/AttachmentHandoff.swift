@@ -50,18 +50,28 @@ nonisolated struct LiveRuntimeHandoffReleaser: AttachmentHandoffReleasing {
 /// it. Release is idempotent, and dropping the last reference releases as a backstop.
 nonisolated final class AttachmentHandoffLease: Sendable {
     let url: URL
+    /// MDK's verdict on the copied bytes, which decides whether opening it asks first; nil only
+    /// for a lease built without one.
+    let verification: AttachmentVerificationFfi?
     private let lease: String
     private let releaser: any AttachmentHandoffReleasing
     private let isReleased = Mutex(false)
 
-    init(lease: String, path: String, releaser: any AttachmentHandoffReleasing) {
+    init(
+        lease: String,
+        path: String,
+        verification: AttachmentVerificationFfi? = nil,
+        releaser: any AttachmentHandoffReleasing
+    ) {
         url = URL(fileURLWithPath: path, isDirectory: false)
+        self.verification = verification
         self.lease = lease
         self.releaser = releaser
     }
 
     convenience init(_ handoff: AttachmentHandoffFfi, releaser: any AttachmentHandoffReleasing) {
-        self.init(lease: handoff.lease, path: handoff.path, releaser: releaser)
+        self.init(
+            lease: handoff.lease, path: handoff.path, verification: handoff.verification, releaser: releaser)
     }
 
     /// Deletes the copy; never use `url` afterwards. Returns nil when already released.

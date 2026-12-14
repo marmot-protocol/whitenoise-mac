@@ -235,7 +235,9 @@ struct MessageDocumentAttachmentRow: View {
             Task { await openAttachment() }
         } label: {
             MessageAttachmentStatusRow(
-                systemImage: AttachmentFileSymbol.name(mediaType: resolvedMediaType, fileName: resolvedFileName),
+                systemImage: AttachmentFileSymbol.name(
+                    mediaType: resolvedMediaType, fileName: resolvedFileName,
+                    openClass: download.verification?.openClass),
                 title: resolvedFileName,
                 detail: mediaDetail,
                 isOutgoing: isOutgoing,
@@ -298,7 +300,12 @@ struct MessageDocumentAttachmentRow: View {
         }
         do {
             if let lease = try await openHandoff(control) {
-                confirmIfRisky(fileURL: lease.url, open: { Self.open(lease) }, cancel: { lease.release() })
+                confirmIfRisky(
+                    risk: Self.openRisk(
+                        verification: lease.verification, declaredMediaType: resolvedMediaType, fileURL: lease.url),
+                    open: { Self.open(lease) },
+                    cancel: { lease.release() }
+                )
                 return
             }
         } catch is CancellationError {
@@ -310,15 +317,25 @@ struct MessageDocumentAttachmentRow: View {
         await openHostExport()
     }
 
-    /// `open` returns once LaunchServices accepts the handoff; the receiving app may still be
-    /// reading the file. Release shortly after so the plaintext copy does not linger, while giving
-    /// the app a window to read it. MDK wipes any copy still leased on the next launch.
-    /// Opens at once when the file's real kind is harmless and is what the sender declared;
-    /// otherwise asks first, naming the kind macOS will open it as.
+    /// MDK's verdict when it judged the bytes; otherwise the extension of the file about to open.
+    /// LaunchServices goes by the extension on disk, so one that can run code still asks even
+    /// when MDK judged the bytes harmless.
+    static func openRisk(
+        verification: AttachmentVerificationFfi?, declaredMediaType: String, fileURL: URL
+    ) -> AttachmentOpenRisk {
+        let onDisk = AttachmentOpenSafety.assess(
+            declaredMediaType: declaredMediaType, fileName: fileURL.lastPathComponent)
+        guard let verification else { return onDisk }
+        let verdict = AttachmentOpenSafety.assess(verification)
+        if case .mayRunCode = verdict { return verdict }
+        if case .mayRunCode = onDisk { return onDisk }
+        return verdict
+    }
+
+    /// Opens at once when the file is harmless and is what the sender declared; otherwise asks
+    /// first, naming the kind macOS will open it as.
     @MainActor
-    private func confirmIfRisky(fileURL: URL, open: @escaping () -> Void, cancel: @escaping () -> Void) {
-        let risk = AttachmentOpenSafety.assess(
-            declaredMediaType: resolvedMediaType, fileName: fileURL.lastPathComponent)
+    private func confirmIfRisky(risk: AttachmentOpenRisk, open: @escaping () -> Void, cancel: @escaping () -> Void) {
         guard risk != .none else {
             open()
             return
@@ -327,6 +344,9 @@ struct MessageDocumentAttachmentRow: View {
             fileName: resolvedFileName, risk: risk, open: open, cancel: cancel)
     }
 
+    /// `open` returns once LaunchServices accepts the handoff; the receiving app may still be
+    /// reading the file. Release shortly after so the plaintext copy does not linger, while giving
+    /// the app a window to read it. MDK wipes any copy still leased on the next launch.
     @MainActor
     private static func open(_ lease: AttachmentHandoffLease) {
         guard (try? FileQuarantine.markIfNeeded(lease.url)) != nil, NSWorkspace.shared.open(lease.url) else {
@@ -349,7 +369,8 @@ struct MessageDocumentAttachmentRow: View {
             )
         else { return }
         confirmIfRisky(
-            fileURL: url,
+            risk: Self.openRisk(
+                verification: download.verification, declaredMediaType: resolvedMediaType, fileURL: url),
             open: { Self.openHostExport(url) },
             cancel: { MediaPlaybackTempStore.removeHandoff(at: url) }
         )
@@ -390,6 +411,13 @@ struct PendingRiskyAttachmentOpen {
             return String(
                 format: L10n.string(
                     "This is a %@ file. Files like this can run programs or change settings on your Mac. Open it only if you trust the sender and expected this file."
+                ),
+                actualKind
+            )
+        case .archive(let actualKind):
+            return String(
+                format: L10n.string(
+                    "This is a %@ archive. Opening it unpacks its contents, and White Noise can’t check what’s inside. Open it only if you trust the sender and expected this file."
                 ),
                 actualKind
             )
@@ -492,9 +520,15 @@ struct MessageAttachmentTrailingGlyph: View {
 
 /// The monochrome SF Symbol for a file's kind, by extension, as iOS's document card picks it.
 nonisolated enum AttachmentFileSymbol {
-    static func name(mediaType: String, fileName: String) -> String {
+    /// `openClass` is MDK's verdict on the bytes when it has judged them; it overrides the name.
+    static func name(mediaType: String, fileName: String, openClass: AttachmentOpenClassFfi? = nil) -> String {
         // A file that can run code or install something says so before anyone clicks it.
-        if AttachmentOpenSafety.isHazardous(fileName: fileName) { return "exclamationmark.triangle" }
+        switch openClass {
+        case .runsCode: return "exclamationmark.triangle"
+        case .archive: return "archivebox"
+        case .media, .document: break
+        case nil: if AttachmentOpenSafety.isHazardous(fileName: fileName) { return "exclamationmark.triangle" }
+        }
         let nameExtension = (fileName as NSString).pathExtension.lowercased()
         let ext =
             nameExtension.isEmpty
