@@ -248,7 +248,7 @@ struct MessageVisualMediaTile: View {
         MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
             attachmentKind: attachment.kind, hasOverflowImage: overflowImage != nil,
-            requiresManualDownload: autoDownloadPolicy.requiresManualDownload(for: message)
+            requiresManualDownload: autoDownloadPolicy.requiresManualDownload(for: message, attachment: attachment)
         )
     }
 
@@ -284,7 +284,7 @@ struct MessageVisualMediaTile: View {
     @ViewBuilder
     private var content: some View {
         switch downloadState.state {
-        case .idle where autoDownloadPolicy.requiresManualDownload(for: message):
+        case .idle where autoDownloadPolicy.requiresManualDownload(for: message, attachment: attachment):
             MessageMediaDownloadPromptPlaceholder(isVideo: attachment.kind == .video)
         case .idle, .loading:
             placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
@@ -484,8 +484,9 @@ struct MessageMediaAttachmentView: View {
         } else {
             Group {
                 switch downloadState.state {
-                case .idle where autoDownloadPolicy.requiresManualDownload(for: message):
-                    // A pending invitation's or a blocked sender's file waits for a click.
+                case .idle where autoDownloadPolicy.requiresManualDownload(for: message, attachment: attachment):
+                    // A pending invitation's or a blocked sender's file waits for a click, as does
+                    // one whose category the user keeps from downloading on its own.
                     if attachment.kind == .audio {
                         MessageAudioAttachmentPlaceholder(
                             isOutgoing: isOutgoing,

@@ -33,6 +33,12 @@ extension MediaAutoDownloadPolicy {
         !allowsAutomaticDownload(senderAccountIdHex: message.senderAccountIdHex, isOutgoing: message.isOutgoing)
     }
 
+    /// True when `attachment` of `message` waits for a click on Download: the message's media is
+    /// held, or automatic downloads are off for the attachment's category.
+    func requiresManualDownload(for message: MessageItem, attachment: MessageMediaAttachment) -> Bool {
+        requiresManualDownload(for: message) || !allowsAutomaticDownload(of: attachment.kind)
+    }
+
     /// Whether `message` shows its link or Nostr event preview, which fetches from a server or
     /// relays its sender chose: only with Show Link Previews on, and never while its media is held.
     func showsPreviews(for message: MessageItem, whenEnabled enabled: Bool) -> Bool {
@@ -97,8 +103,16 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
         !requiresScrollVisibility || isVisibleInScrollView
     }
 
+    /// A tile on screen also honours the account's per-category automatic-download permission. The
+    /// media viewer (no scroll visibility) was opened by a click, so only the message hold applies.
+    private var requiresManualDownload: Bool {
+        requiresScrollVisibility
+            ? policy.requiresManualDownload(for: message, attachment: attachment)
+            : policy.requiresManualDownload(for: message)
+    }
+
     private func startAutomaticDownloadIfNeeded() {
-        guard downloadState.shouldStartAutomaticDownload, !policy.requiresManualDownload(for: message) else { return }
+        guard downloadState.shouldStartAutomaticDownload, !requiresManualDownload else { return }
         automaticDownloadTask?.cancel()
         automaticDownloadTask = Task {
             await workspace.loadMediaAttachment(attachment, for: message)

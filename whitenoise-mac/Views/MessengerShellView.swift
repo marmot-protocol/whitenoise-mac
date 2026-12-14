@@ -1102,6 +1102,11 @@ private struct ConversationView: View {
             blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
             isBlockListKnown: blockedUsersModel.isKnown
         )
+        // No category loads on its own until the account's policy says it may.
+        .restrictingAutomaticCategories(
+            to: session.accountScope?.attachmentPolicy.effectivePermission
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
+        )
     }
 
     private var isBlockedDirectPeer: Bool {

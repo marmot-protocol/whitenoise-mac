@@ -125,6 +125,89 @@ import UniformTypeIdentifiers
         #expect(!MediaAutoDownloadPolicy.unrestricted.showsPreviews(for: message, whenEnabled: false))
     }
 
+    private static func attachment(fileName: String, mediaType: String) -> MessageMediaAttachment {
+        MessageMediaAttachment(
+            id: fileName,
+            reference: MediaAttachmentReferenceFfi(
+                locators: [MediaLocatorFfi(kind: "blossom", value: "https://blossom.example/\(fileName)")],
+                ciphertextSha256: "", plaintextSha256: "",
+                nonceHex: "", fileName: fileName, mediaType: mediaType, version: .v2, sourceEpoch: 0, dim: nil,
+                thumbhash: nil)
+        )
+    }
+
+    private static let categoryAttachments = [
+        attachment(fileName: "photo.jpg", mediaType: "image/jpeg"),
+        attachment(fileName: "clip.mp4", mediaType: "video/mp4"),
+        attachment(fileName: "voice.m4a", mediaType: "audio/mp4"),
+        attachment(fileName: "notes.pdf", mediaType: "application/pdf"),
+    ]
+
+    private static let incomingMessage = MessageItem(
+        id: "m", groupIdHex: "chat", senderAccountIdHex: "friend", senderName: "Friend",
+        body: "", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: false)
+
+    @Test func aCategoryWithAutomaticDownloadsOffWaitsForAClick() {
+        #expect(Self.categoryAttachments.map(\.kind) == [.image, .video, .audio, .file])
+        let imagesOff = MediaAutoDownloadPolicy.unrestricted.restrictingAutomaticCategories(
+            to: AttachmentAutomaticPermissionFfi(images: false, videos: true, audio: true, files: true))
+        #expect(
+            Self.categoryAttachments.map { imagesOff.requiresManualDownload(for: Self.incomingMessage, attachment: $0) }
+                == [true, false, false, false])
+        // The message itself is not held: its link previews and other media are untouched.
+        #expect(!imagesOff.requiresManualDownload(for: Self.incomingMessage))
+
+        let allOff = MediaAutoDownloadPolicy.unrestricted.restrictingAutomaticCategories(
+            to: AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false))
+        #expect(
+            Self.categoryAttachments.allSatisfy {
+                allOff.requiresManualDownload(for: Self.incomingMessage, attachment: $0)
+            })
+        #expect(
+            !Self.categoryAttachments.contains {
+                MediaAutoDownloadPolicy.unrestricted.requiresManualDownload(for: Self.incomingMessage, attachment: $0)
+            })
+    }
+
+    @Test func aHeldMessageWaitsEvenWhenItsCategoryMayLoad() {
+        let policy = MediaAutoDownloadPolicy(blockedAccountIDs: ["friend"])
+        #expect(
+            Self.categoryAttachments.allSatisfy {
+                policy.requiresManualDownload(for: Self.incomingMessage, attachment: $0)
+            })
+    }
+
+    /// The account's policy decides what scrolls in on its own: with automatic downloads off, the
+    /// conversation's policy (built from `AttachmentPolicyController.effectivePermission`) starts
+    /// no download for any category, and turning them back on lets each one load.
+    @MainActor
+    @Test func turningAutomaticDownloadsOffStopsTheOnScreenStart() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.attachmentPolicy.automatic = false
+        let controller = AttachmentPolicyController(accountRef: "account", runtime: runtime)
+        await controller.refresh(connectivityAvailable: true)
+
+        let off = MediaAutoDownloadPolicy.unrestricted.restrictingAutomaticCategories(
+            to: controller.effectivePermission)
+        for attachment in Self.categoryAttachments {
+            #expect(off.requiresManualDownload(for: Self.incomingMessage, attachment: attachment))
+            #expect(
+                MessageVisualMediaTileInteraction.tapAction(
+                    downloadState: .idle, attachmentKind: attachment.kind,
+                    requiresManualDownload: off.requiresManualDownload(
+                        for: Self.incomingMessage, attachment: attachment))
+                    == .startDownload)
+        }
+
+        runtime.attachmentPolicy.automatic = true
+        await controller.refresh(connectivityAvailable: true)
+        let on = MediaAutoDownloadPolicy.unrestricted.restrictingAutomaticCategories(
+            to: controller.effectivePermission)
+        #expect(on != off)
+        #expect(
+            !Self.categoryAttachments.contains { on.requiresManualDownload(for: Self.incomingMessage, attachment: $0) })
+    }
+
     @MainActor
     @Test func aWaitingTileDownloadsOnClickAndAFailedOneStillRetries() {
         #expect(

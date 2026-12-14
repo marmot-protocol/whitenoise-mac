@@ -62,6 +62,8 @@
             runtime.answersTextFiltersFromTitles = true
             // Answered, so launch doesn't put the diagnostics prompt over the transcript.
             runtime.usageSettings.decision = .declined
+            // Media loads as it scrolls into view, as with automatic downloads on.
+            runtime.attachmentPolicy.automatic = true
 
             let messages = Array(makeMessages().suffix(WorkspaceState.timelineWindowLimit))
             runtime.conversationWindowInitialSnapshots[heavyChatId] = conversationSnapshot(messages: messages)
