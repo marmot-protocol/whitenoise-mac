@@ -51,9 +51,9 @@ struct GroupEncryptionStatusSection: View {
     private func title(for status: PostQuantumPresentation.ChatEncryptionStatus) -> String {
         switch status {
         case .postQuantum:
-            L10n.string("Post-quantum encrypted")
+            L10n.string("Quantum-safe encrypted")
         case .upgrading:
-            L10n.string("Upgrading to post-quantum…")
+            L10n.string("Upgrading to quantum-safe…")
         case .standard:
             L10n.string("Standard encryption")
         }
@@ -63,12 +63,12 @@ struct GroupEncryptionStatusSection: View {
         switch status {
         case .postQuantum(let upgraded):
             upgraded
-                ? L10n.string("Upgraded to post-quantum encryption.")
-                : L10n.string("Protected with post-quantum encryption.")
+                ? L10n.string("Upgraded to quantum-safe encryption.")
+                : L10n.string("Protected with quantum-safe encryption.")
         case .upgrading:
             L10n.string("Waiting for the updated chat to arrive.")
         case .standard:
-            L10n.string("Not yet upgraded to post-quantum. Upgrades automatically once everyone updates.")
+            L10n.string("Not yet upgraded to quantum-safe. Upgrades automatically once everyone updates.")
         }
     }
 }

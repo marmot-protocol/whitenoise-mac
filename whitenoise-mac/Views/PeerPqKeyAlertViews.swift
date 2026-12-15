@@ -6,7 +6,7 @@ nonisolated enum PeerPqKeyAlertPresentation {
     static func title(for alert: PeerPqKeyAlertFfi, peerName: String) -> String {
         if alert.observedPqKeyHashHex == nil {
             return String(
-                format: L10n.string("%@ appeared without a post-quantum security key"),
+                format: L10n.string("%@ appeared without a quantum-safe security key"),
                 PeerDisplayText.templateFragment(peerName)
             )
         }

@@ -706,7 +706,7 @@ private struct SignInRow: View {
             if signIn.otherPqKey {
                 SettingsStatusNote(
                     text: L10n.string(
-                        "Another device is using your account with a different post-quantum key. Link it from this Mac, or your contacts will see a security warning."
+                        "Another device is using your account with a different quantum-safe key. Link it from this Mac, or your contacts will see a security warning."
                     ),
                     intention: .warning
                 )
@@ -821,7 +821,7 @@ private struct DeviceGroupRepairSection: View {
                             .font(.body)
                         Text(
                             L10n.string(
-                                "Use this if device linking is stuck or to move to a post-quantum device group."
+                                "Use this if device linking is stuck or to move to a quantum-safe device group."
                             )
                         )
                         .font(.footnote)

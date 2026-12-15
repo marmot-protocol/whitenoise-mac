@@ -193,7 +193,7 @@ struct DeviceLinkSuggestionSheet: View {
                         if signIn.otherPqKey {
                             Text(
                                 L10n.string(
-                                    "This device holds a different post-quantum key. Link it, or your contacts will see a security warning."
+                                    "This device holds a different quantum-safe key. Link it, or your contacts will see a security warning."
                                 )
                             )
                             .font(.footnote)
