@@ -7,14 +7,14 @@ import SwiftUI
 /// (`MessageOverflowMenuItems`) — share one source of truth for which actions exist and what
 /// they do, while each keeps its own button styling.
 struct MessageRowAction: Identifiable {
-    enum Kind { case retry, info, select, forward, edit, copy, report, block, delete }
+    enum Kind { case retry, info, select, forward, edit, copy, translate, report, block, delete }
 
     /// The menu group an action sits in, in menu order: groups run from the most used to the
     /// irreversible, which stands alone at the end with the destructive role (M-30, K02).
     nonisolated enum MenuSection: CaseIterable {
         /// Retry for a send that failed: the one thing a failed row is for.
         case recovery
-        /// Reply (menu only), Copy Text, Forward and Edit: the everyday actions.
+        /// Reply (menu only), Copy Text, Translate, Forward and Edit: the everyday actions.
         case compose
         /// Download (menu only), Message Info and Select.
         case manage
@@ -36,7 +36,7 @@ struct MessageRowAction: Identifiable {
     nonisolated var menuSection: MenuSection {
         switch kind {
         case .retry: .recovery
-        case .copy, .forward, .edit: .compose
+        case .copy, .translate, .forward, .edit: .compose
         case .info, .select: .manage
         case .report, .block: .moderation
         case .delete: .destructive
@@ -56,6 +56,7 @@ struct MessageRowAction: Identifiable {
         workspace: WorkspaceState,
         now: Date = .now,
         moderation: MessageModerationActions? = nil,
+        translation: MessageTranslationViewModel? = nil,
         discardFailedSend: (() -> Void)? = nil,
         focusComposer: @escaping () -> Void = {},
         dismiss: @escaping () -> Void = {}
@@ -83,6 +84,11 @@ struct MessageRowAction: Identifiable {
                     workspace.copyText(of: message)
                     dismiss()
                 })
+        }
+        if let translation,
+            let action = translateAction(for: message, translation: translation, now: now, dismiss: dismiss)
+        {
+            actions.append(action)
         }
         // An undelivered send keeps only what still works on it: Retry, Copy Text, and Delete or
         // Remove. Forwarding, editing, inspecting or selecting a message the group never had would
@@ -167,6 +173,52 @@ struct MessageRowAction: Identifiable {
                 })
         }
         return actions
+    }
+
+    /// Translate, Show Original or Show Translation for a received message with words in it. Nil
+    /// for an own message, a deleted or undelivered one, one with no words to translate (no text, a
+    /// GIF, a single emoji, only links and mentions), while its translation is on its way (the
+    /// bubble shows that), and where Apple Translation is not offered at all.
+    @MainActor
+    static func translateAction(
+        for message: MessageItem,
+        translation: MessageTranslationViewModel,
+        now: Date = .now,
+        dismiss: @escaping () -> Void = {}
+    ) -> MessageRowAction? {
+        guard message.presentation == .chat, message.canCopyText, !message.isOutgoing, !message.isDeleted,
+            !message.isUndeliveredSend(at: now), message.pollDeliveryIndicator != .failed,
+            translation.isAvailable,
+            let text = MessageTranslationText.translatable(message)
+        else { return nil }
+        let messageId = message.id
+        switch translation.phase(for: messageId) {
+        case .queued, .translating:
+            return nil
+        case .translated:
+            return MessageRowAction(kind: .translate, title: L10n.string("Show Original"), systemImage: nil, role: nil)
+            {
+                translation.showOriginal(messageId: messageId)
+                dismiss()
+            }
+        case .showingOriginal:
+            return MessageRowAction(
+                kind: .translate, title: L10n.string("Show Translation"), systemImage: nil, role: nil
+            ) {
+                translation.showTranslation(messageId: messageId)
+                dismiss()
+            }
+        case .failed, nil:
+            let request = MessageTranslationRequest(
+                messageId: messageId,
+                text: text,
+                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)
+            )
+            return MessageRowAction(kind: .translate, title: L10n.string("Translate"), systemImage: nil, role: nil) {
+                translation.request(request)
+                dismiss()
+            }
+        }
     }
 
     /// The same two recovery actions for a media message that never reached the core: the bubble
@@ -266,6 +318,7 @@ struct MessageOverflowMenuItems: View {
     @Environment(\.composerFocusRequester) private var composerFocusRequester
     let message: MessageItem
     let moderation: MessageModerationActions
+    var translation: MessageTranslationViewModel?
     var discardFailedSend: (() -> Void)?
     /// Download, when the hover strip had no room to show it as a control of its own.
     var download: MessageMediaDownloadAction?
@@ -276,6 +329,7 @@ struct MessageOverflowMenuItems: View {
                 for: message,
                 workspace: workspace,
                 moderation: moderation,
+                translation: translation,
                 discardFailedSend: discardFailedSend,
                 focusComposer: composerFocusRequester.request
             ),
@@ -363,6 +417,7 @@ struct MessageContextMenuItems: View {
     /// reactions alone.
     var onShowReactionPicker: (() -> Void)? = nil
     let moderation: MessageModerationActions
+    var translation: MessageTranslationViewModel?
     var discardFailedSend: (() -> Void)?
 
     var body: some View {
@@ -371,6 +426,7 @@ struct MessageContextMenuItems: View {
                 for: message,
                 workspace: workspace,
                 moderation: moderation,
+                translation: translation,
                 discardFailedSend: discardFailedSend,
                 focusComposer: composerFocusRequester.request
             )

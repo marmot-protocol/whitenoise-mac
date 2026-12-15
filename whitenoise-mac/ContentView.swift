@@ -173,6 +173,10 @@ struct ContentView: View {
             .onChange(of: workspace.appearancePreference) { _, preference in
                 applyAppearance(preference)
             }
+            // Covers both an in-app language switch and a system one under "System".
+            .onChange(of: workspace.preferredLocale) { _, _ in
+                session.accountScope?.translationSettings.appLanguageDidChange()
+            }
             .onChange(of: workspace.languagePreference) { _, _ in
                 workspace.refreshTimelineDisplayItems(
                     referenceDate: timestampReferenceDate,

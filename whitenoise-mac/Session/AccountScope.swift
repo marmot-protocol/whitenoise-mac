@@ -50,6 +50,8 @@ final class AccountScope {
     let productAnalytics: ProductAnalyticsRecorder
     /// Answers and controls this account sends to AI agents, pending until an item settles them.
     let agentRequests: AgentRequestLedger
+    /// The language this account's messages are translated into, and whether translation exists.
+    let translationSettings: MessageTranslationSettingsViewModel
     private(set) var selectedConversationModel: ConversationViewModel?
     /// Groups whose End Group run is in flight. Kept here, observed, rather than read off the
     /// per-group models: those are created lazily from view bodies, so a query over them would not
@@ -73,6 +75,8 @@ final class AccountScope {
         runtime: any MarmotRuntime,
         preferences: AppPreferencesStore? = nil,
         linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
+        translationSettingsStore: (any MessageTranslationSettingsStoring)? = nil,
+        translationCatalog: MessageTranslationLanguageCatalog? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -205,6 +209,18 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        self.translationSettings = MessageTranslationSettingsViewModel(
+            accountId: account.id,
+            store: translationSettingsStore
+                ?? MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath),
+            catalog: translationCatalog
+        )
+        translationSettings.targetDidChange = { [weak self] target in
+            guard let self else { return }
+            for owned in conversations.values {
+                owned.model.translation.setTarget(target)
+            }
+        }
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
         }
@@ -249,6 +265,7 @@ final class AccountScope {
         retentionSweep.start()
         deviceLinking.start()
         agentRequests.start()
+        translationSettings.refreshAvailabilityIfNeeded()
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
@@ -258,8 +275,10 @@ final class AccountScope {
                 refusedIntents, peerPqKeyAlerts, retentionSweep, productAnalytics, settingsModel,
                 groupChangeAdvisory,
                 moderationReporter, stickers,
-                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests
+                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
+                translationSettings
             ] in
+            translationSettings.stop()
             agentRequests.stop()
             peerPqKeyAlerts.stop()
             retentionSweep.stop()
@@ -329,7 +348,8 @@ final class AccountScope {
             emojiSets: emojiSets,
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
-            agentRequests: agentRequests
+            agentRequests: agentRequests,
+            translationSettings: translationSettings
         )
         let cancellation = addCancellation { [model] in model.stop() }
         conversations[groupIdHex] = (model, cancellation)

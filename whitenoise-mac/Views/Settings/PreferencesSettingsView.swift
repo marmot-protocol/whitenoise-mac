@@ -15,6 +15,8 @@ import SwiftUI
 struct PreferencesSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
     @State private var launchAtLogin = LaunchAtLoginController()
+    /// The signed-in account's translation settings; nil leaves the section out.
+    var translationSettings: MessageTranslationSettingsViewModel?
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Preferences")) {
@@ -40,6 +42,10 @@ struct PreferencesSettingsView: View {
             }
 
             QuickReactionsSettingsSection()
+
+            if let translationSettings {
+                MessageTranslationSettingsSection(model: translationSettings)
+            }
 
             if #available(macOS 26.0, *) {
                 DictationSettingsSection(preference: workspace.preferences.dictation, installer: .shared)

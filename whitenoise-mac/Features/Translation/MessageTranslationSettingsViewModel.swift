@@ -1,0 +1,205 @@
+import Foundation
+import OSLog
+import Observation
+import Translation
+
+private nonisolated let translationSettingsLogger = Logger(
+    subsystem: "com.whitenoise.translation",
+    category: "MessageTranslationSettings"
+)
+
+/// A language Apple Translation offers, for the Translate To picker.
+nonisolated struct MessageTranslationLanguageOption: Identifiable, Equatable, Sendable {
+    let language: Locale.Language
+    /// Whether the language is already downloaded on this Mac. Nil until checked.
+    var isInstalled: Bool?
+
+    var id: String { language.minimalIdentifier }
+}
+
+/// What the Mac can tell about Apple Translation, read from the framework. Injected so tests run
+/// without it.
+struct MessageTranslationLanguageCatalog {
+    var supportedLanguages: @MainActor () async -> [Locale.Language]
+    /// Whether `language` is installed as a translation language (paired with `reference`).
+    var isInstalled: @MainActor (_ language: Locale.Language, _ reference: Locale.Language) async -> Bool
+
+    static let live = MessageTranslationLanguageCatalog(
+        supportedLanguages: { await LanguageAvailability().supportedLanguages },
+        isInstalled: { language, reference in
+            guard !MessageLanguageDetection.isSameLanguage(language, reference) else { return true }
+            return await LanguageAvailability().status(from: reference, to: language) == .installed
+        }
+    )
+
+    /// Two languages, both on the Mac, answered without the framework.
+    static let fixed = MessageTranslationLanguageCatalog(
+        supportedLanguages: { ["en", "es"].map(Locale.Language.init(identifier:)) },
+        isInstalled: { _, _ in true }
+    )
+
+    /// `live`, except under a test run, where every account scope a test starts would otherwise ask
+    /// the real Translation framework (slow, and different on every Mac): there it is `fixed`, as
+    /// `AppPreferencesStore.makeDefaultForCurrentProcess()` keeps tests off the real defaults.
+    static var forCurrentProcess: MessageTranslationLanguageCatalog {
+        AppLaunchConfiguration.isRunningUnderTest ? .fixed : .live
+    }
+}
+
+/// The account's translation choices: which language messages are translated into, and whether
+/// Apple Translation exists here at all. Lives on `AccountScope`, so switching accounts swaps it.
+@MainActor
+@Observable
+final class MessageTranslationSettingsViewModel {
+    /// The language messages are translated into.
+    private(set) var targetLanguage: Locale.Language
+    /// The language the account explicitly chose, or nil while it follows the app language.
+    private(set) var chosenLanguage: Locale.Language?
+    /// Whether Apple Translation offers any language on this Mac. Some regions ship without it;
+    /// Translate is then left out of the menus rather than offered as a dead end. Assumed until
+    /// checked, and checked once.
+    private(set) var isAvailable = true
+    /// The picker's languages, sorted by their names in the app language. Empty until loaded.
+    private(set) var languages: [MessageTranslationLanguageOption] = []
+    /// The last choice could not be saved, so it did not take effect. Cleared by the next choice
+    /// that saves.
+    private(set) var saveFailed = false
+
+    /// Called after the target changes, so every open conversation can drop translations made for
+    /// the old one.
+    @ObservationIgnored var targetDidChange: (@MainActor (Locale.Language) -> Void)?
+
+    @ObservationIgnored private let accountId: String
+    @ObservationIgnored private let store: any MessageTranslationSettingsStoring
+    @ObservationIgnored private let catalog: MessageTranslationLanguageCatalog
+    @ObservationIgnored private let defaultLanguage: @MainActor () -> Locale.Language
+    @ObservationIgnored private var availabilityTask: Task<Void, Never>?
+
+    init(
+        accountId: String,
+        store: any MessageTranslationSettingsStoring,
+        catalog: MessageTranslationLanguageCatalog? = nil,
+        defaultLanguage: @escaping @MainActor () -> Locale.Language = {
+            MessageTranslationSettingsViewModel.appLanguage()
+        }
+    ) {
+        self.accountId = accountId
+        self.store = store
+        self.catalog = catalog ?? .forCurrentProcess
+        self.defaultLanguage = defaultLanguage
+        var chosen: Locale.Language?
+        do {
+            chosen = try store.load(forAccountId: accountId)?.targetLanguage.map(Locale.Language.init(identifier:))
+        } catch {
+            translationSettingsLogger.error(
+                "Failed to read translation settings: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        }
+        chosenLanguage = chosen
+        targetLanguage = chosen ?? defaultLanguage()
+    }
+
+    /// The app language, else the Mac's first preferred language.
+    static func appLanguage() -> Locale.Language {
+        if AppLanguage.currentLocale.language.languageCode != nil {
+            return AppLanguage.currentLocale.language
+        }
+        return Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
+    }
+
+    /// Chooses the target language and keeps it for this account. Nil follows the app language.
+    /// Takes effect only once saved: a choice that could not be saved leaves the previous one in
+    /// place, open conversations untouched, and `saveFailed` set for the section to say so, rather
+    /// than a choice that silently reverts at the next launch.
+    func setTargetLanguage(_ language: Locale.Language?) {
+        do {
+            if let language {
+                try store.write(
+                    MessageTranslationSettingsRecord(targetLanguage: language.minimalIdentifier),
+                    forAccountId: accountId)
+            } else {
+                try store.remove(forAccountId: accountId)
+            }
+        } catch {
+            translationSettingsLogger.error(
+                "Failed to write translation settings: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            saveFailed = true
+            return
+        }
+        saveFailed = false
+        chosenLanguage = language
+        let resolved = language ?? defaultLanguage()
+        guard resolved.minimalIdentifier != targetLanguage.minimalIdentifier else { return }
+        targetLanguage = resolved
+        targetDidChange?(resolved)
+    }
+
+    /// The app language changed. A target that follows it moves with it, and open conversations
+    /// drop what they translated into the old one; an explicit choice stays.
+    func appLanguageDidChange() {
+        guard chosenLanguage == nil else { return }
+        let resolved = defaultLanguage()
+        guard resolved.minimalIdentifier != targetLanguage.minimalIdentifier else { return }
+        targetLanguage = resolved
+        targetDidChange?(resolved)
+    }
+
+    /// The picker option the target matches: the exact language, else the first one with the same
+    /// language and script (an app language of `es` selects `es-ES`).
+    var selectedOptionID: String? {
+        if let exact = languages.first(where: { $0.id == targetLanguage.minimalIdentifier }) { return exact.id }
+        return languages.first { MessageLanguageDetection.isSameLanguage($0.language, targetLanguage) }?.id
+    }
+
+    /// Checks once whether Apple Translation offers any language here. Owned by the scope's
+    /// lifetime; a second call while the first runs or after it finished does nothing.
+    func refreshAvailabilityIfNeeded() {
+        guard availabilityTask == nil else { return }
+        availabilityTask = Task { [weak self, catalog] in
+            let supported = await catalog.supportedLanguages()
+            guard !Task.isCancelled else { return }
+            self?.isAvailable = !supported.isEmpty
+        }
+    }
+
+    /// Reads the picker's languages and which of them are installed.
+    func loadLanguages(locale: Locale = AppLanguage.currentLocale) async {
+        let supported = await catalog.supportedLanguages()
+        guard !Task.isCancelled else { return }
+        isAvailable = !supported.isEmpty
+        // What an earlier load learned about installs stays until checked again, so reopening
+        // Preferences does not blank the language status row.
+        let known = Dictionary(languages.map { ($0.id, $0.isInstalled) }, uniquingKeysWith: { first, _ in first })
+        var options = Self.uniqued(supported).map {
+            MessageTranslationLanguageOption(language: $0, isInstalled: known[$0.minimalIdentifier] ?? nil)
+        }
+        options.sort {
+            Self.displayName(for: $0.language, locale: locale)
+                .localizedStandardCompare(Self.displayName(for: $1.language, locale: locale)) == .orderedAscending
+        }
+        languages = options
+        let reference = Self.appLanguage()
+        for index in options.indices {
+            let installed = await catalog.isInstalled(options[index].language, reference)
+            guard !Task.isCancelled else { return }
+            if languages.indices.contains(index), languages[index].id == options[index].id {
+                languages[index].isInstalled = installed
+            }
+        }
+    }
+
+    func stop() {
+        availabilityTask?.cancel()
+    }
+
+    private static func uniqued(_ languages: [Locale.Language]) -> [Locale.Language] {
+        var seen: Set<String> = []
+        return languages.filter { seen.insert($0.minimalIdentifier).inserted }
+    }
+
+    /// A language's name in `locale`, falling back to its identifier.
+    static func displayName(for language: Locale.Language, locale: Locale = AppLanguage.currentLocale) -> String {
+        locale.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
+    }
+}

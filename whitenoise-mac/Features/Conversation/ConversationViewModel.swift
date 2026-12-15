@@ -52,6 +52,13 @@ nonisolated enum BlockedConversationPresentation {
     }
 }
 
+/// A weak path back to a `ConversationViewModel` for the models it builds in its own `init`,
+/// before `self` can be captured.
+@MainActor
+private final class ConversationWindowReference {
+    weak var model: ConversationViewModel?
+}
+
 /// One screen-scoped, complete conversation projection. Every accepted update replaces the
 /// snapshot wholesale; the view never assembles a transcript from independently timed reads.
 @MainActor
@@ -76,6 +83,9 @@ final class ConversationViewModel {
     /// Dictation into this conversation's composer; cancelled when the conversation goes away,
     /// so words spoken for one chat never land in another's draft.
     let dictation: ComposerDictationController
+    /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
+    /// still on its way when the chat closes or the account switches is never applied.
+    let translation: MessageTranslationViewModel
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -168,7 +178,8 @@ final class ConversationViewModel {
         isBlocked: @escaping @MainActor (_ accountIdHex: String) -> Bool = { _ in false },
         mayFetchLinkPreviews: @escaping @MainActor () -> Bool = { LinkPreviewPreference.shared.showsPreviews },
         agentRequests: AgentRequestLedger? = nil,
-        dictationEngine: DictationEngine = .live
+        dictationEngine: DictationEngine = .live,
+        translationSettings: MessageTranslationSettingsViewModel? = nil
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -198,6 +209,22 @@ final class ConversationViewModel {
         )
         self.dictation = ComposerDictationController(engine: dictationEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
+        // The translation model reads each message's current revision from this model's window;
+        // the reference is filled in once `self` exists.
+        let windowReference = ConversationWindowReference()
+        self.translation = MessageTranslationViewModel(
+            target: translationSettings?.targetLanguage ?? MessageTranslationSettingsViewModel.appLanguage(),
+            isAvailable: { [weak translationSettings] in translationSettings?.isAvailable ?? true },
+            source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
+        )
+        windowReference.model = self
+    }
+
+    /// The revision of a message the window holds, for translation's stale-result check.
+    func translationSource(messageId: String) -> MessageTranslationSource? {
+        guard let record = snapshot?.messages.first(where: { $0.timeline.messageIdHex == messageId })?.timeline
+        else { return nil }
+        return MessageTranslationSource(plaintext: record.plaintext, isDeleted: record.deleted)
     }
 
     /// What the pickers and composer can send here: the built-ins, the account's installed set
@@ -277,6 +304,7 @@ final class ConversationViewModel {
         customEmojiSender.stop()
         search.end()
         dictation.cancel()
+        translation.stop()
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
@@ -792,6 +820,7 @@ final class ConversationViewModel {
         clearProjectedPollSelections(in: replacement)
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()
+        translation.reconcile()
         error = nil
         isLoading = false
         if presents, let snapshotObserver {

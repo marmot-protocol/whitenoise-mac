@@ -332,6 +332,7 @@ struct MessageBubble: View {
                     onReactionPick: pickReaction,
                     onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
+                    translation: conversationModel.translation,
                     discardFailedSend: discardFailedSend
                 )
             }
@@ -714,6 +715,7 @@ struct MessageBubble: View {
                 message: message,
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
+                translation: conversationModel.translation,
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
@@ -937,32 +939,40 @@ struct MessageBubble: View {
                             .id(nostrEventReference)
                         }
 
-                        MarkdownMessageView(message: message, excerpt: collapsedBody)
-                            .font(MessageTypography.body)
-                            .foregroundStyle(bodyColor)
-                            // A mention is a link run without a color, so the tint is what it draws in: the
-                            // bubble's own content, as on iOS. Real links take the bubble's link role per run
-                            // (`MessageLinkStyle`).
-                            .tint(bodyColor)
-                            .multilineTextAlignment(.leading)
-                            // The text is most of what a bubble shows, so a hold on it opens the bar too.
-                            .modifier(
-                                MessageReactionHoldGesture(
-                                    presentation: $inlineActionPresentation,
-                                    messageID: message.id,
-                                    isEnabled: reactionHold.isEnabled
-                                )
-                            )
-                            // The hover-gated selection gate sits on the text alone (and on the quote
-                            // above): the switch between selectable and not rebuilds what it wraps, so
-                            // around the bubble it reloaded photos, link and event previews and GIFs on
-                            // every pass of the pointer and they blinked. Only the active bubble
-                            // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
-                            .textSelectable(isSelectable)
+                        // The text is most of what a bubble shows, so a hold on it opens the bar too.
+                        // The hover-gated selection gate sits on the text alone (and on the quote
+                        // above): the switch between selectable and not rebuilds what it wraps, so
+                        // around the bubble it reloaded photos, link and event previews and GIFs on
+                        // every pass of the pointer and they blinked. Only the active bubble
+                        // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
+                        // A translation's text gets the same, so it can be selected and copied too.
+                        let textInteraction = MessageBodyTextInteraction(
+                            presentation: $inlineActionPresentation,
+                            messageID: message.id,
+                            isHoldEnabled: reactionHold.isEnabled,
+                            isSelectable: isSelectable
+                        )
+                        // A translation takes the body's place; Show Original puts it back.
+                        MessageTranslatedBody(
+                            translation: conversationModel.translation,
+                            messageId: message.id,
+                            polarity: bubblePolarity,
+                            textInteraction: textInteraction
+                        ) {
+                            MarkdownMessageView(message: message, excerpt: collapsedBody)
+                                .font(MessageTypography.body)
+                                .foregroundStyle(bodyColor)
+                                // A mention is a link run without a color, so the tint is what it draws in: the
+                                // bubble's own content, as on iOS. Real links take the bubble's link role per run
+                                // (`MessageLinkStyle`).
+                                .tint(bodyColor)
+                                .multilineTextAlignment(.leading)
+                                .modifier(textInteraction)
 
-                        if collapsedBody != nil {
-                            MessageReadMoreButton(polarity: bubblePolarity) {
-                                conversationModel.expandBody(messageIdHex: message.id)
+                            if collapsedBody != nil {
+                                MessageReadMoreButton(polarity: bubblePolarity) {
+                                    conversationModel.expandBody(messageIdHex: message.id)
+                                }
                             }
                         }
                     }
@@ -1262,4 +1272,22 @@ private struct CustomEmojiLoadKey<Value: Equatable>: Equatable {
 private struct ReactionArtworkLoadKey: Equatable {
     let reactions: [MessageReaction]
     let policy: MediaAutoDownloadPolicy
+}
+
+/// What a bubble's body text answers to: a hold opens the reaction bar, and the active bubble's
+/// text can be selected. Shared by the original body and its translation.
+struct MessageBodyTextInteraction: ViewModifier {
+    @Binding var presentation: MessageInlineActionPresentation
+    let messageID: String
+    let isHoldEnabled: Bool
+    let isSelectable: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(
+                MessageReactionHoldGesture(
+                    presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)
+            )
+            .textSelectable(isSelectable)
+    }
 }
