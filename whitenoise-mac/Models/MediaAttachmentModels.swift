@@ -225,11 +225,11 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
     }
 
     var verification: AttachmentVerificationFfi? {
-        guard let verifiedKind, let verifiedOpenClass else { return nil }
+        guard let verifiedKind, let verifiedOpenClass, let verifiedDeclaredMatch else { return nil }
         return AttachmentVerificationFfi(
             kind: verifiedKind,
             declaredMediaType: declaredMediaType ?? mediaType,
-            declaredMatch: verifiedDeclaredMatch ?? .matches,
+            declaredMatch: verifiedDeclaredMatch,
             openClass: verifiedOpenClass,
             fileName: fileName
         )

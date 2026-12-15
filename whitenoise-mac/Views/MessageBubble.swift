@@ -809,6 +809,7 @@ struct MessageBubble: View {
             )
         ) {
             guard !mediaAutoDownloadPolicy.requiresManualDownload(for: message) else { return }
+            customEmojiImages.releaseHold(forMessageIdHex: message.id)
             for attachment in message.customEmoji.values {
                 customEmojiImages.load(attachment.reference, messageIdHex: message.id)
             }

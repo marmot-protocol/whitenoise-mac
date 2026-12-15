@@ -582,6 +582,176 @@ import Testing
         await settings.disconnectRemoteSigner()
         #expect(runtime.nip46RemovedAccountRefs == ["remote-acc"])
         #expect(settings.status == .disconnected)
+        #expect(!settings.canDisconnect)
+    }
+
+    @Test func settingsDisconnectRetainsRetryActionAndShowsRemovalErrorWhenLogoutAlsoFails() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let session = FakeNip46SessionHandle(
+            status: Nip46StatusFfi(
+                state: .ready,
+                lastError: nil,
+                authUrl: nil,
+                requestId: nil,
+                generation: 1
+            )
+        )
+        session.logoutError = Nip46ErrorFfi.Timeout
+        runtime.nip46SessionsByAccountRef["remote-acc"] = session
+        runtime.nip46RemoveError = MarmotKitError.Nip46(reason: .Storage)
+
+        let settings = RemoteSignerSettingsViewModel(
+            accountRef: "remote-acc",
+            isExternalSigner: true,
+            runtime: runtime
+        )
+        await settings.load()
+        await settings.disconnectRemoteSigner()
+
+        // Vault deletion error must win over courtesy logout timeout, and Disconnect stays retryable.
+        #expect(settings.error == RemoteSignerErrorCopy.message(for: MarmotKitError.Nip46(reason: .Storage)))
+        #expect(settings.canDisconnect)
+
+        // Even when logout succeeds (moving transport status to `.loggedOut`) and removal fails,
+        // Disconnect must stay available until `nip46Remove` succeeds.
+        session.logoutError = nil
+        await settings.disconnectRemoteSigner()
+        #expect(settings.status == .loggedOut)
+        #expect(settings.canDisconnect)
+
+        runtime.nip46RemoveError = nil
+        await settings.disconnectRemoteSigner()
+        #expect(runtime.nip46RemovedAccountRefs == ["remote-acc"])
+        #expect(!settings.canDisconnect)
+    }
+
+    @Test func settingsCheckConnectionSurfacesMidFlightAuthChallengeAndPreservesApprovalStatus() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let pingGate = AsyncFfiGate()
+        pingGate.isEnabled = true
+        defer { pingGate.release() }
+        let session = FakeNip46SessionHandle(
+            status: Nip46StatusFfi(
+                state: .ready,
+                lastError: nil,
+                authUrl: nil,
+                requestId: nil,
+                generation: 1
+            )
+        )
+        session.onPing = { handle in
+            handle.currentStatus = Nip46StatusFfi(
+                state: .approval,
+                lastError: nil,
+                authUrl: "https://signer.example.com/approve?req=ping-1",
+                requestId: "ping-req-1",
+                generation: 2
+            )
+            await pingGate.passIfArmed()
+            handle.currentStatus = Nip46StatusFfi(
+                state: .permissionApproval,
+                lastError: .PermissionApprovalRequired,
+                authUrl: nil,
+                requestId: nil,
+                generation: 3
+            )
+        }
+        runtime.nip46SessionsByAccountRef["remote-acc"] = session
+
+        let settings = RemoteSignerSettingsViewModel(
+            accountRef: "remote-acc",
+            isExternalSigner: true,
+            runtime: runtime,
+            statusPollIntervalNanoseconds: 5_000_000
+        )
+        await settings.load()
+
+        let checkTask = Task { await settings.checkConnection() }
+        for _ in 0..<60 where settings.authChallenge == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(settings.authChallenge?.requestId == "ping-req-1")
+        #expect(settings.authChallenge?.displayHost == "signer.example.com")
+        #expect(settings.status == .approvalRequired)
+
+        pingGate.release()
+        await checkTask.value
+        // After ping resolves with pending permission approval, status must not be overwritten with `.connected`.
+        #expect(settings.status == .permissionApprovalRequired)
+        #expect(settings.pendingPermissions != nil)
+    }
+
+    @Test func spentBunkerLinkIsScrubbedFromClipboardOnFailureAndCancelAndSessionIsCancelled() async {
+        // Failure path: clipboard scrubbed as soon as pairing begins, and session is cancelled.
+        let failPasteboard = FakePasteboard(string: Self.validBunkerURI, changeCount: 10)
+        let failScrubber = RemoteSignerClipboardScrubber(pasteboard: failPasteboard)
+        let failModel = RemoteSignerSignInModel(clipboardScrubber: failScrubber)
+        let failRuntime = FakeMarmotRuntime(accounts: [])
+        let failSession = FakeNip46SessionHandle()
+        failSession.connectError = Nip46ErrorFfi.Rejected
+        failRuntime.nextNip46Session = failSession
+
+        failModel.pasteFromClipboard()
+        await failModel.preparePermissionReview { failRuntime }
+        failModel.approveAndConnect(adopt: { _ in .completed })
+        for _ in 0..<50 {
+            if case .failed = failModel.step { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        if case .failed = failModel.step {} else { Issue.record("Expected failed step") }
+        #expect(failPasteboard.clearCallCount == 1)
+        #expect(failPasteboard.currentString == nil)
+        #expect(failSession.cancelCallCount == 1)
+
+        // Cancel path: clipboard scrubbed as soon as pairing begins, stays scrubbed after cancel.
+        let cancelPasteboard = FakePasteboard(string: Self.validBunkerURI, changeCount: 20)
+        let cancelScrubber = RemoteSignerClipboardScrubber(pasteboard: cancelPasteboard)
+        let cancelModel = RemoteSignerSignInModel(clipboardScrubber: cancelScrubber)
+        let cancelRuntime = FakeMarmotRuntime(accounts: [])
+        let cancelSession = FakeNip46SessionHandle()
+        cancelSession.connectGate.isEnabled = true
+        defer { cancelSession.connectGate.release() }
+        cancelRuntime.nextNip46Session = cancelSession
+
+        cancelModel.pasteFromClipboard()
+        await cancelModel.preparePermissionReview { cancelRuntime }
+        cancelModel.approveAndConnect(adopt: { _ in .completed })
+        await cancelSession.connectGate.waitUntilReached()
+        cancelModel.cancelInFlightConnection()
+
+        #expect(cancelModel.step == .enterLink)
+        #expect(cancelPasteboard.clearCallCount == 1)
+        #expect(cancelPasteboard.currentString == nil)
+        #expect(cancelSession.cancelCallCount == 1)
+    }
+
+    @Test func supersededPermissionPreparationCancelsStaleSessionAndDoesNotOverwriteResetState() async {
+        let model = RemoteSignerSignInModel()
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let staleSession = FakeNip46SessionHandle()
+        runtime.nextNip46Session = staleSession
+        let providerGate = AsyncFfiGate()
+        providerGate.isEnabled = true
+        defer { providerGate.release() }
+
+        model.bunkerLink = Self.validBunkerURI
+        let prepareTask = Task {
+            await model.preparePermissionReview {
+                await providerGate.passIfArmed()
+                return runtime
+            }
+        }
+        await providerGate.waitUntilReached()
+
+        // User backs out / resets while preparation is suspended.
+        model.reset()
+        providerGate.release()
+        await prepareTask.value
+
+        #expect(model.step == .enterLink)
+        #expect(model.bunkerLink.isEmpty)
+        #expect(runtime.nip46NewConfigJSONs.isEmpty)
+        #expect(staleSession.cancelCallCount == 0)
     }
 }
 

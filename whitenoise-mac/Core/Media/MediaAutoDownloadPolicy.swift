@@ -29,6 +29,16 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     /// No restriction: what an accepted chat with no blocked members gets.
     static let unrestricted = MediaAutoDownloadPolicy()
 
+    /// Returns a copy with all automatic media categories enabled while preserving pending-invitation
+    /// and blocked-sender holds (used for explicit full-screen gallery paging).
+    var allowingAllCategories: MediaAutoDownloadPolicy {
+        var copy = self
+        copy.automaticPermission = AttachmentAutomaticPermissionFfi(
+            images: true, videos: true, audio: true, files: true
+        )
+        return copy
+    }
+
     func allowsAutomaticDownload(senderAccountIdHex: String, isOutgoing: Bool) -> Bool {
         if isPendingInvitation { return false }
         if isOutgoing { return true }
@@ -43,7 +53,6 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
         guard allowsAutomaticDownload(senderAccountIdHex: senderAccountIdHex, isOutgoing: isOutgoing) else {
             return false
         }
-        if isOutgoing { return true }
         switch attachment.kind {
         case .image: return automaticPermission.images
         case .video: return automaticPermission.videos

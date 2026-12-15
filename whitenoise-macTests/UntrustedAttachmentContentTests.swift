@@ -170,13 +170,19 @@ import UniformTypeIdentifiers
 
     @Test func aFileThatIsNotTheDeclaredKindAsksAndAMatchingOneOpens() {
         #expect(
+            AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "x.txt")
+                == .typeMismatch(declaredKind: "PDF", actualKind: "TXT"))
+        #expect(
             AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "x.zip")
-                == .typeMismatch(declaredKind: "PDF", actualKind: "ZIP"))
+                == .archive(actualKind: "ZIP"))
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "report.pdf") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "image/jpeg", fileName: "photo.png") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "text/plain", fileName: "main.swift") == .none)
         #expect(
-            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.zip") == .none)
+            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.zip")
+                == .archive(actualKind: "ZIP"))
+        #expect(
+            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.bin") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "noextension") == .none)
     }
 
@@ -294,6 +300,26 @@ import UniformTypeIdentifiers
             ) == .typeMismatch(declaredKind: "PDF", actualKind: "TXT")
         )
 
+        let unrecognized = AttachmentVerificationFfi(
+            kind: .unknown,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .unrecognized,
+            openClass: .document,
+            fileName: "mystery.bin"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: unrecognized, declaredMediaType: "application/pdf", fileName: "mystery.bin"
+            ) == .typeMismatch(declaredKind: "PDF", actualKind: "BIN")
+        )
+
+        // Legacy cache fallback (no verification metadata) still warns on archive extensions.
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: nil, declaredMediaType: "application/zip", fileName: "bundle.zip"
+            ) == .archive(actualKind: "ZIP")
+        )
+
         let safeDocument = AttachmentVerificationFfi(
             kind: .pdf,
             declaredMediaType: "application/pdf",
@@ -305,6 +331,40 @@ import UniformTypeIdentifiers
             AttachmentOpenSafety.assess(
                 verification: safeDocument, declaredMediaType: "application/pdf", fileName: "report.pdf"
             ) == .none
+        )
+    }
+
+    @Test func mediaDiskCacheRoundTripsVerificationMetadataForFallbackOpenChecks() async throws {
+        let cache = MessageMediaDiskCache.makeIsolated()
+        let bytes = Data("PK\u{03}\u{04}archive-payload".utf8)
+        let digest = MessageMediaDiskCacheKey.plaintextDigest(for: bytes)
+        let reference = mediaAttachmentReference(
+            mediaType: "application/zip",
+            fileName: "bundle.zip",
+            plaintextSha256: digest
+        )
+        let key = MessageMediaDiskCacheKey(accountId: "acc", groupIdHex: "group", reference: reference)
+        let download = MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "initial", data: bytes),
+            fileName: "bundle.zip",
+            mediaType: "application/zip",
+            sizeBytes: UInt64(bytes.count),
+            verifiedKind: .zip,
+            verifiedOpenClass: .archive,
+            verifiedDeclaredMatch: .matches,
+            declaredMediaType: "application/zip"
+        )
+
+        await cache.store(download, for: key)
+        let restored = try #require(await cache.cachedDownload(for: key))
+        let verification = try #require(restored.verification)
+        #expect(verification.kind == .zip)
+        #expect(verification.openClass == .archive)
+        #expect(verification.declaredMatch == .matches)
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: verification, declaredMediaType: "application/zip", fileName: restored.fileName
+            ) == .archive(actualKind: "ZIP")
         )
     }
 
@@ -342,7 +402,16 @@ import UniformTypeIdentifiers
         #expect(!imagesOff.requiresManualDownload(for: video, in: incoming))
         #expect(!imagesOff.requiresManualDownload(for: audio, in: incoming))
         #expect(!imagesOff.requiresManualDownload(for: file, in: incoming))
-        #expect(!imagesOff.requiresManualDownload(for: image, in: outgoing))
+        // Historical or other-device outgoing attachments also obey disabled download categories.
+        #expect(imagesOff.requiresManualDownload(for: image, in: outgoing))
+        #expect(!imagesOff.requiresManualDownload(for: video, in: outgoing))
+
+        // Gallery paging overrides automatic category limits while keeping blocked/invite holds.
+        let galleryPolicy = imagesOff.allowingAllCategories
+        #expect(!galleryPolicy.requiresManualDownload(for: image, in: incoming))
+        var blockedImagesOff = imagesOff
+        blockedImagesOff.blockedAccountIDs = ["alice"]
+        #expect(blockedImagesOff.allowingAllCategories.requiresManualDownload(for: image, in: incoming))
 
         let allOff = MediaAutoDownloadPolicy(
             automaticPermission: AttachmentAutomaticPermissionFfi(
@@ -353,6 +422,7 @@ import UniformTypeIdentifiers
         #expect(allOff.requiresManualDownload(for: video, in: incoming))
         #expect(allOff.requiresManualDownload(for: audio, in: incoming))
         #expect(allOff.requiresManualDownload(for: file, in: incoming))
+        #expect(allOff.requiresManualDownload(for: image, in: outgoing))
     }
 }
 

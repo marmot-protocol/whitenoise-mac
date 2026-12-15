@@ -130,8 +130,9 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         self.download = download
         self.activeAccountRef = accountRef
         epoch &+= 1
-        // A failure or cached image belonged to the runtime/account that reported it.
+        // A failure, cached image, or primed upload belonged to the runtime/account that set it.
         sourceCache.removeAll()
+        primedSources.removeAll()
         failedAt.removeAll()
         let tasks = Array(inFlight.values)
         inFlight.removeAll()

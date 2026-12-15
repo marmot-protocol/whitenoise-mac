@@ -641,6 +641,54 @@ struct CustomEmojiTests {
         #expect(!store.isUnavailable(reference))
     }
 
+    @MainActor
+    @Test func concurrentUnblockedMessageDoesNotStallBehindBlockedEmojiDownloadAndUnblockRecovers() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-concurrent")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "unblocked-msg", index: 0, reference: reference),
+            download: try Self.pngDownload()
+        )
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
+        runtime.mediaDownloadGate = gate
+        runtime.blockedMediaMessageIds = ["blocked-msg"]
+        let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10)])
+
+        // Start a load for the blocked message; while it is still in flight on the gate, request
+        // the same digest for an unblocked message.
+        store.load(reference, messageIdHex: "blocked-msg")
+        #expect(await waitFor { gate.didReach })
+        store.load(reference, messageIdHex: "unblocked-msg")
+
+        // When the blocked message fails with HeldForBlockedAccount, the queued unblocked message
+        // must immediately run and load the image instead of stalling.
+        gate.release()
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadedMediaMessageIds == ["blocked-msg", "unblocked-msg"])
+        #expect(!store.isUnavailable(reference))
+
+        // Recovery on the SAME message after unblocking releases its hold.
+        let secondRef = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "wave.png", plaintextSha256: "sha-wave-unblock")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "same-msg", index: 0, reference: secondRef),
+            download: try Self.pngDownload()
+        )
+        runtime.blockedMediaMessageIds = ["same-msg"]
+        store.load(secondRef, messageIdHex: "same-msg")
+        #expect(await waitFor { store.isUnavailable(secondRef) })
+        #expect(store.image(for: secondRef) == nil)
+
+        runtime.blockedMediaMessageIds = []
+        store.releaseHold(forMessageIdHex: "same-msg")
+        store.load(secondRef, messageIdHex: "same-msg")
+        #expect(await waitFor { store.image(for: secondRef) != nil })
+        #expect(!store.isUnavailable(secondRef))
+    }
+
     /// A cancelled reaction lookup unwinding after `cancelAll()` and a fresh `loadReactions` must
     /// not clear the replacement lookup or write stale reaction state.
     @MainActor

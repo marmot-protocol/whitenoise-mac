@@ -482,13 +482,13 @@
                 _downloadedMediaReferences.append(reference)
                 _downloadedMediaMessageIds.append(messageIdHex)
             }
+            await mediaDownloadGate.passIfArmed()
             if blockedMediaMessageIds.contains(messageIdHex.lowercased()) {
                 throw MarmotKitError.HeldForBlockedAccount
             }
             guard let download = mediaDownloadsByPlaintextSha256[reference.plaintextSha256] else {
                 throw FakeMarmotRuntimeError.unused
             }
-            await mediaDownloadGate.passIfArmed()
             return download
         }
         func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws

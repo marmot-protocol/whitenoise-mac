@@ -434,7 +434,7 @@ struct PendingRiskyAttachmentOpen {
         case .typeMismatch(let declaredKind, let actualKind):
             return String(
                 format: L10n.string(
-                    "The sender said this is a %1$@ file, but its name makes it a %2$@ file, and your Mac will open it as one. Open it only if you trust the sender."
+                    "The sender said this is a %1$@ file, but it appears to be a %2$@ file. Open it only if you trust the sender."
                 ),
                 declaredKind,
                 actualKind

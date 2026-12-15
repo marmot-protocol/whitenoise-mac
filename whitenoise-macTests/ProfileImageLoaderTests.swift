@@ -669,6 +669,12 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         #expect(downloads.recordedCalls.last?.accountRef == "account-b")
+
+        // Primed pictures are also cleared when switching accounts.
+        loader.prime(url: Self.pictureURL, data: png)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+        loader.install(download: downloads.download, accountRef: "account-c")
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
     }
 }
 

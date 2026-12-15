@@ -37,6 +37,10 @@ final class RemoteSignerSignInModel {
     @ObservationIgnored private var activeSession: (any Nip46SessionHandle)?
     @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var statusPollTask: Task<Void, Never>?
+    /// Monotonic token incremented on every new preparation, connection, cancel, or reset.
+    /// Cancelling a Swift `Task` is asynchronous, so suspended `nip46New`, `reviewPermissions`,
+    /// `connect`, and status-poll completions compare against their captured generation to fence
+    /// out stale results and cancel any discarded session handle.
     @ObservationIgnored private var attemptGeneration: UInt64 = 0
     @ObservationIgnored private let clipboardScrubber: RemoteSignerClipboardScrubber
     @ObservationIgnored private let statusPollIntervalNanoseconds: UInt64
@@ -94,17 +98,22 @@ final class RemoteSignerSignInModel {
         guard step == .enterLink else { return }
         entryError = nil
         guard let uri = draft.validURI else { return }
+        attemptGeneration &+= 1
+        let generation = attemptGeneration
         clipboardScrubber.trackSubmittedLinkIfMatchingClipboard(uri)
 
         guard let runtime = await runtimeProvider() else {
+            guard !Task.isCancelled, attemptGeneration == generation else { return }
             entryError = L10n.string("Couldn’t start White Noise right now. Try again.")
             return
         }
+        guard !Task.isCancelled, attemptGeneration == generation else { return }
 
         let configJSON: String
         do {
             configJSON = try Nip46SessionConfig(bunkerURI: uri).encodedJSON()
         } catch {
+            guard !Task.isCancelled, attemptGeneration == generation else { return }
             entryError = RemoteSignerErrorCopy.message(for: error)
             return
         }
@@ -113,8 +122,16 @@ final class RemoteSignerSignInModel {
             let session = try await FFIExecutor.run {
                 try runtime.nip46New(configJson: configJSON)
             }
+            guard !Task.isCancelled, attemptGeneration == generation else {
+                session.cancel()
+                return
+            }
             let permissions = try await FFIExecutor.run {
                 session.reviewPermissions()
+            }
+            guard !Task.isCancelled, attemptGeneration == generation else {
+                session.cancel()
+                return
             }
             cancelActiveSessionOnly()
             activeSession = session
@@ -123,6 +140,7 @@ final class RemoteSignerSignInModel {
             hasAcknowledgedAuth = false
             step = .reviewPermissions(permissions)
         } catch {
+            guard !Task.isCancelled, attemptGeneration == generation else { return }
             entryError = RemoteSignerErrorCopy.message(for: error)
         }
     }
@@ -140,9 +158,12 @@ final class RemoteSignerSignInModel {
 
         attemptGeneration &+= 1
         let generation = attemptGeneration
-        // Mark the link spent and scrub it from memory as soon as pairing starts.
+        // Mark the link spent and scrub it from both memory and the clipboard as soon as pairing
+        // starts so a subsequent cancellation, timeout, or signer rejection never leaves the
+        // credential on the pasteboard.
         linkSpent = true
         bunkerLink = ""
+        clipboardScrubber.scrubIfUnchanged()
         entryError = nil
         authChallenge = nil
         hasAcknowledgedAuth = false
@@ -165,8 +186,6 @@ final class RemoteSignerSignInModel {
                     return
                 }
 
-                // Connection succeeded: scrub any unchanged copy of the spent link from clipboard.
-                self.clipboardScrubber.scrubIfUnchanged()
                 self.stopStatusPolling()
                 self.authChallenge = nil
                 self.hasAcknowledgedAuth = false
@@ -202,7 +221,7 @@ final class RemoteSignerSignInModel {
                 self.stopStatusPolling()
                 self.authChallenge = nil
                 self.hasAcknowledgedAuth = false
-                self.activeSession = nil
+                self.cancelActiveSessionOnly()
                 self.activeTask = nil
                 self.step = .failed(RemoteSignerErrorCopy.message(for: error))
             }
@@ -255,6 +274,7 @@ final class RemoteSignerSignInModel {
         activeTask?.cancel()
         activeTask = nil
         cancelActiveSessionOnly()
+        clipboardScrubber.scrubIfUnchanged()
         authChallenge = nil
         hasAcknowledgedAuth = false
         bunkerLink = ""
@@ -269,6 +289,9 @@ final class RemoteSignerSignInModel {
         activeTask?.cancel()
         activeTask = nil
         cancelActiveSessionOnly()
+        if linkSpent {
+            clipboardScrubber.scrubIfUnchanged()
+        }
         authChallenge = nil
         hasAcknowledgedAuth = false
         bunkerLink = ""
@@ -284,6 +307,9 @@ final class RemoteSignerSignInModel {
         activeTask?.cancel()
         activeTask = nil
         cancelActiveSessionOnly()
+        if linkSpent {
+            clipboardScrubber.scrubIfUnchanged()
+        }
         bunkerLink = ""
         entryError = nil
         authChallenge = nil

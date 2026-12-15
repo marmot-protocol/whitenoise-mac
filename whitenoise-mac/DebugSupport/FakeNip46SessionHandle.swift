@@ -45,6 +45,7 @@
         private var _completeAuthError: Error?
         private var _cancelRequestError: Error?
         private var _onConnect: (@Sendable (FakeNip46SessionHandle) async throws -> String)?
+        private var _onPing: (@Sendable (FakeNip46SessionHandle) async throws -> Void)?
         private var _connectCallCount = 0
         private var _pingCallCount = 0
         private var _disconnectCallCount = 0
@@ -245,9 +246,21 @@
             lock.withLock { _status }
         }
 
+        var onPing: (@Sendable (FakeNip46SessionHandle) async throws -> Void)? {
+            get { lock.withLock { _onPing } }
+            set { lock.withLock { _onPing = newValue } }
+        }
+
         func ping() async throws {
-            try lock.withLock {
+            let handler = lock.withLock { () -> (@Sendable (FakeNip46SessionHandle) async throws -> Void)? in
                 _pingCallCount += 1
+                return _onPing
+            }
+            if let handler {
+                try await handler(self)
+                return
+            }
+            try lock.withLock {
                 if let error = _pingError { throw error }
                 guard _status.state == .ready else {
                     throw Nip46ErrorFfi.Unavailable

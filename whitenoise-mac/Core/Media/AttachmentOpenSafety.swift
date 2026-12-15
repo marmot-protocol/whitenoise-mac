@@ -52,6 +52,13 @@ nonisolated enum AttachmentOpenSafety {
         "terminal", "tool", "url", "vbs", "webloc", "workflow", "xpc",
     ]
 
+    /// Archive extensions warned on when verification metadata is absent (e.g. a legacy disk-cache
+    /// entry or host export when MDK handoff is unavailable).
+    private static let archiveExtensions: Set<String> = [
+        "7z", "ar", "bz2", "cab", "cpio", "gz", "lz", "lzma", "rar", "tar", "tbz2", "tgz", "txz",
+        "xar", "xz", "zip", "zst",
+    ]
+
     /// The longest extension shown as a kind; anything longer reads as a plain "File".
     private static let maxKindLength = 12
 
@@ -77,7 +84,7 @@ nonisolated enum AttachmentOpenSafety {
             if !ext.isEmpty, isHazardous(extension: ext, type: UTType(filenameExtension: ext)) {
                 return .mayRunCode(actualKind: kindName(forExtension: ext))
             }
-            if verification.declaredMatch == .differs {
+            if verification.declaredMatch == .differs || verification.declaredMatch == .unrecognized {
                 let declared = declaredKindLabel(verification.declaredMediaType)
                 return .typeMismatch(declaredKind: declared, actualKind: actualKind)
             }
@@ -94,6 +101,9 @@ nonisolated enum AttachmentOpenSafety {
         let actualKind = kindName(forExtension: ext)
         if isHazardous(extension: ext, type: actualType) {
             return .mayRunCode(actualKind: actualKind)
+        }
+        if archiveExtensions.contains(ext) {
+            return .archive(actualKind: actualKind)
         }
         guard let declaredType = declaredType(declaredMediaType) else { return .none }
         if let actualType, !actualType.isDynamic, isConsistent(declaredType, actualType) {

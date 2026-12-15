@@ -106,8 +106,12 @@ struct RemoteSignerSettingsSection: View {
                 )
             }
         }
-        .task {
+        .task(id: ObjectIdentifier(model)) {
             await model.load()
+            await model.observeStatus()
+        }
+        .onDisappear {
+            model.stopStatusPolling()
         }
         .alert(
             L10n.string("Disconnect Remote Signer?", locale: locale),

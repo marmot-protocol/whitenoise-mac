@@ -51,16 +51,31 @@ final class RemoteSignerSettingsViewModel {
 
     @ObservationIgnored let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var session: (any Nip46SessionHandle)?
+    @ObservationIgnored private var statusPollTask: Task<Void, Never>?
+    @ObservationIgnored private let statusPollIntervalNanoseconds: UInt64
+    /// Tracks whether account-scoped NIP-46 credentials still need removal independently of
+    /// transport state, so a failed `nip46Remove` after a successful `logout()` retains a retryable
+    /// Disconnect action until credential erasure succeeds.
+    private(set) var hasStoredCredentials = false
+    /// Monotonic token incremented on every load or reset. Because cancelling a Swift `Task` is
+    /// asynchronous, suspended `nip46Resume` and polling completions compare against their captured
+    /// generation so stale results cannot overwrite a newer profile or reset state.
     @ObservationIgnored private var loadGeneration: UInt64 = 0
 
     init(
         accountRef: String,
         isExternalSigner: Bool,
-        runtime: (any MarmotRuntime)?
+        runtime: (any MarmotRuntime)?,
+        statusPollIntervalNanoseconds: UInt64 = 250_000_000
     ) {
         self.accountRef = accountRef
         self.isExternalSigner = isExternalSigner
         self.runtime = runtime
+        self.statusPollIntervalNanoseconds = statusPollIntervalNanoseconds
+    }
+
+    deinit {
+        statusPollTask?.cancel()
     }
 
     var isBusy: Bool {
@@ -68,7 +83,7 @@ final class RemoteSignerSettingsViewModel {
     }
 
     var canDisconnect: Bool {
-        isExternalSigner && !isBusy && status != .disconnected && status != .loggedOut
+        isExternalSigner && !isBusy && (hasStoredCredentials || (status != .disconnected && status != .loggedOut))
     }
 
     /// Loads or refreshes the account's MDK-owned NIP-46 session handle and reads local status.
@@ -76,6 +91,7 @@ final class RemoteSignerSettingsViewModel {
         guard isExternalSigner, let runtime else { return }
         loadGeneration &+= 1
         let generation = loadGeneration
+        stopStatusPolling()
         isLoading = true
         error = nil
         defer {
@@ -87,10 +103,13 @@ final class RemoteSignerSettingsViewModel {
             let resumed = try await runtime.nip46Resume(accountRef: accountRef)
             guard loadGeneration == generation else { return }
             session = resumed
+            hasStoredCredentials = true
             applyStatus(resumed)
+            syncStatusPolling(for: resumed, generation: generation)
         } catch MarmotKitError.ExternalSignerUnavailable(_) {
             guard loadGeneration == generation else { return }
             session = nil
+            hasStoredCredentials = false
             pendingPermissions = nil
             authChallenge = nil
             hasAcknowledgedAuth = false
@@ -113,16 +132,29 @@ final class RemoteSignerSettingsViewModel {
             await load()
         }
         guard let session else { return }
+        let generation = loadGeneration
         isCheckingConnection = true
         statusMessage = nil
         error = nil
-        defer { isCheckingConnection = false }
+        startStatusPolling(for: session, generation: generation, keepRunningWhileBusy: true)
+        defer {
+            isCheckingConnection = false
+            if loadGeneration == generation, let activeSession = self.session {
+                syncStatusPolling(for: activeSession, generation: generation)
+            } else {
+                stopStatusPolling()
+            }
+        }
         do {
             try await session.ping()
+            guard loadGeneration == generation else { return }
             applyStatus(session)
-            status = .connected
-            statusMessage = L10n.string("Remote signer is connected.")
+            if status != .permissionApprovalRequired && status != .approvalRequired {
+                status = .connected
+                statusMessage = L10n.string("Remote signer is connected.")
+            }
         } catch {
+            guard loadGeneration == generation else { return }
             applyStatus(session)
             self.error = RemoteSignerErrorCopy.message(for: error)
         }
@@ -131,16 +163,27 @@ final class RemoteSignerSettingsViewModel {
     /// Approves an expanded required permission set after user review.
     func approvePendingPermissions() async {
         guard let session, let pending = pendingPermissions, !isBusy else { return }
+        let generation = loadGeneration
         isApprovingPermissions = true
         statusMessage = nil
         error = nil
-        defer { isApprovingPermissions = false }
+        startStatusPolling(for: session, generation: generation, keepRunningWhileBusy: true)
+        defer {
+            isApprovingPermissions = false
+            if loadGeneration == generation, let activeSession = self.session {
+                syncStatusPolling(for: activeSession, generation: generation)
+            } else {
+                stopStatusPolling()
+            }
+        }
         do {
             try await session.approvePermissions(version: pending.version, grants: pending.grants)
+            guard loadGeneration == generation else { return }
             pendingPermissions = nil
             applyStatus(session)
             statusMessage = L10n.string("Signer permissions approved.")
         } catch {
+            guard loadGeneration == generation else { return }
             applyStatus(session)
             self.error = RemoteSignerErrorCopy.message(for: error)
         }
@@ -152,6 +195,7 @@ final class RemoteSignerSettingsViewModel {
         do {
             try session.completeAuth(requestId: challenge.requestId)
             hasAcknowledgedAuth = true
+            startStatusPolling(for: session, generation: loadGeneration, keepRunningWhileBusy: false)
         } catch {
             applyStatus(session)
         }
@@ -164,6 +208,7 @@ final class RemoteSignerSettingsViewModel {
             authChallenge = nil
             hasAcknowledgedAuth = false
             applyStatus(session)
+            syncStatusPolling(for: session, generation: loadGeneration)
         } catch {
             applyStatus(session)
         }
@@ -174,31 +219,46 @@ final class RemoteSignerSettingsViewModel {
     /// Vault-deletion failures stay visible and retryable per MDK's contract.
     func disconnectRemoteSigner() async {
         guard isExternalSigner, let runtime, !isBusy else { return }
+        let generation = loadGeneration
         isDisconnecting = true
         statusMessage = nil
         error = nil
-        defer { isDisconnecting = false }
+        if let activeSession = session {
+            startStatusPolling(for: activeSession, generation: generation, keepRunningWhileBusy: true)
+        }
+        defer {
+            isDisconnecting = false
+            if loadGeneration == generation, let activeSession = self.session {
+                syncStatusPolling(for: activeSession, generation: generation)
+            } else {
+                stopStatusPolling()
+            }
+        }
 
-        var logoutFailure: Error?
         if let activeSession = session {
             do {
                 try await activeSession.logout()
             } catch {
-                logoutFailure = error
+                // Best-effort courtesy logout; credential erasure below is authoritative.
             }
         }
 
         do {
             try await runtime.nip46Remove(accountRef: accountRef)
+            guard loadGeneration == generation else { return }
             session = nil
+            hasStoredCredentials = false
             pendingPermissions = nil
             authChallenge = nil
             hasAcknowledgedAuth = false
             status = .disconnected
             statusMessage = L10n.string("Remote signer disconnected. Reconnect to sign events from this Mac.")
         } catch {
-            // Retain retryable state if credential erasure failed.
-            self.error = RemoteSignerErrorCopy.message(for: logoutFailure ?? error)
+            guard loadGeneration == generation else { return }
+            // Retain retryable credential-removal ownership if vault erasure failed, even if
+            // remote courtesy logout already moved transport state to `.loggedOut`.
+            hasStoredCredentials = true
+            self.error = RemoteSignerErrorCopy.message(for: error)
             if let activeSession = session {
                 applyStatus(activeSession)
             }
@@ -224,7 +284,9 @@ final class RemoteSignerSettingsViewModel {
 
     func reset() {
         loadGeneration &+= 1
+        stopStatusPolling()
         session = nil
+        hasStoredCredentials = false
         pendingPermissions = nil
         authChallenge = nil
         hasAcknowledgedAuth = false
@@ -232,6 +294,61 @@ final class RemoteSignerSettingsViewModel {
         error = nil
         reconnectModel.reset()
         isReconnectSheetPresented = false
+    }
+
+    /// Observes session status while the Settings section is visible so challenges or status
+    /// transitions that arrive asynchronously update the UI without requiring a manual reload.
+    func observeStatus() async {
+        guard isExternalSigner else { return }
+        let interval = statusPollIntervalNanoseconds
+        while !Task.isCancelled {
+            if let activeSession = session {
+                applyStatus(activeSession)
+            }
+            do {
+                try await Task.sleep(nanoseconds: interval)
+            } catch {
+                return
+            }
+        }
+    }
+
+    func stopStatusPolling() {
+        statusPollTask?.cancel()
+        statusPollTask = nil
+    }
+
+    private func syncStatusPolling(for handle: any Nip46SessionHandle, generation: UInt64) {
+        if status == .approvalRequired || authChallenge != nil || status == .connecting {
+            startStatusPolling(for: handle, generation: generation, keepRunningWhileBusy: false)
+        } else {
+            stopStatusPolling()
+        }
+    }
+
+    private func startStatusPolling(
+        for handle: any Nip46SessionHandle,
+        generation: UInt64,
+        keepRunningWhileBusy: Bool
+    ) {
+        stopStatusPolling()
+        let interval = statusPollIntervalNanoseconds
+        statusPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.loadGeneration == generation else { return }
+                self.applyStatus(handle)
+                if !keepRunningWhileBusy && !self.isBusy && self.status != .approvalRequired
+                    && self.status != .connecting && self.authChallenge == nil
+                {
+                    return
+                }
+                do {
+                    try await Task.sleep(nanoseconds: interval)
+                } catch {
+                    return
+                }
+            }
+        }
     }
 
     static func preview(
