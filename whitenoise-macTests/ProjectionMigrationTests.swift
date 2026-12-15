@@ -99,7 +99,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     private static func transferSnapshot(_ state: AttachmentTransferStateFfi) -> AttachmentTransferSnapshotFfi {
         AttachmentTransferSnapshotFfi(items: [
             AttachmentTransferStatusFfi(
-                reference: "transfer", state: state, attempt: 2, received: 0, total: nil, retryAt: nil)
+                reference: "transfer", state: state, policyBlockReason: nil, attempt: 2, received: 0, total: nil,
+                retryAt: nil)
         ])
     }
 
@@ -517,6 +518,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 AttachmentTransferStatusFfi(
                     reference: "asset-zero",
                     state: .ready,
+                    policyBlockReason: nil,
                     attempt: 1,
                     received: 10,
                     total: 10,
@@ -525,6 +527,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 AttachmentTransferStatusFfi(
                     reference: "asset-two",
                     state: .downloading,
+                    policyBlockReason: nil,
                     attempt: 1,
                     received: 5,
                     total: 20,
@@ -1428,6 +1431,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 AttachmentTransferStatusFfi(
                     reference: "late-asset",
                     state: .downloading,
+                    policyBlockReason: nil,
                     attempt: 1,
                     received: 5,
                     total: 10,
@@ -3827,6 +3831,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 replyAuthor: replyAuthor,
                 mentions: mentions,
                 mentionsTruncated: false,
+                mentionsViewer: false,
                 replyMentions: replyMentions,
                 replyMentionsTruncated: false,
                 system: nil,

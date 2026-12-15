@@ -84,6 +84,13 @@ final class ExternalLinkConfirmationController {
         NSWorkspace.shared.open(confirmation.url)
     }
 
+    func copyLink(to pasteboard: NSPasteboard = .general) {
+        guard let confirmation = pending else { return }
+        pending = nil
+        pasteboard.clearContents()
+        pasteboard.setString(confirmation.url.absoluteString, forType: .string)
+    }
+
     func cancel() {
         pending = nil
     }

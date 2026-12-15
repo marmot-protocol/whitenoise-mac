@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import MarmotKit
 
 nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     /// The chat is an invitation still waiting for Accept or Decline.
@@ -19,6 +20,11 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
     /// False until the account's block list has loaded (`BlockedUsersViewModel.knownBlockedAccountIDs`).
     /// Until then anyone may be blocked, and a fetch made meanwhile cannot be taken back.
     var isBlockListKnown = true
+    /// Per-category automatic download permission from `AttachmentPolicyController.effectivePermission`.
+    /// Defaults to all-allowed for `.unrestricted` contexts (such as an explicit full-screen gallery open).
+    var automaticPermission = AttachmentAutomaticPermissionFfi(
+        images: true, videos: true, audio: true, files: true
+    )
 
     /// No restriction: what an accepted chat with no blocked members gets.
     static let unrestricted = MediaAutoDownloadPolicy()
@@ -27,6 +33,23 @@ nonisolated struct MediaAutoDownloadPolicy: Hashable, Sendable {
         if isPendingInvitation { return false }
         if isOutgoing { return true }
         return !mayBeBlocked(senderAccountIdHex)
+    }
+
+    func allowsAutomaticDownload(
+        for attachment: MessageMediaAttachment,
+        senderAccountIdHex: String,
+        isOutgoing: Bool
+    ) -> Bool {
+        guard allowsAutomaticDownload(senderAccountIdHex: senderAccountIdHex, isOutgoing: isOutgoing) else {
+            return false
+        }
+        if isOutgoing { return true }
+        switch attachment.kind {
+        case .image: return automaticPermission.images
+        case .video: return automaticPermission.videos
+        case .audio: return automaticPermission.audio
+        case .file: return automaticPermission.files
+        }
     }
 
     /// Whether `accountIdHex` is blocked, or may be because the block list has not loaded yet.

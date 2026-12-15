@@ -301,6 +301,31 @@ extension WorkspaceState {
     func showLogin() {
         authenticationMode = .login
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
+        lastError = nil
+    }
+
+    /// Opens the NIP-46 remote-signer sign-in pane. When a `bunker://` URI was pasted directly
+    /// into the Private Key field, scrubs that field and starts at permission review.
+    func showRemoteSigner(pastedLink: String? = nil) {
+        clearEnteredLoginIdentity()
+        lastError = nil
+        authenticationMode = .remoteSigner
+        if let pastedLink {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.remoteSignerSignIn.beginFromPastedLink(pastedLink) { [weak self] in
+                    await self?.clientForAuthentication()
+                }
+            }
+        } else {
+            remoteSignerSignIn.reset()
+        }
+    }
+
+    func cancelRemoteSigner() {
+        remoteSignerSignIn.reset()
+        authenticationMode = .login
         lastError = nil
     }
 
@@ -329,6 +354,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
         phase = .onboarding
     }
@@ -358,6 +384,7 @@ extension WorkspaceState {
         guard canLeaveAccountOnboarding, !isAuthenticating else { return }
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
         phase = .ready
         if returningToSettings {
@@ -368,6 +395,7 @@ extension WorkspaceState {
     func cancelLogin() {
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
     }
 
@@ -501,6 +529,83 @@ extension WorkspaceState {
         } catch {
             lastError = SignInFailure.message
             return nil
+        }
+    }
+
+    /// Adopts an already-verified `Ready` NIP-46 remote-signer session into MDK's durable
+    /// interactive onboarding flow (`beginNip46Onboarding`), falling back to `nip46Login` when
+    /// `OnboardingActionUnavailable` is returned. Mirrors `login(onSetupStarted:)`.
+    func completeNip46SignIn(
+        session: any Nip46SessionHandle,
+        onSetupStarted: ((String) -> Void)? = nil
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        guard !isAuthenticating else {
+            return .failed(L10n.string("Another sign-in is already in progress."))
+        }
+        lastError = nil
+        authenticationActivity = .remoteSigner
+        defer {
+            authenticationActivity = nil
+            clearEnteredLoginIdentity()
+        }
+
+        guard let client = await clientForAuthentication() else {
+            return .failed(lastError ?? L10n.string("Couldn’t start White Noise right now. Try again."))
+        }
+
+        do {
+            let options = OnboardingOptionsFfi(
+                defaultRelays: MarmotClient.accountRelays,
+                discoveryRelays: MarmotClient.seedRelays,
+                inboxRelays: MarmotClient.seedRelays
+            )
+            let snapshot: OnboardingSnapshotFfi
+            do {
+                snapshot = try await client.beginNip46Onboarding(session: session, options: options)
+            } catch MarmotKitError.OnboardingActionUnavailable {
+                let summary = try await client.nip46Login(
+                    session: session,
+                    defaultRelays: MarmotClient.accountRelays,
+                    bootstrapRelays: MarmotClient.seedRelays,
+                    inboxRelays: MarmotClient.seedRelays
+                )
+                try await bringRuntimeOnline(client)
+                try await refreshAccounts(preferred: summary)
+                authenticationMode = .landing
+                let enteredAccountIdHex = activeAccount?.accountIdHex
+                await activateReadyState()
+                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+                Task { [weak self] in await self?.refreshAccountProfiles() }
+                return .completed
+            }
+
+            let summaries = try await FFIExecutor.run { try client.listAccounts() }
+            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
+                throw MarmotKitError.OnboardingRequired
+            }
+            try await bringRuntimeOnline(client)
+            try await refreshAccounts(preferred: summary)
+            authenticationMode = .landing
+            guard snapshot.ready, !snapshot.cancellationPending else {
+                phase = .onboarding
+                onSetupStarted?(snapshot.accountIdHex)
+                return .completed
+            }
+            let enteredAccountIdHex = activeAccount?.accountIdHex
+            await activateReadyState()
+            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+            Task { [weak self] in await self?.refreshAccountProfiles() }
+            return .completed
+        } catch MarmotKitError.AccountUnlinked(let accountRef) {
+            if !accounts.contains(where: { $0.accountRef == accountRef }) {
+                _ = try? await accountRoster.reload(from: client)
+            }
+            if let account = accounts.first(where: { $0.accountRef == accountRef }) {
+                return .accountUnlinked(account)
+            }
+            return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
+        } catch {
+            return .failed(RemoteSignerErrorCopy.message(for: error))
         }
     }
 
@@ -1223,6 +1328,7 @@ extension WorkspaceState {
         isSending = false
         authenticationMode = .landing
         loginIdentity = ""
+        remoteSignerSignIn.reset()
         authenticationActivity = nil
         profileDraft = ProfileDraft()
         resetProfileEditingState()

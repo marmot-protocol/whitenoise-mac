@@ -238,6 +238,122 @@ import UniformTypeIdentifiers
         try await MediaDownloadWriter.shared.replace(Data("echo hi".utf8), at: chosen)
         #expect(FileQuarantine.isQuarantined(chosen))
     }
+
+    // MARK: - MDK attachment risk class (#1314)
+
+    @Test func verifiedOpenClassDrivesWarningsIncludingArchivesAndTypeMismatches() {
+        let runsCode = AttachmentVerificationFfi(
+            kind: .executable,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .differs,
+            openClass: .runsCode,
+            fileName: "report.pdf"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: runsCode, declaredMediaType: "application/pdf", fileName: "report.pdf"
+            ) == .mayRunCode(actualKind: "PDF")
+        )
+        #expect(
+            AttachmentFileSymbol.name(mediaType: "application/pdf", fileName: "report.pdf", openClass: .runsCode)
+                == "exclamationmark.triangle"
+        )
+
+        let archive = AttachmentVerificationFfi(
+            kind: .zip,
+            declaredMediaType: "application/zip",
+            declaredMatch: .matches,
+            openClass: .archive,
+            fileName: "bundle.zip"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: archive, declaredMediaType: "application/zip", fileName: "bundle.zip"
+            ) == .archive(actualKind: "ZIP")
+        )
+        #expect(
+            AttachmentFileSymbol.name(
+                mediaType: "application/octet-stream", fileName: "bundle.bin", openClass: .archive)
+                == "archivebox"
+        )
+        let pendingArchive = PendingRiskyAttachmentOpen(
+            fileName: "bundle.zip", risk: .archive(actualKind: "ZIP"), open: {}, cancel: {}
+        )
+        #expect(pendingArchive.message.contains("ZIP"))
+
+        let mismatch = AttachmentVerificationFfi(
+            kind: .plainText,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .differs,
+            openClass: .document,
+            fileName: "notes.txt"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: mismatch, declaredMediaType: "application/pdf", fileName: "notes.txt"
+            ) == .typeMismatch(declaredKind: "PDF", actualKind: "TXT")
+        )
+
+        let safeDocument = AttachmentVerificationFfi(
+            kind: .pdf,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .matches,
+            openClass: .document,
+            fileName: "report.pdf"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: safeDocument, declaredMediaType: "application/pdf", fileName: "report.pdf"
+            ) == .none
+        )
+    }
+
+    // MARK: - Per-category automatic download gate (#1316)
+
+    @Test func automaticDownloadPolicyGatesEachMediaCategoryIndependently() {
+        let image = MessageMediaAttachment(
+            id: "img", reference: mediaAttachmentReference(mediaType: "image/jpeg", fileName: "photo.jpg")
+        )
+        let video = MessageMediaAttachment(
+            id: "vid", reference: mediaAttachmentReference(mediaType: "video/mp4", fileName: "clip.mp4")
+        )
+        let audio = MessageMediaAttachment(
+            id: "aud", reference: mediaAttachmentReference(mediaType: "audio/mp4", fileName: "voice.m4a")
+        )
+        let file = MessageMediaAttachment(
+            id: "doc", reference: mediaAttachmentReference(mediaType: "application/pdf", fileName: "report.pdf")
+        )
+
+        let imagesOff = MediaAutoDownloadPolicy(
+            automaticPermission: AttachmentAutomaticPermissionFfi(
+                images: false, videos: true, audio: true, files: true
+            )
+        )
+        let incoming = MessageItem(
+            id: "m1", groupIdHex: "g", senderAccountIdHex: "alice", senderName: "Alice",
+            body: "", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: false
+        )
+        let outgoing = MessageItem(
+            id: "m2", groupIdHex: "g", senderAccountIdHex: "me", senderName: "Me",
+            body: "", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: true
+        )
+
+        #expect(imagesOff.requiresManualDownload(for: image, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: video, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: audio, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: file, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: image, in: outgoing))
+
+        let allOff = MediaAutoDownloadPolicy(
+            automaticPermission: AttachmentAutomaticPermissionFfi(
+                images: false, videos: false, audio: false, files: false
+            )
+        )
+        #expect(allOff.requiresManualDownload(for: image, in: incoming))
+        #expect(allOff.requiresManualDownload(for: video, in: incoming))
+        #expect(allOff.requiresManualDownload(for: audio, in: incoming))
+        #expect(allOff.requiresManualDownload(for: file, in: incoming))
+    }
 }
 
 /// Web links name their destination on hover; mentions and Nostr references do not.
@@ -289,5 +405,21 @@ import UniformTypeIdentifiers
 
         #expect(tooltip.hasPrefix("https://\(host)/"))
         #expect(tooltip.count < url.absoluteString.count)
+    }
+
+    @Test func externalLinkConfirmationCopyLinkWritesURLAndDismisses() throws {
+        let controller = ExternalLinkConfirmationController()
+        let url = try #require(URL(string: "https://evil.example/login"))
+        controller.pending = PendingExternalLinkConfirmation(
+            url: url,
+            displayHost: nil,
+            confirmationReasons: [.labelNotUrl]
+        )
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        controller.copyLink(to: pasteboard)
+        #expect(controller.pending == nil)
+        #expect(pasteboard.string(forType: .string) == url.absoluteString)
     }
 }

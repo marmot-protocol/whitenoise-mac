@@ -181,10 +181,12 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
     let mediaType: String
     let sizeBytes: UInt64
     let sizeLabel: String
-    /// MDK's byte-verified kind and open class when downloaded through `downloadMedia`, or `nil`
-    /// for locally cached / outgoing copies.
+    /// MDK's byte-verified kind, open class, declaration match, and sender-declared type when
+    /// downloaded through `downloadMedia`, or `nil` for locally cached / outgoing copies.
     let verifiedKind: AttachmentKindFfi?
     let verifiedOpenClass: AttachmentOpenClassFfi?
+    let verifiedDeclaredMatch: AttachmentDeclaredMatchFfi?
+    let declaredMediaType: String?
     /// Whether this download's own type and name are both set, so they alone decide the kind
     /// and the caller's fallbacks never apply.
     private let ownValuesDecideKind: Bool
@@ -202,7 +204,9 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         mediaType: String,
         sizeBytes: UInt64,
         verifiedKind: AttachmentKindFfi? = nil,
-        verifiedOpenClass: AttachmentOpenClassFfi? = nil
+        verifiedOpenClass: AttachmentOpenClassFfi? = nil,
+        verifiedDeclaredMatch: AttachmentDeclaredMatchFfi? = nil,
+        declaredMediaType: String? = nil
     ) {
         self.payload = payload
         // As `MessageMediaAttachment.fileName`: a peer's name, without bidi or control characters.
@@ -212,10 +216,23 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
         self.verifiedKind = verifiedKind
         self.verifiedOpenClass = verifiedOpenClass
+        self.verifiedDeclaredMatch = verifiedDeclaredMatch
+        self.declaredMediaType = declaredMediaType
         self.ownValuesDecideKind = mediaType.nilIfBlank != nil && self.fileName.nilIfBlank != nil
         self.ownFileExtensionKind =
             ownValuesDecideKind
             ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: self.fileName) : nil
+    }
+
+    var verification: AttachmentVerificationFfi? {
+        guard let verifiedKind, let verifiedOpenClass else { return nil }
+        return AttachmentVerificationFfi(
+            kind: verifiedKind,
+            declaredMediaType: declaredMediaType ?? mediaType,
+            declaredMatch: verifiedDeclaredMatch ?? .matches,
+            openClass: verifiedOpenClass,
+            fileName: fileName
+        )
     }
 
     init(

@@ -3126,6 +3126,7 @@ struct ProfileImageAvatarView: View {
     let localImagePayload: DownloadedMediaPayload?
     let size: CGFloat
     let isSelected: Bool
+    let accountRef: String?
     let loader: ProfileImageLoader
 
     init(
@@ -3135,6 +3136,7 @@ struct ProfileImageAvatarView: View {
         localImagePayload: DownloadedMediaPayload? = nil,
         size: CGFloat,
         isSelected: Bool,
+        accountRef: String? = nil,
         loader: ProfileImageLoader = .shared
     ) {
         self.seed = seed
@@ -3143,6 +3145,7 @@ struct ProfileImageAvatarView: View {
         self.localImagePayload = localImagePayload
         self.size = size
         self.isSelected = isSelected
+        self.accountRef = accountRef
         self.loader = loader
     }
 
@@ -3179,7 +3182,13 @@ struct ProfileImageAvatarView: View {
                 } else if let imageURL = fetchedPictureURL {
                     // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
                     // the initials stay.
-                    ProfilePictureImage(url: imageURL, maxPixelSize: size * 2, loader: loader) { image in
+                    ProfilePictureImage(
+                        url: imageURL,
+                        profileAccountIdHex: seed,
+                        accountRef: accountRef,
+                        maxPixelSize: size * 2,
+                        loader: loader
+                    ) { image in
                         image
                             .resizable()
                             .scaledToFill()

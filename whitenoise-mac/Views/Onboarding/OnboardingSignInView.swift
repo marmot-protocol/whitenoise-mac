@@ -24,6 +24,18 @@ struct OnboardingSignInView: View {
         LoginIdentityDraft(workspace.loginIdentity)
     }
 
+    private var bunkerDraft: BunkerLinkDraft {
+        BunkerLinkDraft(workspace.loginIdentity)
+    }
+
+    private var looksLikeBunkerLink: Bool {
+        BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
+    }
+
+    private var canSubmit: Bool {
+        draft.isSubmittable || bunkerDraft.isSubmittable
+    }
+
     private var isLoggingIn: Bool {
         workspace.authenticationActivity == .login
     }
@@ -37,6 +49,11 @@ struct OnboardingSignInView: View {
     /// key's error. `LoginIdentityDraft.showsLastAttemptError` is what decides that the complaint
     /// is no longer about what is in the field.
     private var message: String? {
+        if looksLikeBunkerLink {
+            return bunkerDraft.isSubmittable
+                ? nil
+                : L10n.string("That bunker link isn’t valid. Check it and try again.")
+        }
         if draft == .invalid {
             return L10n.string("That private key isn’t valid. Check it and try again.")
         }
@@ -93,8 +110,17 @@ struct OnboardingSignInView: View {
             .keyboardShortcut(.defaultAction)
             // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
             // clicks then (see `OnboardingActionButton`).
-            .disabled(!isLoggingIn && (!draft.isSubmittable || workspace.isAuthenticating))
+            .disabled(!isLoggingIn && (!canSubmit || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
+
+            OnboardingActionButton(
+                title: L10n.string("Use a Remote Signer"),
+                tier: .secondary
+            ) {
+                workspace.showRemoteSigner()
+            }
+            .disabled(workspace.isAuthenticating)
+            .accessibilityIdentifier("onboarding.use-remote-signer")
         }
         .onExitCommand {
             guard !workspace.isAuthenticating else { return }
@@ -103,7 +129,11 @@ struct OnboardingSignInView: View {
     }
 
     private func submit() {
-        guard draft.isSubmittable, !workspace.isAuthenticating else { return }
+        guard canSubmit, !workspace.isAuthenticating else { return }
+        if let validBunkerURI = bunkerDraft.validURI {
+            workspace.showRemoteSigner(pastedLink: validBunkerURI)
+            return
+        }
         let presentationID = addProfile?.presentationID
         Task {
             if let addProfile {

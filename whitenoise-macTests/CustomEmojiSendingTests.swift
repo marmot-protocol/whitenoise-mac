@@ -113,10 +113,13 @@ struct CustomEmojiSendingTests {
         let sendables = CustomEmojiSendCatalog.sendables(
             installed: [Self.installed("wn", bytes: bytes), Self.installed("party", bytes: bytes)],
             chat: [
-                CustomEmojiChatEntry(shortcode: "party", reference: Self.reference("party", plaintext: bytes)),
-                CustomEmojiChatEntry(shortcode: "cat", reference: Self.reference("cat", plaintext: bytes)),
                 CustomEmojiChatEntry(
-                    shortcode: String(repeating: "x", count: 63), reference: Self.reference("x", plaintext: bytes)),
+                    shortcode: "party", reference: Self.reference("party", plaintext: bytes), messageIdHex: "m-party"),
+                CustomEmojiChatEntry(
+                    shortcode: "cat", reference: Self.reference("cat", plaintext: bytes), messageIdHex: "m-cat"),
+                CustomEmojiChatEntry(
+                    shortcode: String(repeating: "x", count: 63), reference: Self.reference("x", plaintext: bytes),
+                    messageIdHex: "m-x"),
             ]
         )
 
@@ -164,7 +167,7 @@ struct CustomEmojiSendingTests {
 
         let entries = CustomEmojiChatCatalog.entries([older, newer])
 
-        #expect(entries == [CustomEmojiChatEntry(shortcode: "cat", reference: image)])
+        #expect(entries == [CustomEmojiChatEntry(shortcode: "cat", reference: image, messageIdHex: "m2")])
     }
 
     @Test func installedEmojiAreGroupedBySetAfterTheRest() {
@@ -274,7 +277,7 @@ struct CustomEmojiSendingTests {
 
         try await sender.sendMessage(text: ":wn:", replyTargetId: nil, emoji: [wn])
         let reference = try #require(runtime.taggedMediaSends.first?.attachments.first)
-        images.load(reference)
+        images.load(reference, messageIdHex: "message")
 
         #expect(images.image(for: reference) != nil)
         #expect(!images.isUnavailable(reference))
@@ -315,7 +318,7 @@ struct CustomEmojiSendingTests {
         // Named otherwise on purpose: the digest, not the shortcode, says it is the built-in.
         let reference = Self.reference("renamed", plaintext: marmot.data)
 
-        images.load(reference)
+        images.load(reference, messageIdHex: "message")
 
         #expect(images.image(for: reference) != nil)
         #expect(!images.isUnavailable(reference))
@@ -401,7 +404,7 @@ struct CustomEmojiSendingTests {
         let png = try Self.png()
         let reference = Self.reference("party", plaintext: png)
 
-        images.load(reference)
+        images.load(reference, messageIdHex: "message")
         #expect(await waitFor { images.isUnavailable(reference) })
         await images.adopt(png, plaintextSha256: CustomEmojiDigest.hex(png))
 
@@ -449,7 +452,8 @@ struct CustomEmojiSendingTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let sender = ConversationCustomEmojiSender(accountRef: "account", groupIdHex: Self.group, runtime: runtime)
         let cat = CustomEmojiSendable(
-            shortcode: "cat", chatReference: Self.reference("cat", plaintext: Data("cat".utf8)))
+            shortcode: "cat", chatReference: Self.reference("cat", plaintext: Data("cat".utf8)),
+            messageIdHex: "m-cat")
 
         await #expect(throws: CustomEmojiSendError.imageUnavailable) {
             try await sender.sendMessage(text: ":cat:", replyTargetId: nil, emoji: [cat])

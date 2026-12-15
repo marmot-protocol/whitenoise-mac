@@ -10,13 +10,16 @@
 //
 
 import Foundation
+import MarmotKit
 import UniformTypeIdentifiers
 
 nonisolated enum AttachmentOpenRisk: Equatable, Sendable {
     case none
-    /// The extension can run code, install something, or open an arbitrary location.
+    /// The file can run code, install something, or open an arbitrary location.
     case mayRunCode(actualKind: String)
-    /// The extension names another kind of file than the sender declared.
+    /// An archive whose unpacked contents are not vouched for.
+    case archive(actualKind: String)
+    /// The verified kind or extension names another kind of file than the sender declared.
     case typeMismatch(declaredKind: String, actualKind: String)
 }
 
@@ -52,8 +55,40 @@ nonisolated enum AttachmentOpenSafety {
     /// The longest extension shown as a kind; anything longer reads as a plain "File".
     private static let maxKindLength = 12
 
+    /// Assesses open risk using MDK's byte-verified `AttachmentVerificationFfi` when available,
+    /// falling back to local extension inspection when no verification metadata exists (e.g. a
+    /// locally cached or outgoing host export).
+    static func assess(
+        verification: AttachmentVerificationFfi?,
+        declaredMediaType: String,
+        fileName: String
+    ) -> AttachmentOpenRisk {
+        guard let verification else {
+            return assess(declaredMediaType: declaredMediaType, fileName: fileName)
+        }
+        let actualKind = verifiedKindLabel(for: verification, fileName: fileName)
+        switch verification.openClass {
+        case .runsCode:
+            return .mayRunCode(actualKind: actualKind)
+        case .archive:
+            return .archive(actualKind: actualKind)
+        case .media, .document:
+            let ext = normalizedExtension(of: fileName)
+            if !ext.isEmpty, isHazardous(extension: ext, type: UTType(filenameExtension: ext)) {
+                return .mayRunCode(actualKind: kindName(forExtension: ext))
+            }
+            if verification.declaredMatch == .differs {
+                let declared = declaredKindLabel(verification.declaredMediaType)
+                return .typeMismatch(declaredKind: declared, actualKind: actualKind)
+            }
+            return .none
+        @unknown default:
+            return .mayRunCode(actualKind: actualKind)
+        }
+    }
+
     static func assess(declaredMediaType: String, fileName: String) -> AttachmentOpenRisk {
-        let ext = (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespaces).lowercased()
+        let ext = normalizedExtension(of: fileName)
         guard !ext.isEmpty else { return .none }
         let actualType = UTType(filenameExtension: ext)
         let actualKind = kindName(forExtension: ext)
@@ -70,10 +105,55 @@ nonisolated enum AttachmentOpenSafety {
         return .typeMismatch(declaredKind: declaredKind, actualKind: actualKind)
     }
 
-    static func isHazardous(fileName: String) -> Bool {
-        let ext = (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespaces).lowercased()
+    static func isHazardous(fileName: String, openClass: AttachmentOpenClassFfi? = nil) -> Bool {
+        if openClass == .runsCode { return true }
+        let ext = normalizedExtension(of: fileName)
         guard !ext.isEmpty else { return false }
         return isHazardous(extension: ext, type: UTType(filenameExtension: ext))
+    }
+
+    private static func normalizedExtension(of fileName: String) -> String {
+        (fileName as NSString).pathExtension.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    private static func verifiedKindLabel(for verification: AttachmentVerificationFfi, fileName: String) -> String {
+        switch verification.kind {
+        case .jpeg: "JPEG"
+        case .png: "PNG"
+        case .gif: "GIF"
+        case .webp: "WEBP"
+        case .heic: "HEIC"
+        case .avif: "AVIF"
+        case .mp4: "MP4"
+        case .m4a: "M4A"
+        case .mp3: "MP3"
+        case .ogg: "OGG"
+        case .wave: "WAV"
+        case .pdf: "PDF"
+        case .plainText: "TXT"
+        case .zip: "ZIP"
+        case .apk: "APK"
+        case .executable, .unknown:
+            {
+                let ext = normalizedExtension(of: fileName)
+                return ext.isEmpty ? AttachmentContentType.genericKindLabel : kindName(forExtension: ext)
+            }()
+        @unknown default:
+            {
+                let ext = normalizedExtension(of: fileName)
+                return ext.isEmpty ? AttachmentContentType.genericKindLabel : kindName(forExtension: ext)
+            }()
+        }
+    }
+
+    private static func declaredKindLabel(_ mediaType: String) -> String {
+        if let declared = declaredType(mediaType),
+            let ext = declared.preferredFilenameExtension
+        {
+            return kindName(forExtension: ext)
+        }
+        let canonical = OutgoingMediaAttachmentPolicy.canonicalMediaType(mediaType)
+        return canonical.isEmpty ? AttachmentContentType.genericKindLabel : canonical
     }
 
     private static func isHazardous(extension ext: String, type: UTType?) -> Bool {

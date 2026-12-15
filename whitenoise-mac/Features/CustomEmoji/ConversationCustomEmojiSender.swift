@@ -239,10 +239,14 @@ final class ConversationCustomEmojiSender {
         switch sendable.artwork {
         case .builtin(let builtin):
             return CustomEmojiUploadRequest.builtin(builtin)
-        case .chat(let reference):
+        case .chat(let reference, let messageIdHex):
             let data = try await bytes {
-                try await runtime.downloadMedia(accountRef: accountRef, groupIdHex: groupIdHex, reference: reference)
-                    .plaintext
+                try await runtime.downloadMedia(
+                    accountRef: accountRef,
+                    groupIdHex: groupIdHex,
+                    messageIdHex: messageIdHex,
+                    reference: reference
+                ).plaintext
             }
             guard CustomEmojiDigest.hex(data) == sendable.plaintextSha256 else {
                 throw CustomEmojiSendError.imageUnavailable

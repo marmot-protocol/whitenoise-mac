@@ -44,6 +44,20 @@ nonisolated protocol MarmotRuntime: Sendable {
         signer: ExternalAccountSignerFfi,
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi
+    func nip46New(configJson: String) throws -> any Nip46SessionHandle
+    func beginNip46Onboarding(
+        session: any Nip46SessionHandle,
+        options: OnboardingOptionsFfi
+    ) async throws -> OnboardingSnapshotFfi
+    func nip46Login(
+        session: any Nip46SessionHandle,
+        defaultRelays: [String],
+        bootstrapRelays: [String],
+        inboxRelays: [String]
+    ) async throws -> AccountSummaryFfi
+    func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws
+    func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle
+    func nip46Remove(accountRef: String) async throws
     func publishUserProfileUsingAccountRelays(
         accountRef: String, profile: UserProfileMetadataFfi
     ) async throws -> UserProfileMetadataFfi
@@ -126,7 +140,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// Fetches one untrusted kind:0 `picture` URL under MDK's dial-safe HTTPS policy, address
     /// pinning and bounded streaming. The app's only way to fetch a profile picture
     /// (`ProfileImageLoader`); it decodes the bytes itself.
-    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data
+    func downloadProfileImage(
+        accountRef: String,
+        profileAccountIdHex: String,
+        url: String,
+        maxBytes: UInt64
+    ) async throws -> Data
     /// Manage Storage: one profile's retained-attachment figures, largest-first listings and bulk
     /// removals. MDK owns the bytes; these only read and ask it to remove.
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi
@@ -498,8 +517,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     func clearMessageDraftIfRevision(accountRef: String, revision: MessageDraftRevisionFfi) throws
         -> SelectedMessageDraftFfi
     func listMedia(accountRef: String, groupIdHex: String, limit: UInt32?) throws -> [MediaRecordFfi]
-    func downloadMedia(accountRef: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) async throws
-        -> MediaDownloadResultFfi
+    func downloadMedia(
+        accountRef: String,
+        groupIdHex: String,
+        messageIdHex: String,
+        reference: MediaAttachmentReferenceFfi
+    ) async throws -> MediaDownloadResultFfi
     func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws
         -> MediaUploadResultFfi
     func uploadMediaWithClientToken(
@@ -748,6 +771,55 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.beginExternalSignerOnboarding(publicKey: publicKey, signer: signer, options: options)
     }
 
+    func nip46New(configJson: String) throws -> any Nip46SessionHandle {
+        LiveNip46SessionHandle(rawSession: try marmot.nip46New(configJson: configJson))
+    }
+
+    func beginNip46Onboarding(
+        session: any Nip46SessionHandle,
+        options: OnboardingOptionsFfi
+    ) async throws -> OnboardingSnapshotFfi {
+        guard session is LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        // TODO(marmotkit-rc): Swap to `try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)`
+        // once `just sync-rc` lands the RC containing marmot-protocol/mdk#4358.
+        _ = options
+        throw MarmotKitError.OnboardingActionUnavailable
+    }
+
+    func nip46Login(
+        session: any Nip46SessionHandle,
+        defaultRelays: [String],
+        bootstrapRelays: [String],
+        inboxRelays: [String]
+    ) async throws -> AccountSummaryFfi {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        return try await marmot.nip46Login(
+            session: liveSession.rawSession,
+            defaultRelays: defaultRelays,
+            bootstrapRelays: bootstrapRelays,
+            inboxRelays: inboxRelays
+        )
+    }
+
+    func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        try await marmot.nip46Register(accountRef: accountRef, session: liveSession.rawSession)
+    }
+
+    func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
+        LiveNip46SessionHandle(rawSession: try await marmot.nip46Resume(accountRef: accountRef))
+    }
+
+    func nip46Remove(accountRef: String) async throws {
+        try await marmot.nip46Remove(accountRef: accountRef)
+    }
+
     func publishUserProfileUsingAccountRelays(
         accountRef: String, profile: UserProfileMetadataFfi
     ) async throws -> UserProfileMetadataFfi {
@@ -992,8 +1064,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.clearAvatarCache(accountRef: accountRef)
     }
 
-    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
-        try await marmot.downloadProfileImage(url: url, maxBytes: maxBytes)
+    func downloadProfileImage(
+        accountRef: String,
+        profileAccountIdHex: String,
+        url: String,
+        maxBytes: UInt64
+    ) async throws -> Data {
+        try await marmot.downloadProfileImage(
+            accountRef: accountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            url: url,
+            maxBytes: maxBytes
+        )
     }
 
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {
@@ -1966,10 +2048,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try marmot.listMedia(accountRef: accountRef, groupIdHex: groupIdHex, limit: limit)
     }
 
-    func downloadMedia(accountRef: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) async throws
-        -> MediaDownloadResultFfi
-    {
-        try await marmot.downloadMedia(accountRef: accountRef, groupIdHex: groupIdHex, reference: reference)
+    func downloadMedia(
+        accountRef: String,
+        groupIdHex: String,
+        messageIdHex: String,
+        reference: MediaAttachmentReferenceFfi
+    ) async throws -> MediaDownloadResultFfi {
+        try await marmot.downloadMedia(
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            messageIdHex: messageIdHex,
+            reference: reference
+        )
     }
 
     func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws

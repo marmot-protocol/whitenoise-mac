@@ -223,7 +223,8 @@ private struct SidebarProfileSwitcherLabel: View {
                         initials: account.displayName,
                         sanitizedPictureURL: account.sanitizedPictureURL,
                         size: MessagesLayout.sidebarProfileAvatarSize,
-                        isSelected: false
+                        isSelected: false,
+                        accountRef: account.accountRef
                     )
                 } else {
                     Image(systemName: "person.crop.circle")
@@ -543,7 +544,8 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
                 initials: entry.account.displayName,
                 sanitizedPictureURL: entry.account.sanitizedPictureURL,
                 size: MessagesLayout.sidebarProfileAvatarSize,
-                isSelected: false
+                isSelected: false,
+                accountRef: entry.account.accountRef
             )
 
             Text(entry.account.displayName)

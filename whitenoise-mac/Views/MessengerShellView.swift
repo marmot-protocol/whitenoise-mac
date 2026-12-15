@@ -1100,7 +1100,9 @@ private struct ConversationView: View {
         MediaAutoDownloadPolicy(
             isPendingInvitation: chat.pendingConfirmation,
             blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
-            isBlockListKnown: blockedUsersModel.isKnown
+            isBlockListKnown: blockedUsersModel.isKnown,
+            automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
         )
     }
 

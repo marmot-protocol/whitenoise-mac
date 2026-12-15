@@ -31,7 +31,9 @@ struct AccountSetupView: View {
 
     var body: some View {
         Group {
-            if let step = model.reviewingStep {
+            if let step = model.reconnectingStep {
+                OnboardingRemoteSignerReconnectView(coordinator: model, step: step)
+            } else if let step = model.reviewingStep {
                 AccountSetupStepScreen(model: model, step: step)
             } else {
                 AccountSetupChecklistPane(
@@ -40,6 +42,7 @@ struct AccountSetupView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reviewingStep)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.reconnectingStep)
         .accessibilityIdentifier("onboarding.account-setup")
     }
 }
@@ -84,13 +87,24 @@ private struct AccountSetupChecklistPane: View {
                 VStack(spacing: OnboardingLayout.accountSetupSectionSpacing) {
                     if guide.phase == .recovery {
                         AccountSetupRecoveryCard(
-                            acknowledgesRisk: $acknowledgesRecoveryRisk, isEnabled: !model.isBusy
+                            acknowledgesRisk: $acknowledgesRecoveryRisk,
+                            isEnabled: !model.isBusy,
+                            isExternalSigner: model.isExternalSigner
                         )
                     } else if !guide.steps.isEmpty {
                         AccountSetupChecklist(
                             guide: guide,
                             isEnabled: !model.isBusy,
                             review: { model.review($0) }
+                        )
+                    }
+
+                    if let challenge = model.signerAuthChallenge {
+                        RemoteSignerAuthChallengeCard(
+                            challenge: challenge,
+                            hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                            onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                            onCancel: { model.cancelSignerAuthChallenge() }
                         )
                     }
 
@@ -290,12 +304,15 @@ struct AccountSetupRecoveryCard: View {
     @Binding var acknowledgesRisk: Bool
     /// Off while the recovery runs, so the acknowledgment cannot be withdrawn under it.
     var isEnabled = true
+    var isExternalSigner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(
                 L10n.string(
-                    "Recovery signs this profile out and replaces its unreadable setup checkpoint. Only the latest recovery evidence is retained. It does not undo earlier relay publications. You will need the private key to start a new sign-in; no publication is approved by this action.",
+                    isExternalSigner
+                        ? "Recovery signs this profile out and replaces its unreadable setup checkpoint. Only the latest recovery evidence is retained. It does not undo earlier relay publications. You will need to connect your remote signer again to start a new sign-in; no publication is approved by this action."
+                        : "Recovery signs this profile out and replaces its unreadable setup checkpoint. Only the latest recovery evidence is retained. It does not undo earlier relay publications. You will need the private key to start a new sign-in; no publication is approved by this action.",
                     locale: locale
                 )
             )

@@ -141,6 +141,9 @@ struct ContentView: View {
                 Button(L10n.string("Open Link")) {
                     externalLinkConfirmation.confirmAndOpen()
                 }
+                Button(L10n.string("Copy Link")) {
+                    externalLinkConfirmation.copyLink()
+                }
                 Button(L10n.string("Cancel"), role: .cancel) {
                     externalLinkConfirmation.cancel()
                 }

@@ -33,7 +33,7 @@ struct SettingsPanelView: View {
             case .profile:
                 ProfileSettingsView()
             case .identityKeys:
-                ProfileKeysSettingsView(model: model.profileKeys)
+                ProfileKeysSettingsView(model: model.profileKeys, remoteSigner: model.remoteSigner)
             case .devices:
                 DevicesSettingsView(
                     model: deviceLinking,

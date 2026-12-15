@@ -428,6 +428,7 @@ extension WorkspaceState {
                 accountId: accountId,
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
+                messageIdHex: message.id,
                 reference: reference,
                 client: client,
                 storeGuard: storeGuard
@@ -1192,6 +1193,7 @@ extension WorkspaceState {
         accountId: String,
         accountRef: String,
         groupIdHex: String,
+        messageIdHex: String,
         reference: MediaAttachmentReferenceFfi,
         client: any MarmotRuntime,
         storeGuard: MediaDiskStoreGuard
@@ -1203,6 +1205,7 @@ extension WorkspaceState {
             accountId: accountId,
             accountRef: accountRef,
             groupIdHex: groupIdHex,
+            messageIdHex: messageIdHex,
             reference: reference,
             client: client,
             storeGuard: storeGuard
@@ -1232,6 +1235,7 @@ extension WorkspaceState {
         accountId: String,
         accountRef: String,
         groupIdHex: String,
+        messageIdHex: String,
         reference: MediaAttachmentReferenceFfi,
         client: any MarmotRuntime,
         storeGuard: MediaDiskStoreGuard
@@ -1243,11 +1247,12 @@ extension WorkspaceState {
         nextMediaAttachmentDownloadTaskToken &+= 1
         let token = nextMediaAttachmentDownloadTaskToken
         let downloadTask = Task.detached(priority: .userInitiated) {
-            [client, accountRef, groupIdHex, reference, mediaDownloadKey] in
+            [client, accountRef, groupIdHex, messageIdHex, reference, mediaDownloadKey] in
             try await MediaAttachmentDownloadLimiter.shared.withPermit {
                 let download = try await client.downloadMedia(
                     accountRef: accountRef,
                     groupIdHex: groupIdHex,
+                    messageIdHex: messageIdHex,
                     reference: reference
                 )
                 let verifiedFileName = download.verification.fileName.nilIfBlank ?? download.fileName
@@ -1261,7 +1266,9 @@ extension WorkspaceState {
                     mediaType: verifiedMediaType,
                     sizeBytes: download.sizeBytes,
                     verifiedKind: download.verification.kind,
-                    verifiedOpenClass: download.verification.openClass
+                    verifiedOpenClass: download.verification.openClass,
+                    verifiedDeclaredMatch: download.verification.declaredMatch,
+                    declaredMediaType: download.verification.declaredMediaType
                 )
             }
         }

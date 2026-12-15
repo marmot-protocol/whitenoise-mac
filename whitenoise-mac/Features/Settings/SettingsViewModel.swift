@@ -7,6 +7,7 @@ final class SettingsViewModel {
     let blockedUsersModel: BlockedUsersViewModel?
     let keyPackageSettings: KeyPackageSettingsViewModel
     let profileKeys: ProfileKeysViewModel
+    let remoteSigner: RemoteSignerSettingsViewModel
     let relays: RelaySettingsViewModel
     let quarantinedGroups: QuarantinedGroupsViewModel
     let storage: StorageSettingsViewModel
@@ -31,6 +32,11 @@ final class SettingsViewModel {
         self.blockedUsersModel = blockedUsersModel
         keyPackageSettings = KeyPackageSettingsViewModel(accountRef: account.accountRef, runtime: runtime)
         profileKeys = ProfileKeysViewModel(accountRef: account.accountRef, runtime: runtime)
+        remoteSigner = RemoteSignerSettingsViewModel(
+            accountRef: account.accountRef,
+            isExternalSigner: account.externalSigning,
+            runtime: runtime
+        )
         relays = RelaySettingsViewModel(
             accountRef: account.accountRef,
             runtime: runtime,
@@ -65,5 +71,6 @@ final class SettingsViewModel {
     func deactivate() {
         relays.deactivate()
         profileKeys.reset()
+        remoteSigner.reset()
     }
 }

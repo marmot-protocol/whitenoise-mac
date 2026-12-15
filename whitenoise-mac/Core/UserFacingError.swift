@@ -218,6 +218,8 @@ nonisolated enum UserFacingError {
             L10n.string("No safe download location is available for this attachment.")
         case .MediaDownloadFailed:
             L10n.string("Attachment download failed. Please try again.")
+        case .HeldForBlockedAccount:
+            L10n.string("Unblock this person to download their content.")
         case .MediaReferenceStaleEpoch:
             L10n.string("The group changed before this attachment was sent. Attach the file again.")
         case .MediaReferenceEpochUnsettled:
@@ -322,11 +324,12 @@ nonisolated enum UserFacingError {
         }
     }
 
-    /// Framework errors can echo input. Never let a secret key or a long hex blob reach the UI.
+    /// Framework errors can echo input. Never let a secret key, bunker link, or a long hex blob reach the UI.
     private static func sanitized(_ raw: String) -> String {
         String(
             raw
                 .replacing(/nsec1[a-z0-9]+/.ignoresCase(), with: "nsec1…")
+                .replacing(/(?:bunker|nostrconnect):\/\/[^\s"'<>]+/.ignoresCase(), with: "bunker://…")
                 .replacing(/[0-9a-fA-F]{64,}/, with: "…")
                 .prefix(4_000)
         )

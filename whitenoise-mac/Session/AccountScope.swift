@@ -147,7 +147,11 @@ final class AccountScope {
         self.attachmentPolicy = attachmentPolicy
         self.avatarAssets = avatarAssets
         self.blockedUsers = blockedUsers
-        self.onboarding = OnboardingCoordinator(accountRef: account.accountRef, runtime: runtime)
+        self.onboarding = OnboardingCoordinator(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            isExternalSigner: account.externalSigning
+        )
         self.historyNotices = HistoryNoticesViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,

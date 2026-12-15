@@ -83,15 +83,21 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
         try await Self.withHeavyChat { state, account, model in
             let client = try #require(state.client)
             let references = try #require(model.snapshot?.messages).flatMap { message in
-                message.timeline.media.compactMap { outcome -> MediaAttachmentReferenceFfi? in
-                    if case .accepted(_, let reference) = outcome { return reference }
+                message.timeline.media.compactMap { outcome -> (String, MediaAttachmentReferenceFfi)? in
+                    if case .accepted(_, let reference) = outcome {
+                        return (message.timeline.messageIdHex, reference)
+                    }
                     return nil
                 }
             }
             #expect(!references.isEmpty)
-            for reference in references.prefix(3) {
+            for (messageIdHex, reference) in references.prefix(3) {
                 let download = try await client.downloadMedia(
-                    accountRef: account.accountRef, groupIdHex: model.groupIdHex, reference: reference)
+                    accountRef: account.accountRef,
+                    groupIdHex: model.groupIdHex,
+                    messageIdHex: messageIdHex,
+                    reference: reference
+                )
                 #expect(MessageMediaDiskCacheKey.plaintextDigest(for: download.plaintext) == reference.plaintextSha256)
             }
         }

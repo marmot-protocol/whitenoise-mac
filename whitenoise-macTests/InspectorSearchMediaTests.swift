@@ -483,7 +483,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         runtime.attachmentTransferSnapshots = [AttachmentTransferStateFfi.downloading, .ready].map { state in
             AttachmentTransferSnapshotFfi(items: [
                 AttachmentTransferStatusFfi(
-                    reference: "transfer-intent", state: state, attempt: 1,
+                    reference: "transfer-intent", state: state, policyBlockReason: nil, attempt: 1,
                     received: 0, total: nil, retryAt: nil)
             ])
         }
@@ -833,6 +833,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
                 AttachmentTransferStatusFfi(
                     reference: "ref-1",
                     state: .downloading,
+                    policyBlockReason: nil,
                     attempt: 1,
                     received: 64,
                     total: 128,

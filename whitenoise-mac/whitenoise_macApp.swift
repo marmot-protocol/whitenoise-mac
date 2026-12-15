@@ -174,6 +174,9 @@ struct whitenoise_macApp: App {
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
         }
+        .onChange(of: workspace.activeAccount?.accountRef) { _, newAccountRef in
+            ProfileImageLoader.shared.install(runtime: workspace.client, accountRef: newAccountRef)
+        }
         .onChange(of: workspace.activeAccountId) { previousAccountId, _ in
             settings.synchronize()
             // Clear the old account's badge before the replacement scope can publish its total.
@@ -189,7 +192,10 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: runtimeIdentity, initial: true) {
             // Profile pictures are fetched only through the open runtime; none open, none fetched.
-            ProfileImageLoader.shared.install(runtime: workspace.client)
+            ProfileImageLoader.shared.install(
+                runtime: workspace.client,
+                accountRef: workspace.activeAccount?.accountRef
+            )
             unlinksObservation?.cancel()
             guard let client = workspace.client else { return }
             unlinksObservation = Task { [weak workspace, weak session] in
