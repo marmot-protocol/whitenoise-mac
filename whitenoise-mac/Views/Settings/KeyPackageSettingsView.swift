@@ -187,7 +187,7 @@ struct KeyPackageTypeBadge: View {
 
     var body: some View {
         Label(
-            isPostQuantum ? L10n.string("Post-Quantum") : L10n.string("Classical"),
+            isPostQuantum ? L10n.string("Quantum-Safe") : L10n.string("Classical"),
             systemImage: isPostQuantum ? "checkmark.shield.fill" : "key"
         )
         .font(.caption.weight(.medium))

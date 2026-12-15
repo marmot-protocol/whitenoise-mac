@@ -31,7 +31,7 @@ struct GroupLifecycleComposerNotice: View {
 
                 Text(
                     L10n.string(
-                        "This chat was upgraded to post-quantum encryption, but the upgraded chat didn’t arrive on this Mac. Dismiss this notice to keep this chat as read-only history; a new invitation can bring you back."
+                        "This chat was upgraded to quantum-safe encryption, but the upgraded chat didn’t arrive on this Mac. Dismiss this notice to keep this chat as read-only history; a new invitation can bring you back."
                     )
                 )
                 .font(.footnote)
@@ -67,7 +67,7 @@ struct GroupLifecycleComposerNotice: View {
     private var footerTitle: String {
         if lifecycle == .reinitialized, reinitSuccessorStatus == .awaiting {
             return L10n.string(
-                "This chat is upgrading to post-quantum encryption. Waiting for the upgraded chat to arrive…"
+                "This chat is upgrading to quantum-safe encryption. Waiting for the upgraded chat to arrive…"
             )
         }
         return lifecycle.composerNotice ?? ""

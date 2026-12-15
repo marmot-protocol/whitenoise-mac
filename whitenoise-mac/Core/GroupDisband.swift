@@ -47,7 +47,7 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
         case .ending: L10n.string("This group is ending. New messages are disabled.")
         case .ended: L10n.string("This group has ended. New messages are disabled.")
         case .reinitialized:
-            L10n.string("This chat was upgraded to post-quantum encryption. New messages are disabled.")
+            L10n.string("This chat was upgraded to quantum-safe encryption. New messages are disabled.")
         }
     }
 
@@ -90,7 +90,7 @@ nonisolated enum GroupLifecycle: Hashable, Sendable {
 
     /// How a post-quantum ReInit upgrade reads in the timeline and chat-list preview.
     static func reinitializedSystemText(locale: Locale = AppLanguage.currentLocale) -> String {
-        L10n.string("This chat was upgraded to post-quantum encryption", locale: locale)
+        L10n.string("This chat was upgraded to quantum-safe encryption", locale: locale)
     }
 }
 

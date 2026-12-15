@@ -731,19 +731,19 @@
         }
       }
     },
-    "%@ appeared without a post-quantum security key": {
+    "%@ appeared without a quantum-safe security key": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ erschien ohne Post-Quanten-Sicherheitsschlüssel"
+            "value": "%@ erschien ohne quantensicheren Sicherheitsschlüssel"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ apareció sin una clave de seguridad poscuántica"
+            "value": "%@ apareció sin una clave de seguridad cuánticamente segura"
           }
         },
         "fi": {
@@ -755,43 +755,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ est apparu sans clé de sécurité post-quantique"
+            "value": "%@ est apparu sans clé de sécurité résistante au quantique"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ è apparso senza una chiave di sicurezza post-quantistica"
+            "value": "%@ è apparso senza una chiave di sicurezza quantum-safe"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ apareceu sem uma chave de segurança pós-quântica"
+            "value": "%@ apareceu sem uma chave de segurança quanticamente segura"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ появился без постквантового ключа безопасности"
+            "value": "%@ появился без квантово-безопасного ключа безопасности"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ kuantum sonrası güvenlik anahtarı olmadan göründü"
+            "value": "%@ kuantum güvenli anahtar olmadan göründü"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 未携带后量子安全密钥"
+            "value": "%@ 未携带量子安全密钥"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 未攜帶後量子安全金鑰"
+            "value": "%@ 未攜帶量子安全金鑰"
           }
         }
       }
@@ -21005,19 +21005,19 @@
         }
       }
     },
-    "Another device is using your account with a different post-quantum key. Link it from this Mac, or your contacts will see a security warning.": {
+    "Another device is using your account with a different quantum-safe key. Link it from this Mac, or your contacts will see a security warning.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein anderes Gerät verwendet dein Konto mit einem anderen Post-Quanten-Schlüssel. Verknüpfe es von diesem Mac aus, sonst sehen deine Kontakte eine Sicherheitswarnung."
+            "value": "Ein anderes Gerät verwendet dein Konto mit einem anderen quantensicheren Schlüssel. Verknüpfe es von diesem Mac aus, sonst sehen deine Kontakte eine Sicherheitswarnung."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otro dispositivo está usando tu cuenta con una clave poscuántica diferente. Vincúlalo desde este Mac o tus contactos verán una advertencia de seguridad."
+            "value": "Otro dispositivo está usando tu cuenta con una clave cuánticamente segura diferente. Vincúlalo desde este Mac o tus contactos verán una advertencia de seguridad."
           }
         },
         "fi": {
@@ -21029,43 +21029,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un autre appareil utilise votre compte avec une clé post-quantique différente. Associez-le depuis ce Mac, sinon vos contacts verront un avertissement de sécurité."
+            "value": "Un autre appareil utilise votre compte avec une clé résistante au quantique différente. Associez-le depuis ce Mac, sinon vos contacts verront un avertissement de sécurité."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un altro dispositivo sta usando il tuo account con una chiave post-quantistica diversa. Collegalo da questo Mac, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
+            "value": "Un altro dispositivo sta usando il tuo account con una chiave quantum-safe diversa. Collegalo da questo Mac, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro dispositivo está usando sua conta com uma chave pós-quântica diferente. Vincule-o neste Mac ou seus contatos verão um aviso de segurança."
+            "value": "Outro dispositivo está usando sua conta com uma chave quanticamente segura diferente. Vincule-o neste Mac ou seus contatos verão um aviso de segurança."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Другое устройство использует вашу учётную запись с другим постквантовым ключом. Свяжите его с этого Mac, иначе ваши контакты увидят предупреждение безопасности."
+            "value": "Другое устройство использует вашу учётную запись с другим квантово-безопасным ключом. Свяжите его с этого Mac, иначе ваши контакты увидят предупреждение безопасности."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Başka bir cihaz hesabınızı farklı bir kuantum sonrası anahtarla kullanıyor. Bu Mac’ten bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
+            "value": "Başka bir cihaz hesabınızı farklı bir kuantum güvenli anahtarla kullanıyor. Bu Mac’ten bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一台设备正在使用不同的后量子密钥登录您的账号。请从此 Mac 关联它，否则您的联系人将看到安全警告。"
+            "value": "另一台设备正在使用不同的量子安全密钥登录您的账号。请从此 Mac 关联它，否则您的联系人将看到安全警告。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一部裝置正在使用不同的後量子金鑰登入您的帳號。請從此 Mac 連結它，否則您的聯絡人會看到安全警告。"
+            "value": "另一部裝置正在使用不同的量子安全金鑰登入您的帳號。請從此 Mac 連結它，否則您的聯絡人會看到安全警告。"
           }
         }
       }
@@ -94258,67 +94258,67 @@
         }
       }
     },
-    "Not yet upgraded to post-quantum. Upgrades automatically once everyone updates.": {
+    "Not yet upgraded to quantum-safe. Upgrades automatically once everyone updates.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Noch nicht auf Post-Quanten aktualisiert. Wird automatisch aktualisiert, sobald alle auf dem neuesten Stand sind."
+            "value": "Noch nicht auf quantensichere Verschlüsselung aktualisiert. Wird automatisch aktualisiert, sobald alle auf dem neuesten Stand sind."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aún no actualizado a poscuántico. Se actualiza automáticamente cuando todos actualicen."
+            "value": "Aún no actualizado a cifrado cuánticamente seguro. Se actualiza automáticamente cuando todos actualicen."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ei vielä päivitetty post-kvanttisalaukseen. Päivittyy automaattisesti, kun kaikki päivittävät."
+            "value": "Ei vielä päivitetty kvanttiturvalliseen salaukseen. Päivittyy automaattisesti, kun kaikki päivittävät."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas encore mis à niveau vers le post-quantique. Mise à niveau automatique dès que tout le monde aura mis à jour."
+            "value": "Pas encore mis à niveau vers le chiffrement résistant au quantique. Mise à niveau automatique dès que tout le monde aura mis à jour."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non ancora aggiornato alla crittografia post-quantistica. Si aggiorna automaticamente quando tutti aggiornano."
+            "value": "Non ancora aggiornato alla crittografia quantum-safe. Si aggiorna automaticamente quando tutti aggiornano."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ainda não atualizado para pós-quântico. Atualiza automaticamente quando todos atualizarem."
+            "value": "Ainda não atualizado para criptografia quanticamente segura. Atualiza automaticamente quando todos atualizarem."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ещё не обновлено до постквантового шифрования. Обновится автоматически, когда все обновятся."
+            "value": "Ещё не обновлено до квантово-безопасного шифрования. Обновится автоматически, когда все обновятся."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Henüz kuantum sonrası şifrelemeye yükseltilmedi. Herkes güncellediğinde otomatik olarak yükseltilir."
+            "value": "Henüz kuantum güvenli şifrelemeye yükseltilmedi. Herkes güncellediğinde otomatik olarak yükseltilir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未升级到抗量子加密。所有成员更新后将自动升级。"
+            "value": "尚未升级到量子安全加密。所有成员更新后将自动升级。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未升級至抗量子加密。所有成員更新後將自動升級。"
+            "value": "尚未升級至量子安全加密。所有成員更新後將自動升級。"
           }
         }
       }
@@ -103266,136 +103266,6 @@
         }
       }
     },
-    "Post-Quantum": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-Quanten"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poscuántico"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-kvantti"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-quantique"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-quantistico"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pós-quântico"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Постквантовый"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kuantum Sonrası"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "抗量子"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "抗量子"
-          }
-        }
-      }
-    },
-    "Post-quantum encrypted": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-Quanten-verschlüsselt"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cifrado poscuántico"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post-kvanttisalattu"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chiffrement post-quantique"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crittografia post-quantistica"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criptografia pós-quântica"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Постквантовое шифрование"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kuantum sonrası şifreli"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已启用抗量子加密"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已啟用抗量子加密"
-          }
-        }
-      }
-    },
     "Powered by": {
       "extractionState": "manual",
       "localizations": {
@@ -105167,67 +105037,67 @@
         }
       }
     },
-    "Protected with post-quantum encryption.": {
+    "Protected with quantum-safe encryption.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durch Post-Quanten-Verschlüsselung geschützt."
+            "value": "Durch quantensichere Verschlüsselung geschützt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Protegido con cifrado poscuántico."
+            "value": "Protegido con cifrado cuánticamente seguro."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suojattu post-kvanttisalauksella."
+            "value": "Suojattu kvanttiturvallisella salauksella."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Protégé par chiffrement post-quantique."
+            "value": "Protégé par chiffrement résistant au quantique."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Protetto con crittografia post-quantistica."
+            "value": "Protetto con crittografia quantum-safe."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Protegido com criptografia pós-quântica."
+            "value": "Protegido com criptografia quanticamente segura."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Защищено постквантовым шифрованием."
+            "value": "Защищено квантово-безопасным шифрованием."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kuantum sonrası şifreleme ile korunuyor."
+            "value": "Kuantum güvenli şifreleme ile korunuyor."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "受抗量子加密保护。"
+            "value": "受量子安全加密保护。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "受抗量子加密保護。"
+            "value": "受量子安全加密保護。"
           }
         }
       }
@@ -106733,6 +106603,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "QR 碼無法使用"
+          }
+        }
+      }
+    },
+    "Quantum-Safe": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quantensicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuánticamente seguro"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvanttiturvallinen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résistant au quantique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quantum-safe"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quanticamente seguro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Квантово-безопасный"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuantum Güvenli"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "量子安全"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "量子安全"
+          }
+        }
+      }
+    },
+    "Quantum-safe encrypted": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quantensicher verschlüsselt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrado cuánticamente seguro"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvanttiturvallisesti salattu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffrement résistant au quantique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crittografia quantum-safe"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criptografia quanticamente segura"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Квантово-безопасное шифрование"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuantum güvenli şifreli"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用量子安全加密"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟用量子安全加密"
           }
         }
       }
@@ -143697,19 +143697,19 @@
         }
       }
     },
-    "This chat is upgrading to post-quantum encryption. Waiting for the upgraded chat to arrive…": {
+    "This chat is upgrading to quantum-safe encryption. Waiting for the upgraded chat to arrive…": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Chat wird auf Post-Quanten-Verschlüsselung aktualisiert. Warten auf den aktualisierten Chat…"
+            "value": "Dieser Chat wird auf quantensichere Verschlüsselung aktualisiert. Warten auf den aktualisierten Chat…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este chat se está actualizando a cifrado poscuántico. Esperando a que llegue el chat actualizado…"
+            "value": "Este chat se está actualizando a cifrado cuánticamente seguro. Esperando a que llegue el chat actualizado…"
           }
         },
         "fi": {
@@ -143721,43 +143721,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette discussion passe au chiffrement post-quantique. En attente de la discussion mise à niveau…"
+            "value": "Cette discussion passe au chiffrement résistant au quantique. En attente de la discussion mise à niveau…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questa chat si sta aggiornando alla crittografia post-quantistica. In attesa della chat aggiornata…"
+            "value": "Questa chat si sta aggiornando alla crittografia quantum-safe. In attesa della chat aggiornata…"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta conversa está sendo atualizada para criptografia pós-quântica. Aguardando a chegada da conversa atualizada…"
+            "value": "Esta conversa está sendo atualizada para criptografia quanticamente segura. Aguardando a chegada da conversa atualizada…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот чат переходит на постквантовое шифрование. Ожидание обновлённого чата…"
+            "value": "Этот чат переходит на квантово-безопасное шифрование. Ожидание обновлённого чата…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet kuantum sonrası şifrelemeye yükseltiliyor. Yükseltilen sohbetin gelmesi bekleniyor…"
+            "value": "Bu sohbet kuantum güvenli şifrelemeye yükseltiliyor. Yükseltilen sohbetin gelmesi bekleniyor…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天正在升级为后量子加密。正在等待升级后的聊天到达…"
+            "value": "此聊天正在升级为量子安全加密。正在等待升级后的聊天到达…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天正在升級為後量子加密。正在等待升級後的聊天抵達…"
+            "value": "此聊天正在升級為量子安全加密。正在等待升級後的聊天抵達…"
           }
         }
       }
@@ -143898,19 +143898,19 @@
         }
       }
     },
-    "This chat was upgraded to post-quantum encryption": {
+    "This chat was upgraded to quantum-safe encryption": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert"
+            "value": "Dieser Chat wurde auf quantensichere Verschlüsselung aktualisiert"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este chat se actualizó a cifrado poscuántico"
+            "value": "Este chat se actualizó a cifrado cuánticamente seguro"
           }
         },
         "fi": {
@@ -143922,60 +143922,60 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette discussion a été mise à niveau vers le chiffrement post-quantique"
+            "value": "Cette discussion a été mise à niveau vers le chiffrement résistant au quantique"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questa chat è stata aggiornata alla crittografia post-quantistica"
+            "value": "Questa chat è stata aggiornata alla crittografia quantum-safe"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta conversa foi atualizada para criptografia pós-quântica"
+            "value": "Esta conversa foi atualizada para criptografia quanticamente segura"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот чат переведён на постквантовое шифрование"
+            "value": "Этот чат переведён на квантово-безопасное шифрование"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet kuantum sonrası şifrelemeye yükseltildi"
+            "value": "Bu sohbet kuantum güvenli şifrelemeye yükseltildi"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升级为后量子加密"
+            "value": "此聊天已升级为量子安全加密"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升級為後量子加密"
+            "value": "此聊天已升級為量子安全加密"
           }
         }
       }
     },
-    "This chat was upgraded to post-quantum encryption, but the upgraded chat didn’t arrive on this Mac. Dismiss this notice to keep this chat as read-only history; a new invitation can bring you back.": {
+    "This chat was upgraded to quantum-safe encryption, but the upgraded chat didn’t arrive on this Mac. Dismiss this notice to keep this chat as read-only history; a new invitation can bring you back.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert, aber der aktualisierte Chat ist auf diesem Mac nicht angekommen. Schließe diesen Hinweis, um den Chat als schreibgeschützten Verlauf zu behalten; eine neue Einladung kann dich zurückbringen."
+            "value": "Dieser Chat wurde auf quantensichere Verschlüsselung aktualisiert, aber der aktualisierte Chat ist auf diesem Mac nicht angekommen. Schließe diesen Hinweis, um den Chat als schreibgeschützten Verlauf zu behalten; eine neue Einladung kann dich zurückbringen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este chat se actualizó a cifrado poscuántico, pero el chat actualizado no llegó a este Mac. Descarta este aviso para conservarlo como historial de solo lectura; una nueva invitación puede devolverte al chat."
+            "value": "Este chat se actualizó a cifrado cuánticamente seguro, pero el chat actualizado no llegó a este Mac. Descarta este aviso para conservarlo como historial de solo lectura; una nueva invitación puede devolverte al chat."
           }
         },
         "fi": {
@@ -143987,60 +143987,60 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette discussion a été mise à niveau vers le chiffrement post-quantique, mais la discussion mise à niveau n’est pas arrivée sur ce Mac. Ignorez cet avis pour conserver l’historique en lecture seule ; une nouvelle invitation peut vous réintégrer."
+            "value": "Cette discussion a été mise à niveau vers le chiffrement résistant au quantique, mais la discussion mise à niveau n’est pas arrivée sur ce Mac. Ignorez cet avis pour conserver l’historique en lecture seule ; une nouvelle invitation peut vous réintégrer."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questa chat è stata aggiornata alla crittografia post-quantistica, ma la chat aggiornata non è arrivata su questo Mac. Ignora questo avviso per conservarla come cronologia in sola lettura; un nuovo invito può farti rientrare."
+            "value": "Questa chat è stata aggiornata alla crittografia quantum-safe, ma la chat aggiornata non è arrivata su questo Mac. Ignora questo avviso per conservarla come cronologia in sola lettura; un nuovo invito può farti rientrare."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta conversa foi atualizada para criptografia pós-quântica, mas a conversa atualizada não chegou a este Mac. Dispense este aviso para mantê-la como histórico somente leitura; um novo convite pode trazê-lo de volta."
+            "value": "Esta conversa foi atualizada para criptografia quanticamente segura, mas a conversa atualizada não chegou a este Mac. Dispense este aviso para mantê-la como histórico somente leitura; um novo convite pode trazê-lo de volta."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот чат был переведён на постквантовое шифрование, но обновлённый чат не дошёл до этого Mac. Скройте это уведомление, чтобы оставить чат только для чтения; новое приглашение вернёт вас в чат."
+            "value": "Этот чат был переведён на квантово-безопасное шифрование, но обновлённый чат не дошёл до этого Mac. Скройте это уведомление, чтобы оставить чат только для чтения; новое приглашение вернёт вас в чат."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet kuantum sonrası şifrelemeye yükseltildi ancak yükseltilen sohbet bu Mac’e ulaşmadı. Bu sohbeti salt okunur geçmiş olarak tutmak için bu bildirimi kapatın; yeni bir davet sizi geri getirebilir."
+            "value": "Bu sohbet kuantum güvenli şifrelemeye yükseltildi ancak yükseltilen sohbet bu Mac’e ulaşmadı. Bu sohbeti salt okunur geçmiş olarak tutmak için bu bildirimi kapatın; yeni bir davet sizi geri getirebilir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升级为后量子加密，但升级后的聊天未到达此 Mac。关闭此提示可将此聊天保留为只读历史记录；新的邀请可让您重新加入。"
+            "value": "此聊天已升级为量子安全加密，但升级后的聊天未到达此 Mac。关闭此提示可将此聊天保留为只读历史记录；新的邀请可让您重新加入。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升級為後量子加密，但升級後的聊天未抵達此 Mac。關閉此提示可將此聊天保留為唯讀歷史記錄；新的邀請可讓您重新加入。"
+            "value": "此聊天已升級為量子安全加密，但升級後的聊天未抵達此 Mac。關閉此提示可將此聊天保留為唯讀歷史記錄；新的邀請可讓您重新加入。"
           }
         }
       }
     },
-    "This chat was upgraded to post-quantum encryption. New messages are disabled.": {
+    "This chat was upgraded to quantum-safe encryption. New messages are disabled.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Chat wurde auf Post-Quanten-Verschlüsselung aktualisiert. Neue Nachrichten sind deaktiviert."
+            "value": "Dieser Chat wurde auf quantensichere Verschlüsselung aktualisiert. Neue Nachrichten sind deaktiviert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este chat se actualizó a cifrado poscuántico. Los mensajes nuevos están desactivados."
+            "value": "Este chat se actualizó a cifrado cuánticamente seguro. Los mensajes nuevos están desactivados."
           }
         },
         "fi": {
@@ -144052,43 +144052,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette discussion a été mise à niveau vers le chiffrement post-quantique. Les nouveaux messages sont désactivés."
+            "value": "Cette discussion a été mise à niveau vers le chiffrement résistant au quantique. Les nouveaux messages sont désactivés."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questa chat è stata aggiornata alla crittografia post-quantistica. I nuovi messaggi sono disattivati."
+            "value": "Questa chat è stata aggiornata alla crittografia quantum-safe. I nuovi messaggi sono disattivati."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta conversa foi atualizada para criptografia pós-quântica. Novas mensagens estão desativadas."
+            "value": "Esta conversa foi atualizada para criptografia quanticamente segura. Novas mensagens estão desativadas."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот чат переведён на постквантовое шифрование. Отправка новых сообщений отключена."
+            "value": "Этот чат переведён на квантово-безопасное шифрование. Отправка новых сообщений отключена."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet kuantum sonrası şifrelemeye yükseltildi. Yeni mesajlar devre dışı bırakıldı."
+            "value": "Bu sohbet kuantum güvenli şifrelemeye yükseltildi. Yeni mesajlar devre dışı bırakıldı."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升级为后量子加密。已停用发送新消息。"
+            "value": "此聊天已升级为量子安全加密。已停用发送新消息。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此聊天已升級為後量子加密。已停用傳送新訊息。"
+            "value": "此聊天已升級為量子安全加密。已停用傳送新訊息。"
           }
         }
       }
@@ -144492,19 +144492,19 @@
         }
       }
     },
-    "This device holds a different post-quantum key. Link it, or your contacts will see a security warning.": {
+    "This device holds a different quantum-safe key. Link it, or your contacts will see a security warning.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Gerät besitzt einen anderen Post-Quanten-Schlüssel. Verknüpfe es, sonst sehen deine Kontakte eine Sicherheitswarnung."
+            "value": "Dieses Gerät besitzt einen anderen quantensicheren Schlüssel. Verknüpfe es, sonst sehen deine Kontakte eine Sicherheitswarnung."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo tiene una clave poscuántica diferente. Vincúlalo o tus contactos verán una advertencia de seguridad."
+            "value": "Este dispositivo tiene una clave cuánticamente segura diferente. Vincúlalo o tus contactos verán una advertencia de seguridad."
           }
         },
         "fi": {
@@ -144516,43 +144516,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet appareil détient une clé post-quantique différente. Associez-le, sinon vos contacts verront un avertissement de sécurité."
+            "value": "Cet appareil détient une clé résistante au quantique différente. Associez-le, sinon vos contacts verront un avertissement de sécurité."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo dispositivo possiede una chiave post-quantistica diversa. Collegalo, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
+            "value": "Questo dispositivo possiede una chiave quantum-safe diversa. Collegalo, altrimenti i tuoi contatti vedranno un avviso di sicurezza."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo possui uma chave pós-quântica diferente. Vincule-o ou seus contatos verão um aviso de segurança."
+            "value": "Este dispositivo possui uma chave quanticamente segura diferente. Vincule-o ou seus contatos verão um aviso de segurança."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "На этом устройстве используется другой постквантовый ключ. Свяжите его, иначе ваши контакты увидят предупреждение безопасности."
+            "value": "На этом устройстве используется другой квантово-безопасный ключ. Свяжите его, иначе ваши контакты увидят предупреждение безопасности."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu cihaz farklı bir kuantum sonrası anahtara sahip. Bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
+            "value": "Bu cihaz farklı bir kuantum güvenli anahtara sahip. Bağlayın, aksi halde kişileriniz bir güvenlik uyarısı görür."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备持有不同的后量子密钥。请关联它，否则您的联系人将看到安全警告。"
+            "value": "此设备持有不同的量子安全密钥。请关联它，否则您的联系人将看到安全警告。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此裝置持有不同的後量子金鑰。請連結它，否則您的聯絡人會看到安全警告。"
+            "value": "此裝置持有不同的量子安全金鑰。請連結它，否則您的聯絡人會看到安全警告。"
           }
         }
       }
@@ -144694,67 +144694,67 @@
         }
       }
     },
-    "This device is ready for post-quantum encrypted chats.": {
+    "This device is ready for quantum-safe encrypted chats.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Gerät ist bereit für Post-Quanten-verschlüsselte Chats."
+            "value": "Dieses Gerät ist bereit für quantensicher verschlüsselte Chats."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo está listo para chats con cifrado poscuántico."
+            "value": "Este dispositivo está listo para chats con cifrado cuánticamente seguro."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tämä laite on valmis post-kvanttisalattuihin keskusteluihin."
+            "value": "Tämä laite on valmis kvanttiturvallisesti salattuihin keskusteluihin."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet appareil est prêt pour les discussions à chiffrement post-quantique."
+            "value": "Cet appareil est prêt pour les discussions à chiffrement résistant au quantique."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo dispositivo è pronto per le chat con crittografia post-quantistica."
+            "value": "Questo dispositivo è pronto per le chat con crittografia quantum-safe."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo está pronto para conversas com criptografia pós-quântica."
+            "value": "Este dispositivo está pronto para conversas com criptografia quanticamente segura."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Это устройство готово к чатам с постквантовым шифрованием."
+            "value": "Это устройство готово к чатам с квантово-безопасным шифрованием."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu aygıt kuantum sonrası şifreli sohbetler için hazır."
+            "value": "Bu aygıt kuantum güvenli şifreli sohbetler için hazır."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备已准备好进行抗量子加密聊天。"
+            "value": "此设备已准备好进行量子安全加密聊天。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此裝置已準備好進行抗量子加密聊天。"
+            "value": "此裝置已準備好進行量子安全加密聊天。"
           }
         }
       }
@@ -155146,132 +155146,132 @@
         }
       }
     },
-    "Upgraded to post-quantum encryption.": {
+    "Upgraded to quantum-safe encryption.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auf Post-Quanten-Verschlüsselung aktualisiert."
+            "value": "Auf quantensichere Verschlüsselung aktualisiert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizado a cifrado poscuántico."
+            "value": "Actualizado a cifrado cuánticamente seguro."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Päivitetty post-kvanttisalaukseen."
+            "value": "Päivitetty kvanttiturvalliseen salaukseen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mis à niveau vers le chiffrement post-quantique."
+            "value": "Mis à niveau vers le chiffrement résistant au quantique."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiornato alla crittografia post-quantistica."
+            "value": "Aggiornato alla crittografia quantum-safe."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizado para criptografia pós-quântica."
+            "value": "Atualizado para criptografia quanticamente segura."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновлено до постквантового шифрования."
+            "value": "Обновлено до квантово-безопасного шифрования."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kuantum sonrası şifrelemeye yükseltildi."
+            "value": "Kuantum güvenli şifrelemeye yükseltildi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已升级到抗量子加密。"
+            "value": "已升级到量子安全加密。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已升級至抗量子加密。"
+            "value": "已升級至量子安全加密。"
           }
         }
       }
     },
-    "Upgrading to post-quantum…": {
+    "Upgrading to quantum-safe…": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upgrade auf Post-Quanten…"
+            "value": "Upgrade auf quantensichere Verschlüsselung…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizando a poscuántico…"
+            "value": "Actualizando a cifrado cuánticamente seguro…"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Päivitetään post-kvanttisalaukseen…"
+            "value": "Päivitetään kvanttiturvalliseen salaukseen…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mise à niveau vers le post-quantique…"
+            "value": "Mise à niveau vers le chiffrement résistant au quantique…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiornamento al post-quantistico…"
+            "value": "Aggiornamento alla crittografia quantum-safe…"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizando para pós-quântico…"
+            "value": "Atualizando para criptografia quanticamente segura…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Переход на постквантовое шифрование…"
+            "value": "Переход на квантово-безопасное шифрование…"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kuantum sonrasına yükseltiliyor…"
+            "value": "Kuantum güvenli şifrelemeye yükseltiliyor…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在升级到抗量子加密…"
+            "value": "正在升级到量子安全加密…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在升級至抗量子加密…"
+            "value": "正在升級至量子安全加密…"
           }
         }
       }
@@ -156205,19 +156205,19 @@
         }
       }
     },
-    "Use this if device linking is stuck or to move to a post-quantum device group.": {
+    "Use this if device linking is stuck or to move to a quantum-safe device group.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verwende dies, wenn die Geräteverknüpfung hängt oder um zu einer Post-Quanten-Gerätegruppe zu wechseln."
+            "value": "Verwende dies, wenn die Geräteverknüpfung hängt oder um zu einer quantensicheren Gerätegruppe zu wechseln."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa esto si la vinculación de dispositivos está bloqueada o para pasar a un grupo de dispositivos poscuántico."
+            "value": "Usa esto si la vinculación de dispositivos está bloqueada o para pasar a un grupo de dispositivos cuánticamente seguro."
           }
         },
         "fi": {
@@ -156229,43 +156229,43 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilisez ceci si l’association d’appareils est bloquée ou pour passer à un groupe d’appareils post-quantique."
+            "value": "Utilisez ceci si l’association d’appareils est bloquée ou pour passer à un groupe d’appareils résistant au quantique."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa questa opzione se il collegamento dei dispositivi è bloccato o per passare a un gruppo di dispositivi post-quantistico."
+            "value": "Usa questa opzione se il collegamento dei dispositivi è bloccato o per passare a un gruppo di dispositivi quantum-safe."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use isto se a vinculação de dispositivos estiver travada ou para migrar para um grupo de dispositivos pós-quântico."
+            "value": "Use isto se a vinculação de dispositivos estiver travada ou para migrar para um grupo de dispositivos quanticamente seguro."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Используйте это, если связывание устройств зависло или для перехода в постквантовую группу устройств."
+            "value": "Используйте это, если связывание устройств зависло или для перехода в квантово-безопасную группу устройств."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cihaz bağlama takıldıysa veya kuantum sonrası cihaz grubuna geçmek için bunu kullanın."
+            "value": "Cihaz bağlama takıldıysa veya kuantum güvenli cihaz grubuna geçmek için bunu kullanın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如果设备关联卡住，或要迁移到后量子设备组，请使用此操作。"
+            "value": "如果设备关联卡住，或要迁移到量子安全设备组，请使用此操作。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "如果裝置連結卡住，或要移轉至後量子裝置群組，請使用此操作。"
+            "value": "如果裝置連結卡住，或要移轉至量子安全裝置群組，請使用此操作。"
           }
         }
       }

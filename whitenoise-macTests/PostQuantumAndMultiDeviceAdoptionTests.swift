@@ -70,7 +70,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(lifecycle.symbolName == "lock.shield")
         #expect(
             GroupLifecycle.reinitializedSystemText()
-                == L10n.string("This chat was upgraded to post-quantum encryption")
+                == L10n.string("This chat was upgraded to quantum-safe encryption")
         )
         #expect(
             ChatDestructiveActions.action(

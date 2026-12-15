@@ -365,7 +365,7 @@ private struct SettingsPostQuantumReadyBadge: View {
     @State private var isPopoverPresented = false
 
     private var tooltipText: String {
-        L10n.string("This device is ready for post-quantum encrypted chats.", locale: locale)
+        L10n.string("This device is ready for quantum-safe encrypted chats.", locale: locale)
     }
 
     var body: some View {
