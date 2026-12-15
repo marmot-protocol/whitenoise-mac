@@ -1614,7 +1614,8 @@ final class WorkspaceState {
 
     func groupDetailsSnapshot(
         from details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi
+        managementState: GroupManagementStateFfi,
+        mlsState: AppGroupMlsStateFfi? = nil
     ) -> GroupDetailsSnapshot {
         let actionByMemberId = Dictionary(
             managementState.memberActions.map { ($0.memberIdHex, $0) },
@@ -1685,7 +1686,10 @@ final class WorkspaceState {
             leaveBlocked: managementState.leaveBlocked,
             canCancelLeave: managementState.canCancelLeave,
             disappearingMessageSecs: details.group.disappearingMessageSecs,
-            disband: GroupDisbandState(managementState: managementState, group: details.group)
+            disband: GroupDisbandState(managementState: managementState, group: details.group),
+            reinitialized: details.group.reinitialized,
+            successorStatus: details.group.successorStatus,
+            mlsState: mlsState
         )
     }
 

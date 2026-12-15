@@ -2,8 +2,9 @@
 //  KeyPackageSettingsView.swift
 //  whitenoise-mac
 //
-//  Local KeyPackage inventory and the relay history observed by an explicit refresh.
-//  MarmotKit owns lifecycle/provenance; this screen only formats the typed records.
+//  Local KeyPackage slots, other relay packages, and relay event history observed
+//  by an explicit refresh. MarmotKit owns lifecycle/provenance; this screen formats
+//  the typed records with PQ vs Classical badges and key details.
 //
 
 import MarmotKit
@@ -14,14 +15,15 @@ struct KeyPackageSettingsView: View {
     @State private var requestedModel: ObjectIdentifier?
 
     var body: some View {
+        let activeSlots = model.activeSlots
+        let otherInventory = model.otherRelayInventory
+        let hasAnyPackages = !activeSlots.isEmpty || !otherInventory.isEmpty
+
         SettingsScaffold(
             title: L10n.string("Key Packages"),
             back: .developerMode
         ) {
-            // One group per package, named by its state, so the state reads as the heading it is
-            // and each package's rows are divided like any other settings group. Without packages
-            // a single headerless group says why: the window title already names the list.
-            if model.inventory.isEmpty {
+            if !hasAnyPackages {
                 SettingsSection {
                     let awaitingFirstRead =
                         !model.hasLoadedInventory && model.error == nil
@@ -46,16 +48,45 @@ struct KeyPackageSettingsView: View {
                     }
                 }
             } else {
-                ForEach(model.inventory, id: \.stableDisplayID) { entry in
-                    SettingsSection(title: entry.localState.displayLabel) {
-                        KeyPackageInventoryRows(entry: entry)
+                if !activeSlots.isEmpty {
+                    ForEach(Array(activeSlots.enumerated()), id: \.element.stableSlotID) { index, slot in
+                        SettingsSection(
+                            title: index == 0 ? L10n.string("Current on this Mac") : nil
+                        ) {
+                            KeyPackageActiveSlotRows(
+                                slot: slot,
+                                matchingEntry: model.matchingInventoryEntry(for: slot)
+                            )
+                        }
+                    }
+                }
+
+                if !otherInventory.isEmpty {
+                    ForEach(Array(otherInventory.enumerated()), id: \.element.stableDisplayID) { index, entry in
+                        SettingsSection(
+                            title: index == 0
+                                ? (activeSlots.isEmpty
+                                    ? entry.localState.displayLabel
+                                    : L10n.string("Other Key Packages on Relays"))
+                                : (activeSlots.isEmpty ? entry.localState.displayLabel : nil)
+                        ) {
+                            KeyPackageInventoryRows(
+                                entry: entry,
+                                isPostQuantum: model.isPostQuantum(
+                                    eventIdHex: entry.record.eventIdHex,
+                                    keyPackageId: entry.record.keyPackageId,
+                                    keyPackageBytes: entry.record.keyPackageBytes
+                                ),
+                                showsOwnershipStatus: !activeSlots.isEmpty
+                            )
+                        }
                     }
                 }
             }
 
             // A failure with the list already shown keeps the list and reports underneath it;
             // with nothing to show, the group above already carries the error.
-            if let error = model.error, !model.inventory.isEmpty {
+            if let error = model.error, hasAnyPackages {
                 SettingsSection {
                     KeyPackageErrorText(message: error.message)
                 }
@@ -91,12 +122,25 @@ struct KeyPackageRelayHistorySections: View {
                 KeyPackageRefreshButton(model: model)
             }
         } else {
+            let activeEventIDs = model.activeSlotEventIDs
             ForEach(Array(model.relayEvents.enumerated()), id: \.element.eventIdHex) { index, event in
+                let isCurrent =
+                    event.isCurrent
+                    || activeEventIDs.contains(
+                        event.eventIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
                 SettingsSection(
                     title: index == 0 ? L10n.string("Relay Event History") : nil,
                     showsFooterActions: index == model.relayEvents.count - 1
                 ) {
-                    KeyPackageRelayEventRows(event: event)
+                    KeyPackageRelayEventRows(
+                        event: event,
+                        isPostQuantum: model.isPostQuantum(
+                            eventIdHex: event.eventIdHex,
+                            keyPackageId: event.keyPackageId,
+                            keyPackageBytes: event.keyPackageBytes
+                        ),
+                        isCurrent: isCurrent
+                    )
                 } footerActions: {
                     KeyPackageRefreshButton(model: model)
                 }
@@ -137,57 +181,184 @@ struct KeyPackageErrorText: View {
     }
 }
 
-/// One local key package's rows; its state is the group's header.
-struct KeyPackageInventoryRows: View {
-    let entry: AccountKeyPackageInventoryEntryFfi
+/// Pill badge distinguishing Post-Quantum vs Classical key packages.
+struct KeyPackageTypeBadge: View {
+    let isPostQuantum: Bool
 
     var body: some View {
-        KeyPackageIdentifierRow(title: L10n.string("Event"), value: entry.record.eventIdHex)
-        KeyPackageIdentifierRow(title: "KeyPackageRef", value: entry.record.keyPackageRefHex)
-        KeyPackageIdentifierRow(title: L10n.string("Slot"), value: entry.record.keyPackageId)
+        Label(
+            isPostQuantum ? L10n.string("Post-Quantum") : L10n.string("Classical"),
+            systemImage: isPostQuantum ? "checkmark.shield.fill" : "key"
+        )
+        .font(.caption.weight(.medium))
+        .foregroundStyle(isPostQuantum ? WNColor.intentionSuccessContent : WNColor.backgroundContentSecondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(
+            isPostQuantum
+                ? WNColor.intentionSuccessBackground
+                : Color(nsColor: .quaternaryLabelColor).opacity(0.45),
+            in: Capsule()
+        )
+    }
+}
+
+/// One active KeyPackage slot on this device (from `DeviceSecurityStatusFfi`).
+struct KeyPackageActiveSlotRows: View {
+    let slot: KeyPackageSlotStatusFfi
+    let matchingEntry: AccountKeyPackageInventoryEntryFfi?
+
+    private var isPostQuantum: Bool {
+        PostQuantumPresentation.isPostQuantumCiphersuite(slot.ciphersuite)
+    }
+
+    private var statusText: String {
+        if slot.replacementPending {
+            L10n.string("Updating…")
+        } else if slot.published {
+            L10n.string("Published")
+        } else {
+            L10n.string("Not published")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            KeyPackageTypeBadge(isPostQuantum: isPostQuantum)
+            Spacer(minLength: 8)
+            Text(statusText)
+                .font(.callout)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+        }
+
+        SettingsValueRow(
+            title: L10n.string("Ciphersuite"),
+            value: PostQuantumPresentation.ciphersuiteSummary(slot.ciphersuite),
+            isSelectable: true
+        )
+
+        if let slotId = slot.slotIdHex?.trimmingCharacters(in: .whitespacesAndNewlines), !slotId.isEmpty {
+            KeyPackageShortIdentifierRow(title: "d-tag", value: slotId)
+        }
+
+        if let eventId = slot.eventIdHex?.trimmingCharacters(in: .whitespacesAndNewlines), !eventId.isEmpty {
+            KeyPackageShortIdentifierRow(title: L10n.string("Event"), value: eventId)
+        }
+
+        if let pqKey = slot.accountPqKeyHashHex?.trimmingCharacters(in: .whitespacesAndNewlines), !pqKey.isEmpty {
+            KeyPackageShortIdentifierRow(title: L10n.string("PQ Key"), value: pqKey)
+        }
+
+        if let publishedAt = slot.publishedAt ?? matchingEntry?.record.publishedAt, publishedAt > 0 {
+            SettingsValueRow(title: L10n.string("Published"), value: KeyPackageDisplay.date(publishedAt))
+        }
+
+        if let entry = matchingEntry {
+            KeyPackageSizeRow(bytes: entry.record.keyPackageBytes)
+            if !entry.record.sourceRelays.isEmpty {
+                KeyPackageRelayList(relays: entry.record.sourceRelays)
+            }
+        }
+    }
+}
+
+/// One other relay key package's rows.
+struct KeyPackageInventoryRows: View {
+    let entry: AccountKeyPackageInventoryEntryFfi
+    var isPostQuantum: Bool = false
+    var showsOwnershipStatus: Bool = true
+
+    var body: some View {
+        HStack(spacing: 8) {
+            KeyPackageTypeBadge(isPostQuantum: isPostQuantum)
+            if showsOwnershipStatus {
+                Spacer(minLength: 8)
+                Text(entry.localState.displayLabel)
+                    .font(.callout)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+            }
+        }
+
+        if !entry.record.keyPackageId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            KeyPackageShortIdentifierRow(title: "d-tag", value: entry.record.keyPackageId)
+        }
+        KeyPackageShortIdentifierRow(title: L10n.string("Event"), value: entry.record.eventIdHex)
+
+        if entry.record.publishedAt > 0 {
+            SettingsValueRow(title: L10n.string("Published"), value: KeyPackageDisplay.date(entry.record.publishedAt))
+        }
+
+        KeyPackageSizeRow(bytes: entry.record.keyPackageBytes)
 
         if !entry.record.sourceRelays.isEmpty {
             KeyPackageRelayList(relays: entry.record.sourceRelays)
         }
-
-        KeyPackageSizeRow(bytes: entry.record.keyPackageBytes)
     }
 }
 
 /// One relay event's rows, under the Relay Event History groups.
 struct KeyPackageRelayEventRows: View {
     let event: AccountKeyPackageRelayEventFfi
+    var isPostQuantum: Bool = false
+    var isCurrent: Bool? = nil
 
     var body: some View {
-        SettingsValueRow(
-            title: L10n.string("Status"),
-            value: event.isCurrent ? L10n.string("Current") : L10n.string("Superseded")
-        )
+        let current = isCurrent ?? event.isCurrent
+        HStack(spacing: 8) {
+            KeyPackageTypeBadge(isPostQuantum: isPostQuantum)
+            Spacer(minLength: 8)
+            Text(current ? L10n.string("Current") : L10n.string("Previous key"))
+                .font(.callout)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+        }
+
+        if !event.keyPackageId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            KeyPackageShortIdentifierRow(title: "d-tag", value: event.keyPackageId)
+        }
+        KeyPackageShortIdentifierRow(title: L10n.string("Event"), value: event.eventIdHex)
         SettingsValueRow(title: L10n.string("Published"), value: KeyPackageDisplay.date(event.createdAt))
-        KeyPackageIdentifierRow(title: L10n.string("Event"), value: event.eventIdHex)
-        KeyPackageIdentifierRow(title: "KeyPackageRef", value: event.keyPackageRefHex)
+        KeyPackageSizeRow(bytes: event.keyPackageBytes)
 
         if !event.sourceRelays.isEmpty {
             KeyPackageRelayList(relays: event.sourceRelays)
         }
-
-        KeyPackageSizeRow(bytes: event.keyPackageBytes)
     }
 }
 
-/// An identifier on one line, cut in the middle by layout rather than in the string, so selecting
-/// and copying it copies the real value.
-struct KeyPackageIdentifierRow: View {
+/// A shortened monospaced identifier with a quiet trailing copy button that copies the full value.
+struct KeyPackageShortIdentifierRow: View {
     let title: String
     let value: String
 
+    private var trimmed: String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
-        SettingsValueRow(
-            title: title,
-            value: value.isEmpty ? L10n.string("Unknown") : value,
-            truncatesMiddle: true,
-            isSelectable: !value.isEmpty
-        )
+        SettingsSingleLineValueRow(title: title) {
+            HStack(spacing: 6) {
+                Text(trimmed.isEmpty ? L10n.string("Unknown") : DisplayText.short(trimmed, head: 8, tail: 8))
+                    .font(.callout.monospaced())
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+
+                if !trimmed.isEmpty {
+                    CopyToClipboardButton(
+                        value: trimmed,
+                        actionDescription: String(format: L10n.string("Copy %@"), title)
+                    ) { isConfirming in
+                        Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                            .foregroundStyle(
+                                isConfirming
+                                    ? WNColor.intentionSuccessContent : WNColor.backgroundContentSecondary)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -231,6 +402,12 @@ private enum KeyPackageDisplay {
     }
 }
 
+private extension KeyPackageSlotStatusFfi {
+    var stableSlotID: String {
+        [String(ciphersuite), slotIdHex ?? "", eventIdHex ?? ""].joined(separator: ":")
+    }
+}
+
 private extension AccountKeyPackageInventoryEntryFfi {
     var stableDisplayID: String {
         [record.keyPackageRefHex, record.eventIdHex, record.keyPackageId].joined(separator: ":")
@@ -258,8 +435,18 @@ private extension AccountKeyPackageLocalStateFfi {
 #Preview("Key Package Groups") {
     Form {
         SettingsSection(title: "Current on this Mac") {
-            KeyPackageInventoryRows(
-                entry: AccountKeyPackageInventoryEntryFfi(record: .preview, localState: .current)
+            KeyPackageActiveSlotRows(
+                slot: KeyPackageSlotStatusFfi(
+                    ciphersuite: 0x0020,
+                    primary: false,
+                    slotIdHex: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+                    published: true,
+                    eventIdHex: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+                    publishedAt: 1_700_000_000,
+                    replacementPending: false,
+                    accountPqKeyHashHex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                ),
+                matchingEntry: AccountKeyPackageInventoryEntryFfi(record: .preview, localState: .current)
             )
         }
         SettingsSection(title: "Relay Event History") {
@@ -273,7 +460,9 @@ private extension AccountKeyPackageLocalStateFfi {
                     keyPackageBytes: 512,
                     sourceRelays: ["wss://relay.example.com", "wss://nos.lol"],
                     isCurrent: true
-                )
+                ),
+                isPostQuantum: false,
+                isCurrent: true
             )
         }
     }
@@ -295,7 +484,7 @@ private extension AccountKeyPackageFfi {
         keyPackageRefHex: "0123456789abcdef",
         eventIdHex: "fedcba9876543210",
         publishedAt: 1_700_000_000,
-        keyPackageBytes: 512,
+        keyPackageBytes: 5120,
         sourceRelays: ["wss://relay.example.com"],
         local: true,
         relay: true

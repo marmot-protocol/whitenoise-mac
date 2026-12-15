@@ -183,6 +183,7 @@ nonisolated protocol MarmotRuntime: Sendable {
 
     // Device linking.
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
@@ -387,6 +388,7 @@ nonisolated protocol MarmotRuntime: Sendable {
     func declineGroupInvite(accountRef: String, groupIdHex: String) async throws -> GroupInviteDeclineResultFfi
     func groupDetails(accountRef: String, groupIdHex: String) async throws -> GroupDetailsFfi
     func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi
+    func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi
     /// Invites the members MDK can reach (MarmotKit 0.17.0). `invite.summary` is nil when nobody was
     /// available and no commit was made; `invite.memberOutcomes` names every requested account.
     func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws
@@ -1170,6 +1172,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.deviceLinkSnapshot(accountRef: accountRef)
     }
 
+    func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
+        try await marmot.deviceSecurityStatus(accountRef: accountRef)
+    }
+
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
         try await marmot.startDeviceLink(accountRef: accountRef)
     }
@@ -1712,6 +1718,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi {
         try await marmot.groupManagementState(accountRef: accountRef, groupIdHex: groupIdHex)
+    }
+
+    func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
+        try await marmot.groupMlsState(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
     func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws

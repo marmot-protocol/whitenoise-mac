@@ -8,6 +8,7 @@ struct SettingsWindowView: View {
 
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    @State private var isPostQuantumReady = false
 
     var body: some View {
         ZStack {
@@ -25,12 +26,22 @@ struct SettingsWindowView: View {
                         account: account,
                         devicesAvailable: scope.deviceLinking.isAvailable,
                         devicesBadgeCount: scope.deviceLinking.devicesBadgeCount,
+                        isPostQuantumReady: isPostQuantumReady,
                         isAccountMutationInProgress: workspace.isAccountMutationInProgress,
                         preferredLocale: workspace.preferredLocale,
                         signedInAccounts: workspace.signedInAccounts,
                         onSelectAccount: { workspace.selectAccount($0) },
                         attentionModel: scope.attentionModel
                     )
+                    .task(id: account.accountRef) {
+                        isPostQuantumReady = false
+                        guard let client = workspace.client else { return }
+                        if let status = try? await client.deviceSecurityStatus(accountRef: account.accountRef),
+                            !Task.isCancelled
+                        {
+                            isPostQuantumReady = PostQuantumPresentation.isDevicePostQuantumReady(status)
+                        }
+                    }
                     .navigationSplitViewColumnWidth(MessagesLayout.settingsSidebarWidth)
                     .background(SplitColumnThicknessPin(width: MessagesLayout.settingsSidebarWidth))
                     .toolbar(removing: .sidebarToggle)

@@ -125,6 +125,9 @@ struct GroupDetailsSnapshot: Hashable {
     let disappearingMessageSecs: UInt64
     /// Whether this group is being ended for everyone, and whether this account may end it.
     let disband: GroupDisbandState
+    let reinitialized: Bool
+    let successorStatus: ReInitSuccessorStatusFfi?
+    let mlsState: AppGroupMlsStateFfi?
 
     init(
         groupIdHex: String,
@@ -152,7 +155,10 @@ struct GroupDetailsSnapshot: Hashable {
         leaveBlocked: Bool = false,
         canCancelLeave: Bool = false,
         disappearingMessageSecs: UInt64,
-        disband: GroupDisbandState = .inactive
+        disband: GroupDisbandState = .inactive,
+        reinitialized: Bool = false,
+        successorStatus: ReInitSuccessorStatusFfi? = nil,
+        mlsState: AppGroupMlsStateFfi? = nil
     ) {
         self.groupIdHex = groupIdHex
         self.endpoint = endpoint
@@ -179,6 +185,9 @@ struct GroupDetailsSnapshot: Hashable {
         self.leaveBlocked = leaveBlocked
         self.canCancelLeave = canCancelLeave
         self.disband = disband
+        self.reinitialized = reinitialized
+        self.successorStatus = successorStatus
+        self.mlsState = mlsState
         self.disappearingMessageSecs = disappearingMessageSecs
     }
 

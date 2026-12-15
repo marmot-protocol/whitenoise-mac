@@ -1641,9 +1641,13 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 groupIdHex: groupIdHex
             )
+            let mlsState = try? await client.groupMlsState(
+                accountRef: activeAccount.accountRef,
+                groupIdHex: groupIdHex
+            )
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             guard selectedChat?.id == groupIdHex else { return }
-            applyGroupDetails(details, managementState: managementState)
+            applyGroupDetails(details, managementState: managementState, mlsState: mlsState)
         } catch {
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             lastError = UserFacingError.message(for: error)
@@ -1750,14 +1754,19 @@ extension WorkspaceState {
 
     func applyGroupDetails(
         _ details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi
+        managementState: GroupManagementStateFfi,
+        mlsState: AppGroupMlsStateFfi? = nil
     ) {
         storeGroupMembers(
             details.members,
             welcomerAccountIdHex: details.group.welcomerAccountIdHex,
             for: details.group.groupIdHex
         )
-        let snapshot = groupDetailsSnapshot(from: details, managementState: managementState)
+        let resolvedMlsState =
+            mlsState
+            ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex ? groupDetailsSnapshot?.mlsState : nil)
+        let snapshot = groupDetailsSnapshot(
+            from: details, managementState: managementState, mlsState: resolvedMlsState)
         groupDetailsSnapshot = snapshot
         groupProfileDraftName = snapshot.customName ?? ""
         groupProfileDraftDescription = snapshot.description
