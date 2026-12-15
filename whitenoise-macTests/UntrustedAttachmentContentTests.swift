@@ -170,13 +170,19 @@ import UniformTypeIdentifiers
 
     @Test func aFileThatIsNotTheDeclaredKindAsksAndAMatchingOneOpens() {
         #expect(
+            AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "x.txt")
+                == .typeMismatch(declaredKind: "PDF", actualKind: "TXT"))
+        #expect(
             AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "x.zip")
-                == .typeMismatch(declaredKind: "PDF", actualKind: "ZIP"))
+                == .archive(actualKind: "ZIP"))
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "report.pdf") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "image/jpeg", fileName: "photo.png") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "text/plain", fileName: "main.swift") == .none)
         #expect(
-            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.zip") == .none)
+            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.zip")
+                == .archive(actualKind: "ZIP"))
+        #expect(
+            AttachmentOpenSafety.assess(declaredMediaType: "application/octet-stream", fileName: "data.bin") == .none)
         #expect(AttachmentOpenSafety.assess(declaredMediaType: "application/pdf", fileName: "noextension") == .none)
     }
 
@@ -238,6 +244,186 @@ import UniformTypeIdentifiers
         try await MediaDownloadWriter.shared.replace(Data("echo hi".utf8), at: chosen)
         #expect(FileQuarantine.isQuarantined(chosen))
     }
+
+    // MARK: - MDK attachment risk class (#1314)
+
+    @Test func verifiedOpenClassDrivesWarningsIncludingArchivesAndTypeMismatches() {
+        let runsCode = AttachmentVerificationFfi(
+            kind: .executable,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .differs,
+            openClass: .runsCode,
+            fileName: "report.pdf"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: runsCode, declaredMediaType: "application/pdf", fileName: "report.pdf"
+            ) == .mayRunCode(actualKind: "PDF")
+        )
+        #expect(
+            AttachmentFileSymbol.name(mediaType: "application/pdf", fileName: "report.pdf", openClass: .runsCode)
+                == "exclamationmark.triangle"
+        )
+
+        let archive = AttachmentVerificationFfi(
+            kind: .zip,
+            declaredMediaType: "application/zip",
+            declaredMatch: .matches,
+            openClass: .archive,
+            fileName: "bundle.zip"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: archive, declaredMediaType: "application/zip", fileName: "bundle.zip"
+            ) == .archive(actualKind: "ZIP")
+        )
+        #expect(
+            AttachmentFileSymbol.name(
+                mediaType: "application/octet-stream", fileName: "bundle.bin", openClass: .archive)
+                == "archivebox"
+        )
+        let pendingArchive = PendingRiskyAttachmentOpen(
+            fileName: "bundle.zip", risk: .archive(actualKind: "ZIP"), open: {}, cancel: {}
+        )
+        #expect(pendingArchive.message.contains("ZIP"))
+
+        let mismatch = AttachmentVerificationFfi(
+            kind: .plainText,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .differs,
+            openClass: .document,
+            fileName: "notes.txt"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: mismatch, declaredMediaType: "application/pdf", fileName: "notes.txt"
+            ) == .typeMismatch(declaredKind: "PDF", actualKind: "TXT")
+        )
+
+        let unrecognized = AttachmentVerificationFfi(
+            kind: .unknown,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .unrecognized,
+            openClass: .document,
+            fileName: "mystery.bin"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: unrecognized, declaredMediaType: "application/pdf", fileName: "mystery.bin"
+            ) == .typeMismatch(declaredKind: "PDF", actualKind: "BIN")
+        )
+
+        // Legacy cache fallback (no verification metadata) still warns on archive extensions.
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: nil, declaredMediaType: "application/zip", fileName: "bundle.zip"
+            ) == .archive(actualKind: "ZIP")
+        )
+
+        let safeDocument = AttachmentVerificationFfi(
+            kind: .pdf,
+            declaredMediaType: "application/pdf",
+            declaredMatch: .matches,
+            openClass: .document,
+            fileName: "report.pdf"
+        )
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: safeDocument, declaredMediaType: "application/pdf", fileName: "report.pdf"
+            ) == .none
+        )
+    }
+
+    @Test func mediaDiskCacheRoundTripsVerificationMetadataForFallbackOpenChecks() async throws {
+        let cache = MessageMediaDiskCache.makeIsolated()
+        let bytes = Data("PK\u{03}\u{04}archive-payload".utf8)
+        let digest = MessageMediaDiskCacheKey.plaintextDigest(for: bytes)
+        let reference = mediaAttachmentReference(
+            mediaType: "application/zip",
+            fileName: "bundle.zip",
+            plaintextSha256: digest
+        )
+        let key = MessageMediaDiskCacheKey(accountId: "acc", groupIdHex: "group", reference: reference)
+        let download = MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "initial", data: bytes),
+            fileName: "bundle.zip",
+            mediaType: "application/zip",
+            sizeBytes: UInt64(bytes.count),
+            verifiedKind: .zip,
+            verifiedOpenClass: .archive,
+            verifiedDeclaredMatch: .matches,
+            declaredMediaType: "application/zip"
+        )
+
+        await cache.store(download, for: key)
+        let restored = try #require(await cache.cachedDownload(for: key))
+        let verification = try #require(restored.verification)
+        #expect(verification.kind == .zip)
+        #expect(verification.openClass == .archive)
+        #expect(verification.declaredMatch == .matches)
+        #expect(
+            AttachmentOpenSafety.assess(
+                verification: verification, declaredMediaType: "application/zip", fileName: restored.fileName
+            ) == .archive(actualKind: "ZIP")
+        )
+    }
+
+    // MARK: - Per-category automatic download gate (#1316)
+
+    @Test func automaticDownloadPolicyGatesEachMediaCategoryIndependently() {
+        let image = MessageMediaAttachment(
+            id: "img", reference: mediaAttachmentReference(mediaType: "image/jpeg", fileName: "photo.jpg")
+        )
+        let video = MessageMediaAttachment(
+            id: "vid", reference: mediaAttachmentReference(mediaType: "video/mp4", fileName: "clip.mp4")
+        )
+        let audio = MessageMediaAttachment(
+            id: "aud", reference: mediaAttachmentReference(mediaType: "audio/mp4", fileName: "voice.m4a")
+        )
+        let file = MessageMediaAttachment(
+            id: "doc", reference: mediaAttachmentReference(mediaType: "application/pdf", fileName: "report.pdf")
+        )
+
+        let imagesOff = MediaAutoDownloadPolicy(
+            automaticPermission: AttachmentAutomaticPermissionFfi(
+                images: false, videos: true, audio: true, files: true
+            )
+        )
+        let incoming = MessageItem(
+            id: "m1", groupIdHex: "g", senderAccountIdHex: "alice", senderName: "Alice",
+            body: "", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: false
+        )
+        let outgoing = MessageItem(
+            id: "m2", groupIdHex: "g", senderAccountIdHex: "me", senderName: "Me",
+            body: "", sentAt: Date(timeIntervalSince1970: 0), timelineAt: 0, isOutgoing: true
+        )
+
+        #expect(imagesOff.requiresManualDownload(for: image, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: video, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: audio, in: incoming))
+        #expect(!imagesOff.requiresManualDownload(for: file, in: incoming))
+        // Historical or other-device outgoing attachments also obey disabled download categories.
+        #expect(imagesOff.requiresManualDownload(for: image, in: outgoing))
+        #expect(!imagesOff.requiresManualDownload(for: video, in: outgoing))
+
+        // Gallery paging overrides automatic category limits while keeping blocked/invite holds.
+        let galleryPolicy = imagesOff.allowingAllCategories
+        #expect(!galleryPolicy.requiresManualDownload(for: image, in: incoming))
+        var blockedImagesOff = imagesOff
+        blockedImagesOff.blockedAccountIDs = ["alice"]
+        #expect(blockedImagesOff.allowingAllCategories.requiresManualDownload(for: image, in: incoming))
+
+        let allOff = MediaAutoDownloadPolicy(
+            automaticPermission: AttachmentAutomaticPermissionFfi(
+                images: false, videos: false, audio: false, files: false
+            )
+        )
+        #expect(allOff.requiresManualDownload(for: image, in: incoming))
+        #expect(allOff.requiresManualDownload(for: video, in: incoming))
+        #expect(allOff.requiresManualDownload(for: audio, in: incoming))
+        #expect(allOff.requiresManualDownload(for: file, in: incoming))
+        #expect(allOff.requiresManualDownload(for: image, in: outgoing))
+    }
 }
 
 /// Web links name their destination on hover; mentions and Nostr references do not.
@@ -289,5 +475,21 @@ import UniformTypeIdentifiers
 
         #expect(tooltip.hasPrefix("https://\(host)/"))
         #expect(tooltip.count < url.absoluteString.count)
+    }
+
+    @Test func externalLinkConfirmationCopyLinkWritesURLAndDismisses() throws {
+        let controller = ExternalLinkConfirmationController()
+        let url = try #require(URL(string: "https://evil.example/login"))
+        controller.pending = PendingExternalLinkConfirmation(
+            url: url,
+            displayHost: nil,
+            confirmationReasons: [.labelNotUrl]
+        )
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        controller.copyLink(to: pasteboard)
+        #expect(controller.pending == nil)
+        #expect(pasteboard.string(forType: .string) == url.absoluteString)
     }
 }

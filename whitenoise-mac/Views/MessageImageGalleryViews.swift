@@ -171,6 +171,7 @@ struct MessageImageGalleryOverlay: View {
 
 struct MessageImageGalleryContent: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let downloadState: MediaDownloadStateStore
     let message: MessageItem
     let attachment: MessageMediaAttachment
@@ -207,6 +208,9 @@ struct MessageImageGalleryContent: View {
             message: message,
             requiresScrollVisibility: false
         )
+        // Paging inside an explicitly opened gallery is a user-initiated view, so allow image
+        // acquisition even when transcript automatic downloads are turned off.
+        .environment(\.mediaAutoDownloadPolicy, autoDownloadPolicy.allowingAllCategories)
     }
 }
 

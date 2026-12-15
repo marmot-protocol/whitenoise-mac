@@ -517,6 +517,7 @@ import Testing
                     replyAuthor: nil,
                     mentions: [],
                     mentionsTruncated: false,
+                    mentionsViewer: false,
                     replyMentions: [],
                     replyMentionsTruncated: false,
                     system: nil,

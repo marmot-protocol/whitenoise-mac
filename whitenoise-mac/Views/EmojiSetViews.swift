@@ -111,11 +111,13 @@ struct CustomEmojiPickerImage: View {
             CustomEmojiImageOrLiteral(
                 image: CustomEmojiBuiltinImages.image(for: builtin.shortcode), token: sendable.token,
                 pointSize: pointSize)
-        case .chat(let reference):
+        case .chat(let reference, let messageIdHex):
             CustomEmojiImageOrLiteral(
                 image: content.chatImages?.image(for: reference), token: sendable.token, pointSize: pointSize
             )
-            .task(id: reference.plaintextSha256) { content.chatImages?.load(reference) }
+            .task(id: reference.plaintextSha256) {
+                content.chatImages?.load(reference, messageIdHex: messageIdHex)
+            }
         case .installed(let emoji):
             let source = EmojiSetImageStore.Source.installed(emoji)
             CustomEmojiImageOrLiteral(

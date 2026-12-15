@@ -1100,7 +1100,9 @@ private struct ConversationView: View {
         MediaAutoDownloadPolicy(
             isPendingInvitation: chat.pendingConfirmation,
             blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
-            isBlockListKnown: blockedUsersModel.isKnown
+            isBlockListKnown: blockedUsersModel.isKnown,
+            automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
         )
     }
 
@@ -1453,6 +1455,11 @@ private struct ConversationView: View {
                 // `hasMoreAfter`, with no row or viewport change to react to.
                 .onChange(of: paging.hasMoreAfter) { _, _ in
                     handleFoot()
+                }
+                .onChange(of: blockedUsersModel.blockedAccountIDs) { previous, current in
+                    if !previous.subtracting(current).isEmpty {
+                        model.customEmojiImages.clearBlockedHolds()
+                    }
                 }
                 // Switching chats resets the per-chat state in the same handler that opens the
                 // new window: a cached model can arrive already presented, in the same update as

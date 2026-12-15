@@ -307,17 +307,25 @@ import Testing
         #expect(plan.secondaryActions.isEmpty)
     }
 
-    /// After an npub sign-in a relay step can wait on a signer the Mac cannot reconnect: there is
-    /// nothing to press, so the screen says so instead of showing a lone Close.
+    /// A step offering only unsupported (or no) actions says it cannot be finished here instead
+    /// of showing a lone Close. A step offering `.reconnectSigner` now routes to remote-signer
+    /// reconnection rather than falling back to the unsupported message.
     @Test func aStepOfferingOnlyUnsupportedActionsSaysItCannotBeFinishedHere() {
-        let signer = F.snapshot(steps: [F.step(.relays, .waitingForSigner, actions: [.reconnectSigner])])
-        let plan = AccountSetupRelayPlan(snapshot: signer, step: .relays)
+        let reconnectable = F.snapshot(steps: [F.step(.relays, .waitingForSigner, actions: [.reconnectSigner])])
+        let reconnectPlan = AccountSetupRelayPlan(snapshot: reconnectable, step: .relays)
+        #expect(reconnectPlan.primaryAction == .reconnectSigner)
+        #expect(reconnectPlan.secondaryActions.isEmpty)
+        #expect(!reconnectPlan.offersNoAction)
+        #expect(AccountSetupNoActionLines.messageKeys(.relays, in: reconnectable).isEmpty)
+
+        let signerWithoutAction = F.snapshot(steps: [F.step(.relays, .waitingForSigner, actions: [])])
+        let plan = AccountSetupRelayPlan(snapshot: signerWithoutAction, step: .relays)
 
         #expect(plan.primaryAction == nil)
         #expect(plan.secondaryActions.isEmpty)
         #expect(plan.offersNoAction)
         #expect(
-            AccountSetupNoActionLines.messageKeys(.relays, in: signer) == [
+            AccountSetupNoActionLines.messageKeys(.relays, in: signerWithoutAction) == [
                 AccountSetupNoActionLines.signerKey, AccountSetupNoActionLines.unsupportedKey,
             ]
         )

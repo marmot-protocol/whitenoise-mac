@@ -33,6 +33,17 @@ extension MediaAutoDownloadPolicy {
         !allowsAutomaticDownload(senderAccountIdHex: message.senderAccountIdHex, isOutgoing: message.isOutgoing)
     }
 
+    /// True when `attachment` in `message` must wait for a click on Download — either because
+    /// the message is held (pending invitation / blocked sender) or because automatic downloads
+    /// are turned off for `attachment.kind`.
+    func requiresManualDownload(for attachment: MessageMediaAttachment, in message: MessageItem) -> Bool {
+        !allowsAutomaticDownload(
+            for: attachment,
+            senderAccountIdHex: message.senderAccountIdHex,
+            isOutgoing: message.isOutgoing
+        )
+    }
+
     /// Whether `message` shows its link or Nostr event preview, which fetches from a server or
     /// relays its sender chose: only with Show Link Previews on, and never while its media is held.
     func showsPreviews(for message: MessageItem, whenEnabled enabled: Bool) -> Bool {
@@ -98,7 +109,9 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
     }
 
     private func startAutomaticDownloadIfNeeded() {
-        guard downloadState.shouldStartAutomaticDownload, !policy.requiresManualDownload(for: message) else { return }
+        guard downloadState.shouldStartAutomaticDownload,
+            !policy.requiresManualDownload(for: attachment, in: message)
+        else { return }
         automaticDownloadTask?.cancel()
         automaticDownloadTask = Task {
             await workspace.loadMediaAttachment(attachment, for: message)
@@ -235,7 +248,11 @@ struct MessageDocumentAttachmentRow: View {
             Task { await openAttachment() }
         } label: {
             MessageAttachmentStatusRow(
-                systemImage: AttachmentFileSymbol.name(mediaType: resolvedMediaType, fileName: resolvedFileName),
+                systemImage: AttachmentFileSymbol.name(
+                    mediaType: resolvedMediaType,
+                    fileName: resolvedFileName,
+                    openClass: download.verifiedOpenClass
+                ),
                 title: resolvedFileName,
                 detail: mediaDetail,
                 isOutgoing: isOutgoing,
@@ -298,7 +315,12 @@ struct MessageDocumentAttachmentRow: View {
         }
         do {
             if let lease = try await openHandoff(control) {
-                confirmIfRisky(fileURL: lease.url, open: { Self.open(lease) }, cancel: { lease.release() })
+                confirmIfRisky(
+                    fileURL: lease.url,
+                    verification: lease.verification ?? download.verification,
+                    open: { Self.open(lease) },
+                    cancel: { lease.release() }
+                )
                 return
             }
         } catch is CancellationError {
@@ -316,9 +338,17 @@ struct MessageDocumentAttachmentRow: View {
     /// Opens at once when the file's real kind is harmless and is what the sender declared;
     /// otherwise asks first, naming the kind macOS will open it as.
     @MainActor
-    private func confirmIfRisky(fileURL: URL, open: @escaping () -> Void, cancel: @escaping () -> Void) {
+    private func confirmIfRisky(
+        fileURL: URL,
+        verification: AttachmentVerificationFfi?,
+        open: @escaping () -> Void,
+        cancel: @escaping () -> Void
+    ) {
         let risk = AttachmentOpenSafety.assess(
-            declaredMediaType: resolvedMediaType, fileName: fileURL.lastPathComponent)
+            verification: verification,
+            declaredMediaType: resolvedMediaType,
+            fileName: fileURL.lastPathComponent
+        )
         guard risk != .none else {
             open()
             return
@@ -350,6 +380,7 @@ struct MessageDocumentAttachmentRow: View {
         else { return }
         confirmIfRisky(
             fileURL: url,
+            verification: download.verification,
             open: { Self.openHostExport(url) },
             cancel: { MediaPlaybackTempStore.removeHandoff(at: url) }
         )
@@ -393,10 +424,17 @@ struct PendingRiskyAttachmentOpen {
                 ),
                 actualKind
             )
+        case .archive(let actualKind):
+            return String(
+                format: L10n.string(
+                    "This is a %@ archive. Opening it extracts its contents, which White Noise can’t check. Open it only if you trust the sender."
+                ),
+                actualKind
+            )
         case .typeMismatch(let declaredKind, let actualKind):
             return String(
                 format: L10n.string(
-                    "The sender said this is a %1$@ file, but its name makes it a %2$@ file, and your Mac will open it as one. Open it only if you trust the sender."
+                    "The sender said this is a %1$@ file, but it appears to be a %2$@ file. Open it only if you trust the sender."
                 ),
                 declaredKind,
                 actualKind
@@ -492,9 +530,16 @@ struct MessageAttachmentTrailingGlyph: View {
 
 /// The monochrome SF Symbol for a file's kind, by extension, as iOS's document card picks it.
 nonisolated enum AttachmentFileSymbol {
-    static func name(mediaType: String, fileName: String) -> String {
+    static func name(
+        mediaType: String,
+        fileName: String,
+        openClass: AttachmentOpenClassFfi? = nil
+    ) -> String {
         // A file that can run code or install something says so before anyone clicks it.
-        if AttachmentOpenSafety.isHazardous(fileName: fileName) { return "exclamationmark.triangle" }
+        if AttachmentOpenSafety.isHazardous(fileName: fileName, openClass: openClass) {
+            return "exclamationmark.triangle"
+        }
+        if openClass == .archive { return "archivebox" }
         let nameExtension = (fileName as NSString).pathExtension.lowercased()
         let ext =
             nameExtension.isEmpty

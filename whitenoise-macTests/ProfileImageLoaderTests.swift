@@ -11,12 +11,26 @@ import Testing
 struct ProfileImageLoaderTests: WorkspaceTestSupport {
     /// Records every fetch the loader hands MDK and answers from a fixed table.
     private final class Downloads: @unchecked Sendable {
+        nonisolated struct Call: Equatable, Sendable {
+            let accountRef: String
+            let profileAccountIdHex: String
+            let url: String
+            let maxBytes: UInt64
+        }
+
         private let lock = NSLock()
         private var bytesByURL: [String: Data]
-        private var calls: [(url: String, maxBytes: UInt64)] = []
+        private var blockedProfileIds: Set<String> = []
+        private var calls: [Call] = []
 
         init(_ bytesByURL: [String: Data] = [:]) {
             self.bytesByURL = bytesByURL
+        }
+
+        var recordedCalls: [Call] {
+            lock.lock()
+            defer { lock.unlock() }
+            return calls
         }
 
         var urls: [String] {
@@ -37,11 +51,31 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
             lock.unlock()
         }
 
+        func setBlocked(_ profileIdHex: String, blocked: Bool) {
+            lock.lock()
+            if blocked {
+                blockedProfileIds.insert(profileIdHex.lowercased())
+            } else {
+                blockedProfileIds.remove(profileIdHex.lowercased())
+            }
+            lock.unlock()
+        }
+
         var download: ProfileImageLoader.Download {
-            { [self] url, maxBytes in
-                let data: Data? = lock.withLock {
-                    calls.append((url, maxBytes))
-                    return bytesByURL[url]
+            { [self] accountRef, profileAccountIdHex, url, maxBytes in
+                let (data, isBlocked): (Data?, Bool) = lock.withLock {
+                    calls.append(
+                        Call(
+                            accountRef: accountRef,
+                            profileAccountIdHex: profileAccountIdHex,
+                            url: url,
+                            maxBytes: maxBytes
+                        )
+                    )
+                    return (bytesByURL[url], blockedProfileIds.contains(profileAccountIdHex.lowercased()))
+                }
+                if isBlocked {
+                    throw MarmotKitError.HeldForBlockedAccount
                 }
                 guard let data else { throw MarmotKitError.MediaDownloadFailed(details: "unreachable") }
                 return data
@@ -67,14 +101,18 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
     }
 
     private static let pictureURL = URL(string: "https://images.example.com/alice.png")!
+    private static let accountRef = "account-a"
+    private static let profileId = String(repeating: "a", count: 64)
 
     private static func loader(
         _ downloads: Downloads?,
-        clock: Clock = Clock()
+        clock: Clock = Clock(),
+        accountRef: String? = ProfileImageLoaderTests.accountRef
     ) -> ProfileImageLoader {
         ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
             now: { clock.now },
+            accountRef: accountRef,
             download: downloads?.download
         )
     }
@@ -83,21 +121,31 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let downloads = Downloads([Self.pictureURL.absoluteString: try Self.testPNGData(width: 64, height: 48)])
         let loader = Self.loader(downloads)
 
-        let image = try #require(await loader.image(for: Self.pictureURL, maxPixelSize: 32))
+        let image = try #require(
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        )
 
-        #expect(downloads.urls == [Self.pictureURL.absoluteString])
-        #expect(downloads.maxBytes == [2 * 1_024 * 1_024])
+        #expect(
+            downloads.recordedCalls == [
+                Downloads.Call(
+                    accountRef: Self.accountRef,
+                    profileAccountIdHex: Self.profileId,
+                    url: Self.pictureURL.absoluteString,
+                    maxBytes: 2 * 1_024 * 1_024
+                )
+            ]
+        )
         // Downsampled on the host to the size it is drawn at.
         #expect(max(image.nsImage.size.width, image.nsImage.size.height) <= 32)
-        #expect(loader.decodedImage(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
     }
 
     @Test func anotherSizeOfTheSamePictureDoesNotFetchAgain() async throws {
         let downloads = Downloads([Self.pictureURL.absoluteString: try Self.testPNGData(width: 64, height: 48)])
         let loader = Self.loader(downloads)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 56) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 56) != nil)
 
         #expect(downloads.urls.count == 1)
     }
@@ -106,7 +154,7 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
     @Test func withoutARuntimeNothingIsFetched() async {
         let loader = Self.loader(nil)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
     }
 
     @Test func refusedURLsNeverReachMDK() async throws {
@@ -114,7 +162,11 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let loader = Self.loader(downloads)
 
         for raw in ["http://images.example.com/a.png", "https://127.0.0.1/a.png", "https://user@evil.example/a.png"] {
-            #expect(await loader.image(for: try #require(URL(string: raw)), maxPixelSize: 32) == nil)
+            #expect(
+                await loader.image(
+                    for: try #require(URL(string: raw)), profileAccountIdHex: Self.profileId, maxPixelSize: 32
+                ) == nil
+            )
         }
 
         #expect(downloads.urls.isEmpty)
@@ -127,14 +179,14 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let clock = Clock()
         let loader = Self.loader(downloads, clock: clock)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) == nil)
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         #expect(downloads.urls.count == 1)
 
         downloads.set(try Self.testPNGData(width: 16, height: 16), for: Self.pictureURL.absoluteString)
         clock.advance(by: ProfileImageLoader.defaultFailureRetryInterval + 1)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
         #expect(downloads.urls.count == 2)
     }
 
@@ -142,7 +194,7 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let downloads = Downloads([Self.pictureURL.absoluteString: Data("<html>".utf8)])
         let loader = Self.loader(downloads)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
     }
 
     @Test func aPrimedPictureDrawsWithoutAFetch() async throws {
@@ -210,15 +262,15 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let loader = Self.loader(downloads)
         let primedURL = URL(string: "https://images.example.com/me.png")!
         loader.prime(url: primedURL, data: try Self.testPNGData(width: 40, height: 40))
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
 
         loader.clearCache()
 
         // The fetched picture's bytes are gone, so another size has to ask MDK again; the primed
         // one is gone outright, and its URL now goes to MDK, which does not have it.
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 56) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 56) != nil)
         #expect(downloads.urls == [Self.pictureURL.absoluteString, Self.pictureURL.absoluteString])
-        #expect(await loader.image(for: primedURL, maxPixelSize: 56) == nil)
+        #expect(await loader.image(for: primedURL, profileAccountIdHex: Self.profileId, maxPixelSize: 56) == nil)
     }
 
     @Test func installingARuntimeRoutesFetchesToItsDownloadProfileImage() async throws {
@@ -226,12 +278,20 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         runtime.profileImageBytesByURL[Self.pictureURL.absoluteString] = try Self.testPNGData(width: 20, height: 20)
         let loader = Self.loader(nil)
 
-        loader.install(runtime: runtime)
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        loader.install(runtime: runtime, accountRef: Self.accountRef)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
         #expect(runtime.downloadedProfileImageRequests == [Self.pictureURL.absoluteString])
+        #expect(runtime.downloadedProfileImageCalls.first?.accountRef == Self.accountRef)
+        #expect(runtime.downloadedProfileImageCalls.first?.profileAccountIdHex == Self.profileId)
 
         loader.install(runtime: nil)
-        #expect(await loader.image(for: URL(string: "https://images.example.com/bob.png")!, maxPixelSize: 32) == nil)
+        #expect(
+            await loader.image(
+                for: URL(string: "https://images.example.com/bob.png")!,
+                profileAccountIdHex: Self.profileId,
+                maxPixelSize: 32
+            ) == nil
+        )
         #expect(runtime.downloadedProfileImageRequests == [Self.pictureURL.absoluteString])
     }
 
@@ -243,13 +303,17 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let downloads = Downloads([Self.pictureURL.absoluteString: landscape])
         let loader = Self.loader(downloads)
 
-        let first = try #require(await loader.image(for: Self.pictureURL, maxPixelSize: 32))
+        let first = try #require(
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        )
         #expect(first.nsImage.size.width > first.nsImage.size.height)
 
         loader.prime(url: Self.pictureURL, data: portrait)
-        #expect(loader.decodedImage(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
 
-        let second = try #require(await loader.image(for: Self.pictureURL, maxPixelSize: 32))
+        let second = try #require(
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        )
         #expect(second.nsImage.size.height > second.nsImage.size.width)
         #expect(downloads.urls.count == 1)
     }
@@ -260,14 +324,14 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let png = try Self.testPNGData(width: 64, height: 48)
         let decoder = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
         let downloads = Downloads([Self.pictureURL.absoluteString: png])
-        let loader = ProfileImageLoader(decoder: decoder, download: downloads.download)
+        let loader = ProfileImageLoader(decoder: decoder, accountRef: Self.accountRef, download: downloads.download)
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
         #expect(await decoder.image(for: png, cacheKey: "attachment-1", maxPixelSize: 32) != nil)
 
         loader.clearCache()
 
-        #expect(loader.decodedImage(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         #expect(decoder.decodedImage(forLocalImageID: "attachment-1", maxPixelSize: 32) != nil)
     }
 
@@ -281,11 +345,14 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         defer { gate.releaseAll() }
         let loader = ProfileImageLoader(
             decoder: decoder,
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: { await gate.pauseOnce() }
         )
 
-        let loadTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let loadTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
 
         loader.clearCache()
@@ -293,10 +360,10 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         gate.releaseAll()
 
         #expect(await loadTask.value == nil)
-        #expect(loader.decodedImage(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         // Confirm sourceCache stayed empty too: a fresh load after releasing must fetch again.
         loader.install(download: nil)
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 56) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 56) == nil)
     }
 
     /// Priming fresh bytes while a download is still in flight for the same URL must let the
@@ -309,14 +376,17 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let fetchCount = LockedCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
-            download: { _, _ in
+            accountRef: Self.accountRef,
+            download: { _, _, _, _ in
                 fetchCount.increment()
                 await gate.pauseOnce()
                 return landscape
             }
         )
 
-        let loadTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let loadTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
 
         loader.prime(url: Self.pictureURL, data: portrait)
@@ -337,11 +407,14 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         defer { gate.releaseAll() }
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: { await gate.pauseOnce() }
         )
 
-        let loadTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let loadTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
 
         loader.prime(url: Self.pictureURL, data: portrait)
@@ -350,7 +423,9 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let recovered = try #require(await loadTask.value)
         #expect(recovered.nsImage.size.height > recovered.nsImage.size.width)
         #expect(downloads.urls.count == 1)
-        let cached = try #require(loader.decodedImage(for: Self.pictureURL, maxPixelSize: 32))
+        let cached = try #require(
+            loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        )
         #expect(cached.nsImage.size.height > cached.nsImage.size.width)
     }
 
@@ -365,7 +440,8 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let fetchCount = LockedCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
-            download: { _, _ in
+            accountRef: Self.accountRef,
+            download: { _, _, _, _ in
                 fetchCount.increment()
                 await gate.pauseOnce()
                 return initial
@@ -373,7 +449,12 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         )
 
         let host = HostedViewWindow(
-            ProfilePictureImage(url: Self.pictureURL, maxPixelSize: 40, loader: loader) { image in
+            ProfilePictureImage(
+                url: Self.pictureURL,
+                profileAccountIdHex: Self.profileId,
+                maxPixelSize: 40,
+                loader: loader
+            ) { image in
                 image.resizable().frame(width: 40, height: 40)
             } placeholder: {
                 Text(verbatim: "INIT")
@@ -410,6 +491,7 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let decodeAttempts = LockedCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: {
                 switch decodeAttempts.increment() {
@@ -420,7 +502,9 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
             }
         )
 
-        let loadTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let loadTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await firstGate.waitUntilPaused()
         loader.prime(url: Self.pictureURL, data: intermediate)
         firstGate.releaseAll()
@@ -442,6 +526,7 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let attempts = LockedCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: {
                 attempts.increment()
@@ -450,7 +535,7 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         )
         loaderBox.value = loader
 
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
         #expect(attempts.value == ProfileImageLoader.maxPrimeRetries + 1)
         #expect(downloads.urls.count == 1)
     }
@@ -466,11 +551,14 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         defer { gate.releaseAll() }
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: { await gate.pauseOnce() }
         )
 
-        let preWipeTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let preWipeTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
 
         loader.prime(url: Self.pictureURL, data: preWipePrimed)
@@ -479,7 +567,9 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         gate.releaseAll()
 
         #expect(await preWipeTask.value == nil)
-        let postWipe = try #require(await loader.image(for: Self.pictureURL, maxPixelSize: 32))
+        let postWipe = try #require(
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        )
         #expect(postWipe.nsImage.size.width == postWipe.nsImage.size.height)
         #expect(downloads.urls.count == 1)
     }
@@ -494,16 +584,21 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         let fetchCount = LockedCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
-            download: { _, _ in
+            accountRef: Self.accountRef,
+            download: { _, _, _, _ in
                 fetchCount.increment()
                 await gate.pauseOnce()
                 return landscape
             }
         )
 
-        let firstTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let firstTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
-        let secondTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let secondTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         await Task.yield()
 
         loader.prime(url: Self.pictureURL, data: portrait)
@@ -524,17 +619,62 @@ struct ProfileImageLoaderTests: WorkspaceTestSupport {
         defer { gate.releaseAll() }
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
+            accountRef: Self.accountRef,
             download: downloads.download,
             beforeDecode: { await gate.pauseOnce() }
         )
 
-        let cancelledTask = Task { await loader.image(for: Self.pictureURL, maxPixelSize: 32) }
+        let cancelledTask = Task {
+            await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32)
+        }
         try await gate.waitUntilPaused()
         cancelledTask.cancel()
         gate.releaseAll()
 
         #expect(await cancelledTask.value == nil)
-        #expect(await loader.image(for: Self.pictureURL, maxPixelSize: 32) != nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+    }
+
+    /// Issue #1321: when MDK refuses a profile image with `HeldForBlockedAccount`, the loader
+    /// returns `nil` without recording the 5-minute failure cooldown, so unblocking recovers immediately.
+    @Test func heldForBlockedAccountDoesNotRecordFailureCooldown() async throws {
+        let png = try Self.testPNGData(width: 32, height: 32)
+        let downloads = Downloads([Self.pictureURL.absoluteString: png])
+        downloads.setBlocked(Self.profileId, blocked: true)
+        let clock = Clock()
+        let loader = Self.loader(downloads, clock: clock)
+
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
+        #expect(downloads.urls.count == 1)
+
+        // Unblock immediately without advancing the clock: must fetch right away.
+        downloads.setBlocked(Self.profileId, blocked: false)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+        #expect(downloads.urls.count == 2)
+    }
+
+    /// Switching accounts isolates cached profile images so an account that blocks a peer never
+    /// receives a bitmap cached under another account that did not block them.
+    @Test func switchingAccountRefIsolatesCachedProfileImages() async throws {
+        let png = try Self.testPNGData(width: 32, height: 32)
+        let downloads = Downloads([Self.pictureURL.absoluteString: png])
+        let loader = Self.loader(downloads, accountRef: "account-a")
+
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+
+        downloads.setBlocked(Self.profileId, blocked: true)
+        loader.install(download: downloads.download, accountRef: "account-b")
+
+        #expect(loader.decodedImage(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
+        #expect(downloads.recordedCalls.last?.accountRef == "account-b")
+
+        // Primed pictures are also cleared when switching accounts.
+        loader.prime(url: Self.pictureURL, data: png)
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) != nil)
+        loader.install(download: downloads.download, accountRef: "account-c")
+        #expect(await loader.image(for: Self.pictureURL, profileAccountIdHex: Self.profileId, maxPixelSize: 32) == nil)
     }
 }
 

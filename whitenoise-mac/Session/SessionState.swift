@@ -131,6 +131,37 @@ final class SessionState {
         await signIn(in: workspace) { sheet.didFinishSignIn(in: workspace, presentationID: presentationID) }
     }
 
+    func completeNip46SignInFromWindow(
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await completeNip46SignIn(session: session, in: workspace) { true }
+    }
+
+    func completeNip46SignInForAddProfile(
+        _ sheet: AddProfileSheetModel,
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState,
+        presentationID: UUID
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await completeNip46SignIn(session: session, in: workspace) {
+            sheet.didFinishSignIn(in: workspace, presentationID: presentationID)
+        }
+    }
+
+    private func completeNip46SignIn(
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState,
+        presentSetup: @escaping () -> Bool
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await workspace.completeNip46SignIn(session: session) { accountIdHex in
+            guard workspace.activeAccount?.accountIdHex == accountIdHex, presentSetup(),
+                let scope = self.accountScope, scope.account.accountIdHex == accountIdHex
+            else { return }
+            scope.onboarding.resumeAfterCancelledSignIn()
+        }
+    }
+
     private func signIn(in workspace: WorkspaceState, presentSetup: @escaping () -> Bool) async {
         let unlinked = await workspace.login { accountIdHex in
             guard workspace.activeAccount?.accountIdHex == accountIdHex, presentSetup(),

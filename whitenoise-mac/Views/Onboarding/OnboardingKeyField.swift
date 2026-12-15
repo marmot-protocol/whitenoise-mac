@@ -42,6 +42,12 @@ struct OnboardingKeyField: View {
     var isEnabled = true
     /// Take keyboard focus when the field appears, on a pane the user opened to type into it.
     var focusOnAppear = false
+    var placeholderKey = "nsec1…"
+    var showLabelKey = "Show private key"
+    var hideLabelKey = "Hide private key"
+    var accessibilityID = "onboarding.key-field"
+    var onPasteOverride: (() -> Void)?
+    var onClearOverride: (() -> Void)?
     let onSubmit: () -> Void
 
     @Environment(\.wnButtonShape) private var buttonShape
@@ -67,6 +73,10 @@ struct OnboardingKeyField: View {
             isFocused: $isFocused,
             isEnabled: isEnabled,
             shape: shape,
+            placeholderKey: placeholderKey,
+            showLabelKey: showLabelKey,
+            hideLabelKey: hideLabelKey,
+            accessibilityID: accessibilityID,
             onSubmit: onSubmit,
             onToggleReveal: {
                 if isFocused {
@@ -77,11 +87,19 @@ struct OnboardingKeyField: View {
             },
             onPasteOrClear: {
                 if isEmpty {
-                    pasteFromClipboard()
+                    if let onPasteOverride {
+                        onPasteOverride()
+                    } else {
+                        pasteFromClipboard()
+                    }
                 } else {
                     // The caret goes back in, so the next key can be pasted straight away.
                     isRevealed = false
-                    text = ""
+                    if let onClearOverride {
+                        onClearOverride()
+                    } else {
+                        text = ""
+                    }
                     requestFocus()
                 }
             }
@@ -190,6 +208,10 @@ private struct OnboardingKeyInput: View {
     /// Off while a sign-in runs: the masked key stays, its trailing controls go.
     let isEnabled: Bool
     let shape: AnyShape
+    let placeholderKey: String
+    let showLabelKey: String
+    let hideLabelKey: String
+    let accessibilityID: String
     let onSubmit: () -> Void
     let onToggleReveal: () -> Void
     let onPasteOrClear: () -> Void
@@ -204,7 +226,7 @@ private struct OnboardingKeyInput: View {
     }
 
     private var revealTitle: String {
-        L10n.string(isRevealed ? "Hide private key" : "Show private key")
+        L10n.string(isRevealed ? hideLabelKey : showLabelKey)
     }
 
     private var pasteOrClearTitle: String {
@@ -216,11 +238,11 @@ private struct OnboardingKeyInput: View {
             Group {
                 if isRevealed {
                     // A revealed key in the regular font, like every key in the app (M-133).
-                    TextField(L10n.string("nsec1…"), text: singleLineText)
+                    TextField(L10n.string(placeholderKey), text: singleLineText)
                         .autocorrectionDisabled()
                         .font(.body)
                 } else {
-                    SecureField(L10n.string("nsec1…"), text: singleLineText)
+                    SecureField(L10n.string(placeholderKey), text: singleLineText)
                         .font(.body)
                 }
             }
@@ -231,7 +253,7 @@ private struct OnboardingKeyInput: View {
             .tint(WNColor.textPrimary)
             .focused(isFocused)
             .onSubmit(onSubmit)
-            .accessibilityIdentifier("onboarding.key-field")
+            .accessibilityIdentifier(accessibilityID)
             // An unfocused field draws the key from its start and cuts it at its trailing edge,
             // which halves a dot right beside the eye. Fading the last few points ends a key
             // too long for the field softly instead. Not while focused: AppKit then scrolls the

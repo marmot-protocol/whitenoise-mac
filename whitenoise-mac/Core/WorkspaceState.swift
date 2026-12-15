@@ -23,6 +23,8 @@ final class WorkspaceState {
     enum AuthenticationMode: Equatable {
         case landing
         case login
+        /// Pairing an account through an NIP-46 remote signer (`bunker://` link).
+        case remoteSigner
         /// The profile the new identity is about to be created with. Nothing exists on disk or on
         /// a relay while this pane is up — see `SignUpDraft`.
         case signUp
@@ -44,6 +46,7 @@ final class WorkspaceState {
     /// "Create identity" both read as loading whenever either one ran.
     enum AuthenticationActivity: Equatable {
         case login
+        case remoteSigner
         case signUp
     }
 
@@ -317,6 +320,7 @@ final class WorkspaceState {
     var inFlightDeleteMessageIds = Set<String>()
     var authenticationMode: AuthenticationMode = .landing
     var loginIdentity = ""
+    let remoteSignerSignIn = RemoteSignerSignInModel()
     var authenticationActivity: AuthenticationActivity?
     /// Any authentication in flight, whichever path it is. Controls used by *both* paths
     /// (the nsec field, Cancel, the account rail) disable on this; a button that owns

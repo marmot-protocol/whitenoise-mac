@@ -97,7 +97,8 @@ private struct ProfileChooserRow: View {
                 initials: account.initials,
                 sanitizedPictureURL: account.sanitizedPictureURL,
                 size: MessagesLayout.settingsProfileAvatarSize,
-                isSelected: false
+                isSelected: false,
+                accountRef: account.accountRef
             )
 
             VStack(alignment: .leading, spacing: 3) {

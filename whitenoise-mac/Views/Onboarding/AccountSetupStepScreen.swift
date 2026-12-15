@@ -381,10 +381,12 @@ struct AccountSetupNoActionLines: View {
             return AccountSetupRelayPlan(snapshot: snapshot, step: step).offersNoAction
         case .singleDevice:
             return !actions.contains(.continueAnyway) && !actions.contains(.retry)
+                && !actions.contains(.reconnectSigner)
         case .keyPackage:
-            return !actions.contains(.retry)
+            return !actions.contains(.retry) && !actions.contains(.reconnectSigner)
         case .follows:
-            return !actions.contains(.retry) && !actions.contains(.continueWithout) && !actions.contains(.cancelRepair)
+            return !actions.contains(.retry) && !actions.contains(.continueWithout)
+                && !actions.contains(.cancelRepair) && !actions.contains(.reconnectSigner)
         }
     }
 }
@@ -477,10 +479,28 @@ struct AccountSetupDeviceStep: View {
                             "When setup finishes, you can link this Mac to your other device.", locale: locale))
                 }
             }
+            if let challenge = model.signerAuthChallenge {
+                RemoteSignerAuthChallengeCard(
+                    challenge: challenge,
+                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                    onCancel: { model.cancelSignerAuthChallenge() }
+                )
+            }
             AccountSetupNoActionLines(step: .singleDevice, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: model.error)
         } actions: {
             if let step {
+                if step.actions.contains(.reconnectSigner) {
+                    AccountSetupStepButton(
+                        titleKey: "Reconnect Signer",
+                        tier: step.actions.contains(.continueAnyway) || step.actions.contains(.retry)
+                            ? .secondary : .primary,
+                        model: model,
+                        active: $active,
+                        isDefault: !step.actions.contains(.continueAnyway) && !step.actions.contains(.retry)
+                    ) { model.beginReconnectSigner(for: .singleDevice) }
+                }
                 if step.actions.contains(.continueAnyway) {
                     AccountSetupStepButton(
                         titleKey: AccountSetupGuide.deviceActionKey(notice?.discovery),
@@ -528,9 +548,28 @@ struct AccountSetupSecureMessagingStep: View {
                 Divider()
                 Text(L10n.string(AccountSetupGuide.descriptionKey(.keyPackage), locale: locale))
             }
+            if let challenge = model.signerAuthChallenge {
+                RemoteSignerAuthChallengeCard(
+                    challenge: challenge,
+                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                    onCancel: { model.cancelSignerAuthChallenge() }
+                )
+            }
             AccountSetupNoActionLines(step: .keyPackage, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: model.error)
         } actions: {
+            if step?.actions.contains(.reconnectSigner) == true {
+                AccountSetupStepButton(
+                    titleKey: "Reconnect Signer",
+                    tier: step?.actions.contains(.retry) == true ? .secondary : .primary,
+                    model: model,
+                    active: $active,
+                    isDefault: step?.actions.contains(.retry) != true
+                ) {
+                    model.beginReconnectSigner(for: .keyPackage)
+                }
+            }
             if step?.actions.contains(.retry) == true {
                 AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                     await model.retry(.keyPackage)
@@ -563,10 +602,27 @@ struct AccountSetupFollowsStep: View {
                 Text(L10n.string(AccountSetupGuide.descriptionKey(.follows), locale: locale))
                 AccountSetupFindingLines(findings: step?.findings ?? [])
             }
+            if let challenge = model.signerAuthChallenge {
+                RemoteSignerAuthChallengeCard(
+                    challenge: challenge,
+                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                    onCancel: { model.cancelSignerAuthChallenge() }
+                )
+            }
             AccountSetupNoActionLines(step: .follows, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: model.error)
         } actions: {
             if let step {
+                if step.actions.contains(.reconnectSigner) {
+                    AccountSetupStepButton(
+                        titleKey: "Reconnect Signer",
+                        tier: step.actions.contains(.retry) ? .secondary : .primary,
+                        model: model,
+                        active: $active,
+                        isDefault: !step.actions.contains(.retry)
+                    ) { model.beginReconnectSigner(for: .follows) }
+                }
                 if step.actions.contains(.retry) {
                     AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                         await model.retry(.follows)

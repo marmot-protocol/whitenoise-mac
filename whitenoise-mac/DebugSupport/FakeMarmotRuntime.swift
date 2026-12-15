@@ -101,7 +101,8 @@
         var attachmentTransferCancellationCount = 0
         var automaticAttachmentResult = AutomaticAttachmentRequestFfi(
             status: AttachmentTransferStatusFfi(
-                reference: nil, state: .notRequested, attempt: 0, received: 0, total: nil, retryAt: nil
+                reference: nil, state: .notRequested, policyBlockReason: nil, attempt: 0, received: 0, total: nil,
+                retryAt: nil
             ),
             newlyQueued: false
         )
@@ -158,7 +159,11 @@
         var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
+        /// Lowercased profile account ids for which `downloadProfileImage` throws `HeldForBlockedAccount`.
+        var blockedProfileImageAccountIds: Set<String> = []
         var downloadedProfileImageRequests: [String] = []
+        var downloadedProfileImageCalls:
+            [(accountRef: String, profileAccountIdHex: String, url: String, maxBytes: UInt64)] = []
         // Manage Storage. Pages are served once each, in order; cursors are opaque handles the fake
         // cannot mint, so every served page ends its listing.
         var attachmentStorageUsageResult = AttachmentStorageUsageFfi(
@@ -353,6 +358,23 @@
         var acknowledgeSingleDeviceError: Error?
         /// Armed, parks `runOnboarding` until released — a check MarmotKit is still working on.
         let onboardingRunGate = AsyncFfiGate()
+        /// Next session returned by `nip46New(configJson:)`. When `nil`, a fresh `FakeNip46SessionHandle`
+        /// is created automatically.
+        var nextNip46Session: FakeNip46SessionHandle?
+        /// Factory override for tests that create multiple NIP-46 sessions in sequence.
+        var nip46SessionFactory: (@Sendable (String) throws -> any Nip46SessionHandle)?
+        var nip46NewConfigJSONs: [String] = []
+        var nip46NewError: Error?
+        var beginNip46OnboardingError: Error?
+        var nip46LoginError: Error?
+        var nip46RegisterError: Error?
+        var nip46ResumeError: Error?
+        var nip46RemoveError: Error?
+        var nip46SessionsByAccountRef: [String: any Nip46SessionHandle] = [:]
+        var nip46RegisteredAccountRefs: [String] = []
+        var nip46RemovedAccountRefs: [String] = []
+        var nip46BegunOnboardingCount = 0
+        var nip46LoginCallCount = 0
         var usageSettings = UsageDiagnosticsSettingsFfi(
             decision: .acceptanceRequired,
             policyRevision: "test-policy",
@@ -682,6 +704,12 @@
             recordedStateLock.withLock { _downloadedMediaReferences }
         }
         var _downloadedMediaReferences: [MediaAttachmentReferenceFfi] = []
+        var downloadedMediaMessageIds: [String] {
+            recordedStateLock.withLock { _downloadedMediaMessageIds }
+        }
+        var _downloadedMediaMessageIds: [String] = []
+        /// Lowercased message ids for which `downloadMedia` throws `HeldForBlockedAccount`.
+        var blockedMediaMessageIds: Set<String> = []
         var updatedGroupAvatar: UpdatedGroupAvatar?
         var updateGroupAvatarUrlCallCount = 0
         var updatedEncryptedGroupImage: Data?

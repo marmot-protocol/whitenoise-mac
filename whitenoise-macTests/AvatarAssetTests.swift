@@ -208,10 +208,18 @@ struct AvatarAssetTests {
             target: "fetching-sender", reference: nil, availability: .missing,
             acquisition: .fetching, contentRevision: 0, byteCount: 0
         )
+        let heldBlocked = AvatarAssetFfi(
+            target: "blocked-sender", reference: nil, availability: .missing,
+            acquisition: .heldForBlockedAccount, contentRevision: 0, byteCount: 0
+        )
+        let heldPolicy = AvatarAssetFfi(
+            target: "policy-held-sender", reference: nil, availability: .missing,
+            acquisition: .heldForPolicy, contentRevision: 0, byteCount: 0
+        )
         runtime.avatarBytes = [Self.bytes(reference: "ready-ref", data: Data([1]))]
         let store = AvatarAssetStore(accountRef: "account", runtime: runtime)
 
-        await store.load(assets: [ready, missing, fetching])
+        await store.load(assets: [ready, missing, fetching, heldBlocked, heldPolicy])
 
         #expect(runtime.requestedAvatarTargetBatches == [["missing-sender"]])
         #expect(store.bytesByReference["ready-ref"]?.bytes == Data([1]))

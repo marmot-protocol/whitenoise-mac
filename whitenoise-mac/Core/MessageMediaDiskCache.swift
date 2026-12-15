@@ -766,7 +766,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         }
     }
 
-    private struct Metadata: Codable {
+    private nonisolated struct Metadata: Codable {
         let version: Int
         let accountDigest: String
         let ciphertextSha256: String
@@ -775,6 +775,102 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         let mediaType: String
         let sizeBytes: UInt64
         let cachedAtUnixSeconds: TimeInterval
+        let verifiedKind: String?
+        let verifiedOpenClass: String?
+        let verifiedDeclaredMatch: String?
+        let declaredMediaType: String?
+    }
+
+    private nonisolated enum VerificationCoding {
+        static func encode(_ kind: AttachmentKindFfi?) -> String? {
+            guard let kind else { return nil }
+            switch kind {
+            case .jpeg: return "jpeg"
+            case .png: return "png"
+            case .gif: return "gif"
+            case .webp: return "webp"
+            case .heic: return "heic"
+            case .avif: return "avif"
+            case .mp4: return "mp4"
+            case .m4a: return "m4a"
+            case .mp3: return "mp3"
+            case .ogg: return "ogg"
+            case .wave: return "wave"
+            case .pdf: return "pdf"
+            case .plainText: return "plainText"
+            case .zip: return "zip"
+            case .apk: return "apk"
+            case .executable: return "executable"
+            case .unknown: return "unknown"
+            @unknown default: return "unknown"
+            }
+        }
+
+        static func decodeKind(_ raw: String?) -> AttachmentKindFfi? {
+            guard let raw else { return nil }
+            switch raw {
+            case "jpeg": return .jpeg
+            case "png": return .png
+            case "gif": return .gif
+            case "webp": return .webp
+            case "heic": return .heic
+            case "avif": return .avif
+            case "mp4": return .mp4
+            case "m4a": return .m4a
+            case "mp3": return .mp3
+            case "ogg": return .ogg
+            case "wave": return .wave
+            case "pdf": return .pdf
+            case "plainText": return .plainText
+            case "zip": return .zip
+            case "apk": return .apk
+            case "executable": return .executable
+            case "unknown": return .unknown
+            default: return nil
+            }
+        }
+
+        static func encode(_ openClass: AttachmentOpenClassFfi?) -> String? {
+            guard let openClass else { return nil }
+            switch openClass {
+            case .media: return "media"
+            case .document: return "document"
+            case .archive: return "archive"
+            case .runsCode: return "runsCode"
+            @unknown default: return "runsCode"
+            }
+        }
+
+        static func decodeOpenClass(_ raw: String?) -> AttachmentOpenClassFfi? {
+            guard let raw else { return nil }
+            switch raw {
+            case "media": return .media
+            case "document": return .document
+            case "archive": return .archive
+            case "runsCode": return .runsCode
+            default: return nil
+            }
+        }
+
+        static func encode(_ declaredMatch: AttachmentDeclaredMatchFfi?) -> String? {
+            guard let declaredMatch else { return nil }
+            switch declaredMatch {
+            case .matches: return "matches"
+            case .differs: return "differs"
+            case .unrecognized: return "unrecognized"
+            @unknown default: return "unrecognized"
+            }
+        }
+
+        static func decodeDeclaredMatch(_ raw: String?) -> AttachmentDeclaredMatchFfi? {
+            guard let raw else { return nil }
+            switch raw {
+            case "matches": return .matches
+            case "differs": return .differs
+            case "unrecognized": return .unrecognized
+            default: return nil
+            }
+        }
     }
 
     private struct PreparedEntry {
@@ -912,7 +1008,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 payload: DownloadedMediaPayload(id: key.payloadID, data: plaintext),
                 fileName: metadata.fileName,
                 mediaType: metadata.mediaType,
-                sizeBytes: metadata.sizeBytes
+                sizeBytes: metadata.sizeBytes,
+                verifiedKind: VerificationCoding.decodeKind(metadata.verifiedKind),
+                verifiedOpenClass: VerificationCoding.decodeOpenClass(metadata.verifiedOpenClass),
+                verifiedDeclaredMatch: VerificationCoding.decodeDeclaredMatch(metadata.verifiedDeclaredMatch),
+                declaredMediaType: metadata.declaredMediaType
             )
         } catch {
             Self.log.error(
@@ -972,7 +1072,11 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
             fileName: download.fileName,
             mediaType: download.mediaType,
             sizeBytes: download.sizeBytes,
-            cachedAtUnixSeconds: cachedAtUnixSeconds
+            cachedAtUnixSeconds: cachedAtUnixSeconds,
+            verifiedKind: VerificationCoding.encode(download.verifiedKind),
+            verifiedOpenClass: VerificationCoding.encode(download.verifiedOpenClass),
+            verifiedDeclaredMatch: VerificationCoding.encode(download.verifiedDeclaredMatch),
+            declaredMediaType: download.declaredMediaType
         )
 
         do {

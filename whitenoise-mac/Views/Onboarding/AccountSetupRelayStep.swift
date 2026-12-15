@@ -134,6 +134,15 @@ private struct AccountSetupRelayOverview: View {
                 )
             }
 
+            if let challenge = model.signerAuthChallenge {
+                RemoteSignerAuthChallengeCard(
+                    challenge: challenge,
+                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                    onCancel: { model.cancelSignerAuthChallenge() }
+                )
+            }
+
             AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: model.error)
         } actions: {
@@ -166,6 +175,7 @@ private struct AccountSetupRelayOverview: View {
             }
         case .useDefaults: await model.useRecommendedRelays(step: step)
         case .retry: await model.retry(step)
+        case .reconnectSigner: model.beginReconnectSigner(for: step)
         case .discard: await model.cancelRepair()
         case .searchDefaults: await model.searchDefaultRelays()
         case .discovery: search()

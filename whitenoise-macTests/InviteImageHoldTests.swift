@@ -104,7 +104,8 @@ struct InviteImageHoldTests: WorkspaceTestSupport {
         let fetches = AtomicCounter()
         let loader = ProfileImageLoader(
             decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport),
-            download: { _, _ in
+            accountRef: "account",
+            download: { _, _, _, _ in
                 fetches.increment()
                 return png
             })

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import MarmotKit
 
 /// Fetches kind:0 profile pictures through MDK's `downloadProfileImage`, then decodes and
 /// downsamples them on the host.
@@ -22,7 +23,13 @@ import Foundation
 /// Process-wide like `RemoteImageLoader.shared`, because avatars draw in every window, sheet and
 /// popover. The app shell installs the open runtime (`install(runtime:)`); nothing else does.
 nonisolated final class ProfileImageLoader: @unchecked Sendable {
-    typealias Download = @Sendable (_ url: String, _ maxBytes: UInt64) async throws -> Data
+    typealias Download =
+        @Sendable (
+            _ accountRef: String,
+            _ profileAccountIdHex: String,
+            _ url: String,
+            _ maxBytes: UInt64
+        ) async throws -> Data
 
     static let shared = ProfileImageLoader()
 
@@ -44,8 +51,14 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         let data: Data
     }
 
+    private nonisolated enum DownloadOutcome: Sendable {
+        case bytes(Data)
+        case heldForBlockedAccount
+        case failed
+    }
+
     private enum FetchResult {
-        case bytes(Data, epoch: Int, urlVersion: Int)
+        case bytes(Data, accountRef: String, epoch: Int, urlVersion: Int)
         case supersededByPrime(epoch: Int)
         case obsoleteEpoch
         case unavailable
@@ -63,10 +76,11 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     private let failureRetryInterval: TimeInterval
     private let beforeDecode: (@Sendable () async -> Void)?
     private var download: Download?
+    private var activeAccountRef: String?
     private var sourceCache: RemoteImageLoader.BoundedSourceByteCache
     private var primedSources: [PrimedSource] = []
     private var failedAt: [String: Date] = [:]
-    private var inFlight: [String: Task<Data?, Never>] = [:]
+    private var inFlight: [String: Task<DownloadOutcome, Never>] = [:]
     /// Per-URL generation bumped by `prime(url:data:)` so replacing a picture at an already-decoded
     /// URL invalidates prior decoded bitmaps and disowns in-flight loads of the old bytes.
     private var urlVersions: [String: Int] = [:]
@@ -80,6 +94,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         sourceCacheTotalCostLimit: Int = ProfileImageLoader.defaultSourceCacheTotalCostLimit,
         failureRetryInterval: TimeInterval = ProfileImageLoader.defaultFailureRetryInterval,
         now: @escaping @Sendable () -> Date = Date.init,
+        accountRef: String? = nil,
         download: Download? = nil,
         beforeDecode: (@Sendable () async -> Void)? = nil
     ) {
@@ -87,24 +102,37 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         self.sourceCache = RemoteImageLoader.BoundedSourceByteCache(totalCostLimit: sourceCacheTotalCostLimit)
         self.failureRetryInterval = failureRetryInterval
         self.now = now
+        self.activeAccountRef = accountRef
         self.download = download
         self.beforeDecode = beforeDecode
     }
 
     /// Routes fetches to `runtime`, or stops fetching when it is nil (the runtime closed).
-    func install(runtime: (any MarmotRuntime)?) {
+    func install(runtime: (any MarmotRuntime)?, accountRef: String? = nil) {
         install(
             download: runtime.map { runtime in
-                { @Sendable url, maxBytes in try await runtime.downloadProfileImage(url: url, maxBytes: maxBytes) }
-            })
+                { @Sendable accountRef, profileAccountIdHex, url, maxBytes in
+                    try await runtime.downloadProfileImage(
+                        accountRef: accountRef,
+                        profileAccountIdHex: profileAccountIdHex,
+                        url: url,
+                        maxBytes: maxBytes
+                    )
+                }
+            },
+            accountRef: accountRef
+        )
     }
 
-    func install(download: Download?) {
+    func install(download: Download?, accountRef: String? = nil) {
         lock.lock()
         let previousEpoch = epoch
         self.download = download
+        self.activeAccountRef = accountRef
         epoch &+= 1
-        // A failure belonged to the runtime that reported it.
+        // A failure, cached image, or primed upload belonged to the runtime/account that set it.
+        sourceCache.removeAll()
+        primedSources.removeAll()
         failedAt.removeAll()
         let tasks = Array(inFlight.values)
         inFlight.removeAll()
@@ -121,20 +149,30 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 
     /// The decoded picture for `url` at `maxPixelSize` if one is already in memory. Synchronous
     /// and network-free, so a view can draw a warm avatar on its first frame.
-    func decodedImage(for url: URL, maxPixelSize: CGFloat) -> LoadedImage? {
+    func decodedImage(
+        for url: URL,
+        profileAccountIdHex: String = "",
+        accountRef: String? = nil,
+        maxPixelSize: CGFloat
+    ) -> LoadedImage? {
         guard let url = Self.sanitizedURL(url) else { return nil }
-        let key = currentDecodeKey(for: url)
+        let key = currentDecodeKey(for: url, profileAccountIdHex: profileAccountIdHex, accountRef: accountRef)
         return decoder.decodedImage(forLocalImageID: key, maxPixelSize: maxPixelSize)
     }
 
     /// Fetches `url` through MDK (or memory) and downsamples it to `maxPixelSize`. Nil means draw
-    /// the placeholder: the URL is refused, no runtime is installed, MDK failed, or the bytes are
-    /// not an image.
+    /// the placeholder: the URL is refused, no runtime is installed, MDK failed or held it for a
+    /// blocked account, or the bytes are not an image.
     ///
     /// When `prime(url:data:)` supersedes an in-flight load for the same URL within the same epoch,
     /// retries (bounded by `maxPrimeRetries`) against the newly primed bytes without starting a new
     /// network fetch. A privacy wipe or runtime swap (`epoch` change) is never retried.
-    func image(for url: URL, maxPixelSize: CGFloat) async -> LoadedImage? {
+    func image(
+        for url: URL,
+        profileAccountIdHex: String = "",
+        accountRef: String? = nil,
+        maxPixelSize: CGFloat
+    ) async -> LoadedImage? {
         guard let url = Self.sanitizedURL(url) else { return nil }
         var requiredEpoch: Int?
 
@@ -142,7 +180,11 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
             guard !Task.isCancelled else { return nil }
             let isPrimeRetry = attempt > 0
             if let (cached, cachedEpoch, cachedVersion) = decodedImageWithVersion(
-                for: url, maxPixelSize: maxPixelSize, requiredEpoch: requiredEpoch
+                for: url,
+                profileAccountIdHex: profileAccountIdHex,
+                accountRef: accountRef,
+                maxPixelSize: maxPixelSize,
+                requiredEpoch: requiredEpoch
             ) {
                 switch versionState(for: url, expectedEpoch: cachedEpoch, expectedVersion: cachedVersion) {
                 case .current:
@@ -155,10 +197,16 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
                 }
             }
 
-            let fetched: (data: Data, epoch: Int, urlVersion: Int)
-            switch await data(for: url, requiredEpoch: requiredEpoch, primedOnly: isPrimeRetry) {
-            case .bytes(let data, let epoch, let urlVersion):
-                fetched = (data, epoch, urlVersion)
+            let fetched: (data: Data, accountRef: String, epoch: Int, urlVersion: Int)
+            switch await data(
+                for: url,
+                profileAccountIdHex: profileAccountIdHex,
+                accountRef: accountRef,
+                requiredEpoch: requiredEpoch,
+                primedOnly: isPrimeRetry
+            ) {
+            case .bytes(let data, let resolvedAccountRef, let epoch, let urlVersion):
+                fetched = (data, resolvedAccountRef, epoch, urlVersion)
                 requiredEpoch = epoch
             case .supersededByPrime(let epoch):
                 requiredEpoch = epoch
@@ -181,12 +229,24 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
                 return nil
             }
 
-            let key = Self.decodeKey(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+            let key = Self.decodeKey(
+                for: url,
+                accountRef: fetched.accountRef,
+                profileAccountIdHex: profileAccountIdHex,
+                epoch: fetched.epoch,
+                urlVersion: fetched.urlVersion
+            )
             guard let loaded = await decoder.image(for: fetched.data, cacheKey: key, maxPixelSize: maxPixelSize) else {
                 guard !Task.isCancelled else { return nil }
                 switch versionState(for: url, expectedEpoch: fetched.epoch, expectedVersion: fetched.urlVersion) {
                 case .current:
-                    recordFailure(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+                    recordFailure(
+                        for: url,
+                        accountRef: fetched.accountRef,
+                        profileAccountIdHex: profileAccountIdHex,
+                        epoch: fetched.epoch,
+                        urlVersion: fetched.urlVersion
+                    )
                     return nil
                 case .supersededByPrime:
                     continue
@@ -195,7 +255,14 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
                 }
             }
 
-            switch storeIfCurrent(fetched.data, for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion) {
+            switch storeIfCurrent(
+                fetched.data,
+                for: url,
+                accountRef: fetched.accountRef,
+                profileAccountIdHex: profileAccountIdHex,
+                epoch: fetched.epoch,
+                urlVersion: fetched.urlVersion
+            ) {
             case .current:
                 return loaded
             case .supersededByPrime:
@@ -215,23 +282,33 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     /// (the user's own picture); a wrong pairing shows one image under another's URL.
     func prime(url: URL, data: Data) {
         guard let url = Self.sanitizedURL(url), !data.isEmpty, UInt64(data.count) <= Self.maxBytes else { return }
-        let key = url.absoluteString
+        let urlKey = url.absoluteString
+        let urlSuffix = "|\(urlKey)"
         lock.lock()
         let currentEpoch = epoch
-        let previousVersion = urlVersions[key, default: 0]
-        urlVersions[key] = previousVersion &+ 1
-        sourceCache.remove(forKey: key)
-        failedAt.removeValue(forKey: key)
-        let staleTask = inFlight.removeValue(forKey: key)
-        primedSources.removeAll { $0.url == key }
-        primedSources.append(PrimedSource(url: key, data: data))
+        let previousVersion = urlVersions[urlKey, default: 0]
+        urlVersions[urlKey] = previousVersion &+ 1
+        // Drop any account/profile-scoped cached bytes, failure marks, or in-flight fetches for
+        // this URL so the primed bytes take effect immediately everywhere.
+        var staleTasks: [Task<DownloadOutcome, Never>] = []
+        for scopedKey in Array(inFlight.keys) where scopedKey.hasSuffix(urlSuffix) {
+            if let task = inFlight.removeValue(forKey: scopedKey) {
+                staleTasks.append(task)
+            }
+        }
+        for scopedKey in Array(failedAt.keys) where scopedKey.hasSuffix(urlSuffix) {
+            failedAt.removeValue(forKey: scopedKey)
+        }
+        sourceCache.removeAll()
+        primedSources.removeAll { $0.url == urlKey }
+        primedSources.append(PrimedSource(url: urlKey, data: data))
         if primedSources.count > Self.primedSourceLimit {
             primedSources.removeFirst(primedSources.count - Self.primedSourceLimit)
         }
         lock.unlock()
-        staleTask?.cancel()
-        let previousDecodeKey = Self.decodeKey(for: url, epoch: currentEpoch, urlVersion: previousVersion)
-        decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(previousDecodeKey)|")
+        staleTasks.forEach { $0.cancel() }
+        let previousURLPrefix = Self.urlVersionKeyPrefix(for: url, epoch: currentEpoch, urlVersion: previousVersion)
+        decoder.removeLocalDecodedImages(forLocalImageIDPrefix: previousURLPrefix)
     }
 
     /// Drops every picture held in memory and disowns downloads in flight. Called by the same
@@ -258,23 +335,46 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         "\(decodeKeyPrefix)\(epoch)|"
     }
 
-    /// Decoded images live in `RemoteImageLoader`'s local scope under this key, scoped by epoch
-    /// and per-URL prime version so a privacy wipe or fresh `prime(url:data:)` cannot serve or
-    /// collide with a stale decode.
-    private static func decodeKey(for url: URL, epoch: Int, urlVersion: Int) -> String {
-        "\(decodeKeyPrefix)\(epoch)|\(urlVersion)|\(url.absoluteString)"
+    private static func urlVersionKeyPrefix(for url: URL, epoch: Int, urlVersion: Int) -> String {
+        "\(decodeKeyPrefix)\(epoch)|\(urlVersion)|\(url.absoluteString)|"
     }
 
-    private func currentDecodeKey(for url: URL) -> String {
+    private static func scopedCacheKey(accountRef: String, profileAccountIdHex: String, url: URL) -> String {
+        "\(accountRef)|\(profileAccountIdHex.lowercased())|\(url.absoluteString)"
+    }
+
+    /// Decoded images live in `RemoteImageLoader`'s local scope under this key, scoped by epoch,
+    /// per-URL prime version, account ref, and profile account id so a privacy wipe, account swap,
+    /// or fresh `prime(url:data:)` cannot serve or collide with a stale or cross-account decode.
+    private static func decodeKey(
+        for url: URL,
+        accountRef: String,
+        profileAccountIdHex: String,
+        epoch: Int,
+        urlVersion: Int
+    ) -> String {
+        "\(urlVersionKeyPrefix(for: url, epoch: epoch, urlVersion: urlVersion))\(accountRef)|\(profileAccountIdHex.lowercased())"
+    }
+
+    private func currentDecodeKey(for url: URL, profileAccountIdHex: String, accountRef: String?) -> String {
         lock.lock()
         let epoch = self.epoch
+        let resolvedAccountRef = accountRef ?? self.activeAccountRef ?? ""
         let urlVersion = urlVersions[url.absoluteString, default: 0]
         lock.unlock()
-        return Self.decodeKey(for: url, epoch: epoch, urlVersion: urlVersion)
+        return Self.decodeKey(
+            for: url,
+            accountRef: resolvedAccountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            epoch: epoch,
+            urlVersion: urlVersion
+        )
     }
 
     private func decodedImageWithVersion(
         for url: URL,
+        profileAccountIdHex: String,
+        accountRef: String?,
         maxPixelSize: CGFloat,
         requiredEpoch: Int?
     ) -> (LoadedImage, epoch: Int, urlVersion: Int)? {
@@ -284,9 +384,16 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
             lock.unlock()
             return nil
         }
+        let resolvedAccountRef = accountRef ?? self.activeAccountRef ?? ""
         let urlVersion = urlVersions[url.absoluteString, default: 0]
         lock.unlock()
-        let key = Self.decodeKey(for: url, epoch: epoch, urlVersion: urlVersion)
+        let key = Self.decodeKey(
+            for: url,
+            accountRef: resolvedAccountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            epoch: epoch,
+            urlVersion: urlVersion
+        )
         guard let loaded = decoder.decodedImage(forLocalImageID: key, maxPixelSize: maxPixelSize) else {
             return nil
         }
@@ -303,93 +410,150 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 
     private nonisolated enum DataLookupAction {
         case resolved(FetchResult)
-        case awaitTask(Task<Data?, Never>, epoch: Int, urlVersion: Int)
+        case awaitTask(Task<DownloadOutcome, Never>, accountRef: String, epoch: Int, urlVersion: Int)
     }
 
-    private func data(for url: URL, requiredEpoch: Int?, primedOnly: Bool) async -> FetchResult {
-        let key = url.absoluteString
+    private func data(
+        for url: URL,
+        profileAccountIdHex: String,
+        accountRef: String?,
+        requiredEpoch: Int?,
+        primedOnly: Bool
+    ) async -> FetchResult {
+        let urlKey = url.absoluteString
         let action: DataLookupAction = lock.withLock {
             let epoch = self.epoch
             if let requiredEpoch, epoch != requiredEpoch {
                 return .resolved(.obsoleteEpoch)
             }
-            let urlVersion = urlVersions[key, default: 0]
-            if let primed = primedSources.last(where: { $0.url == key }) {
-                return .resolved(.bytes(primed.data, epoch: epoch, urlVersion: urlVersion))
+            let resolvedAccountRef = accountRef ?? self.activeAccountRef ?? ""
+            let urlVersion = urlVersions[urlKey, default: 0]
+            if let primed = primedSources.last(where: { $0.url == urlKey }) {
+                return .resolved(
+                    .bytes(primed.data, accountRef: resolvedAccountRef, epoch: epoch, urlVersion: urlVersion))
             }
             if primedOnly {
                 return .resolved(.unavailable)
             }
-            if let cached = sourceCache.data(forKey: key) {
-                return .resolved(.bytes(cached, epoch: epoch, urlVersion: urlVersion))
+            guard !resolvedAccountRef.isEmpty, !profileAccountIdHex.isEmpty else {
+                return .resolved(.unavailable)
             }
-            if let failed = failedAt[key], now().timeIntervalSince(failed) < failureRetryInterval {
+            let scopedKey = Self.scopedCacheKey(
+                accountRef: resolvedAccountRef,
+                profileAccountIdHex: profileAccountIdHex,
+                url: url
+            )
+            if let cached = sourceCache.data(forKey: scopedKey) {
+                return .resolved(.bytes(cached, accountRef: resolvedAccountRef, epoch: epoch, urlVersion: urlVersion))
+            }
+            if let failed = failedAt[scopedKey], now().timeIntervalSince(failed) < failureRetryInterval {
                 return .resolved(.unavailable)
             }
             guard let download else {
                 return .resolved(.unavailable)
             }
-            let task: Task<Data?, Never>
-            if let existing = inFlight[key] {
+            let task: Task<DownloadOutcome, Never>
+            if let existing = inFlight[scopedKey] {
                 task = existing
             } else {
                 task = Task {
-                    guard let data = try? await download(key, Self.maxBytes),
-                        !data.isEmpty, UInt64(data.count) <= Self.maxBytes
-                    else { return nil }
-                    return data
+                    do {
+                        let data = try await download(resolvedAccountRef, profileAccountIdHex, urlKey, Self.maxBytes)
+                        guard !data.isEmpty, UInt64(data.count) <= Self.maxBytes else { return .failed }
+                        return .bytes(data)
+                    } catch MarmotKitError.HeldForBlockedAccount {
+                        return .heldForBlockedAccount
+                    } catch {
+                        return .failed
+                    }
                 }
-                inFlight[key] = task
+                inFlight[scopedKey] = task
             }
-            return .awaitTask(task, epoch: epoch, urlVersion: urlVersion)
+            return .awaitTask(task, accountRef: resolvedAccountRef, epoch: epoch, urlVersion: urlVersion)
         }
 
-        let task: Task<Data?, Never>
+        let task: Task<DownloadOutcome, Never>
+        let resolvedAccountRef: String
         let epoch: Int
         let urlVersion: Int
         switch action {
         case .resolved(let result):
             return result
-        case .awaitTask(let pendingTask, let pendingEpoch, let pendingURLVersion):
+        case .awaitTask(let pendingTask, let pendingAccountRef, let pendingEpoch, let pendingURLVersion):
             task = pendingTask
+            resolvedAccountRef = pendingAccountRef
             epoch = pendingEpoch
             urlVersion = pendingURLVersion
         }
 
-        let data = await task.value
+        let outcome = await task.value
+        let scopedKey = Self.scopedCacheKey(
+            accountRef: resolvedAccountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            url: url
+        )
 
         return lock.withLock {
             guard self.epoch == epoch else { return .obsoleteEpoch }
-            if inFlight[key] == task { inFlight.removeValue(forKey: key) }
-            guard urlVersions[key, default: 0] == urlVersion else {
+            if inFlight[scopedKey] == task { inFlight.removeValue(forKey: scopedKey) }
+            guard urlVersions[urlKey, default: 0] == urlVersion else {
                 return .supersededByPrime(epoch: epoch)
             }
-            guard let data else {
-                failedAt[key] = now()
+            switch outcome {
+            case .bytes(let data):
+                return .bytes(data, accountRef: resolvedAccountRef, epoch: epoch, urlVersion: urlVersion)
+            case .heldForBlockedAccount:
+                // Blocked-sender refusal is enforced locally in MDK with no network I/O; do not
+                // hold a 5-minute negative cache entry so unblocking recovers immediately.
+                return .unavailable
+            case .failed:
+                failedAt[scopedKey] = now()
                 return .unavailable
             }
-            return .bytes(data, epoch: epoch, urlVersion: urlVersion)
         }
     }
 
-    private func storeIfCurrent(_ data: Data, for url: URL, epoch: Int, urlVersion: Int) -> VersionState {
+    private func storeIfCurrent(
+        _ data: Data,
+        for url: URL,
+        accountRef: String,
+        profileAccountIdHex: String,
+        epoch: Int,
+        urlVersion: Int
+    ) -> VersionState {
         lock.lock()
         defer { lock.unlock() }
-        let key = url.absoluteString
+        let urlKey = url.absoluteString
         guard self.epoch == epoch else { return .obsoleteEpoch }
-        guard urlVersions[key, default: 0] == urlVersion else { return .supersededByPrime }
-        if !primedSources.contains(where: { $0.url == key }) {
-            sourceCache.store(data, forKey: key)
+        guard urlVersions[urlKey, default: 0] == urlVersion else { return .supersededByPrime }
+        if !primedSources.contains(where: { $0.url == urlKey }) {
+            let scopedKey = Self.scopedCacheKey(
+                accountRef: accountRef,
+                profileAccountIdHex: profileAccountIdHex,
+                url: url
+            )
+            sourceCache.store(data, forKey: scopedKey)
         }
         return .current
     }
 
-    private func recordFailure(for url: URL, epoch: Int, urlVersion: Int) {
+    private func recordFailure(
+        for url: URL,
+        accountRef: String,
+        profileAccountIdHex: String,
+        epoch: Int,
+        urlVersion: Int
+    ) {
         lock.lock()
         defer { lock.unlock() }
-        let key = url.absoluteString
-        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return }
-        failedAt[key] = now()
+        let urlKey = url.absoluteString
+        guard self.epoch == epoch, urlVersions[urlKey, default: 0] == urlVersion else { return }
+        let scopedKey = Self.scopedCacheKey(
+            accountRef: accountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            url: url
+        )
+        failedAt[scopedKey] = now()
     }
 }
 

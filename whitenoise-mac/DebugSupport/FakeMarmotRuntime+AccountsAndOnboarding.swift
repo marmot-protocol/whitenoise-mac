@@ -187,6 +187,112 @@
         ) async throws -> OnboardingSnapshotFfi {
             try await beginOnboarding(nsec: publicKey, options: options)
         }
+        func nip46New(configJson: String) throws -> any Nip46SessionHandle {
+            nip46NewConfigJSONs.append(configJson)
+            if let nip46NewError { throw nip46NewError }
+            if let factory = nip46SessionFactory {
+                return try factory(configJson)
+            }
+            if let next = nextNip46Session {
+                nextNip46Session = nil
+                return next
+            }
+            return FakeNip46SessionHandle()
+        }
+        func beginNip46Onboarding(
+            session: any Nip46SessionHandle,
+            options: OnboardingOptionsFfi
+        ) async throws -> OnboardingSnapshotFfi {
+            nip46BegunOnboardingCount += 1
+            if let beginNip46OnboardingError { throw beginNip46OnboardingError }
+            guard session.status().state == .ready else {
+                throw MarmotKitError.Nip46(reason: .Unavailable)
+            }
+            accountRelayArguments.append(
+                .init(
+                    defaultRelays: options.defaultRelays,
+                    bootstrapRelays: options.discoveryRelays,
+                    inboxRelays: options.inboxRelays
+                ))
+            guard let createdAccount else { throw FakeMarmotRuntimeError.missingCreatedAccount }
+            let externalSummary = AccountSummaryFfi(
+                label: createdAccount.label,
+                accountIdHex: createdAccount.accountIdHex,
+                localSigning: false,
+                externalSigning: true,
+                signedOut: false,
+                running: createdAccount.running,
+                unlinked: createdAccount.unlinked
+            )
+            await loginGate.passIfArmed()
+            addOrReplaceAccount(externalSummary)
+            nip46SessionsByAccountRef[externalSummary.label] = session
+            if let onboardingState { return onboardingState }
+            let ready = OnboardingSnapshotFfi(
+                accountIdHex: externalSummary.accountIdHex,
+                recoveryEpoch: nil,
+                revision: 1,
+                ready: true,
+                steps: [],
+                proposal: nil,
+                singleDeviceNotice: nil,
+                cancellationPending: false
+            )
+            onboardingState = ready
+            return ready
+        }
+        func nip46Login(
+            session: any Nip46SessionHandle,
+            defaultRelays: [String],
+            bootstrapRelays: [String],
+            inboxRelays: [String]
+        ) async throws -> AccountSummaryFfi {
+            nip46LoginCallCount += 1
+            if let nip46LoginError { throw nip46LoginError }
+            guard session.status().state == .ready else {
+                throw MarmotKitError.Nip46(reason: .Unavailable)
+            }
+            accountRelayArguments.append(
+                .init(
+                    defaultRelays: defaultRelays,
+                    bootstrapRelays: bootstrapRelays,
+                    inboxRelays: inboxRelays
+                ))
+            guard let createdAccount else { throw FakeMarmotRuntimeError.missingCreatedAccount }
+            let externalSummary = AccountSummaryFfi(
+                label: createdAccount.label,
+                accountIdHex: createdAccount.accountIdHex,
+                localSigning: false,
+                externalSigning: true,
+                signedOut: false,
+                running: true,
+                unlinked: createdAccount.unlinked
+            )
+            await loginGate.passIfArmed()
+            addOrReplaceAccount(externalSummary)
+            nip46SessionsByAccountRef[externalSummary.label] = session
+            return externalSummary
+        }
+        func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws {
+            if let nip46RegisterError { throw nip46RegisterError }
+            guard session.status().state == .ready else {
+                throw MarmotKitError.Nip46(reason: .Unavailable)
+            }
+            nip46RegisteredAccountRefs.append(accountRef)
+            nip46SessionsByAccountRef[accountRef] = session
+        }
+        func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
+            if let nip46ResumeError { throw nip46ResumeError }
+            guard let session = nip46SessionsByAccountRef[accountRef] else {
+                throw MarmotKitError.ExternalSignerUnavailable(account: accountRef)
+            }
+            return session
+        }
+        func nip46Remove(accountRef: String) async throws {
+            if let nip46RemoveError { throw nip46RemoveError }
+            nip46RemovedAccountRefs.append(accountRef)
+            nip46SessionsByAccountRef.removeValue(forKey: accountRef)
+        }
         func releaseLoginGate() {
             loginGate.release()
         }

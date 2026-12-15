@@ -236,8 +236,8 @@ struct CustomEmojiTests {
         )
         let store = Self.store(runtime: runtime)
 
-        store.load(reference)
-        store.load(reference)
+        store.load(reference, messageIdHex: "message")
+        store.load(reference, messageIdHex: "message")
         let loaded = await waitFor { store.image(for: reference) != nil }
 
         #expect(loaded)
@@ -260,7 +260,7 @@ struct CustomEmojiTests {
             accountId: "account", accountRef: "account", groupIdHex: "group", runtime: runtime,
             diskCache: diskCache, limiter: MediaAttachmentDownloadLimiter(maxConcurrent: 4))
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "message")
         #expect(await waitFor { store.image(for: reference) != nil })
 
         let key = MessageMediaDiskCacheKey(accountId: "account", groupIdHex: "group", reference: reference)
@@ -275,12 +275,12 @@ struct CustomEmojiTests {
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "gone.png")
         let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10)])
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "gone-message")
 
         #expect(await waitFor { runtime.downloadMediaCallCount == 2 })
         #expect(await waitFor { store.isUnavailable(reference) })
         try await Task.sleep(for: .milliseconds(100))
-        store.load(reference)
+        store.load(reference, messageIdHex: "gone-message")
         #expect(runtime.downloadMediaCallCount == 2)
         #expect(store.image(for: reference) == nil)
     }
@@ -296,7 +296,7 @@ struct CustomEmojiTests {
         )
         let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10)])
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "message")
 
         #expect(await waitFor { store.isUnavailable(reference) })
         try await Task.sleep(for: .milliseconds(100))
@@ -318,7 +318,7 @@ struct CustomEmojiTests {
         runtime.mediaDownloadGateEnabled = true
         let store = Self.store(runtime: runtime, limiter: MediaAttachmentDownloadLimiter(maxConcurrent: 1))
 
-        for reference in references { store.load(reference) }
+        for (index, reference) in references.enumerated() { store.load(reference, messageIdHex: "m\(index)") }
         #expect(await waitFor { runtime.didReachMediaDownloadGate })
         try await Task.sleep(for: .milliseconds(100))
         #expect(runtime.downloadMediaCallCount == 1)
@@ -340,7 +340,7 @@ struct CustomEmojiTests {
         runtime.mediaDownloadGateEnabled = true
         let store = Self.store(runtime: runtime)
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "message")
         #expect(await waitFor { runtime.didReachMediaDownloadGate })
         store.cancelAll()
         runtime.releaseMediaDownloadGate()
@@ -348,7 +348,7 @@ struct CustomEmojiTests {
 
         #expect(store.image(for: reference) == nil)
         #expect(!store.isUnavailable(reference))
-        store.load(reference)
+        store.load(reference, messageIdHex: "message")
         #expect(await waitFor { store.image(for: reference) != nil })
     }
 
@@ -560,12 +560,12 @@ struct CustomEmojiTests {
         runtime.mediaDownloadGate = firstGate
         let store = Self.store(runtime: runtime)
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "m1")
         #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.mediaDownloadGate = secondGate
-        store.load(reference)
+        store.load(reference, messageIdHex: "m1")
         #expect(await waitFor { secondGate.didReach })
 
         // Release the stale cancelled first download so its fetch unwinds while the replacement is
@@ -575,7 +575,7 @@ struct CustomEmojiTests {
         await Task.yield()
 
         // A redundant `load` must still see the replacement in flight (no 3rd download).
-        store.load(reference)
+        store.load(reference, messageIdHex: "m1")
         #expect(runtime.downloadMediaCallCount == 2)
         #expect(!store.isUnavailable(reference))
 
@@ -595,7 +595,7 @@ struct CustomEmojiTests {
             Self.record(messageIdHex: "m1", index: 0, reference: reference), download: try Self.pngDownload())
         let store = Self.store(runtime: runtime)
 
-        store.load(reference)
+        store.load(reference, messageIdHex: "m1")
         store.cancelAll()
         try await Task.sleep(for: .milliseconds(50))
 
@@ -604,9 +604,89 @@ struct CustomEmojiTests {
         #expect(!store.isUnavailable(reference))
 
         // A fresh load after cancellation still succeeds with a single download.
-        store.load(reference)
+        store.load(reference, messageIdHex: "m1")
         #expect(await waitFor { store.image(for: reference) != nil })
         #expect(runtime.downloadMediaCallCount == 1)
+    }
+
+    /// Issue #1321: when MDK refuses a custom emoji download with `HeldForBlockedAccount`, the
+    /// store shows the literal shortcode without scheduling background retries, and an unblocked
+    /// message carrying the same emoji digest can still load it.
+    @MainActor
+    @Test func heldForBlockedAccountStopsRetriesWithoutBlockingOtherMessages() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-blocked")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "unblocked-msg", index: 0, reference: reference),
+            download: try Self.pngDownload()
+        )
+        runtime.blockedMediaMessageIds = ["blocked-msg"]
+        let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10), .milliseconds(10)])
+
+        store.load(reference, messageIdHex: "blocked-msg")
+        #expect(await waitFor { store.isUnavailable(reference) })
+        try await Task.sleep(for: .milliseconds(80))
+        // Repeated loads for the same blocked message also stay silent.
+        store.load(reference, messageIdHex: "blocked-msg")
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(runtime.downloadMediaCallCount == 1)
+        #expect(runtime.downloadedMediaMessageIds == ["blocked-msg"])
+        #expect(store.image(for: reference) == nil)
+
+        // Another unblocked message with the same digest still loads cleanly.
+        store.load(reference, messageIdHex: "unblocked-msg")
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadedMediaMessageIds == ["blocked-msg", "unblocked-msg"])
+        #expect(!store.isUnavailable(reference))
+    }
+
+    @MainActor
+    @Test func concurrentUnblockedMessageDoesNotStallBehindBlockedEmojiDownloadAndUnblockRecovers() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-concurrent")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "unblocked-msg", index: 0, reference: reference),
+            download: try Self.pngDownload()
+        )
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
+        runtime.mediaDownloadGate = gate
+        runtime.blockedMediaMessageIds = ["blocked-msg"]
+        let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10)])
+
+        // Start a load for the blocked message; while it is still in flight on the gate, request
+        // the same digest for an unblocked message.
+        store.load(reference, messageIdHex: "blocked-msg")
+        #expect(await waitFor { gate.didReach })
+        store.load(reference, messageIdHex: "unblocked-msg")
+
+        // When the blocked message fails with HeldForBlockedAccount, the queued unblocked message
+        // must immediately run and load the image instead of stalling.
+        gate.release()
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadedMediaMessageIds == ["blocked-msg", "unblocked-msg"])
+        #expect(!store.isUnavailable(reference))
+
+        // Recovery on the SAME message after unblocking releases its hold.
+        let secondRef = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "wave.png", plaintextSha256: "sha-wave-unblock")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "same-msg", index: 0, reference: secondRef),
+            download: try Self.pngDownload()
+        )
+        runtime.blockedMediaMessageIds = ["same-msg"]
+        store.load(secondRef, messageIdHex: "same-msg")
+        #expect(await waitFor { store.isUnavailable(secondRef) })
+        #expect(store.image(for: secondRef) == nil)
+
+        runtime.blockedMediaMessageIds = []
+        store.releaseHold(forMessageIdHex: "same-msg")
+        store.load(secondRef, messageIdHex: "same-msg")
+        #expect(await waitFor { store.image(for: secondRef) != nil })
+        #expect(!store.isUnavailable(secondRef))
     }
 
     /// A cancelled reaction lookup unwinding after `cancelAll()` and a fresh `loadReactions` must

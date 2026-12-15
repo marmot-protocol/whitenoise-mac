@@ -64,6 +64,16 @@ final class CustomEmojiImageStore {
     @ObservationIgnored private var retries: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var attempts: [String: Int] = [:]
     @ObservationIgnored private var permanentlyFailed: Set<String> = []
+    /// `(key, messageIdHex)` pairs MDK refused with `HeldForBlockedAccount`. Kept separate from
+    /// `permanentlyFailed` so the blocked message does not retry in the background while another
+    /// unblocked message carrying the same emoji digest can still load it, and unblocking recovers.
+    @ObservationIgnored private var heldLoads: Set<String> = []
+    @ObservationIgnored private var heldKeys: Set<String> = []
+    /// In-flight message id per digest key, plus alternate `(reference, messageIdHex)` candidates
+    /// that requested the same digest while a load (possibly for a blocked message) was in flight.
+    @ObservationIgnored private var inFlightMessageIdByKey: [String: String] = [:]
+    @ObservationIgnored private var pendingCandidatesByKey:
+        [String: [(reference: MediaAttachmentReferenceFfi, messageIdHex: String)]] = [:]
     @ObservationIgnored private var pendingReactionIds: Set<String> = []
     @ObservationIgnored private var inFlightReactionId: String?
     @ObservationIgnored private var unresolvedReactionIds: [String: Date] = [:]
@@ -135,19 +145,43 @@ final class CustomEmojiImageStore {
     /// it. Right after the send MDK may not link the kind-7 to its image yet, and a miss is only
     /// looked up again after `unresolvedReactionRetryInterval`.
     func recordOwnReaction(messageIds: [String], reference: MediaAttachmentReferenceFfi) {
-        for messageIdHex in messageIds where !messageIdHex.isEmpty {
+        let validIds = messageIds.filter { !$0.isEmpty }
+        for messageIdHex in validIds {
             reactionReferences[messageIdHex] = reference
             reactionsWithoutArtwork.remove(messageIdHex)
             unresolvedReactionIds[messageIdHex] = nil
             pendingReactionIds.remove(messageIdHex)
         }
-        load(reference)
+        guard let messageIdHex = validIds.first else { return }
+        load(reference, messageIdHex: messageIdHex)
     }
 
     /// Starts loading `reference` unless it is loaded, loading, waiting to retry, or given up.
-    func load(_ reference: MediaAttachmentReferenceFfi) {
+    func load(_ reference: MediaAttachmentReferenceFfi, messageIdHex: String) {
         let key = Self.key(for: reference)
-        guard images[key] == nil, !unavailable.contains(key), loading[key] == nil else { return }
+        let loadID = Self.heldLoadID(key: key, messageIdHex: messageIdHex)
+        guard images[key] == nil, !heldLoads.contains(loadID) else { return }
+        if loading[key] != nil {
+            // If another message with the same digest requests a load while an earlier one
+            // (which may belong to a blocked sender) is in flight, queue it as a fallback so a
+            // `HeldForBlockedAccount` refusal on the first message does not stall this one.
+            let normalized = messageIdHex.lowercased()
+            if inFlightMessageIdByKey[key] != normalized {
+                var queue = pendingCandidatesByKey[key] ?? []
+                if !queue.contains(where: { $0.messageIdHex.lowercased() == normalized }) {
+                    queue.append((reference: reference, messageIdHex: messageIdHex))
+                    pendingCandidatesByKey[key] = queue
+                }
+            }
+            return
+        }
+        if unavailable.contains(key) {
+            // A different message sharing this digest can still load if the previous block was only
+            // because another message's sender was blocked.
+            guard heldKeys.contains(key), !permanentlyFailed.contains(key) else { return }
+            unavailable.remove(key)
+            heldKeys.remove(key)
+        }
         // A built-in's bytes ship in the bundle, and the digest proves the attachment is exactly
         // them: draw it now rather than after a disk read and a Blossom round trip.
         if let builtin = CustomEmojiBuiltinImages.image(plaintextSha256: key) {
@@ -155,12 +189,51 @@ final class CustomEmojiImageStore {
             return
         }
         let token = issueTaskToken()
+        inFlightMessageIdByKey[key] = messageIdHex.lowercased()
         loading[key] = (
             token: token,
             task: Task { [weak self] in
-                await self?.fetch(reference, key: key, token: token)
+                await self?.fetch(reference, messageIdHex: messageIdHex, key: key, token: token)
             }
         )
+    }
+
+    /// Releases any `HeldForBlockedAccount` hold recorded for `messageIdHex` (for example after the
+    /// user unblocks its sender) so body emoji and picker entries recover without restarting the chat.
+    func releaseHold(forMessageIdHex messageIdHex: String) {
+        let suffix = "|\(messageIdHex.lowercased())"
+        var releasedKeys: Set<String> = []
+        for loadID in heldLoads where loadID.hasSuffix(suffix) {
+            if let separator = loadID.firstIndex(of: "|") {
+                releasedKeys.insert(String(loadID[..<separator]))
+            }
+        }
+        guard !releasedKeys.isEmpty else { return }
+        heldLoads = heldLoads.filter { !$0.hasSuffix(suffix) }
+        for key in releasedKeys {
+            let prefix = "\(key)|"
+            if !heldLoads.contains(where: { $0.hasPrefix(prefix) }) {
+                heldKeys.remove(key)
+            }
+            if !permanentlyFailed.contains(key) {
+                unavailable.remove(key)
+            }
+        }
+    }
+
+    /// Clears all `HeldForBlockedAccount` holds (for example when the account's block list shrinks).
+    func clearBlockedHolds() {
+        guard !heldLoads.isEmpty || !heldKeys.isEmpty else { return }
+        let keysToRelease = heldKeys
+        heldLoads.removeAll()
+        heldKeys.removeAll()
+        for key in keysToRelease where !permanentlyFailed.contains(key) {
+            unavailable.remove(key)
+        }
+    }
+
+    private nonisolated static func heldLoadID(key: String, messageIdHex: String) -> String {
+        "\(key)|\(messageIdHex.lowercased())"
     }
 
     /// Draws `plaintext` for every attachment with this digest, with no download: the bytes of an
@@ -176,10 +249,13 @@ final class CustomEmojiImageStore {
             images[key] == nil
         else { return }
         loading.removeValue(forKey: key)?.task.cancel()
+        inFlightMessageIdByKey[key] = nil
+        pendingCandidatesByKey[key] = nil
         downloads.removeValue(forKey: key)?.task.cancel()
         retries.removeValue(forKey: key)?.task.cancel()
         attempts[key] = nil
         permanentlyFailed.remove(key)
+        heldKeys.remove(key)
         unavailable.remove(key)
         images[key] = loaded.nsImage
     }
@@ -191,11 +267,15 @@ final class CustomEmojiImageStore {
         for entry in retries.values { entry.task.cancel() }
         reactionLookup?.task.cancel()
         loading.removeAll()
+        inFlightMessageIdByKey.removeAll()
+        pendingCandidatesByKey.removeAll()
         downloads.removeAll()
         retries.removeAll()
         reactionLookup = nil
         pendingReactionIds.removeAll()
         inFlightReactionId = nil
+        heldLoads.removeAll()
+        heldKeys.removeAll()
         // A download cut short is not a failure: let the next `load` start over.
         unavailable.formIntersection(permanentlyFailed)
     }
@@ -232,8 +312,15 @@ final class CustomEmojiImageStore {
 
     private func loadReactionImage(_ reference: MediaAttachmentReferenceFfi, reactionMessageIdHex: String) {
         guard reactionMayDownload(reactionMessageIdHex) else { return }
-        reactionIdsByKey[Self.key(for: reference)] = reactionMessageIdHex
-        load(reference)
+        let key = Self.key(for: reference)
+        reactionIdsByKey[key] = reactionMessageIdHex
+        // If this reaction was previously held during a block race and the policy now allows its
+        // sender (e.g. after unblocking), let it load.
+        let loadID = Self.heldLoadID(key: key, messageIdHex: reactionMessageIdHex)
+        if heldLoads.remove(loadID) != nil, heldKeys.remove(key) != nil, !permanentlyFailed.contains(key) {
+            unavailable.remove(key)
+        }
+        load(reference, messageIdHex: reactionMessageIdHex)
     }
 
     /// Whether the reaction's sender is one whose images may download on their own now.
@@ -301,9 +388,21 @@ final class CustomEmojiImageStore {
         return reference
     }
 
-    private func fetch(_ reference: MediaAttachmentReferenceFfi, key: String, token: UInt64) async {
+    private func fetch(
+        _ reference: MediaAttachmentReferenceFfi,
+        messageIdHex: String,
+        key: String,
+        token: UInt64
+    ) async {
+        var nextCandidate: (reference: MediaAttachmentReferenceFfi, messageIdHex: String)?
         defer {
-            if loading[key]?.token == token { loading[key] = nil }
+            if loading[key]?.token == token {
+                loading[key] = nil
+                inFlightMessageIdByKey[key] = nil
+            }
+            if let nextCandidate {
+                load(nextCandidate.reference, messageIdHex: nextCandidate.messageIdHex)
+            }
         }
         guard !Task.isCancelled, loading[key]?.token == token else { return }
         let cacheKey = MessageMediaDiskCacheKey(accountId: accountId, groupIdHex: groupIdHex, reference: reference)
@@ -313,7 +412,7 @@ final class CustomEmojiImageStore {
         if let cached {
             payload = cached.payload
         } else {
-            let download = startDownload(reference, key: key)
+            let download = startDownload(reference, messageIdHex: messageIdHex, key: key)
             do {
                 // The timeout waits on the download rather than holding its permit, so a timed-out
                 // FFI call keeps its slot until it actually returns.
@@ -324,10 +423,27 @@ final class CustomEmojiImageStore {
             } catch is CancellationError {
                 if downloads[key]?.token == download.token { downloads[key] = nil }
                 return
+            } catch MarmotKitError.HeldForBlockedAccount {
+                if downloads[key]?.token == download.token { downloads[key] = nil }
+                guard !Task.isCancelled, loading[key]?.token == token else { return }
+                // MDK refused the fetch because this message's sender is blocked. Record this
+                // message as held without scheduling retries; if an unblocked message queued for
+                // the same digest while this fetch was in flight, try it next.
+                if images[key] == nil {
+                    heldLoads.insert(Self.heldLoadID(key: key, messageIdHex: messageIdHex))
+                    if var queue = pendingCandidatesByKey[key], !queue.isEmpty {
+                        nextCandidate = queue.removeFirst()
+                        pendingCandidatesByKey[key] = queue.isEmpty ? nil : queue
+                    } else {
+                        heldKeys.insert(key)
+                        unavailable.insert(key)
+                    }
+                }
+                return
             } catch {
                 if downloads[key]?.token == download.token { downloads[key] = nil }
                 guard !Task.isCancelled, loading[key]?.token == token else { return }
-                scheduleRetry(reference, key: key)
+                scheduleRetry(reference, messageIdHex: messageIdHex, key: key)
                 return
             }
         }
@@ -338,25 +454,33 @@ final class CustomEmojiImageStore {
             // `RemoteImageLoader` returns nil on cancellation too; never permanently fail a valid
             // custom emoji just because the conversation stopped mid-decode.
             guard !Task.isCancelled, loading[key]?.token == token, images[key] == nil else { return }
+            pendingCandidatesByKey[key] = nil
             permanentlyFailed.insert(key)
             unavailable.insert(key)
             return
         }
         guard !Task.isCancelled, loading[key]?.token == token else { return }
+        pendingCandidatesByKey[key] = nil
         attempts[key] = nil
         images[key] = loaded.nsImage
     }
 
     private func startDownload(
         _ reference: MediaAttachmentReferenceFfi,
+        messageIdHex: String,
         key: String
     ) -> (token: UInt64, task: Task<MediaDownloadResultFfi, Error>) {
         if let existing = downloads[key], !existing.task.isCancelled { return existing }
         let token = issueTaskToken()
         let task = Task.detached(priority: .userInitiated) {
-            [runtime, accountRef, groupIdHex, limiter] in
+            [runtime, accountRef, groupIdHex, messageIdHex, limiter] in
             try await limiter.withPermit {
-                try await runtime.downloadMedia(accountRef: accountRef, groupIdHex: groupIdHex, reference: reference)
+                try await runtime.downloadMedia(
+                    accountRef: accountRef,
+                    groupIdHex: groupIdHex,
+                    messageIdHex: messageIdHex,
+                    reference: reference
+                )
             }
         }
         let entry = (token: token, task: task)
@@ -366,7 +490,11 @@ final class CustomEmojiImageStore {
 
     /// Shows the literal shortcode while the next attempt waits, then tries again; gives up once
     /// `retryDelays` is spent.
-    private func scheduleRetry(_ reference: MediaAttachmentReferenceFfi, key: String) {
+    private func scheduleRetry(
+        _ reference: MediaAttachmentReferenceFfi,
+        messageIdHex: String,
+        key: String
+    ) {
         // Adopted while this download was failing: there is an image to draw.
         guard images[key] == nil else { return }
         unavailable.insert(key)
@@ -388,7 +516,7 @@ final class CustomEmojiImageStore {
                 self.unavailable.remove(key)
                 // Blocked (or the chat turned into a held one) while the retry waited: no fetch.
                 if let reactionID = self.reactionIdsByKey[key], !self.reactionMayDownload(reactionID) { return }
-                self.load(reference)
+                self.load(reference, messageIdHex: messageIdHex)
             }
         )
     }
