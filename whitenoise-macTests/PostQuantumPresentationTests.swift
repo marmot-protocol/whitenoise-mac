@@ -218,6 +218,58 @@ struct PostQuantumPresentationTests {
             !model.isPostQuantum(eventIdHex: "event-unknown", keyPackageId: "unknown-slot", keyPackageBytes: 1_024))
     }
 
+    @MainActor
+    @Test func matchingInventoryEntryDoesNotAttachOlderEventMetadataWhenSameDTagHasNewEventId() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let rotatedSlot = KeyPackageSlotStatusFfi(
+            ciphersuite: 0x0020,
+            primary: false,
+            slotIdHex: "shared-d-tag",
+            published: true,
+            eventIdHex: "new-event-id",
+            publishedAt: 1_700_000_500,
+            replacementPending: false,
+            accountPqKeyHashHex: "pqhash"
+        )
+        let unattributedSlot = KeyPackageSlotStatusFfi(
+            ciphersuite: 0x0001,
+            primary: true,
+            slotIdHex: "shared-d-tag",
+            published: false,
+            eventIdHex: nil,
+            publishedAt: nil,
+            replacementPending: false,
+            accountPqKeyHashHex: nil
+        )
+        runtime.deviceSecurityStatusByAccountRef["account-1"] = DeviceSecurityStatusFfi(
+            deviceGroup: nil,
+            accountPqKeyHashHex: "pqhash",
+            keyPackageSlots: [rotatedSlot]
+        )
+        runtime.keyPackages = [
+            AccountKeyPackageFfi(
+                accountRef: "account-1",
+                accountIdHex: "acct",
+                keyPackageId: "shared-d-tag",
+                keyPackageRefHex: "ref-old",
+                eventIdHex: "old-event-id",
+                publishedAt: 1_700_000_100,
+                keyPackageBytes: 5_200,
+                sourceRelays: ["wss://old-relay.example.com"],
+                local: false,
+                relay: true
+            )
+        ]
+
+        let model = KeyPackageSettingsViewModel(accountRef: "account-1", runtime: runtime)
+        await model.loadLocalInventory()
+
+        // Must NOT cross-match old-event-id's metadata onto new-event-id just because d-tag matches.
+        #expect(model.matchingInventoryEntry(for: rotatedSlot) == nil)
+        // When the slot has no eventIdHex, falling back to d-tag is allowed.
+        #expect(model.matchingInventoryEntry(for: unattributedSlot)?.record.eventIdHex == "old-event-id")
+    }
+
     private static func makeMlsState(requiredAppComponents: [UInt16]) -> AppGroupMlsStateFfi {
         AppGroupMlsStateFfi(
             groupIdHex: String(repeating: "a", count: 64),

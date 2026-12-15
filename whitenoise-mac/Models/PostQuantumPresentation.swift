@@ -84,7 +84,7 @@ nonisolated enum PostQuantumPresentation {
         }
     }
 
-    enum ChatEncryptionStatus: Equatable, Sendable {
+    nonisolated enum ChatEncryptionStatus: Equatable, Sendable {
         case postQuantum(upgraded: Bool)
         case upgrading
         case standard

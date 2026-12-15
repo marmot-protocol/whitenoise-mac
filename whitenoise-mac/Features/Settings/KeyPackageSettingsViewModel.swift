@@ -124,20 +124,16 @@ final class KeyPackageSettingsViewModel {
 
     func matchingInventoryEntry(for slot: KeyPackageSlotStatusFfi) -> AccountKeyPackageInventoryEntryFfi? {
         let slotEvent = slot.eventIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        if !slotEvent.isEmpty,
-            let match = inventory.first(where: {
+        if !slotEvent.isEmpty {
+            return inventory.first(where: {
                 $0.record.eventIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == slotEvent
             })
-        {
-            return match
         }
         let slotId = slot.slotIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        if !slotId.isEmpty,
-            let match = inventory.first(where: {
+        if !slotId.isEmpty {
+            return inventory.first(where: {
                 $0.record.keyPackageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == slotId
             })
-        {
-            return match
         }
         return nil
     }

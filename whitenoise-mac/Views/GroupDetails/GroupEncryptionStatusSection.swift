@@ -19,7 +19,7 @@ struct GroupEncryptionStatusSection: View {
                     Image(systemName: status.symbolName)
                         .font(.largeTitle)
                         .foregroundStyle(iconColor(for: status))
-                        .frame(width: 32, alignment: .center)
+                        .frame(minWidth: 32, alignment: .center)
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {

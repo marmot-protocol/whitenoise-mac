@@ -358,7 +358,6 @@ struct KeyPackageShortIdentifierRow: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

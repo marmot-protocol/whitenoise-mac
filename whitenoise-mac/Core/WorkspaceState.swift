@@ -1690,6 +1690,8 @@ final class WorkspaceState {
             reinitialized: details.group.reinitialized,
             successorStatus: details.group.successorStatus,
             mlsState: mlsState
+                ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex
+                    ? groupDetailsSnapshot?.mlsState : nil)
         )
     }
 
