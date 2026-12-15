@@ -13,6 +13,7 @@ struct MessageInlineActions: View {
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
     let moderation: MessageModerationActions
+    var translation: MessageTranslationViewModel?
     var discardFailedSend: (() -> Void)?
     /// The room beside the message is too narrow for every control: Download moves into More.
     var foldsDownloadIntoMenu = false
@@ -115,6 +116,7 @@ struct MessageInlineActions: View {
                         MessageOverflowMenuItems(
                             message: message,
                             moderation: moderation,
+                            translation: translation,
                             discardFailedSend: discardFailedSend,
                             download: foldsDownloadIntoMenu ? download : nil
                         )

@@ -29,7 +29,7 @@ struct SettingsPanelView: View {
             case .overview:
                 ProfileSettingsView()
             case .preferences:
-                PreferencesSettingsView()
+                PreferencesSettingsView(translationSettings: session.accountScope?.translationSettings)
             case .profile:
                 ProfileSettingsView()
             case .identityKeys:

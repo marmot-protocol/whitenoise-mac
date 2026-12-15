@@ -1700,6 +1700,8 @@ private struct ConversationView: View {
                 .allowsHitTesting(false)
             }
         }
+        // The conversation's one translation session, here rather than on the reused rows.
+        .background { MessageTranslationHost(translation: model.translation) }
         .conversationToolbar(
             messenger: messengerContext,
             chat: chatWithHeaderAvatar,

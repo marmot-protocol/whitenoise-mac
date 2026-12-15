@@ -825,6 +825,8 @@ extension WorkspaceState {
             purgePinnedChats(accountId: removedAccountId)
             purgeContactNicknames(ownerAccountIdHex: removedAccountIdHex)
             purgeRememberedDirectPeers(accountId: removedAccountId)
+            MessageTranslationSettingsFileStore.purge(
+                accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
