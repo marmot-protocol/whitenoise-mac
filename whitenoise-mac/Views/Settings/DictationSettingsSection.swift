@@ -13,7 +13,7 @@ struct DictationSettingsSection: View {
         SettingsSection(
             title: L10n.string("Dictation"),
             footer: L10n.string(
-                "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
+                "Click the waveform button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
             )
         ) {
             WNToggle(

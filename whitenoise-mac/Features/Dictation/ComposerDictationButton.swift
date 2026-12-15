@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Starts dictation from inside the composer field, after Emoji and Voice Message. The microphone,
-/// as in macOS's own dictation key: Voice Message uses the waveform symbol, so the two stay apart —
-/// this one sends no audio, only the words it hears.
+/// Starts dictation from inside the composer field, after Emoji and Voice Message. The waveform:
+/// Voice Message uses the microphone, since it records audio, so the two stay apart — this one
+/// sends no audio, only the words it hears.
 ///
-/// While dictation listens it stays where it is, filled and held in the controls' active wash, and
-/// stops it (M-194): the words are already in the field.
+/// While dictation listens it keeps the same waveform and stays where it is, held in the controls'
+/// circular active wash, which is enough to show it is on; a click there finishes it (M-194): the
+/// words are already in the field.
 struct ComposerDictationButton: View {
     var isDictating = false
     let isDisabled: Bool
@@ -18,7 +19,7 @@ struct ComposerDictationButton: View {
         ZStack {
             ComposerInlineIconButton(
                 title: isDictating ? L10n.string("Finish dictation") : L10n.string("Dictate"),
-                systemImage: isDictating ? "mic.fill" : "mic",
+                systemImage: "waveform",
                 isActive: isDictating,
                 isDisabled: isDisabled,
                 accessibilityIdentifier: "composer.dictation.start",
