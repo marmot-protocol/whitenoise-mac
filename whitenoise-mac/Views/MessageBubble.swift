@@ -88,9 +88,7 @@ struct MessageBubble: View {
     /// Whether in-chat Find is currently open.
     var isSearchActive = false
     /// Whether this conversation is read-only (pending invitation, left/ended group, blocked peer).
-    var isReadOnly = false
-    /// Whether this bubble is rendered in a non-interactive moderation/reader preview.
-    var isPreview = false
+    let isReadOnly: Bool
     let showsDebugMetadata: Bool
     let timestampReferenceDate: Date
     let timestampLocale: Locale
@@ -304,13 +302,6 @@ struct MessageBubble: View {
         // Sender avatar in a leading gutter for incoming group messages (never DMs or own). Every
         // row of a run keeps the gutter so its bubbles line up; only the run's last row fills it.
         .padding(.leading, showsSenderIdentity ? 36 : 0)
-        .modifier(
-            MessageDoubleClickReactionAccessibilityModifier(
-                isEnabled: isDoubleClickReactionEnabled,
-                title: doubleClickReactionActionTitle,
-                action: handleDoubleClickReaction
-            )
-        )
         .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
             measuresGutter ? proxy.size.width : 0
         } action: { width in
@@ -514,14 +505,13 @@ struct MessageBubble: View {
             deliveryIndicator: deliveryIndicator,
             isSelectionMode: workspace.isTimelineSelectionMode,
             isSearchActive: isSearchActive,
-            isReadOnly: isReadOnly,
-            isPreview: isPreview
+            isReadOnly: isReadOnly
         )
     }
 
     private var doubleClickReactionActionTitle: String {
         MessageDoubleClickReaction.accessibilityActionTitle(
-            emoji: workspace.doubleClickReaction,
+            emoji: workspace.preferences.doubleClickReaction.emoji,
             reactions: message.reactions,
             locale: timestampLocale
         )
@@ -529,7 +519,7 @@ struct MessageBubble: View {
 
     private func handleDoubleClickReaction() {
         guard isDoubleClickReactionEnabled else { return }
-        pickReaction(workspace.doubleClickReaction)
+        pickReaction(workspace.preferences.doubleClickReaction.emoji)
     }
 
     /// Sends a pick, or holds it for confirmation when retracting the picked emoji would retract
@@ -1006,6 +996,7 @@ struct MessageBubble: View {
                             isHoldEnabled: reactionHold.isEnabled,
                             isDoubleClickEnabled: isDoubleClickReactionEnabled,
                             isSelectable: isSelectable,
+                            linkRegions: linkRegions,
                             onDoubleClick: handleDoubleClickReaction
                         )
                         // A translation takes the body's place; Show Original puts it back.
@@ -1331,14 +1322,19 @@ private struct ReactionArtworkLoadKey: Equatable {
 }
 
 /// What a bubble's body text answers to: a hold opens the reaction bar, a double-click toggles
-/// the user's default reaction, and the active bubble's text can be selected. Shared by the
-/// original body and its translation.
+/// the user's default reaction (except on links/mentions), and the active bubble's text can be
+/// selected by dragging. Shared by the original body and its translation.
+///
+/// Double-click stays active after the 250 ms hover dwell enables `.textSelection(.enabled)` so
+/// double-clicking a text bubble works reliably on macOS; drag-selection and Copy Selection stay
+/// unaffected, and double-clicks inside recorded link/mention regions are ignored.
 struct MessageBodyTextInteraction: ViewModifier {
     @Binding var presentation: MessageInlineActionPresentation
     let messageID: String
     let isHoldEnabled: Bool
     var isDoubleClickEnabled: Bool = false
     let isSelectable: Bool
+    var linkRegions: MessageLinkRegions? = nil
     var onDoubleClick: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
@@ -1348,7 +1344,10 @@ struct MessageBodyTextInteraction: ViewModifier {
                     presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)
             )
             .simultaneousGesture(
-                TapGesture(count: 2).onEnded { onDoubleClick?() },
+                SpatialTapGesture(count: 2).onEnded { value in
+                    guard linkRegions?.isPointOverLink(value.location) != true else { return }
+                    onDoubleClick?()
+                },
                 including: isDoubleClickEnabled && onDoubleClick != nil ? .all : .subviews
             )
             .textSelectable(isSelectable)
@@ -1356,17 +1355,18 @@ struct MessageBodyTextInteraction: ViewModifier {
 }
 
 /// Exposes the bubble's double-click reaction toggle as an equivalent VoiceOver action only when
-/// the message is eligible.
-private struct MessageDoubleClickReactionAccessibilityModifier: ViewModifier {
+/// the message is eligible, without branching around `content` so flipping `isEnabled` never
+/// destroys child view identity or restarts media/preview tasks.
+struct MessageDoubleClickReactionAccessibilityModifier: ViewModifier {
     let isEnabled: Bool
     let title: String
     let action: () -> Void
 
     func body(content: Content) -> some View {
-        if isEnabled {
-            content.accessibilityAction(named: Text(title), action)
-        } else {
-            content
+        content.accessibilityActions {
+            if isEnabled {
+                Button(title, action: action)
+            }
         }
     }
 }

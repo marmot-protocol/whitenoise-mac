@@ -43,7 +43,24 @@ final class DoubleClickReactionPreference {
     }
 
     nonisolated static func validatedEmoji(_ candidate: String) -> String? {
-        EmojiPresentation.singleEmoji(in: candidate)
+        let value = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count == 1 else { return nil }
+        let scalars = Array(value.unicodeScalars)
+        // Any grapheme carrying an emoji-presentation scalar (pictographs, flags, skin tones, ZWJ
+        // sequences) is a standard Unicode emoji.
+        if scalars.contains(where: { $0.properties.isEmojiPresentation }) {
+            return value
+        }
+        // Text-default emoji promoted with VS16 (e.g. "❤️", "☀️", "✈️") or ASCII keycaps
+        // (e.g. "1️⃣", "#️⃣", "*️⃣") require an actual emoji base scalar — rejecting ordinary text
+        // like "a\u{FE0F}", standalone "\u{FE0F}", or bare "1\u{FE0F}".
+        guard scalars.contains(where: { $0.value == 0xFE0F }),
+            let emojiBase = scalars.first(where: { $0.properties.isEmoji })
+        else { return nil }
+        if emojiBase.isASCII {
+            guard scalars.contains(where: { $0.value == 0x20E3 }) else { return nil }
+        }
+        return value
     }
 
     nonisolated static func resolved(_ stored: String?) -> String {

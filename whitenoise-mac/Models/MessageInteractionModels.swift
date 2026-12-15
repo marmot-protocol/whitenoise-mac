@@ -156,7 +156,7 @@ nonisolated enum MessageDoubleClickReaction {
         case .add:
             String(format: L10n.string("React with %@", locale: locale), emoji)
         case .remove:
-            String(format: L10n.string("Remove reaction %@", locale: locale), emoji)
+            String(format: L10n.string("Remove %@ reaction", locale: locale), emoji)
         }
     }
 }

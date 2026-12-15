@@ -51,11 +51,11 @@ struct AppearanceSettingsView: View {
                 )
             ) {
                 DoubleClickReactionRow(
-                    emoji: workspace.doubleClickReaction,
+                    emoji: workspace.preferences.doubleClickReaction.emoji,
                     defaults: workspace.preferences.defaults,
                     locale: locale
                 ) { emoji in
-                    workspace.setDoubleClickReaction(emoji)
+                    workspace.preferences.doubleClickReaction.setEmoji(emoji)
                 }
             }
         }
@@ -98,6 +98,21 @@ struct DoubleClickReactionRow: View {
         .accessibilityValue(Text(emoji))
         .accessibilityIdentifier("settings.appearance.doubleClickReaction")
     }
+}
+
+#Preview("Double-click reaction row") {
+    Form {
+        Section {
+            DoubleClickReactionRow(
+                emoji: "👍",
+                defaults: EphemeralUserDefaults(),
+                locale: Locale(identifier: "en"),
+                onSelect: { _ in true }
+            )
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 560)
 }
 
 #Preview("Appearance settings – Light") {

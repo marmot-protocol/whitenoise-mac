@@ -379,13 +379,6 @@ final class WorkspaceState {
         set { preferences.appearancePreference = newValue }
     }
     var quickReactions: [String]
-    var doubleClickReaction: String {
-        preferences.doubleClickReaction.emoji
-    }
-    @discardableResult
-    func setDoubleClickReaction(_ candidate: String) -> Bool {
-        preferences.doubleClickReaction.setEmoji(candidate)
-    }
     var notificationPreviewMode: NotificationPreviewMode {
         get { preferences.notificationPreviewMode }
         set { preferences.notificationPreviewMode = newValue }
