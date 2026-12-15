@@ -368,6 +368,16 @@
                 )
             }
         }
+        func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
+            if let configured = deviceSecurityStatusByAccountRef[accountRef] {
+                return configured
+            }
+            return DeviceSecurityStatusFfi(
+                deviceGroup: nil,
+                accountPqKeyHashHex: nil,
+                keyPackageSlots: []
+            )
+        }
         func accountFollows(accountRef: String) throws -> [String] {
             recordSyncCall("accountFollows")
             let resolved = followsByAccountRef[accountRef]?.sorted() ?? []

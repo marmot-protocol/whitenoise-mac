@@ -188,6 +188,15 @@ struct GroupDetailsSheet: View {
                         directPeer: directPeerIdentity(in: snapshot)
                     )
 
+                    // Post-quantum encryption status below the quick-action buttons, for both DMs and Groups.
+                    GroupEncryptionStatusSection(
+                        status: PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                            mlsState: snapshot.mlsState,
+                            reinitialized: snapshot.reinitialized,
+                            successorStatus: snapshot.successorStatus
+                        )
+                    )
+
                     // Actionable status stays near identity, never buried below members.
                     GroupRecoverySection(model: safetyModel)
                     GroupMembershipStatusSections(snapshot: snapshot)

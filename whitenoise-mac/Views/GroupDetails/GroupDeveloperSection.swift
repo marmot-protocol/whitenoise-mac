@@ -6,6 +6,7 @@
 //  state, folded away behind one row until asked for.
 //
 
+import MarmotKit
 import SwiftUI
 
 struct GroupDeveloperSection: View {
@@ -90,7 +91,12 @@ private struct GroupDeveloperRows: View {
             GroupDiagnosticsValueRow(
                 title: L10n.string("Nostr group ID"), value: snapshot.nostrGroupIdHex)
             GroupDiagnosticsValueRow(
-                title: L10n.string("Epoch"), value: epoch.map(String.init) ?? "", copyable: false)
+                title: L10n.string("Epoch"),
+                value: (epoch ?? snapshot.mlsState?.epoch).map(String.init) ?? "",
+                copyable: false)
+            if let mlsState = snapshot.mlsState {
+                GroupRequiredComponentsRow(components: mlsState.requiredAppComponents)
+            }
             GroupDiagnosticsValueRow(title: L10n.string("Endpoint"), value: snapshot.endpoint)
             GroupDiagnosticsValueRow(title: L10n.string("Avatar URL"), value: snapshot.avatarURL ?? "")
             GroupDiagnosticsValueRow(
@@ -131,6 +137,40 @@ private struct GroupDeveloperRows: View {
                 title: L10n.string("Self membership"),
                 value: snapshot.selfMembership.statusLabel ?? L10n.string("Member"),
                 copyable: false)
+        }
+    }
+}
+
+private struct GroupRequiredComponentsRow: View {
+    let components: [UInt16]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.string("Required components"))
+                .font(.subheadline.weight(.medium))
+
+            if components.isEmpty {
+                Text(L10n.string("None"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(components, id: \.self) { id in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(PostQuantumPresentation.appComponentName(for: id))
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+
+                            Spacer(minLength: 8)
+
+                            Text(PostQuantumPresentation.hexID(id))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
         }
     }
 }

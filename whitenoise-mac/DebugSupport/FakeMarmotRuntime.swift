@@ -814,6 +814,8 @@
         var localAccountKeyPackagesCallCount = 0
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0
+        var deviceSecurityStatusByAccountRef: [String: DeviceSecurityStatusFfi] = [:]
+        var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
         /// not duplicate the per-account profile fetch.

@@ -16,6 +16,7 @@ struct SettingsSidebarView: View {
     let account: AccountItem
     let devicesAvailable: Bool
     var devicesBadgeCount: Int = 0
+    var isPostQuantumReady: Bool = false
     let isAccountMutationInProgress: Bool
     let preferredLocale: Locale
     /// Every signed-in profile, the active one included. With two or more, the profile card offers
@@ -58,6 +59,7 @@ struct SettingsSidebarView: View {
             Section {
                 SettingsSidebarProfileCard(
                     account: account,
+                    isPostQuantumReady: isPostQuantumReady,
                     signedInAccounts: signedInAccounts,
                     preferredLocale: preferredLocale,
                     switcherFocus: $isSwitcherButtonFocused,
@@ -239,6 +241,7 @@ struct SettingsSidebarView: View {
 /// once there are others.
 private struct SettingsSidebarProfileCard: View {
     let account: AccountItem
+    var isPostQuantumReady: Bool = false
     let signedInAccounts: [AccountItem]
     let preferredLocale: Locale
     let switcherFocus: FocusState<Bool>.Binding
@@ -248,7 +251,11 @@ private struct SettingsSidebarProfileCard: View {
     var body: some View {
         let otherAccounts = signedInAccounts.filter { $0.id != account.id }
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSidebarActiveProfileRow(account: account, preferredLocale: preferredLocale)
+            SettingsSidebarActiveProfileRow(
+                account: account,
+                isPostQuantumReady: isPostQuantumReady,
+                preferredLocale: preferredLocale
+            )
 
             Divider()
                 .padding(.leading, SettingsSidebarProfileCardMetrics.textColumnInset)
@@ -289,53 +296,99 @@ private enum SettingsSidebarProfileCardMetrics {
 private struct SettingsSidebarActiveProfileRow: View {
     @Environment(\.locale) private var locale
     let account: AccountItem
+    var isPostQuantumReady: Bool = false
     let preferredLocale: Locale
     @State private var isQRPresented = false
 
     var body: some View {
-        Button {
-            isQRPresented = true
-        } label: {
-            HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
-                // The display name, not `account.initials`: the avatar derives the same two
-                // letters the Profile page and the profile switcher show.
-                ProfileImageAvatarView(
-                    seed: account.accountIdHex,
-                    initials: account.displayName,
-                    sanitizedPictureURL: account.sanitizedPictureURL,
-                    size: MessagesLayout.settingsProfileAvatarSize,
-                    isSelected: false
-                )
+        HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
+            Button {
+                isQRPresented = true
+            } label: {
+                HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
+                    // The display name, not `account.initials`: the avatar derives the same two
+                    // letters the Profile page and the profile switcher show.
+                    ProfileImageAvatarView(
+                        seed: account.accountIdHex,
+                        initials: account.displayName,
+                        sanitizedPictureURL: account.sanitizedPictureURL,
+                        size: MessagesLayout.settingsProfileAvatarSize,
+                        isSelected: false
+                    )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.displayName)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.displayName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
 
-                    CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
+                        CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
+                    }
+
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.string("Show npub QR code", locale: locale))
+            .accessibilityIdentifier("settings.sidebar.active-profile")
 
-                Spacer(minLength: 0)
+            if isPostQuantumReady {
+                SettingsPostQuantumReadyBadge(locale: locale)
+            }
 
+            Button {
+                isQRPresented = true
+            } label: {
                 Image(systemName: "qrcode")
                     .font(.body)
                     .foregroundStyle(WNColor.textPrimary)
-                    .accessibilityHidden(true)
+                    .accessibilityLabel(L10n.string("Show npub QR code", locale: locale))
             }
-            .padding(.vertical, SettingsSidebarProfileCardMetrics.rowVerticalPadding)
-            .padding(.horizontal, SettingsSidebarProfileCardMetrics.inset)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help(L10n.string("Show npub QR code", locale: locale))
         }
-        .buttonStyle(.plain)
-        .help(L10n.string("Show npub QR code", locale: locale))
-        .accessibilityIdentifier("settings.sidebar.active-profile")
+        .padding(.vertical, SettingsSidebarProfileCardMetrics.rowVerticalPadding)
+        .padding(.horizontal, SettingsSidebarProfileCardMetrics.inset)
         .sheet(isPresented: $isQRPresented) {
             PublicIdentityQRCodeSheet(
                 account: account,
                 displayName: account.displayName
             )
             .environment(\.locale, preferredLocale)
+        }
+    }
+}
+
+private struct SettingsPostQuantumReadyBadge: View {
+    let locale: Locale
+    @State private var isPopoverPresented = false
+
+    private var tooltipText: String {
+        L10n.string("This device is ready for post-quantum encrypted chats.", locale: locale)
+    }
+
+    var body: some View {
+        Button {
+            isPopoverPresented.toggle()
+        } label: {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(WNColor.intentionSuccessContent)
+                .frame(width: 22, height: 22)
+                .background(WNColor.intentionSuccessBackground, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .help(tooltipText)
+        .accessibilityLabel(tooltipText)
+        .accessibilityIdentifier("settings.sidebar.pq-ready-badge")
+        .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
+            Text(tooltipText)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 230, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
         }
     }
 }
