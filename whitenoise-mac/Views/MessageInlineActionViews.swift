@@ -372,10 +372,14 @@ struct MessageReactionHoldModifier: ViewModifier {
     let message: MessageItem
     /// Off in selection mode, and for a message that cannot take a reaction.
     let isEnabled: Bool
+    /// Whether double-clicking the bubble's background/padding toggles the default reaction.
+    var isDoubleClickEnabled: Bool = false
     /// How far the bar rises over the sender's name drawn above the bubble.
     var pickerLift: CGFloat = 0
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
+    /// Invoked on a double-click of the bubble surface when `isDoubleClickEnabled` is true.
+    var onDoubleClick: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content
@@ -385,6 +389,10 @@ struct MessageReactionHoldModifier: ViewModifier {
                     .gesture(
                         MessageReactionHoldGesture.gesture(presentation: $presentation, messageID: message.id),
                         including: isEnabled ? .all : []
+                    )
+                    .simultaneousGesture(
+                        TapGesture(count: 2).onEnded { onDoubleClick?() },
+                        including: isDoubleClickEnabled && onDoubleClick != nil ? .all : []
                     )
             }
             // Above the bubble, flush with its open side, as the hover strip's bar opens; below when

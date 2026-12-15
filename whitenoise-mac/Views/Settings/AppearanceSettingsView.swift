@@ -43,12 +43,73 @@ struct AppearanceSettingsView: View {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("settings.appearance.language")
             }
+
+            SettingsSection(
+                footer: L10n.string(
+                    "Double-click a message to react with this emoji.",
+                    locale: locale
+                )
+            ) {
+                DoubleClickReactionRow(
+                    emoji: workspace.doubleClickReaction,
+                    defaults: workspace.preferences.defaults,
+                    locale: locale
+                ) { emoji in
+                    workspace.setDoubleClickReaction(emoji)
+                }
+            }
         }
     }
 }
 
-#Preview("Appearance settings") {
+/// Clicking the row opens the standard emoji picker to choose the emoji toggled by double-clicking
+/// a confirmed message bubble.
+struct DoubleClickReactionRow: View {
+    let emoji: String
+    let defaults: UserDefaults
+    let locale: Locale
+    let onSelect: (String) -> Bool
+
+    @State private var isPickerPresented = false
+
+    var body: some View {
+        Button {
+            isPickerPresented = true
+        } label: {
+            HStack(spacing: 8) {
+                Text(L10n.string("Double-Click Reaction", locale: locale))
+                    .foregroundStyle(WNColor.backgroundContentPrimary)
+
+                Spacer(minLength: 0)
+
+                Text(emoji)
+                    .font(.title3)
+                    .popover(isPresented: $isPickerPresented, arrowEdge: .bottom) {
+                        ChatEmojiPicker(defaults: defaults) { selection in
+                            guard onSelect(selection) else { return }
+                            isPickerPresented = false
+                        }
+                    }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.string("Double-Click Reaction", locale: locale))
+        .accessibilityValue(Text(emoji))
+        .accessibilityIdentifier("settings.appearance.doubleClickReaction")
+    }
+}
+
+#Preview("Appearance settings – Light") {
     AppearanceSettingsView()
         .environment(WorkspaceState.preview())
-        .frame(width: 560, height: 420)
+        .preferredColorScheme(.light)
+        .frame(width: 560, height: 480)
+}
+
+#Preview("Appearance settings – Dark") {
+    AppearanceSettingsView()
+        .environment(WorkspaceState.preview())
+        .preferredColorScheme(.dark)
+        .frame(width: 560, height: 480)
 }
