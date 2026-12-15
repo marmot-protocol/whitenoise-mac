@@ -53,6 +53,9 @@ final class RemoteSignerSettingsViewModel {
     @ObservationIgnored private var session: (any Nip46SessionHandle)?
     @ObservationIgnored private var statusPollTask: Task<Void, Never>?
     @ObservationIgnored private let statusPollIntervalNanoseconds: UInt64
+    /// Set to `false` when the Settings section disappears so an in-flight `load()` or operation
+    /// completing later never restarts background polling while hidden.
+    @ObservationIgnored private var allowsStatusPolling = true
     /// Tracks whether account-scoped NIP-46 credentials still need removal independently of
     /// transport state, so a failed `nip46Remove` after a successful `logout()` retains a retryable
     /// Disconnect action until credential erasure succeeds.
@@ -313,12 +316,27 @@ final class RemoteSignerSettingsViewModel {
         }
     }
 
+    func setVisible(_ isVisible: Bool) {
+        allowsStatusPolling = isVisible
+        if isVisible {
+            if let activeSession = session {
+                syncStatusPolling(for: activeSession, generation: loadGeneration)
+            }
+        } else {
+            stopStatusPolling()
+        }
+    }
+
     func stopStatusPolling() {
         statusPollTask?.cancel()
         statusPollTask = nil
     }
 
     private func syncStatusPolling(for handle: any Nip46SessionHandle, generation: UInt64) {
+        guard allowsStatusPolling else {
+            stopStatusPolling()
+            return
+        }
         if status == .approvalRequired || authChallenge != nil || status == .connecting {
             startStatusPolling(for: handle, generation: generation, keepRunningWhileBusy: false)
         } else {
@@ -332,6 +350,7 @@ final class RemoteSignerSettingsViewModel {
         keepRunningWhileBusy: Bool
     ) {
         stopStatusPolling()
+        guard allowsStatusPolling else { return }
         let interval = statusPollIntervalNanoseconds
         statusPollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -365,6 +384,7 @@ final class RemoteSignerSettingsViewModel {
     }
 
     private func applyStatus(_ handle: any Nip46SessionHandle) {
+        let previousStatus = status
         let raw = handle.status()
         if let challenge = RemoteSignerAuthChallenge(status: raw) {
             if authChallenge?.requestId != challenge.requestId {
@@ -398,6 +418,9 @@ final class RemoteSignerSettingsViewModel {
         case .unavailable:
             status = .unavailable
             pendingPermissions = nil
+        }
+        if status != previousStatus, status != .connected {
+            statusMessage = nil
         }
     }
 }

@@ -752,6 +752,27 @@ import Testing
         #expect(model.bunkerLink.isEmpty)
         #expect(runtime.nip46NewConfigJSONs.isEmpty)
         #expect(staleSession.cancelCallCount == 0)
+
+        // Also exercise discarding an already-created session when reset occurs during `nip46New`.
+        let enteredNew = DispatchSemaphore(value: 0)
+        let releaseNew = DispatchSemaphore(value: 0)
+        let lateSession = FakeNip46SessionHandle()
+        runtime.nip46SessionFactory = { _ in
+            enteredNew.signal()
+            releaseNew.wait()
+            return lateSession
+        }
+        model.bunkerLink = Self.validBunkerURI
+        let latePrepare = Task {
+            await model.preparePermissionReview { runtime }
+        }
+        await Task.detached { enteredNew.wait() }.value
+        model.reset()
+        releaseNew.signal()
+        await latePrepare.value
+
+        #expect(model.step == .enterLink)
+        #expect(lateSession.cancelCallCount == 1)
     }
 }
 

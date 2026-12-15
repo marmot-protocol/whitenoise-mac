@@ -200,14 +200,14 @@ final class RemoteSignerSignInModel {
                     self.step = .enterLink
                     onCompleted?()
                 case .accountUnlinked(let account):
-                    self.activeSession = nil
+                    self.cancelActiveSessionOnly()
                     self.step = .failed(
                         RemoteSignerErrorCopy.message(
                             for: MarmotKitError.AccountUnlinked(accountRef: account.accountRef))
                     )
                     onAccountUnlinked?(account)
                 case .failed(let message):
-                    self.activeSession = nil
+                    self.cancelActiveSessionOnly()
                     self.step = .failed(message)
                 }
             } catch is CancellationError {
