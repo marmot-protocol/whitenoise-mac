@@ -1601,15 +1601,46 @@ private struct ComposerSendDiscButtonStyle: ButtonStyle {
 
 /// The files staged for the next message, followed by any the last selection refused. A refused
 /// file stays in line with the ones that made it, as a failed tile, until the user dismisses it,
-/// stages again, or sends.
+/// stages again, or sends. Files left out only because the message was full are not failures:
+/// they get one neutral note under the tiles (`ComposerAttachmentLimitNote`) instead.
 struct PendingMediaDraftStrip: View {
     let attachments: [PendingMediaAttachment]
     let isSending: Bool
     let onRemove: (PendingMediaAttachment.ID) -> Void
     var rejections: [ComposerAttachmentRejections.Item] = []
     var onDismissRejection: (ComposerAttachmentRejections.Item.ID) -> Void = { _ in }
+    var overLimit: [ComposerAttachmentRejections.Item] = []
+    var onDismissOverLimit: () -> Void = {}
 
     private let tileSize = CGSize(width: 74, height: 74)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !attachments.isEmpty || !rejections.isEmpty {
+                PendingMediaDraftTiles(
+                    attachments: attachments,
+                    isSending: isSending,
+                    onRemove: onRemove,
+                    rejections: rejections,
+                    onDismissRejection: onDismissRejection,
+                    tileSize: tileSize
+                )
+            }
+            if !overLimit.isEmpty {
+                ComposerAttachmentLimitNote(rejections: overLimit.map(\.rejection), onDismiss: onDismissOverLimit)
+            }
+        }
+    }
+}
+
+/// The strip's scrolling row of tiles: the staged files, then the refused ones.
+private struct PendingMediaDraftTiles: View {
+    let attachments: [PendingMediaAttachment]
+    let isSending: Bool
+    let onRemove: (PendingMediaAttachment.ID) -> Void
+    let rejections: [ComposerAttachmentRejections.Item]
+    let onDismissRejection: (ComposerAttachmentRejections.Item.ID) -> Void
+    let tileSize: CGSize
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -1918,7 +1949,13 @@ private struct PendingMediaFilePreview: View {
                 id: UUID(),
                 rejection: AttachmentRejection(source: .file(name: "archive.dmg"), reason: .unsupportedType)
             )
-        ]
+        ],
+        overLimit: ["IMG_0412.HEIC", "IMG_0413.HEIC"].map {
+            ComposerAttachmentRejections.Item(
+                id: UUID(),
+                rejection: AttachmentRejection(source: .file(name: $0), reason: .perMessageLimitReached)
+            )
+        }
     )
     .padding()
     .frame(width: 420)

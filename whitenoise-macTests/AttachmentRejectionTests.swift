@@ -308,6 +308,31 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         #expect(rejections.items.map(\.rejection.source) == [.file(name: "a.exe"), .file(name: "c.exe")])
     }
 
+    /// Files left out at the attachment cap are not failures: they leave the red tiles for the one
+    /// limit note, and dismissing that note forgets them without touching the failed tiles.
+    @Test func filesOverTheCapAreReportedApartFromFailedOnes() {
+        let broken = AttachmentRejection(source: .file(name: "a.exe"), reason: .unsupportedType)
+        let extra = AttachmentRejection(source: .file(name: "b.jpg"), reason: .perMessageLimitReached)
+        let another = AttachmentRejection(source: .pastedImage, reason: .perMessageLimitReached)
+        var rejections = ComposerAttachmentRejections(chatId: "chat", rejections: [extra, broken, another])
+
+        #expect(!broken.isOverAttachmentLimit)
+        #expect(extra.isOverAttachmentLimit)
+        #expect(rejections.failedItems.map(\.rejection) == [broken])
+        #expect(rejections.overLimitItems.map(\.rejection) == [extra, another])
+
+        rejections.removeOverLimitItems()
+        #expect(rejections.items.map(\.rejection) == [broken])
+        #expect(rejections.overLimitItems.isEmpty)
+    }
+
+    /// The limit note counts the files it stands for, in the singular for one.
+    @Test func limitNoteCountsTheFilesLeftOut() {
+        let english = Locale(identifier: "en")
+        #expect(L10n.plural("%lld files weren’t attached", Int64(1), locale: english) == "1 file wasn’t attached")
+        #expect(L10n.plural("%lld files weren’t attached", Int64(3), locale: english) == "3 files weren’t attached")
+    }
+
     /// A later batch adds its refusals after the ones already shown for the chat, keeping their
     /// ids, and a batch that refused nothing changes nothing.
     @Test func mergingAccumulatesRefusalsForTheSameChat() throws {

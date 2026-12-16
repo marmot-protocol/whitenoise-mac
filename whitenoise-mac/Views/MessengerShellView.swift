@@ -3034,11 +3034,14 @@ struct ConversationComposerControls: View {
         )
 
         // A staged recording is presented by the voice-draft bar below, not as a thumbnail.
-        // Refused files sit in the same strip as failed tiles, so a selection where every file
-        // was refused still shows the strip.
-        let rejectedItems = attachmentRejections.flatMap { $0.chatId == chat.id ? $0.items : nil } ?? []
+        // Refused files sit in the same strip as failed tiles, and files left out at the
+        // attachment cap as one note under them, so a selection where every file was refused
+        // still shows the strip.
+        let shownRejections = attachmentRejections.flatMap { $0.chatId == chat.id ? $0 : nil }
+        let rejectedItems = shownRejections?.failedItems ?? []
+        let overLimitItems = shownRejections?.overLimitItems ?? []
         let showsAttachmentStrip =
-            (!workspace.pendingMediaAttachments.isEmpty || !rejectedItems.isEmpty)
+            (!workspace.pendingMediaAttachments.isEmpty || !rejectedItems.isEmpty || !overLimitItems.isEmpty)
             && workspace.stagedVoiceMessage == nil
         let attachmentStrip = PendingMediaDraftStrip(
             attachments: workspace.pendingMediaAttachments,
@@ -3047,6 +3050,13 @@ struct ConversationComposerControls: View {
             rejections: rejectedItems,
             onDismissRejection: { id in
                 attachmentRejections?.remove(id)
+                if attachmentRejections?.items.isEmpty == true {
+                    attachmentRejections = nil
+                }
+            },
+            overLimit: overLimitItems,
+            onDismissOverLimit: {
+                attachmentRejections?.removeOverLimitItems()
                 if attachmentRejections?.items.isEmpty == true {
                     attachmentRejections = nil
                 }

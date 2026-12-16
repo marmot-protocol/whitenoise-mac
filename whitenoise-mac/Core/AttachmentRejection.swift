@@ -106,6 +106,13 @@ nonisolated struct AttachmentRejection: Equatable, Sendable {
         )
     }
 
+    /// Whether the file was only left out because the message already held as many attachments as
+    /// one message can carry. Nothing is wrong with the file itself, so the composer reports these
+    /// together in one quiet note instead of as failed tiles.
+    var isOverAttachmentLimit: Bool {
+        if case .attachmentLimitReached = reason { true } else { false }
+    }
+
     /// Whether `other` is this same item refused for the same reason, so it needs no second tile.
     func isSameRefusal(as other: AttachmentRejection) -> Bool {
         identity != nil && identity == other.identity && reason == other.reason

@@ -25,8 +25,20 @@ struct ComposerAttachmentRejections: Equatable {
         append(rejections)
     }
 
+    /// The files refused for something wrong with the file itself, each drawn as a failed tile.
+    var failedItems: [Item] { items.filter { !$0.rejection.isOverAttachmentLimit } }
+
+    /// The files left out only because the message was already full. They are not failures, so
+    /// the strip reports them in one note under the tiles rather than one red tile apiece.
+    var overLimitItems: [Item] { items.filter(\.rejection.isOverAttachmentLimit) }
+
     mutating func remove(_ id: Item.ID) {
         items.removeAll { $0.id == id }
+    }
+
+    /// Dismisses the attachment-limit note: forgets every file it stood for.
+    mutating func removeOverLimitItems() {
+        items.removeAll(where: \.rejection.isOverAttachmentLimit)
     }
 
     /// Adds the refusals not already shown, after the ones that are.
@@ -43,8 +55,8 @@ struct ComposerAttachmentRejections: Equatable {
     /// them for being otherwise successful: a pick of other files leaves the earlier failed tiles
     /// in place until the user dismisses them or sends. What a batch does clear is the tile of a
     /// file it has now staged: refused at the cap or for the send's size bound, then picked again
-    /// once room was made, that file is no longer refused, and a red tile beside its staged one
-    /// would contradict it. The same file (by URL) refused again for the same reason keeps its
+    /// once room was made, that file is no longer refused, and a tile or note naming it beside its
+    /// staged tile would contradict it. The same file (by URL) refused again for the same reason keeps its
     /// existing tile (and its id, so an open popover stays put) instead of drawing a duplicate; two
     /// files that only share a name are two tiles, and pasted image bytes, which have no URL, are
     /// never taken for one another. Refusals for another chat are replaced, since the set holds one
