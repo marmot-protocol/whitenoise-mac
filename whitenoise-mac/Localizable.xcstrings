@@ -35577,145 +35577,74 @@
         }
       }
     },
-    "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klicke auf die Mikrofontaste im Nachrichtenfeld und sprich; deine Worte erscheinen im Feld, damit du sie prüfen und senden kannst. macOS wandelt deine Sprache auf diesem Mac in Text um und lädt sein Sprachmodell von Apple herunter. Die Aufnahme wird weder gespeichert noch gesendet."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haz clic en el botón del micrófono del campo de mensaje y habla; tus palabras aparecen en el campo para que las revises y las envíes. macOS convierte tu voz en texto en este Mac y descarga su modelo de voz de Apple. El audio no se guarda ni se envía."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Napsauta viestikentässä olevaa mikrofonipainiketta ja puhu. Sanasi tulevat kenttään, jossa voit tarkistaa ja lähettää ne. macOS muuntaa puheesi tekstiksi tällä Macilla ja lataa puhemallinsa Applelta. Ääntä ei tallenneta eikä lähetetä."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cliquez sur le bouton du micro dans le champ de message et parlez ; vos mots apparaissent dans le champ pour que vous les vérifiiez et les envoyiez. macOS transcrit votre voix sur ce Mac et télécharge son modèle vocal auprès d’Apple. L’audio n’est ni enregistré ni envoyé."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fai clic sul pulsante del microfono nel campo del messaggio e parla; le tue parole compaiono nel campo perché tu possa controllarle e inviarle. macOS trasforma la tua voce in testo su questo Mac e scarica il suo modello vocale da Apple. L’audio non viene salvato né inviato."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clique no botão do microfone no campo de mensagem e fale; suas palavras aparecem no campo para você conferir e enviar. O macOS converte sua fala em texto neste Mac e baixa o modelo de fala da Apple. O áudio não é salvo nem enviado."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите кнопку микрофона в поле сообщения и говорите; ваши слова появятся в поле, чтобы вы могли проверить и отправить их. macOS преобразует вашу речь в текст на этом Mac и скачивает свою речевую модель у Apple. Аудио не сохраняется и не отправляется."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesaj alanındaki mikrofon düğmesine tıklayıp konuşun; sözleriniz kontrol edip göndermeniz için alanda görünür. macOS konuşmanızı bu Mac’te metne dönüştürür ve konuşma modelini Apple’dan indirir. Ses kaydedilmez ve gönderilmez."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点按消息栏中的麦克风按钮并说话，你的话会出现在消息栏中，供你检查后发送。macOS 在这台 Mac 上将你的语音转换为文字，并从 Apple 下载其语音模型。音频不会被保存或发送。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "點按訊息欄中的麥克風按鈕並說話，你的話會出現在訊息欄中，供你檢查後傳送。macOS 在這台 Mac 上將你的語音轉換為文字，並從 Apple 下載其語音模型。音訊不會被儲存或傳送。"
-          }
-        }
-      }
-    },
-    "Click the waveform button next to the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent.": {
+    "Click the waveform button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent.": {
       "comment": "Settings > Preferences > Dictation: section footer explaining how dictation works and its privacy.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klicke auf die Wellenform-Taste neben dem Nachrichtenfeld und sprich; deine Worte erscheinen im Feld, damit du sie prüfen und senden kannst. macOS wandelt deine Sprache auf diesem Mac in Text um und lädt sein Sprachmodell von Apple herunter. Die Aufnahme wird weder gespeichert noch gesendet."
+            "value": "Klicke auf die Wellenform-Taste im Nachrichtenfeld und sprich; deine Worte erscheinen im Feld, damit du sie prüfen und senden kannst. macOS wandelt deine Sprache auf diesem Mac in Text um und lädt sein Sprachmodell von Apple herunter. Die Aufnahme wird weder gespeichert noch gesendet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Click the waveform button next to the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
+            "value": "Click the waveform button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haz clic en el botón de onda junto al campo de mensaje y habla; tus palabras aparecen en el campo para que las revises y las envíes. macOS convierte tu voz en texto en este Mac y descarga su modelo de voz de Apple. El audio no se guarda ni se envía."
+            "value": "Haz clic en el botón de onda del campo de mensaje y habla; tus palabras aparecen en el campo para que las revises y las envíes. macOS convierte tu voz en texto en este Mac y descarga su modelo de voz de Apple. El audio no se guarda ni se envía."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Napsauta viestikentän vieressä olevaa aaltomuotopainiketta ja puhu. Sanasi tulevat kenttään, jossa voit tarkistaa ja lähettää ne. macOS muuntaa puheesi tekstiksi tällä Macilla ja lataa puhemallinsa Applelta. Ääntä ei tallenneta eikä lähetetä."
+            "value": "Napsauta viestikentässä olevaa aaltomuotopainiketta ja puhu. Sanasi tulevat kenttään, jossa voit tarkistaa ja lähettää ne. macOS muuntaa puheesi tekstiksi tällä Macilla ja lataa puhemallinsa Applelta. Ääntä ei tallenneta eikä lähetetä."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cliquez sur le bouton en forme d’onde à côté du champ de message et parlez ; vos mots apparaissent dans le champ pour que vous les vérifiiez et les envoyiez. macOS transcrit votre voix sur ce Mac et télécharge son modèle vocal auprès d’Apple. L’audio n’est ni enregistré ni envoyé."
+            "value": "Cliquez sur le bouton en forme d’onde dans le champ de message et parlez ; vos mots apparaissent dans le champ pour que vous les vérifiiez et les envoyiez. macOS transcrit votre voix sur ce Mac et télécharge son modèle vocal auprès d’Apple. L’audio n’est ni enregistré ni envoyé."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fai clic sul pulsante a forma d’onda accanto al campo del messaggio e parla; le tue parole compaiono nel campo perché tu possa controllarle e inviarle. macOS trasforma la tua voce in testo su questo Mac e scarica il suo modello vocale da Apple. L’audio non viene salvato né inviato."
+            "value": "Fai clic sul pulsante a forma d’onda nel campo del messaggio e parla; le tue parole compaiono nel campo perché tu possa controllarle e inviarle. macOS trasforma la tua voce in testo su questo Mac e scarica il suo modello vocale da Apple. L’audio non viene salvato né inviato."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clique no botão de onda ao lado do campo de mensagem e fale; suas palavras aparecem no campo para você conferir e enviar. O macOS converte sua fala em texto neste Mac e baixa o modelo de fala da Apple. O áudio não é salvo nem enviado."
+            "value": "Clique no botão de onda no campo de mensagem e fale; suas palavras aparecem no campo para você conferir e enviar. O macOS converte sua fala em texto neste Mac e baixa o modelo de fala da Apple. O áudio não é salvo nem enviado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите кнопку с волной рядом с полем сообщения и говорите; ваши слова появятся в поле, чтобы вы могли проверить и отправить их. macOS преобразует вашу речь в текст на этом Mac и скачивает свою речевую модель у Apple. Аудио не сохраняется и не отправляется."
+            "value": "Нажмите кнопку с волной в поле сообщения и говорите; ваши слова появятся в поле, чтобы вы могли проверить и отправить их. macOS преобразует вашу речь в текст на этом Mac и скачивает свою речевую модель у Apple. Аудио не сохраняется и не отправляется."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mesaj alanının yanındaki dalga düğmesine tıklayıp konuşun; sözleriniz kontrol edip göndermeniz için alanda görünür. macOS konuşmanızı bu Mac’te metne dönüştürür ve konuşma modelini Apple’dan indirir. Ses kaydedilmez ve gönderilmez."
+            "value": "Mesaj alanındaki dalga düğmesine tıklayıp konuşun; sözleriniz kontrol edip göndermeniz için alanda görünür. macOS konuşmanızı bu Mac’te metne dönüştürür ve konuşma modelini Apple’dan indirir. Ses kaydedilmez ve gönderilmez."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点按消息栏旁的波形按钮并说话，你的话会出现在消息栏中，供你检查后发送。macOS 在这台 Mac 上将你的语音转换为文字，并从 Apple 下载其语音模型。音频不会被保存或发送。"
+            "value": "点按消息栏中的波形按钮并说话，你的话会出现在消息栏中，供你检查后发送。macOS 在这台 Mac 上将你的语音转换为文字，并从 Apple 下载其语音模型。音频不会被保存或发送。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "點按訊息欄旁的波形按鈕並說話，你的話會出現在訊息欄中，供你檢查後傳送。macOS 在這台 Mac 上將你的語音轉換為文字，並從 Apple 下載其語音模型。音訊不會被儲存或傳送。"
+            "value": "點按訊息欄中的波形按鈕並說話，你的話會出現在訊息欄中，供你檢查後傳送。macOS 在這台 Mac 上將你的語音轉換為文字，並從 Apple 下載其語音模型。音訊不會被儲存或傳送。"
           }
         }
       }
