@@ -50,6 +50,12 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
     @ObservationIgnored private var observedTargetsByGroup: [String: [AttachmentLocalTargetFfi]] = [:]
     @ObservationIgnored private var transferSubscriptionsByGroup: [String: AttachmentTransferSubscription] = [:]
     @ObservationIgnored private var transferTasksByGroup: [String: Task<Void, Never>] = [:]
+    /// Per-group monotonic read revision coordinating full multi-group refreshes (`assetRefreshTask`)
+    /// with concurrent per-group transfer-subscription reloads (`transferTasksByGroup`). Because
+    /// neither publisher cancels the other across chats, stamping each group read before awaiting
+    /// MDK ensures an older full-refresh read for chat A cannot overwrite a newer per-chat reload
+    /// that committed while chat B was still being awaited.
+    @ObservationIgnored private var localAssetRevisionByGroup: [String: UInt64] = [:]
 
     /// Bounds empty/emoji-only filtered pages walked in a single UI request.
     private static let maxSkippedFilteredPages = 8
@@ -108,6 +114,7 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         assetRefreshTask = nil
         loadTask?.cancel()
         resetHistoryState()
+        isLoading = true
 
         let task = Task { [weak self] in
             _ = await self?.runLoadPage(limit: limit, restarting: true)
@@ -118,9 +125,11 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         } onCancel: {
             task.cancel()
         }
-        if Task.isCancelled, !isStopped, loadTask?.isCancelled == true {
-            isLoading = false
+        if loadTask == task {
             loadTask = nil
+            if !isStopped {
+                isLoading = false
+            }
         }
     }
 
@@ -137,6 +146,9 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
 
     func loadMore(limit: UInt32 = 50) async {
         guard !isStopped, hasMore, !isLoading else { return }
+        // Reserve loading synchronously before spawning the child task so two back-to-back
+        // Load More calls cannot both pass `!isLoading` and read the same continuation cursor.
+        isLoading = true
         let task = Task { [weak self] in
             _ = await self?.runLoadPage(limit: limit, restarting: false)
         }
@@ -146,9 +158,11 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         } onCancel: {
             task.cancel()
         }
-        if Task.isCancelled, !isStopped, loadTask?.isCancelled == true {
-            isLoading = false
+        if loadTask == task {
             loadTask = nil
+            if !isStopped {
+                isLoading = false
+            }
         }
     }
 
@@ -483,16 +497,37 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
             return [:]
         }
         do {
-            var replacements: [RetainedAttachmentTargetKey: AttachmentLocalAssetFfi] = [:]
-            for (groupIdHex, targets) in grouped {
+            var fetchedByGroup:
+                [(
+                    groupIdHex: String,
+                    targets: [AttachmentLocalTargetFfi],
+                    assets: [AttachmentLocalAssetFfi],
+                    revision: UInt64
+                )] = []
+            fetchedByGroup.reserveCapacity(grouped.count)
+            for groupIdHex in grouped.keys.sorted() {
+                guard let targets = grouped[groupIdHex] else { continue }
+                let revision = (localAssetRevisionByGroup[groupIdHex] ?? 0) &+ 1
+                localAssetRevisionByGroup[groupIdHex] = revision
                 let assets = try await fetchLocalAssets(groupIdHex: groupIdHex, targets: targets)
-                for (target, asset) in zip(targets, assets) {
-                    replacements[RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target)] = asset
-                }
+                fetchedByGroup.append((groupIdHex, targets, assets, revision))
             }
             try Task.checkCancellation()
             guard !isStopped, !Task.isCancelled, acceptedTargetsByGroup == grouped else { return nil }
-            localAssetsByKey = replacements
+            var validKeys = Set<RetainedAttachmentTargetKey>()
+            for (groupIdHex, targets) in grouped {
+                for target in targets {
+                    validKeys.insert(RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target))
+                }
+            }
+            localAssetsByKey = localAssetsByKey.filter { validKeys.contains($0.key) }
+            for groupFetch in fetchedByGroup {
+                guard localAssetRevisionByGroup[groupFetch.groupIdHex] == groupFetch.revision else { continue }
+                for (target, asset) in zip(groupFetch.targets, groupFetch.assets) {
+                    localAssetsByKey[RetainedAttachmentTargetKey(groupIdHex: groupFetch.groupIdHex, target: target)] =
+                        asset
+                }
+            }
             error = nil
             return grouped
         } catch is CancellationError {
@@ -513,10 +548,16 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         targets: [AttachmentLocalTargetFfi]
     ) async {
         guard !isStopped, !Task.isCancelled, !targets.isEmpty else { return }
+        let revision = (localAssetRevisionByGroup[groupIdHex] ?? 0) &+ 1
+        localAssetRevisionByGroup[groupIdHex] = revision
         do {
             let assets = try await fetchLocalAssets(groupIdHex: groupIdHex, targets: targets)
             try Task.checkCancellation()
-            guard !isStopped, !Task.isCancelled, observedTargetsByGroup[groupIdHex] == targets else { return }
+            guard !isStopped,
+                !Task.isCancelled,
+                observedTargetsByGroup[groupIdHex] == targets,
+                localAssetRevisionByGroup[groupIdHex] == revision
+            else { return }
             for (target, asset) in zip(targets, assets) {
                 localAssetsByKey[RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target)] = asset
             }

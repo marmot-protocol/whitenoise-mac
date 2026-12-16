@@ -931,6 +931,169 @@ struct AccountAttachmentLibraryTests {
         #expect(model.localAssetsByKey[keyB] == assetB)
     }
 
+    @Test func backToBackLoadMoreCallsReserveLoadingSynchronouslyAndReadNextPageOnce() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let version = FakeAccountAttachmentVersion(token: 1)
+        let cursor = AccountAttachmentCursor(noPointer: .init())
+        let entry1 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-1",
+            entry: sharedEntry(messageId: "m1", fileName: "one.png", category: .image, timelineAt: 1_700_000_200)
+        )
+        let entry2 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-1",
+            entry: sharedEntry(messageId: "m2", fileName: "two.png", category: .image, timelineAt: 1_700_000_100)
+        )
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry1],
+                    version: version,
+                    nextCursor: cursor,
+                    nextExpiry: nil
+                )
+            ),
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry2],
+                    version: version,
+                    nextCursor: nil,
+                    nextExpiry: nil
+                )
+            ),
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry2],
+                    version: version,
+                    nextCursor: nil,
+                    nextExpiry: nil
+                )
+            ),
+        ]
+
+        let model = AccountAttachmentLibraryViewModel(
+            accountRef: "desktop",
+            runtime: runtime,
+            historyPollInterval: nil
+        )
+        await model.refreshHistory()
+        try #require(model.entries.count == 1)
+        try #require(model.hasMore)
+
+        let pageGate = AsyncFfiGate()
+        pageGate.isEnabled = true
+        runtime.accountAttachmentHistoryPageHook = {
+            await pageGate.passIfArmed()
+        }
+
+        // Queue two Load More actions before the child task starts; the first must reserve
+        // `isLoading` synchronously so the second does not read the same cursor again.
+        let first = Task { await model.loadMore() }
+        let second = Task { await model.loadMore() }
+        await pageGate.waitUntilReached()
+        pageGate.release()
+        await first.value
+        await second.value
+
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 2)
+        #expect(model.entries.map(\.entry.messageIdHex) == ["m1", "m2"])
+        #expect(!model.isLoading)
+    }
+
+    @Test func fullAssetRefreshPreservesNewerPerGroupTransferCompletionUpdate() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let version = FakeAccountAttachmentVersion(token: 1)
+        let entryA = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-a",
+            entry: sharedEntry(messageId: "m-a", fileName: "a.pdf", category: .file, timelineAt: 1_700_000_200)
+        )
+        let entryB = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-b",
+            entry: sharedEntry(messageId: "m-b", fileName: "b.pdf", category: .file, timelineAt: 1_700_000_100)
+        )
+        let targetA = AttachmentLocalTargetFfi(messageIdHex: "m-a", sourceMessageIdHex: "m-a", attachmentIndex: 0)
+        let targetB = AttachmentLocalTargetFfi(messageIdHex: "m-b", sourceMessageIdHex: "m-b", attachmentIndex: 0)
+        let absentAsset = AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil)
+        let readyAssetA = AttachmentLocalAssetFfi(reference: "ref-a-ready", byteCount: 512, verification: nil)
+        let readyAssetB = AttachmentLocalAssetFfi(reference: "ref-b-ready", byteCount: 1024, verification: nil)
+
+        runtime.accountAttachmentHistoryPageResult = .page(
+            page: AccountAttachmentPageFfi(
+                entries: [entryA, entryB],
+                version: version,
+                nextCursor: nil,
+                nextExpiry: nil
+            )
+        )
+        runtime.attachmentLocalAssetsByGroupIdHex = [
+            "group-a": [absentAsset],
+            "group-b": [absentAsset],
+        ]
+        runtime.attachmentReadyGate.isEnabled = true
+        runtime.attachmentTransferSnapshotsByGroupIdHex = [
+            "group-a": [
+                AttachmentTransferSnapshotFfi(
+                    items: [
+                        AttachmentTransferStatusFfi(
+                            reference: "xfer-a",
+                            state: .ready,
+                            policyBlockReason: nil,
+                            attempt: 1,
+                            received: 512,
+                            total: 512,
+                            retryAt: nil
+                        )
+                    ]
+                )
+            ],
+            "group-b": [],
+        ]
+
+        let model = AccountAttachmentLibraryViewModel(
+            accountRef: "desktop",
+            runtime: runtime,
+            historyPollInterval: nil
+        )
+        defer { model.stop() }
+        await model.refreshHistory()
+        await runtime.attachmentReadyGate.waitUntilReached()
+
+        // Full refresh reads group-a (still absent), then blocks while awaiting group-b.
+        let groupBGate = AsyncFfiGate()
+        groupBGate.isEnabled = true
+        let callCounter = LockedCounter()
+        runtime.attachmentLocalAssetsHook = {
+            if callCounter.increment() == 2 {
+                await groupBGate.passIfArmed()
+            }
+        }
+
+        let fullRefresh = Task { await model.refreshLocalAssets() }
+        await groupBGate.waitUntilReached()
+
+        // While group-b is suspended, group-a's transfer completes and reloads its ready asset.
+        runtime.attachmentLocalAssetsByGroupIdHex = [
+            "group-a": [readyAssetA],
+            "group-b": [readyAssetB],
+        ]
+        runtime.attachmentReadyGate.release()
+
+        let keyA = RetainedAttachmentTargetKey(groupIdHex: "group-a", target: targetA)
+        let keyB = RetainedAttachmentTargetKey(groupIdHex: "group-b", target: targetB)
+        let groupAReady = await waitUntil { model.localAssetsByKey[keyA] == readyAssetA }
+        try #require(groupAReady)
+
+        // Letting the earlier full refresh finish must not overwrite group-a's newer ready asset.
+        groupBGate.release()
+        await fullRefresh.value
+
+        #expect(model.localAssetsByKey[keyA] == readyAssetA)
+        #expect(model.localAssetsByKey[keyB] == readyAssetB)
+    }
+
     @Test func observeHistoryUpdatesRefreshesEmptyLibraryAndFlagsNewAdditionsWhileOpen() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let v1 = FakeAccountAttachmentVersion(token: 1)
