@@ -176,7 +176,7 @@ struct MessageAudioAttachmentPlaceholder: View {
                 MessageAudioSpeedBadge(speed: .initial, isOutgoing: isOutgoing)
             }
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: retryAction == nil ? .combine : .contain)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -198,6 +198,8 @@ final class MessageAudioPlayerDelegate: NSObject, AVAudioPlayerDelegate {
 struct MessageAudioAttachmentPlayer: View {
     let download: MessageMediaDownload
     let isOutgoing: Bool
+    var coordinator: ConversationVoicePlaybackCoordinator? = nil
+    var itemID: VoicePlaybackItemID? = nil
     @Environment(\.locale) private var locale
     @State private var player: AVAudioPlayer?
     @State private var isPlaying = false
@@ -208,18 +210,38 @@ struct MessageAudioAttachmentPlayer: View {
     @State private var waveformBars = ComposerAudioWaveformPresentation.fallbackPlaybackBars
     @State private var playbackMonitor: Task<Void, Never>?
     @State private var audioPlayerDelegate = MessageAudioPlayerDelegate()
-    /// Per-row, like the iOS client's bubble: the speed a listener picked for one voice note is
-    /// their reading of that note, not a preference to carry across the transcript.
+    /// Fallback per-row speed when rendered standalone without a conversation playback coordinator.
     @State private var speed = AudioPlaybackSpeed.initial
 
-    private var isPreparingPlayback: Bool {
-        playbackPreparationID != nil
+    private var activeIsPlaying: Bool {
+        if let coordinator, let itemID {
+            return coordinator.isPlaying(itemID)
+        }
+        return isPlaying
+    }
+
+    private var activeIsPreparing: Bool {
+        if let coordinator, let itemID {
+            return coordinator.isPreparing(itemID)
+        }
+        return playbackPreparationID != nil
+    }
+
+    private var activeProgress: CGFloat {
+        if let coordinator, let itemID {
+            return coordinator.progress(for: itemID)
+        }
+        return playbackProgress
+    }
+
+    private var activeSpeed: AudioPlaybackSpeed {
+        coordinator?.speed ?? speed
     }
 
     var body: some View {
         MessageAudioRow(
             bars: visibleWaveformBars,
-            progress: playbackProgress,
+            progress: activeProgress,
             durationLabel: durationLabel,
             isOutgoing: isOutgoing,
             control: {
@@ -227,29 +249,30 @@ struct MessageAudioAttachmentPlayer: View {
                     Task { await togglePlayback() }
                 } label: {
                     // Stop rather than iOS's pause: playback here starts over each time.
-                    Image(systemName: isPlaying || isPreparingPlayback ? "stop.fill" : "play.fill")
+                    Image(systemName: activeIsPlaying || activeIsPreparing ? "stop.fill" : "play.fill")
                         .font(.subheadline.weight(.bold))
                         .audioRowControlChrome(isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
-                .help(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
-                .accessibilityLabel(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
+                .help(activeIsPlaying || activeIsPreparing ? L10n.string("Stop") : L10n.string("Play"))
+                .accessibilityLabel(activeIsPlaying || activeIsPreparing ? L10n.string("Stop") : L10n.string("Play"))
             },
             speedControl: {
                 Button(action: cycleSpeed) {
-                    MessageAudioSpeedBadge(speed: speed, isOutgoing: isOutgoing)
+                    MessageAudioSpeedBadge(speed: activeSpeed, isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .help(L10n.string("Playback speed"))
                 .accessibilityLabel(L10n.string("Playback speed"))
-                .accessibilityValue(speed.label(locale: locale))
+                .accessibilityValue(activeSpeed.label(locale: locale))
             }
         )
-        // Transcript rows are intentionally eager, so scrolling this tile out of the viewport
-        // does not trigger onDisappear. Stop playback here as well so the AVAudioPlayer and
-        // progress monitor do not keep running offscreen.
+        // Standalone rows own their own `AVAudioPlayer` and stop on offscreen scroll/disappear.
+        // Conversation rows delegate ownership to `ConversationVoicePlaybackCoordinator`, so
+        // `stopPlayback()` only tears down local standalone state and lets coordinated playback
+        // continue across scroll or offscreen consecutive voice notes until stopped or chat exit.
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible in
             guard !isVisible else { return }
             stopPlayback()
@@ -261,9 +284,13 @@ struct MessageAudioAttachmentPlayer: View {
         // view's identity outlives a change of `download.payload.id` (e.g. an edited or
         // progressively updated attachment), drop the stale player so `startPlayback`
         // rebuilds it for the new payload instead of replaying the previous one. See #339.
-        .onChange(of: download.payload.id) { _, _ in
-            stopPlayback()
-            player = nil
+        .onChange(of: download.payload.id) { _, newPayloadID in
+            if let coordinator, let itemID {
+                coordinator.handlePayloadChange(itemID: itemID, newPayloadID: newPayloadID)
+            } else {
+                stopPlayback()
+                player = nil
+            }
         }
         .task(id: download.payload.id) {
             let payloadID = download.payload.id
@@ -295,13 +322,20 @@ struct MessageAudioAttachmentPlayer: View {
     /// The time left to play, as iOS counts it down.
     private var durationLabel: String {
         if let durationSeconds = visibleMetadata?.durationSeconds {
-            return MediaDurationLabel.string(for: durationSeconds * (1 - Double(playbackProgress)))
+            return MediaDurationLabel.string(for: durationSeconds * (1 - Double(activeProgress)))
         }
         return download.sizeLabel
     }
 
     private func togglePlayback() async {
-        if isPlaying || isPreparingPlayback {
+        if let coordinator, let itemID {
+            coordinator.togglePlayback(
+                itemID: itemID,
+                payload: VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+            )
+            return
+        }
+        if isPlaying || playbackPreparationID != nil {
             stopPlayback()
         } else {
             await startPlayback()
@@ -354,6 +388,10 @@ struct MessageAudioAttachmentPlayer: View {
     /// Nothing is loaded on the first click of a row that has never played, and that is fine: the
     /// selection is remembered in `speed` and `startPlayback` applies it to the player it prepares.
     private func cycleSpeed() {
+        if let coordinator {
+            coordinator.cycleSpeed()
+            return
+        }
         speed = speed.next
         applyPlaybackSpeed()
         guard isPlaying else { return }
