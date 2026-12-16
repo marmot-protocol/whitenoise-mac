@@ -424,4 +424,205 @@ struct DictationControllerTests {
         #expect(model.dictation.state == .idle)
         #expect(script.cancelCount == 1)
     }
+
+    @Test func leavingTheConversationWhileTheWordsSettleLandsThemInTheirDraft() async {
+        let script = ScriptedDictationEngine()
+        let settlements = DictationSettlements()
+        let model = ConversationViewModel(
+            account: AccountItem.samples[0],
+            groupIdHex: "chat-a",
+            runtime: FakeMarmotRuntime(accounts: []),
+            dictationEngine: script.engine,
+            dictationSettlements: settlements
+        )
+        var settled: [DictationResult] = []
+
+        model.dictation.begin(
+            localeIdentifiers: ["en"], settleAway: { settled.append($0) },
+            onFinish: { _ in Issue.record("the closed chat's editor received the words") })
+        await waitUntil { model.dictation.state == .listening }
+        model.dictation.stop()
+        await waitUntil { script.isFinishPending }
+
+        model.stop()
+        #expect(model.dictation.state == .idle)
+        #expect(script.cancelCount == 0)
+        #expect(settlements.pendingCount == 1)
+
+        // The microphone is free: another chat starts a take while the first one settles.
+        let other = ComposerDictationController(engine: script.engine, settlements: settlements)
+        other.begin(localeIdentifiers: ["en"]) { _ in }
+        await waitUntil { other.state == .listening }
+        other.cancel()
+
+        script.completeFinish(DictationResult(text: "see you at six", isComplete: true))
+        await waitUntil { !settled.isEmpty }
+        #expect(settled == [DictationResult(text: "see you at six", isComplete: true)])
+        #expect(settlements.pendingCount == 0)
+    }
+
+    @Test func leavingWhileStillListeningCancels() async {
+        let script = ScriptedDictationEngine()
+        let settlements = DictationSettlements()
+        let controller = ComposerDictationController(engine: script.engine, settlements: settlements)
+
+        controller.begin(
+            localeIdentifiers: ["en"], settleAway: { _ in Issue.record("an unstopped take settled") },
+            onFinish: { _ in Issue.record("an unstopped take delivered") })
+        await waitUntil { controller.state == .listening }
+        controller.leave()
+
+        #expect(controller.state == .idle)
+        #expect(script.cancelCount == 1)
+        #expect(settlements.pendingCount == 0)
+    }
+
+    @Test func retiringTheAccountDiscardsASettlingTake() async {
+        let script = ScriptedDictationEngine()
+        let settlements = DictationSettlements()
+        let controller = ComposerDictationController(engine: script.engine, settlements: settlements)
+
+        controller.begin(
+            localeIdentifiers: ["en"], settleAway: { _ in Issue.record("a retired account's take settled") },
+            onFinish: { _ in Issue.record("a left chat delivered") })
+        await waitUntil { controller.state == .listening }
+        controller.stop()
+        await waitUntil { script.isFinishPending }
+        controller.leave()
+        settlements.retireAll()
+        #expect(script.cancelCount == 1)
+
+        script.completeFinish(DictationResult(text: "too late", isComplete: true))
+        await waitUntil { script.finishReturnCount == 1 }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(settlements.pendingCount == 0)
+
+        // A retired account takes no more: leaving cancels outright.
+        let next = ComposerDictationController(engine: script.engine, settlements: settlements)
+        next.begin(
+            localeIdentifiers: ["en"], settleAway: { _ in Issue.record("a retired account adopted a take") },
+            onFinish: { _ in })
+        await waitUntil { next.state == .listening }
+        next.stop()
+        await waitUntil { script.isFinishPending }
+        next.leave()
+        #expect(next.state == .idle)
+        #expect(script.cancelCount == 2)
+    }
+
+    @Test func leavingWithoutADraftToSettleIntoCancels() async {
+        let script = ScriptedDictationEngine()
+        let controller = ComposerDictationController(engine: script.engine)
+
+        controller.begin(localeIdentifiers: ["en"]) { _ in Issue.record("a left chat delivered") }
+        await waitUntil { controller.state == .listening }
+        controller.stop()
+        await waitUntil { script.isFinishPending }
+        controller.leave()
+
+        #expect(controller.state == .idle)
+        #expect(script.cancelCount == 1)
+    }
+}
+
+@MainActor
+struct DictationDraftSettlementTests {
+    private static let mention = ComposerMentionSelection(
+        range: NSRange(location: 22, length: 4), displayText: "@Ana", npub: "npub1ana")
+
+    @Test func finalWordsReplaceWhatWasWrittenSoFar() {
+        // "meet " + caret + "@Ana": dictation wrote a volatile guess, then settled.
+        let base = "meet  @Ana"
+        let outcome = DictationDraftSettlement.settle(
+            "at the north entrance",
+            base: base,
+            range: NSRange(location: 5, length: 0),
+            writtenLength: 12,
+            expectedDraft: "meet at the north @Ana",
+            storedDraft: "meet at the north @Ana",
+            mentions: [
+                ComposerMentionSelection(range: NSRange(location: 18, length: 4), displayText: "@Ana", npub: "npub1ana")
+            ],
+            originalMentions: [
+                ComposerMentionSelection(range: NSRange(location: 6, length: 4), displayText: "@Ana", npub: "npub1ana")
+            ]
+        )
+        #expect(outcome?.text == "meet at the north entrance @Ana")
+        #expect(outcome?.mentions == [Self.mention.moved(to: 27)])
+    }
+
+    @Test func aDraftChangedSinceTheLastWriteIsLeftForReview() {
+        let outcome = DictationDraftSettlement.settle(
+            "hello there",
+            base: "",
+            range: NSRange(location: 0, length: 0),
+            writtenLength: 5,
+            expectedDraft: "hello",
+            storedDraft: "hello, typed elsewhere",
+            mentions: [],
+            originalMentions: []
+        )
+        #expect(outcome == nil)
+    }
+
+    @Test func nothingHeardPutsTheDraftBack() {
+        let original = [
+            ComposerMentionSelection(range: NSRange(location: 0, length: 4), displayText: "@Ana", npub: "npub1ana")
+        ]
+        let outcome = DictationDraftSettlement.settle(
+            "  ",
+            base: "@Ana hi",
+            range: NSRange(location: 4, length: 3),
+            writtenLength: 4,
+            expectedDraft: "@Ana uhm",
+            storedDraft: "@Ana uhm",
+            mentions: [],
+            originalMentions: original
+        )
+        #expect(outcome == DictationDraftSettlement.Outcome(text: "@Ana hi", mentions: original))
+    }
+
+    @Test func settledWordsLandInTheDraftTheyWereSpokenIntoNotTheSelectedOne() {
+        let workspace = WorkspaceState.preview()
+        let account = AccountItem.samples[0].id
+        let chatA = WorkspaceState.ComposerDraftKey(accountId: account, chatId: "chat-a")
+        let chatB = WorkspaceState.ComposerDraftKey(accountId: account, chatId: ChatItem.samples[0].id)
+        workspace.draftTextByConversation[chatA] = "hi see you"
+        workspace.draftTextByConversation[chatB] = "typing in B"
+        var insertion = ComposerDictationInsertion(
+            draftKey: chatA, base: "hi ", range: NSRange(location: 3, length: 0), originalMentions: [])
+        insertion.writtenLength = 7
+        insertion.expectedDraft = ComposerEditorText("hi see you")
+
+        ComposerDictationSettleTarget.settle("see you at six", insertion: insertion, in: workspace)
+        #expect(workspace.draftTextByConversation[chatA] == "hi see you at six")
+        #expect(workspace.draftTextByConversation[chatB] == "typing in B")
+
+        // Another account is active by the time the words settle: the take is retired.
+        workspace.draftTextByConversation[chatA] = "hi see you"
+        workspace.activeAccountId = AccountItem.samples[1].id
+        ComposerDictationSettleTarget.settle("see you at six", insertion: insertion, in: workspace)
+        #expect(workspace.draftTextByConversation[chatA] == "hi see you")
+    }
+
+    @Test func aSettleTargetHoldingItsOwnInsertionIsReleasedWithItsLastOwner() {
+        let key = WorkspaceState.ComposerDraftKey(accountId: AccountItem.samples[0].id, chatId: "chat-a")
+        weak var released: ComposerDictationSettleTarget?
+        do {
+            let target = ComposerDictationSettleTarget()
+            target.insertion = ComposerDictationInsertion(
+                draftKey: key, base: "hi ", range: NSRange(location: 3, length: 0), originalMentions: [],
+                attempt: target)
+            released = target
+            #expect(target.insertion?.attempt === target)
+        }
+        #expect(released == nil)
+    }
+}
+
+extension ComposerMentionSelection {
+    fileprivate func moved(to location: Int) -> ComposerMentionSelection {
+        ComposerMentionSelection(
+            range: NSRange(location: location, length: length), displayText: displayText, npub: npub)
+    }
 }

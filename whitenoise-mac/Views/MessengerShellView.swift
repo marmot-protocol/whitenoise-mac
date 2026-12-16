@@ -2388,7 +2388,17 @@ struct ConversationSearchCommandModifier: ViewModifier {
 final class ComposerPanelState {
     var isComposerEmojiPickerPresented = false
     /// The words dictation has written into the field so far; nil while not dictating.
-    var dictationInsertion: ComposerDictationInsertion?
+    var dictationInsertion: ComposerDictationInsertion? {
+        didSet {
+            // The last state of the run, kept for words that finish settling after the chat has
+            // gone away; clearing the field's insertion leaves it as it was.
+            if let dictationInsertion, dictationInsertion.attempt === dictationSettleTarget {
+                dictationSettleTarget?.insertion = dictationInsertion
+            }
+        }
+    }
+    /// Where the current run's words land if the chat goes away while they settle.
+    @ObservationIgnored private var dictationSettleTarget: ComposerDictationSettleTarget?
     var composerEmojiInsertion: ComposerEmojiInsertion?
     var composerMentionContext: ComposerMentionContext?
     /// The picker row Tab or Return would take. Back to the top whenever the "@query" changes.
@@ -2599,17 +2609,33 @@ final class ComposerPanelState {
         guard let draftKey = workspace.selectedComposerDraftKey else { return }
         composerCaret.focusPreservingSelection()
         let base = workspace.draftText
+        let target = ComposerDictationSettleTarget()
+        dictationSettleTarget = target
         dictationInsertion = ComposerDictationInsertion(
             draftKey: draftKey, base: base, range: composerCaret.selection(in: base),
-            originalMentions: workspace.composerMentionSelections)
+            originalMentions: workspace.composerMentionSelections,
+            editedMessageID: workspace.editingMessageContext?.targetMessageId, attempt: target)
+        let settleAway: (DictationResult) -> Void = { [weak workspace] result in
+            guard let workspace, let insertion = target.insertion else { return }
+            ComposerDictationSettleTarget.settle(result.text, insertion: insertion, in: workspace)
+        }
         model.dictation.begin(
             localeIdentifiers: DictationLanguages.candidates,
             restoreDraft: { [weak self, weak workspace, weak model] in
                 guard let self, let workspace, let model else { return }
                 self.cancelDictation(in: workspace, model: model, restoringDraft: true)
             },
+            settleAway: settleAway,
             onFinish: { [weak self, weak workspace, weak model] result in
-                guard let self, let workspace, let model else { return }
+                guard let workspace else { return }
+                // The field may already have moved to another chat, its insertion gone with it,
+                // before this chat's model was released: the words still belong to this draft.
+                guard let self, let model, let insertion = self.dictationInsertion, insertion.attempt === target,
+                    insertion.draftKey == workspace.selectedComposerDraftKey
+                else {
+                    settleAway(result)
+                    return
+                }
                 self.writeDictation(result.text, isFinal: true, in: workspace, model: model)
             })
     }
@@ -2628,9 +2654,14 @@ final class ComposerPanelState {
             dictationInsertion = insertion
             return
         }
-        guard workspace.selectedComposerDraftKey == insertion.draftKey,
-            ComposerEditorText(workspace.draftText) == insertion.expectedDraft
-        else {
+        guard workspace.selectedComposerDraftKey == insertion.draftKey else {
+            // Another chat is selected: words the person already stopped keep settling into
+            // their own draft.
+            dictationInsertion = nil
+            model.dictation.leave()
+            return
+        }
+        guard ComposerEditorText(workspace.draftText) == insertion.expectedDraft else {
             dictationInsertion = nil
             model.dictation.cancel()
             return
@@ -2670,7 +2701,12 @@ final class ComposerPanelState {
             return
         }
         dictationInsertion = nil
-        model.dictation.cancel()
+        if !restoringDraft, workspace.selectedComposerDraftKey != insertion.draftKey {
+            // The chat changed: a run already stopped settles into its own draft.
+            model.dictation.leave()
+        } else {
+            model.dictation.cancel()
+        }
         if let pendingID = insertion.pendingID, composerEmojiInsertion?.id == pendingID {
             composerEmojiInsertion = nil
         }
@@ -2684,6 +2720,13 @@ final class ComposerPanelState {
         insertion.waitingText = nil
         dictationInsertion = insertion
         writeDictation("", isFinal: true, in: workspace, model: model)
+    }
+
+    /// The field is going away with the chat still selected (a window closing, the conversation
+    /// unmounting). A run already stopped settles into its draft; one still listening is cancelled.
+    func leaveDictation(in workspace: WorkspaceState, model: ConversationViewModel) {
+        dictationInsertion = nil
+        model.dictation.leave()
     }
 
     func isFinishingDictation(in model: ConversationViewModel) -> Bool {
@@ -3268,7 +3311,7 @@ struct ConversationComposerControls: View {
                 }
                 .onDisappear {
                     panels.composerEmojiInsertion = nil
-                    panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
+                    panels.leaveDictation(in: workspace, model: model)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -3962,16 +4005,57 @@ struct ComposerDictationInsertion {
     var isFinishing = false
 
     let originalMentions: [ComposerMentionSelection]
+    /// The message being edited when dictation started, or nil for a new message.
+    let editedMessageID: String?
+    /// The run these words belong to. Weak: the run's target keeps this insertion as its last
+    /// state, so a strong reference back would keep every run's target, text and mentions alive.
+    /// The panel and the run's result callbacks hold the target until delivery ends.
+    weak var attempt: ComposerDictationSettleTarget?
 
     init(
         draftKey: WorkspaceState.ComposerDraftKey, base: String, range: NSRange,
-        originalMentions: [ComposerMentionSelection]
+        originalMentions: [ComposerMentionSelection], editedMessageID: String? = nil,
+        attempt: ComposerDictationSettleTarget? = nil
     ) {
         self.originalMentions = originalMentions
+        self.editedMessageID = editedMessageID
+        self.attempt = attempt
         self.draftKey = draftKey
         self.base = base
         self.range = range
         writtenLength = range.length
         expectedDraft = ComposerEditorText(base)
+    }
+}
+
+/// One dictation run's last insertion, kept apart from the field: when the person stops in one
+/// chat and moves to another before recognition finishes, the final words still land in the draft
+/// they were spoken into, with its reply or edit, never in the editor on screen.
+@MainActor
+final class ComposerDictationSettleTarget {
+    var insertion: ComposerDictationInsertion?
+
+    /// Puts `transcript` in place of what the run last wrote into its draft. A draft that changed
+    /// since, an edit that ended or moved to another message, or an account that is no longer
+    /// active leaves the draft as it is, for the person to review; nothing is ever sent.
+    static func settle(_ transcript: String, insertion: ComposerDictationInsertion, in workspace: WorkspaceState) {
+        let key = insertion.draftKey
+        guard workspace.activeAccountId == key.accountId,
+            workspace.editingMessageContextByConversation[key]?.targetMessageId == insertion.editedMessageID,
+            let outcome = DictationDraftSettlement.settle(
+                transcript,
+                base: insertion.base,
+                range: insertion.range,
+                writtenLength: insertion.writtenLength,
+                expectedDraft: insertion.expectedDraft.string,
+                storedDraft: workspace.draftTextByConversation[key] ?? "",
+                mentions: workspace.composerMentionSelectionsByConversation[key] ?? [],
+                originalMentions: insertion.originalMentions
+            )
+        else { return }
+        workspace.draftTextByConversation[key] = outcome.text.isEmpty ? nil : outcome.text
+        workspace.composerMentionSelectionsByConversation[key] =
+            outcome.text.isEmpty || outcome.mentions.isEmpty ? nil : outcome.mentions
+        workspace.composerDraftDidChange(for: key)
     }
 }

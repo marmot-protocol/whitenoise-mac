@@ -179,6 +179,7 @@ final class ConversationViewModel {
         mayFetchLinkPreviews: @escaping @MainActor () -> Bool = { LinkPreviewPreference.shared.showsPreviews },
         agentRequests: AgentRequestLedger? = nil,
         dictationEngine: DictationEngine = .live,
+        dictationSettlements: DictationSettlements? = nil,
         translationSettings: MessageTranslationSettingsViewModel? = nil
     ) {
         self.account = account
@@ -207,7 +208,7 @@ final class ConversationViewModel {
             accountRef: account.accountRef,
             groupIdHex: groupIdHex
         )
-        self.dictation = ComposerDictationController(engine: dictationEngine)
+        self.dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
         // The translation model reads each message's current revision from this model's window;
         // the reference is filled in once `self` exists.
@@ -303,7 +304,8 @@ final class ConversationViewModel {
         nostrEventPreviews.cancelAll()
         customEmojiSender.stop()
         search.end()
-        dictation.cancel()
+        // Words the person already stopped dictating keep settling into this chat's draft.
+        dictation.leave()
         translation.stop()
     }
 
