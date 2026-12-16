@@ -130,25 +130,35 @@ final class AccountScope {
         let accountRef = account.accountRef
         let localAccountId = account.accountIdHex
         let localDisplayName = account.displayName
-        self.globalMessageSearch = SidebarGlobalSearchViewModel { query, checkCancellation in
-            let scopes = globalMessageSearchScopes()
-            let nicknames = globalMessageSearchNicknames()
-            return try await FFIExecutor.runCancellable { ffiCheckCancellation in
-                try GlobalMessageSearchEngine.search(
-                    client: runtime,
-                    accountRef: accountRef,
-                    localAccountId: localAccountId,
-                    localDisplayName: localDisplayName,
-                    nicknames: nicknames,
-                    scopes: scopes,
-                    query: query,
-                    checkCancellation: {
-                        try checkCancellation()
-                        try ffiCheckCancellation()
-                    }
-                )
+        self.globalMessageSearch = SidebarGlobalSearchViewModel(
+            searchRunner: { [blockedUsers] query, cursor, checkCancellation in
+                let scopes = globalMessageSearchScopes()
+                let nicknames = globalMessageSearchNicknames()
+                // The engine drops senders blocked when the page is read; `isBlockedSender` below
+                // covers blocks that land later and the list before its first read.
+                let blockedSenders = blockedUsers.blockedAccountIDs
+                return try await FFIExecutor.runCancellable { ffiCheckCancellation in
+                    try GlobalMessageSearchEngine.searchPage(
+                        client: runtime,
+                        accountRef: accountRef,
+                        localAccountId: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        scopes: scopes,
+                        blockedSenders: blockedSenders,
+                        query: query,
+                        cursor: cursor,
+                        checkCancellation: {
+                            try checkCancellation()
+                            try ffiCheckCancellation()
+                        }
+                    )
+                }
+            },
+            isBlockedSender: { [blockedUsers] sender in
+                blockedUsers.hidesMessageText(from: sender, selfAccountID: localAccountId)
             }
-        }
+        )
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
         self.attachmentPolicy = attachmentPolicy
         self.avatarAssets = avatarAssets
