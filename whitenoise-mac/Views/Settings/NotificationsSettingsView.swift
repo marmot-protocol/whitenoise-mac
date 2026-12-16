@@ -47,6 +47,7 @@ struct NotificationsSettingsView: View {
                 ) {
                     SettingsToggleLabel(title: L10n.string("Local notifications"))
                 }
+                .settingsSearchTarget(.localNotifications)
                 // The permission is the switch's precondition, not a consequence of flipping it:
                 // with notifications off at the system level this row can promise nothing, so the
                 // group above — the only thing that can change that — is the live control on the
@@ -204,6 +205,7 @@ struct NotificationPreviewSection: View {
             // row label names the group, so the section carries no header repeating it.
             NotificationPreviewPicker(selection: $workspace.notificationPreviewMode)
                 .disabled(!isEnabled)
+                .settingsSearchTarget(.notificationPreview)
 
             NotificationPreviewExample(text: workspace.notificationPreviewMode.example)
         } footer: {

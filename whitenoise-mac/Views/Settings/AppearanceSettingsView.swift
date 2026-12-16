@@ -27,6 +27,7 @@ struct AppearanceSettingsView: View {
                 .buttonBorderShape(.capsule)  // C15: a capsule, not the native rounded track.
                 .wnStateControlTint()
                 .accessibilityIdentifier("settings.appearance.mode")
+                .settingsSearchTarget(.appearanceMode)
             }
 
             SettingsSection(
@@ -42,6 +43,7 @@ struct AppearanceSettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("settings.appearance.language")
+                .settingsSearchTarget(.language)
             }
         }
     }

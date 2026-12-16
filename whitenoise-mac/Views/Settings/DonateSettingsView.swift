@@ -29,6 +29,7 @@ struct DonateSettingsView: View {
                 DonationCodeCard(method: selectedMethod)
             } header: {
                 DonationMethodPicker(selection: $selectedMethod)
+                    .settingsSearchTarget(.donationMethod)
             } footer: {
                 SettingsFooterText(
                     L10n.string(
@@ -43,6 +44,7 @@ struct DonateSettingsView: View {
                     destination: DonationMethod.cardDonationURL
                 )
                 .accessibilityIdentifier("settings.donate.card")
+                .settingsSearchTarget(.cardDonation)
             }
         }
     }

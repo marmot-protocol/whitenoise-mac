@@ -42,6 +42,17 @@ struct SettingsLocation: Hashable {
     var step: SettingsStep?
 }
 
+/// A search result's control to bring into view on the page now shown: scrolled to, outlined for a
+/// moment and, when the reader chose it with Return or VoiceOver, focused. A new value for every
+/// choice, so choosing the same result again reveals it again.
+struct SettingsSearchReveal: Equatable {
+    let id = UUID()
+    let target: SettingsSearchTarget
+    /// Move keyboard and VoiceOver focus to the control. Browsing results with the arrow keys
+    /// leaves focus in the list.
+    let movesFocus: Bool
+}
+
 /// Routes Settings for the current workspace. An account's form and sheet state lives in
 /// the Settings scene and is discarded when its account changes.
 @MainActor
@@ -60,6 +71,9 @@ final class SettingsWindowCoordinator {
     /// session only. Cleared when the window closes or the active profile changes.
     private(set) var backHistory: [SettingsLocation] = []
     private(set) var forwardHistory: [SettingsLocation] = []
+    /// The control a search result asked the page to reveal, until the page has revealed it.
+    /// Any other move through the window drops it.
+    private(set) var searchReveal: SettingsSearchReveal?
 
     var isPresented: Bool { accountID != nil }
     var canGoBack: Bool { !backHistory.isEmpty }
@@ -252,6 +266,22 @@ final class SettingsWindowCoordinator {
         visit(SettingsLocation(page: step.page, step: step))
     }
 
+    /// Opens a search result: its page, as a step in the window's history like a sidebar click, and
+    /// then the control on it. Delete Profile is refused while an account change runs, as from
+    /// the sidebar.
+    func reveal(_ entry: SettingsSearchEntry, movingFocus: Bool) {
+        guard let workspace, workspace.showsMessengerChrome else { return }
+        if entry.page == .deleteProfile && workspace.isAccountMutationInProgress { return }
+        navigate(to: entry.page)
+        guard page == entry.page, let target = entry.target else { return }
+        searchReveal = SettingsSearchReveal(target: target, movesFocus: movingFocus)
+    }
+
+    /// The page has revealed the control; a later redraw of it must not do so again.
+    func finishReveal(_ id: UUID) {
+        if searchReveal?.id == id { searchReveal = nil }
+    }
+
     /// The Relays page reports the relays it lists, whenever that list changes. A relay that is
     /// gone takes its detail with it: the open step closes, and Back or Forward to it shows the
     /// list, so the body, the window title and the arrows always describe the same place.
@@ -310,6 +340,7 @@ final class SettingsWindowCoordinator {
     private func show(_ destination: SettingsLocation) {
         page = destination.page
         step = destination.step
+        searchReveal = nil
         trimHistory()
         lastError = nil
         lastErrorAccountID = nil
@@ -336,6 +367,7 @@ final class SettingsWindowCoordinator {
     /// Also closes any open step: a step is a place in that history, never a starting point.
     private func clearHistory() {
         step = nil
+        searchReveal = nil
         backHistory.removeAll()
         forwardHistory.removeAll()
     }

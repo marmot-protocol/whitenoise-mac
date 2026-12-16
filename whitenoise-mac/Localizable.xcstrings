@@ -16104,6 +16104,72 @@
         }
       }
     },
+    "AI, assistant, bot, connector, LLM": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI, Assistent, Bot, Connector, LLM"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA, asistente, bot, conector, LLM"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tekoäly, avustaja, botti, liitin, LLM"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA, assistant, bot, connecteur, LLM"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA, assistente, bot, connettore, LLM"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA, assistente, bot, conector, LLM"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ИИ, ассистент, бот, коннектор, LLM"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yapay zekâ, asistan, bot, bağlayıcı, LLM"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人工智能、AI、助手、机器人、连接器、LLM"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人工智慧、AI、助理、機器人、連接器、LLM"
+          }
+        }
+      }
+    },
     "About": {
       "extractionState": "manual",
       "localizations": {
@@ -64870,6 +64936,72 @@
         }
       }
     },
+    "GIPHY, animations, GIF": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, Animationen, GIF"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animaciones, GIF"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animaatiot, GIF"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animations, GIF"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animazioni, GIF"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animações, GIF"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, анимации, GIF"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY, animasyonlar, GIF"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY、动画、GIF"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GIPHY、動畫、GIF"
+          }
+        }
+      }
+    },
     "Generate Identity": {
       "extractionState": "manual",
       "localizations": {
@@ -86453,6 +86585,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "NIP-05（名稱@域）"
+          }
+        }
+      }
+    },
+    "NIP-05, verification, identifier": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, Verifizierung, Kennung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, verificación, identificador"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, vahvistus, tunniste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, vérification, identifiant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, verifica, identificatore"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, verificação, identificador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, верификация, идентификатор"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05, doğrulama, tanımlayıcı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05、验证、标识符"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-05、驗證、識別碼"
           }
         }
       }
@@ -170153,6 +170351,204 @@
         }
       }
     },
+    "account, avatar, photo, picture, display name": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto, Avatar, Foto, Bild, Anzeigename"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cuenta, avatar, foto, imagen, nombre visible"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tili, avatar, valokuva, kuva, näyttönimi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "compte, avatar, photo, image, nom affiché"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "account, avatar, foto, immagine, nome visualizzato"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "conta, avatar, foto, imagem, nome de exibição"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "аккаунт, учётная запись, аватар, фото, изображение, отображаемое имя"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hesap, avatar, fotoğraf, resim, görünen ad"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账户、头像、照片、图片、显示名称"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳號、頭像、照片、圖片、顯示名稱"
+          }
+        }
+      }
+    },
+    "alerts, banners, notification sound, sounds": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinweise, Banner, Benachrichtigungston, Töne"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "alertas, avisos, sonido de notificación, sonidos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hälytykset, bannerit, ilmoitusääni, äänet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "alertes, bannières, son de notification, sons"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "avvisi, banner, suono di notifica, suoni"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "alertas, banners, som de notificação, sons"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "оповещения, баннеры, звук уведомлений, звуки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uyarılar, afişler, bildirim sesi, sesler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提醒、横幅、通知声音、声音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提醒、橫幅、通知聲音、聲音"
+          }
+        }
+      }
+    },
+    "analytics, telemetry, tracking, usage data": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse, Telemetrie, Tracking, Nutzungsdaten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "analíticas, telemetría, rastreo, datos de uso"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "analytiikka, telemetria, seuranta, käyttötiedot"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "statistiques, télémétrie, suivi, données d’utilisation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "statistiche, telemetria, tracciamento, dati di utilizzo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "análises, telemetria, rastreamento, dados de uso"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "аналитика, телеметрия, отслеживание, данные об использовании"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "analiz, telemetri, izleme, kullanım verileri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分析、遥测、跟踪、使用数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分析、遙測、追蹤、使用資料"
+          }
+        }
+      }
+    },
     "another device": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -170215,6 +170611,402 @@
           "stringUnit": {
             "state": "translated",
             "value": "另一台裝置"
+          }
+        }
+      }
+    },
+    "app language, locale, region": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Sprache, Gebietsschema, Region"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "idioma de la app, configuración regional, región"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sovelluksen kieli, kieliasetus, alue"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "langue de l’app, paramètres régionaux, région"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lingua dell’app, impostazioni locali, regione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "idioma do app, localidade, região"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "язык приложения, локаль, регион"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uygulama dili, yerel ayar, bölge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 语言、区域设置、地区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 語言、地區設定、地區"
+          }
+        }
+      }
+    },
+    "attachments, free up space, delete media, files": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anhänge, Speicher freigeben, Medien löschen, Dateien"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "archivos adjuntos, liberar espacio, borrar multimedia, archivos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "liitteet, vapauta tilaa, poista media, tiedostot"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pièces jointes, libérer de l’espace, supprimer les médias, fichiers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "allegati, libera spazio, elimina media, file"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anexos, liberar espaço, apagar mídia, arquivos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "вложения, освободить место, удалить медиа, файлы"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ekler, yer aç, medyayı sil, dosyalar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件、释放空间、删除媒体、文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件、釋放空間、刪除媒體、檔案"
+          }
+        }
+      }
+    },
+    "auto-download, media, attachments": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "automatischer Download, Medien, Anhänge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "descarga automática, multimedia, archivos adjuntos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "automaattinen lataus, media, liitteet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "téléchargement automatique, médias, pièces jointes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "download automatico, media, allegati"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "download automático, mídia, anexos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "автозагрузка, медиа, вложения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "otomatik indirme, medya, ekler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动下载、媒体、附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動下載、媒體、附件"
+          }
+        }
+      }
+    },
+    "bio, description, status": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bio, Beschreibung, Status"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "biografía, descripción, estado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bio, kuvaus, tila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bio, description, statut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bio, descrizione, stato"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bio, descrição, status"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "о себе, описание, статус"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "biyografi, açıklama, durum"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简介、描述、状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "簡介、描述、狀態"
+          }
+        }
+      }
+    },
+    "block, blocked contacts, unblock, block list": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "blockieren, blockierte Kontakte, Blockierung aufheben, Sperrliste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bloquear, contactos bloqueados, desbloquear, lista de bloqueo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "estä, estetyt yhteystiedot, poista esto, estolista"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bloquer, contacts bloqués, débloquer, liste de blocage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "blocca, contatti bloccati, sblocca, elenco bloccati"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bloquear, contatos bloqueados, desbloquear, lista de bloqueio"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заблокировать, заблокированные контакты, разблокировать, чёрный список"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "engelle, engellenen kişiler, engeli kaldır, engel listesi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏蔽、已屏蔽联系人、取消屏蔽、黑名单"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封鎖、已封鎖聯絡人、解除封鎖、封鎖清單"
+          }
+        }
+      }
+    },
+    "bunker, NIP-46, nsecBunker, signer, signing app, reconnect": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, Signer, Signatur-App, erneut verbinden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, firmante, app de firma, reconectar"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, allekirjoittaja, allekirjoitussovellus, yhdistä uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, signataire, application de signature, reconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, firmatario, app di firma, riconnetti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, assinador, app de assinatura, reconectar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, подписант, приложение для подписи, переподключить"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker, NIP-46, nsecBunker, imzalayıcı, imzalama uygulaması, yeniden bağlan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker、NIP-46、nsecBunker、签名器、签名应用、重新连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bunker、NIP-46、nsecBunker、簽章器、簽章應用程式、重新連線"
           }
         }
       }
@@ -170284,6 +171076,468 @@
         }
       }
     },
+    "credit card, card, pay": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kreditkarte, Karte, bezahlen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tarjeta de crédito, tarjeta, pagar"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "luottokortti, kortti, maksa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "carte de crédit, carte bancaire, payer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "carta di credito, carta, paga"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartão de crédito, cartão, pagar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "кредитная карта, карта, оплатить"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kredi kartı, kart, öde"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信用卡、银行卡、支付"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信用卡、卡片、付款"
+          }
+        }
+      }
+    },
+    "dark mode, light mode, theme, color scheme": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dunkelmodus, heller Modus, Design, Farbschema"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "modo oscuro, modo claro, tema, esquema de colores"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tumma tila, vaalea tila, teema, värimaailma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mode sombre, mode clair, thème, palette de couleurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "modalità scura, modalità chiara, tema, schema colori"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "modo escuro, modo claro, tema, esquema de cores"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "тёмная тема, светлая тема, тема, цветовая схема"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "karanlık mod, açık mod, tema, renk şeması"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色模式、浅色模式、主题、配色方案"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色模式、淺色模式、主題、配色"
+          }
+        }
+      }
+    },
+    "debug, advanced, diagnostics, troubleshooting": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Debug, erweitert, Diagnose, Fehlerbehebung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depuración, avanzado, diagnóstico, solución de problemas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virheenjäljitys, lisäasetukset, diagnostiikka, vianmääritys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "débogage, avancé, diagnostic, dépannage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "debug, avanzate, diagnostica, risoluzione dei problemi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depuração, avançado, diagnóstico, solução de problemas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "отладка, дополнительно, диагностика, устранение неполадок"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hata ayıklama, gelişmiş, tanılama, sorun giderme"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调试、高级、诊断、故障排除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除錯、進階、診斷、疑難排解"
+          }
+        }
+      }
+    },
+    "disk space, quota, storage": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicherplatz, Kontingent, Speicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espacio en disco, cuota, almacenamiento"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "levytila, kiintiö, tallennustila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espace disque, quota, stockage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "spazio su disco, quota, archiviazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espaço em disco, cota, armazenamento"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "место на диске, квота, хранилище"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "disk alanı, kota, depolama"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘空间、配额、存储"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟空間、配額、儲存空間"
+          }
+        }
+      }
+    },
+    "display name, username, nickname": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anzeigename, Benutzername, Spitzname"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nombre visible, nombre de usuario, apodo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "näyttönimi, käyttäjänimi, lempinimi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nom affiché, nom d’utilisateur, pseudo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nome visualizzato, nome utente, soprannome"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nome de exibição, nome de usuário, apelido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "отображаемое имя, имя пользователя, никнейм"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "görünen ad, kullanıcı adı, takma ad"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示名称、用户名、昵称"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示名稱、使用者名稱、暱稱"
+          }
+        }
+      }
+    },
+    "donation, bitcoin, lightning, monero, contribute": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spende, Bitcoin, Lightning, Monero, unterstützen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "donación, bitcoin, lightning, monero, contribuir"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lahjoitus, bitcoin, lightning, monero, tue"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "don, bitcoin, lightning, monero, contribuer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "donazione, bitcoin, lightning, monero, contribuisci"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "doação, bitcoin, lightning, monero, contribuir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пожертвование, bitcoin, lightning, monero, поддержать"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bağış, bitcoin, lightning, monero, katkıda bulun"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捐赠、比特币、闪电网络、门罗币、支持"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捐款、比特幣、閃電網路、門羅幣、支持"
+          }
+        }
+      }
+    },
+    "download folder, location, Downloads": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download-Ordner, Speicherort, Downloads"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "carpeta de descargas, ubicación, Descargas"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "latauskansio, sijainti, Lataukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dossier de téléchargement, emplacement, Téléchargements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartella download, posizione, Download"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pasta de downloads, local, Downloads"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "папка загрузок, расположение, Загрузки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "indirme klasörü, konum, İndirilenler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载文件夹、位置、下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載資料夾、位置、下載項目"
+          }
+        }
+      }
+    },
     "e.g. iPhone": {
       "comment": "Device linking: Settings → Devices and the link sheets.",
       "extractionState": "manual",
@@ -170346,6 +171600,270 @@
           "stringUnit": {
             "state": "translated",
             "value": "例如 iPhone"
+          }
+        }
+      }
+    },
+    "emoji, reactions, favorites": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emoji, Reaktionen, Favoriten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, reacciones, favoritos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, reaktiot, suosikit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, réactions, favoris"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, reazioni, preferiti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, reações, favoritos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "эмодзи, реакции, избранное"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "emoji, tepkiler, favoriler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表情、回应、收藏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表情符號、回應、最愛"
+          }
+        }
+      }
+    },
+    "free space, disk space": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "freier Speicher, Speicherplatz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espacio libre, espacio en disco"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vapaa tila, levytila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espace libre, espace disque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "spazio libero, spazio su disco"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "espaço livre, espaço em disco"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "свободное место, место на диске"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "boş alan, disk alanı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可用空间、磁盘空间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可用空間、磁碟空間"
+          }
+        }
+      }
+    },
+    "general, startup, options": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allgemein, Start, Optionen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "general, inicio, opciones"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yleiset, käynnistys, asetukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "général, démarrage, options"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "generale, avvio, opzioni"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "geral, inicialização, opções"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "общие, запуск, параметры"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "genel, başlangıç, seçenekler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用、启动、选项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一般、啟動、選項"
+          }
+        }
+      }
+    },
+    "help, contact, feedback, bug report, chat": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hilfe, Kontakt, Feedback, Fehlerbericht, Chat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ayuda, contacto, comentarios, reportar un error, chat"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ohje, yhteydenotto, palaute, ilmoita virheestä, keskustelu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aide, contact, avis, signaler un bug, discussion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aiuto, contatto, feedback, segnala un problema, chat"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ajuda, contato, feedback, relatar um problema, chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "помощь, контакт, отзыв, сообщить об ошибке, чат"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yardım, iletişim, geri bildirim, hata bildir, sohbet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助、联系、反馈、报告问题、聊天"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "說明、聯絡、意見回饋、回報問題、聊天"
           }
         }
       }
@@ -170417,6 +171935,270 @@
         }
       }
     },
+    "link, pair, new device, phone": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "verknüpfen, koppeln, neues Gerät, Telefon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vincular, emparejar, nuevo dispositivo, teléfono"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "linkitä, yhdistä, uusi laite, puhelin"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lier, associer, nouvel appareil, téléphone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "collega, abbina, nuovo dispositivo, telefono"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vincular, parear, novo dispositivo, telefone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "связать, привязать, новое устройство, телефон"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bağla, eşleştir, yeni cihaz, telefon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关联、配对、新设备、手机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連結、配對、新裝置、手機"
+          }
+        }
+      }
+    },
+    "link, pair, sign in": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "verknüpfen, koppeln, anmelden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vincular, emparejar, iniciar sesión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "linkitä, yhdistä, kirjaudu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lier, associer, se connecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "collega, abbina, accedi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vincular, parear, entrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "связать, привязать, войти"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bağla, eşleştir, oturum aç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关联、配对、登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連結、配對、登入"
+          }
+        }
+      }
+    },
+    "linked devices, link, pair, phone, sync": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "verknüpfte Geräte, verknüpfen, koppeln, Telefon, synchronisieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivos vinculados, vincular, emparejar, teléfono, sincronizar"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "linkitetyt laitteet, linkitä, yhdistä, puhelin, synkronointi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "appareils liés, lier, associer, téléphone, synchroniser"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivi collegati, collega, abbina, telefono, sincronizza"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivos vinculados, vincular, parear, telefone, sincronizar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "связанные устройства, связать, привязать, телефон, синхронизация"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bağlı cihazlar, bağla, eşleştir, telefon, eşzamanla"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关联设备、关联、配对、手机、同步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連結裝置、連結、配對、手機、同步"
+          }
+        }
+      }
+    },
+    "links, URL, embeds": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links, URL, Einbettungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enlaces, URL, contenido incrustado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "linkit, URL, upotukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "liens, URL, intégrations"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "link, URL, incorporamenti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "links, URL, incorporações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ссылки, URL, встраивание"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bağlantılar, URL, yerleştirmeler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接、URL、嵌入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連結、URL、內嵌"
+          }
+        }
+      }
+    },
     "local": {
       "extractionState": "manual",
       "localizations": {
@@ -170478,6 +172260,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "當地的"
+          }
+        }
+      }
+    },
+    "logs, bug report, debugging": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protokolle, Logs, Fehlerbericht, Debugging"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "registros, logs, reportar un error, depuración"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lokit, ilmoita virheestä, virheenjäljitys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "journaux, logs, signaler un bug, débogage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "log, registri, segnala un problema, debug"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "registros, logs, relatar um problema, depuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "журналы, логи, сообщить об ошибке, отладка"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "günlükler, loglar, hata bildir, hata ayıklama"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志、报告问题、调试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日誌、記錄、回報問題、除錯"
           }
         }
       }
@@ -170615,6 +172463,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 正在下載你所用語言的語音模型。請稍後再試。"
+          }
+        }
+      }
+    },
+    "media cache, cache, cached attachments": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mediencache, Cache, zwischengespeicherte Anhänge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "caché multimedia, caché, adjuntos en caché"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "median välimuisti, välimuisti, välimuistissa olevat liitteet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cache des médias, cache, pièces jointes en cache"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cache media, cache, allegati in cache"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cache de mídia, cache, anexos em cache"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "кэш медиа, кэш, кэшированные вложения"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "medya önbelleği, önbellek, önbellekteki ekler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体缓存、缓存、已缓存附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒體快取、快取、已快取附件"
+          }
+        }
+      }
+    },
+    "message preview, show content, sender, hide content": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachrichtenvorschau, Inhalt anzeigen, Absender, Inhalt ausblenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vista previa del mensaje, mostrar contenido, remitente, ocultar contenido"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "viestin esikatselu, näytä sisältö, lähettäjä, piilota sisältö"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aperçu du message, afficher le contenu, expéditeur, masquer le contenu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anteprima del messaggio, mostra contenuto, mittente, nascondi contenuto"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pré-visualização da mensagem, mostrar conteúdo, remetente, ocultar conteúdo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "предпросмотр сообщения, показывать содержимое, отправитель, скрыть содержимое"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mesaj önizlemesi, içeriği göster, gönderen, içeriği gizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息预览、显示内容、发送者、隐藏内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訊息預覽、顯示內容、傳送者、隱藏內容"
           }
         }
       }
@@ -170879,6 +172859,138 @@
         }
       }
     },
+    "npub, nsec, keys, private key, public key, identity": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, Schlüssel, privater Schlüssel, öffentlicher Schlüssel, Identität"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, llaves, llave privada, llave pública, identidad"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, avaimet, yksityinen avain, julkinen avain, identiteetti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, clés, clé privée, clé publique, identité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, chiavi, chiave privata, chiave pubblica, identità"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, chaves, chave privada, chave pública, identidade"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, ключи, закрытый ключ, открытый ключ, личность"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, nsec, anahtarlar, özel anahtar, açık anahtar, kimlik"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub、nsec、密钥、私钥、公钥、身份"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub、nsec、金鑰、私鑰、公鑰、身分"
+          }
+        }
+      }
+    },
+    "npub, share, QR code": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, teilen, QR-Code"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, compartir, código QR"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, jaa, QR-koodi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, partager, code QR"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, condividi, codice QR"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, compartilhar, código QR"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, поделиться, QR-код"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub, paylaş, QR kodu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub、分享、二维码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "npub、分享、QR 碼"
+          }
+        }
+      }
+    },
     "npub1…, nprofile1…, or hex public key": {
       "extractionState": "manual",
       "localizations": {
@@ -171005,6 +173117,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "nsec"
+          }
+        }
+      }
+    },
+    "nsec, export, recovery, secret key, backup": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, exportieren, Wiederherstellung, geheimer Schlüssel, Sicherung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, exportar, recuperación, llave secreta, copia de seguridad"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, vie, palautus, salainen avain, varmuuskopio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, exporter, récupération, clé secrète, sauvegarde"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, esporta, recupero, chiave segreta, backup"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, exportar, recuperação, chave secreta, backup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, экспорт, восстановление, секретный ключ, резервная копия"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec, dışa aktar, kurtarma, gizli anahtar, yedek"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec、导出、恢复、秘密密钥、备份"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nsec、匯出、復原、私密金鑰、備份"
           }
         }
       }
@@ -171273,6 +173451,336 @@
         }
       }
     },
+    "remove account, delete account, close account": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto entfernen, Konto löschen, Konto schließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "eliminar cuenta, borrar cuenta, cerrar cuenta"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "poista tili, tuhoa tili, sulje tili"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "supprimer le compte, effacer le compte, fermer le compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rimuovi account, elimina account, chiudi account"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "remover conta, apagar conta, encerrar conta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "удалить аккаунт, стереть аккаунт, закрыть аккаунт"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hesabı kaldır, hesabı sil, hesabı kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除账户、删除账户、注销账户"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除帳號、刪除帳號、關閉帳號"
+          }
+        }
+      }
+    },
+    "reopen, last conversation, startup": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "erneut öffnen, letzte Unterhaltung, Start"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "reabrir, última conversación, inicio"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "avaa uudelleen, viimeisin keskustelu, käynnistys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rouvrir, dernière conversation, démarrage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "riapri, ultima conversazione, avvio"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "reabrir, última conversa, inicialização"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "открыть снова, последний разговор, запуск"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yeniden aç, son sohbet, başlangıç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开、上次对话、启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新開啟、上次對話、啟動"
+          }
+        }
+      }
+    },
+    "reset, wipe, delete everything, factory reset": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zurücksetzen, löschen, alles löschen, Werkseinstellungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "restablecer, borrar, borrar todo, restablecimiento de fábrica"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nollaa, tyhjennä, poista kaikki, tehdasasetukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "réinitialiser, effacer, tout supprimer, réinitialisation d’usine"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ripristina, cancella, elimina tutto, ripristino di fabbrica"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "redefinir, apagar, apagar tudo, restaurar padrões de fábrica"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сбросить, стереть, удалить всё, сброс до заводских настроек"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sıfırla, sil, her şeyi sil, fabrika ayarları"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置、清除、全部删除、恢复出厂设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置、清除、全部刪除、回復原廠設定"
+          }
+        }
+      }
+    },
+    "servers, network, Nostr, wss": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server, Netzwerk, Nostr, wss"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "servidores, red, Nostr, wss"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "palvelimet, verkko, Nostr, wss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "serveurs, réseau, Nostr, wss"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "server, rete, Nostr, wss"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "servidores, rede, Nostr, wss"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "серверы, сеть, Nostr, wss"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sunucular, ağ, Nostr, wss"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器、网络、Nostr、wss"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器、網路、Nostr、wss"
+          }
+        }
+      }
+    },
+    "speech, voice, microphone, speech to text": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache, Stimme, Mikrofon, Spracheingabe, Diktat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voz, habla, micrófono, voz a texto, dictado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "puhe, ääni, mikrofoni, puheesta tekstiksi, sanelu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parole, voix, micro, reconnaissance vocale, dictée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voce, microfono, dettatura, da voce a testo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fala, voz, microfone, voz para texto, ditado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "речь, голос, микрофон, речь в текст, диктовка"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "konuşma, ses, mikrofon, konuşmayı metne dönüştür, dikte"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音、声音、麦克风、语音转文字、听写"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語音、聲音、麥克風、語音轉文字、聽寫"
+          }
+        }
+      }
+    },
     "stale": {
       "comment": "A label for a stale token.",
       "extractionState": "manual",
@@ -171336,6 +173844,270 @@
           "stringUnit": {
             "state": "translated",
             "value": "陳舊"
+          }
+        }
+      }
+    },
+    "startup, open at login, login items, autostart": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start, beim Anmelden öffnen, Anmeldeobjekte, Autostart"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inicio, abrir al iniciar sesión, ítems de inicio, arranque automático"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "käynnistys, avaa kirjautuessa, kirjautumiskohteet, automaattinen käynnistys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "démarrage, ouvrir à la connexion, éléments de connexion, lancement automatique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "avvio, apri al login, elementi login, avvio automatico"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inicialização, abrir ao iniciar sessão, itens de início de sessão, abrir automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "запуск, открывать при входе, объекты входа, автозапуск"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "başlangıç, girişte aç, giriş öğeleri, otomatik başlat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动、登录时打开、登录项、自动启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動、登入時開啟、登入項目、自動啟動"
+          }
+        }
+      }
+    },
+    "sticker packs": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sticker-Pakete, Sticker"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "paquetes de stickers, stickers"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tarrapaketit, tarrat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "packs d’autocollants, stickers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pacchetti di sticker, adesivi"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pacotes de figurinhas, figurinhas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "наборы стикеров, стикеры"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "çıkartma paketleri, çıkartmalar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "贴纸包、贴纸"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼圖包、貼圖"
+          }
+        }
+      }
+    },
+    "storage, disk space, downloads, data": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicher, Speicherplatz, Downloads, Daten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "almacenamiento, espacio en disco, descargas, datos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tallennustila, levytila, lataukset, tiedot"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stockage, espace disque, téléchargements, données"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "spazio di archiviazione, spazio su disco, download, dati"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "armazenamento, espaço em disco, downloads, dados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "хранилище, место на диске, загрузки, данные"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depolama, disk alanı, indirmeler, veri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储、磁盘空间、下载、数据"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存空間、磁碟空間、下載、資料"
+          }
+        }
+      }
+    },
+    "translate, translate to, Show Original, target language": {
+      "comment": "Settings search synonyms, never shown: other words a reader might type to find this setting, separated by commas. Translate as words people search for in this language, not literally.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "übersetzen, übersetzen in, Original anzeigen, Zielsprache"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "traducir, traducir a, mostrar original, idioma de destino"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "käännä, kääntäminen, näytä alkuperäinen, kohdekieli"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "traduire, traduire en, afficher l’original, langue cible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tradurre, traduci in, mostra originale, lingua di destinazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "traduzir, traduzir para, mostrar original, idioma de destino"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "перевести, переводить на, показать оригинал, язык перевода"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "çevir, çeviri dili, orijinali göster, hedef dil"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译为、显示原文、目标语言"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯為、顯示原文、目標語言"
           }
         }
       }

@@ -42,6 +42,7 @@ struct StorageSettingsView: View {
             // page reads none of Manage Storage's totals, and the row is not worth a read of its own.
             SettingsSection {
                 SettingsNavigationRow(page: .manageStorage)
+                    .settingsSearchTarget(.manageStorage)
             }
 
             StorageMediaCacheSection(
@@ -125,10 +126,12 @@ private struct StorageDownloadsSection: View {
                         .fixedSize()
                 }
             }
+            .settingsSearchTarget(.downloadFolder)
 
             WNToggle(isOn: $alwaysAsksWhereToSave) {
                 Text(L10n.string("Always ask where to save"))
             }
+            .settingsSearchTarget(.alwaysAskWhereToSave)
         }
     }
 }
@@ -175,6 +178,7 @@ private struct StorageLimitsSection: View {
                     isApplying: shown.retainedMiB != stored.retainedMiB
                 )
                 .disabled(isSavingElsewhere)
+                .settingsSearchTarget(.downloadStorageLimit)
 
                 StorageLimitPicker(
                     title: L10n.string("Keep disk space free"),
@@ -186,6 +190,7 @@ private struct StorageLimitsSection: View {
                     isApplying: shown.reserveMiB != stored.reserveMiB
                 )
                 .disabled(isSavingElsewhere)
+                .settingsSearchTarget(.keepDiskSpaceFree)
 
                 StorageLimitPicker(
                     title: L10n.string("Automatic download size limit"),
@@ -198,6 +203,7 @@ private struct StorageLimitsSection: View {
                     isApplying: shown.transferMiB != stored.transferMiB
                 )
                 .disabled(isSavingElsewhere)
+                .settingsSearchTarget(.automaticDownloadSizeLimit)
 
                 if isSavingElsewhere || (isApplying && shown == stored) {
                     StorageBusyLabel(title: L10n.string("Saving..."), isBusy: true)
@@ -351,6 +357,7 @@ private struct StorageMediaCacheSection: View {
                 )
             }
             .disabled(isClearingCache || isLoadingFootprint || footprintBytes == 0)
+            .settingsSearchTarget(.clearMediaCache)
         }
     }
 }

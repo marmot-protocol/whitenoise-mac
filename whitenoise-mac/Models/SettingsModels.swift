@@ -123,7 +123,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
         L10n.string(titleKey, locale: locale)
     }
 
-    private var titleKey: String {
+    /// The catalog key of `title(in:)`; Settings search indexes pages by it.
+    var titleKey: String {
         switch self {
         case .overview:
             "Settings"

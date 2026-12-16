@@ -213,6 +213,7 @@ private struct LinkedDevicesSection: View {
                 if !revealsSheetElsewhere { model.showAddNewDevice() }
             }
             .disabled(linking)
+            .settingsSearchTarget(.addDevice)
             Button {
                 if !revealsSheetElsewhere { Task { await model.startLink() } }
             } label: {
@@ -222,6 +223,7 @@ private struct LinkedDevicesSection: View {
                 )
             }
             .disabled(linking || model.isBusy(.startLink))
+            .settingsSearchTarget(.linkThisMac)
         }
     }
 
