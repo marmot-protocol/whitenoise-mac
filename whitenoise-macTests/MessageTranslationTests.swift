@@ -855,4 +855,33 @@ struct MessageTranslationTests {
         #expect(conversation.translation.target.minimalIdentifier == "fr")
         await scope.cancelAll()
     }
+
+    @Test func translatableTextCollectsDetailsSummaryAndNestedBlocks() {
+        let message = MessageItem(
+            id: "details-1",
+            groupIdHex: "group",
+            senderAccountIdHex: "alice",
+            senderName: "Alice",
+            body: "<details><summary>Resumen</summary>\n\nHola mundo\n</details>",
+            contentMarkdown: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "Resumen")],
+                        open: false,
+                        body: [
+                            .paragraph(inlines: [.text(content: "Hola mundo")]),
+                            .codeBlock(kind: .fenced, info: "", content: "let x = 1"),
+                        ],
+                        blankLinesBefore: Data([0])
+                    )
+                ],
+                truncated: false
+            ),
+            sentAt: Date(timeIntervalSince1970: 1_800_000_000),
+            isDeleted: false,
+            isOutgoing: false
+        )
+
+        #expect(MessageTranslationText.translatable(message) == "Resumen\n\nHola mundo")
+    }
 }
