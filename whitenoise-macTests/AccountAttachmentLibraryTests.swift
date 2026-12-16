@@ -1094,6 +1094,174 @@ struct AccountAttachmentLibraryTests {
         #expect(model.localAssetsByKey[keyB] == readyAssetB)
     }
 
+    @Test func loadMoreDetectsNewerAdditionsWithoutAdvancingBaselineVersion() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let v1 = FakeAccountAttachmentVersion(token: 1)
+        let v2 = FakeAccountAttachmentVersion(token: 2) { previous in
+            (previous as? FakeAccountAttachmentVersion)?.token == 1 ? .additions : .unchanged
+        }
+        let cursor = AccountAttachmentCursor(noPointer: .init())
+        let entry1 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-1",
+            entry: sharedEntry(messageId: "m1", fileName: "one.png", category: .image, timelineAt: 1_700_000_200)
+        )
+        let entry2 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-1",
+            entry: sharedEntry(messageId: "m2", fileName: "two.png", category: .image, timelineAt: 1_700_000_100)
+        )
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry1],
+                    version: v1,
+                    nextCursor: cursor,
+                    nextExpiry: nil
+                )
+            ),
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry2],
+                    version: v2,
+                    nextCursor: nil,
+                    nextExpiry: nil
+                )
+            ),
+        ]
+        runtime.accountAttachmentHistoryVersionResult = v2
+
+        let model = AccountAttachmentLibraryViewModel(
+            accountRef: "desktop",
+            runtime: runtime,
+            historyPollInterval: nil
+        )
+        await model.refreshHistory()
+        try #require(!model.hasNewerAdditions)
+
+        // Loading an older page that reports a newer account version must surface the additions
+        // banner immediately and keep the first-page baseline so subsequent polls still detect it.
+        await model.loadMore()
+        #expect(model.entries.map(\.entry.messageIdHex) == ["m1", "m2"])
+        #expect(model.hasNewerAdditions)
+
+        await model.refreshIfVersionChanged(refreshOnAdditions: false)
+        #expect(model.hasNewerAdditions)
+    }
+
+    @Test func perTargetAssetRevisionPreservesUnobservedTargetsWhenTransferReloadsSubset() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let version = FakeAccountAttachmentVersion(token: 1)
+        let entry1 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-a",
+            entry: sharedEntry(messageId: "m1", fileName: "first.pdf", category: .file, timelineAt: 1_700_000_300)
+        )
+        let entry2 = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-a",
+            entry: sharedEntry(messageId: "m2", fileName: "second.pdf", category: .file, timelineAt: 1_700_000_200)
+        )
+        let entryB = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "group-b",
+            entry: sharedEntry(messageId: "mb", fileName: "other.pdf", category: .file, timelineAt: 1_700_000_100)
+        )
+        let target1 = AttachmentLocalTargetFfi(messageIdHex: "m1", sourceMessageIdHex: "m1", attachmentIndex: 0)
+        let target2 = AttachmentLocalTargetFfi(messageIdHex: "m2", sourceMessageIdHex: "m2", attachmentIndex: 0)
+        let cursor = AccountAttachmentCursor(noPointer: .init())
+        let absent = AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil)
+        let ready1 = AttachmentLocalAssetFfi(reference: "ref-m1-ready", byteCount: 100, verification: nil)
+        let ready2 = AttachmentLocalAssetFfi(reference: "ref-m2-ready", byteCount: 200, verification: nil)
+
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry1],
+                    version: version,
+                    nextCursor: cursor,
+                    nextExpiry: nil
+                )
+            ),
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [entry2, entryB],
+                    version: version,
+                    nextCursor: nil,
+                    nextExpiry: nil
+                )
+            ),
+        ]
+        runtime.attachmentLocalAssetsByGroupIdHex = [
+            "group-a": [absent],
+            "group-b": [absent],
+        ]
+        runtime.attachmentReadyGate.isEnabled = true
+        runtime.attachmentTransferSnapshotsByGroupIdHex = [
+            "group-a": [
+                AttachmentTransferSnapshotFfi(
+                    items: [
+                        AttachmentTransferStatusFfi(
+                            reference: "xfer-m1",
+                            state: .ready,
+                            policyBlockReason: nil,
+                            attempt: 1,
+                            received: 100,
+                            total: 100,
+                            retryAt: nil
+                        )
+                    ]
+                )
+            ],
+            "group-b": [],
+        ]
+
+        let model = AccountAttachmentLibraryViewModel(
+            accountRef: "desktop",
+            runtime: runtime,
+            historyPollInterval: nil
+        )
+        defer { model.stop() }
+        await model.refreshHistory()
+        await runtime.attachmentReadyGate.waitUntilReached()
+
+        // Page 2 adds target2 in group-a and group-b; gate group-b during page 2's full asset read
+        // while group-a's existing subscription (covering only target1) commits ready1.
+        runtime.attachmentLocalAssetsByGroupIdHex = [
+            "group-a": [absent, ready2],
+            "group-b": [absent],
+        ]
+        let groupBGate = AsyncFfiGate()
+        groupBGate.isEnabled = true
+        let callCounter = LockedCounter()
+        runtime.attachmentLocalAssetsHook = {
+            if callCounter.increment() == 2 {
+                await groupBGate.passIfArmed()
+            }
+        }
+
+        let loadMoreTask = Task { await model.loadMore() }
+        await groupBGate.waitUntilReached()
+
+        runtime.attachmentLocalAssetsByGroupIdHex = [
+            "group-a": [ready1],
+            "group-b": [absent],
+        ]
+        runtime.attachmentReadyGate.release()
+
+        let key1 = RetainedAttachmentTargetKey(groupIdHex: "group-a", target: target1)
+        let key2 = RetainedAttachmentTargetKey(groupIdHex: "group-a", target: target2)
+        let ready1Applied = await waitUntil { model.localAssetsByKey[key1] == ready1 }
+        try #require(ready1Applied)
+
+        groupBGate.release()
+        await loadMoreTask.value
+
+        // target1 keeps the newer per-chat update, AND target2 from the full refresh is preserved!
+        #expect(model.localAssetsByKey[key1] == ready1)
+        #expect(model.localAssetsByKey[key2] == ready2)
+    }
+
     @Test func observeHistoryUpdatesRefreshesEmptyLibraryAndFlagsNewAdditionsWhileOpen() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let v1 = FakeAccountAttachmentVersion(token: 1)

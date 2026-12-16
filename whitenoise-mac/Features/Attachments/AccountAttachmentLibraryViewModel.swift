@@ -50,12 +50,12 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
     @ObservationIgnored private var observedTargetsByGroup: [String: [AttachmentLocalTargetFfi]] = [:]
     @ObservationIgnored private var transferSubscriptionsByGroup: [String: AttachmentTransferSubscription] = [:]
     @ObservationIgnored private var transferTasksByGroup: [String: Task<Void, Never>] = [:]
-    /// Per-group monotonic read revision coordinating full multi-group refreshes (`assetRefreshTask`)
-    /// with concurrent per-group transfer-subscription reloads (`transferTasksByGroup`). Because
-    /// neither publisher cancels the other across chats, stamping each group read before awaiting
-    /// MDK ensures an older full-refresh read for chat A cannot overwrite a newer per-chat reload
-    /// that committed while chat B was still being awaited.
-    @ObservationIgnored private var localAssetRevisionByGroup: [String: UInt64] = [:]
+    /// Per-target monotonic read revision coordinating full multi-group refreshes
+    /// (`assetRefreshTask`) with concurrent per-group transfer-subscription reloads
+    /// (`transferTasksByGroup`). Fencing per target rather than per group lets a full refresh keep
+    /// newly paged targets (beyond a group's 64-target transfer subscription cap) while still
+    /// skipping any target superseded by a newer per-chat transfer reload.
+    @ObservationIgnored private var localAssetRevisionByKey: [RetainedAttachmentTargetKey: UInt64] = [:]
 
     /// Bounds empty/emoji-only filtered pages walked in a single UI request.
     private static let maxSkippedFilteredPages = 8
@@ -436,9 +436,14 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
                 !page.entries.contains(where: { $0.entry.role != .inlineEmoji }),
                 skippedPages < Self.maxSkippedFilteredPages
             {
-                if isRestart { entries = [] }
+                if isRestart {
+                    entries = []
+                    version = page.version
+                    hasNewerAdditions = false
+                } else if let baseline = version, page.version.changeSince(previous: baseline) == .additions {
+                    hasNewerAdditions = true
+                }
                 isRestart = false
-                version = page.version
                 cursor = nextCursor
                 skippedPages += 1
                 read = try await readPage(limit: limit, restarting: false)
@@ -450,15 +455,20 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
                 let shared = page.entries.filter { $0.entry.role != .inlineEmoji }
                 if isRestart {
                     entries = shared
+                    version = page.version
+                    hasNewerAdditions = false
                 } else {
                     entries.append(contentsOf: shared)
+                    if version == nil {
+                        version = page.version
+                    } else if let baseline = version,
+                        page.version.changeSince(previous: baseline) == .additions
+                    {
+                        hasNewerAdditions = true
+                    }
                 }
-                version = page.version
                 cursor = page.nextCursor
                 hasMore = page.nextCursor != nil
-                if startedFromBeginning {
-                    hasNewerAdditions = false
-                }
                 error = nil
                 await refreshLocalAssets()
             case .restartRequired, .cursorMismatch:
@@ -499,18 +509,22 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         do {
             var fetchedByGroup:
                 [(
-                    groupIdHex: String,
-                    targets: [AttachmentLocalTargetFfi],
-                    assets: [AttachmentLocalAssetFfi],
-                    revision: UInt64
+                    stampedKeys: [(key: RetainedAttachmentTargetKey, revision: UInt64)],
+                    assets: [AttachmentLocalAssetFfi]
                 )] = []
             fetchedByGroup.reserveCapacity(grouped.count)
             for groupIdHex in grouped.keys.sorted() {
                 guard let targets = grouped[groupIdHex] else { continue }
-                let revision = (localAssetRevisionByGroup[groupIdHex] ?? 0) &+ 1
-                localAssetRevisionByGroup[groupIdHex] = revision
+                var stampedKeys: [(key: RetainedAttachmentTargetKey, revision: UInt64)] = []
+                stampedKeys.reserveCapacity(targets.count)
+                for target in targets {
+                    let key = RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target)
+                    let revision = (localAssetRevisionByKey[key] ?? 0) &+ 1
+                    localAssetRevisionByKey[key] = revision
+                    stampedKeys.append((key, revision))
+                }
                 let assets = try await fetchLocalAssets(groupIdHex: groupIdHex, targets: targets)
-                fetchedByGroup.append((groupIdHex, targets, assets, revision))
+                fetchedByGroup.append((stampedKeys, assets))
             }
             try Task.checkCancellation()
             guard !isStopped, !Task.isCancelled, acceptedTargetsByGroup == grouped else { return nil }
@@ -522,10 +536,9 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
             }
             localAssetsByKey = localAssetsByKey.filter { validKeys.contains($0.key) }
             for groupFetch in fetchedByGroup {
-                guard localAssetRevisionByGroup[groupFetch.groupIdHex] == groupFetch.revision else { continue }
-                for (target, asset) in zip(groupFetch.targets, groupFetch.assets) {
-                    localAssetsByKey[RetainedAttachmentTargetKey(groupIdHex: groupFetch.groupIdHex, target: target)] =
-                        asset
+                for (stamped, asset) in zip(groupFetch.stampedKeys, groupFetch.assets) {
+                    guard localAssetRevisionByKey[stamped.key] == stamped.revision else { continue }
+                    localAssetsByKey[stamped.key] = asset
                 }
             }
             error = nil
@@ -548,18 +561,24 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
         targets: [AttachmentLocalTargetFfi]
     ) async {
         guard !isStopped, !Task.isCancelled, !targets.isEmpty else { return }
-        let revision = (localAssetRevisionByGroup[groupIdHex] ?? 0) &+ 1
-        localAssetRevisionByGroup[groupIdHex] = revision
+        var stampedKeys: [(key: RetainedAttachmentTargetKey, revision: UInt64)] = []
+        stampedKeys.reserveCapacity(targets.count)
+        for target in targets {
+            let key = RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target)
+            let revision = (localAssetRevisionByKey[key] ?? 0) &+ 1
+            localAssetRevisionByKey[key] = revision
+            stampedKeys.append((key, revision))
+        }
         do {
             let assets = try await fetchLocalAssets(groupIdHex: groupIdHex, targets: targets)
             try Task.checkCancellation()
             guard !isStopped,
                 !Task.isCancelled,
-                observedTargetsByGroup[groupIdHex] == targets,
-                localAssetRevisionByGroup[groupIdHex] == revision
+                observedTargetsByGroup[groupIdHex] == targets
             else { return }
-            for (target, asset) in zip(targets, assets) {
-                localAssetsByKey[RetainedAttachmentTargetKey(groupIdHex: groupIdHex, target: target)] = asset
+            for (stamped, asset) in zip(stampedKeys, assets) {
+                guard localAssetRevisionByKey[stamped.key] == stamped.revision else { continue }
+                localAssetsByKey[stamped.key] = asset
             }
             error = nil
         } catch is CancellationError {
