@@ -954,7 +954,7 @@ struct AgentItemTests {
         #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
         #expect(runtime.sentCustomEvents.count == 1)
 
-        await gate.waitUntilParked(expectedCount: 1)
+        #expect(await waitFor { gate.totalSleeps >= 1 })
         // MDK's engine sees an unlisted member right before encryption and refuses the send.
         runtime.localSendStatuses["token-1"] = .refusedNewMembers
         gate.releaseAll()
@@ -1042,7 +1042,7 @@ struct AgentItemTests {
 
         let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
         #expect(sent.idHex == "secret-1")
-        await gate.waitUntilParked(expectedCount: 1)
+        #expect(await waitFor { gate.totalSleeps >= 1 })
 
         // An event for a different account is ignored.
         let otherAccount = String(repeating: "dd", count: 32)
@@ -1083,6 +1083,197 @@ struct AgentItemTests {
             ledger.failures[F.groupIdHex]
                 == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
         #expect(await waitFor { gate.totalCancellations == 1 })
+    }
+
+    /// Three consecutive transient `StorageBusy` status reads pause the poll loop (keeping polling
+    /// bounded with backoff) without discarding the tracked secret send, so duplicate submission
+    /// prevention holds and a subsequent `queuedIntentRefused` or `groupStateUpdated` event still
+    /// reconciles `.refusedNewMembers` (or resumes polling once the database recovers).
+    @Test func secretAnswerRetainsTrackingAfterTransientStatusErrorsAndReconcilesOnEvent() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-1")
+        let gate = PollStepGate()
+        defer { gate.releaseAll() }
+        var issued = 0
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: {
+                issued += 1
+                return "token-\(issued)"
+            },
+            statusPollSleep: { try await gate.sleep($0) }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(sent.idHex == "secret-1")
+        runtime.localSendStatusError = MarmotKitError.StorageBusy(details: "busy")
+
+        // Drive three consecutive transient StorageBusy status reads.
+        for step in 1...3 {
+            #expect(await waitFor { gate.totalSleeps >= step })
+            gate.releaseAll()
+        }
+        // Let the task finish its 3rd iteration and exit without scheduling a 4th poll.
+        await Task.yield()
+        await Task.yield()
+        #expect(gate.totalSleeps == 3)
+        let durations = gate.recordedDurations
+        #expect(durations.count == 3)
+        #expect(durations[1] > durations[0])
+        #expect(durations[2] >= durations[1])
+
+        // Tracking is still retained: duplicate submission remains blocked and sent entry stays.
+        #expect(ledger.sent["secret-1"] == sent)
+        #expect(ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        #expect(runtime.sentCustomEvents.count == 1)
+
+        // Once SQLite clears and MDK emits queuedIntentRefused, event-driven recovery reconciles it.
+        runtime.localSendStatusError = nil
+        runtime.localSendStatuses["token-1"] = .refusedNewMembers
+        ledger.observe(
+            .groupEvent(
+                accountIdHex: F.person,
+                accountLabel: "me",
+                groupIdHex: F.groupIdHex,
+                event: .queuedIntentRefused(
+                    intentIdHex: "intent-busy-1",
+                    intentKind: "app_message",
+                    reason: "app_message_new_members",
+                    artifact: nil,
+                    sizeClass: nil
+                )
+            )
+        )
+        #expect(ledger.sent["secret-1"] == nil)
+        #expect(!ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+
+        // If a later event sees `.engineOwned` after transient errors paused polling, polling resumes
+        // and catches a subsequent no-event `.refusedNewMembers` transition.
+        let gate2 = PollStepGate()
+        defer { gate2.releaseAll() }
+        let resumeRuntime = FakeMarmotRuntime(accounts: [])
+        resumeRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        resumeRuntime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-resume")
+        let resumeLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: resumeRuntime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await gate2.sleep($0) }
+        )
+        _ = try #require(await resumeLedger.send(secret, groupIdHex: F.groupIdHex))
+        resumeRuntime.localSendStatusError = MarmotKitError.StorageBusy(details: "busy")
+        for step in 1...3 {
+            #expect(await waitFor { gate2.totalSleeps >= step })
+            gate2.releaseAll()
+        }
+        await Task.yield()
+        await Task.yield()
+        #expect(gate2.totalSleeps == 3)
+
+        resumeRuntime.localSendStatusError = nil
+        resumeRuntime.localSendStatuses["token-1"] = .engineOwned(messageIdHex: "secret-resume")
+        resumeLedger.observe(
+            .groupStateUpdated(accountIdHex: F.person, accountLabel: "me", groupIdHex: F.groupIdHex)
+        )
+        #expect(await waitFor { gate2.totalSleeps >= 4 })
+        resumeRuntime.localSendStatuses["token-1"] = .refusedNewMembers
+        gate2.releaseAll()
+
+        #expect(await waitFor { resumeLedger.sent["secret-resume"] == nil })
+        #expect(
+            resumeLedger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+    }
+
+    /// Account teardown (`stop()`) clears secret-send tracking retained after transient status
+    /// errors, and terminal status errors (such as `GroupRemoved`) stop both polling and tracking.
+    @Test func secretAnswerTransientErrorTrackingClearsOnAccountStopAndTerminalErrors() async throws {
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        // 1. Account stop() clears retained tracking after polling paused on StorageBusy.
+        let stopRuntime = FakeMarmotRuntime(accounts: [])
+        stopRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        stopRuntime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-stop")
+        let stopGate = PollStepGate()
+        defer { stopGate.releaseAll() }
+        let stopLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: stopRuntime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await stopGate.sleep($0) }
+        )
+        _ = try #require(await stopLedger.send(secret, groupIdHex: F.groupIdHex))
+        stopRuntime.localSendStatusError = MarmotKitError.StorageBusy(details: "busy")
+        for step in 1...3 {
+            #expect(await waitFor { stopGate.totalSleeps >= step })
+            stopGate.releaseAll()
+        }
+        await Task.yield()
+        await Task.yield()
+        #expect(stopLedger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+
+        stopLedger.stop()
+        #expect(!stopLedger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        stopRuntime.localSendStatusError = nil
+        stopRuntime.localSendStatuses["token-1"] = .refusedNewMembers
+        stopLedger.observe(
+            .groupEvent(
+                accountIdHex: F.person,
+                accountLabel: "me",
+                groupIdHex: F.groupIdHex,
+                event: .queuedIntentRefused(
+                    intentIdHex: "intent-after-stop",
+                    intentKind: "app_message",
+                    reason: "app_message_new_members",
+                    artifact: nil,
+                    sizeClass: nil
+                )
+            )
+        )
+        #expect(stopLedger.failures[F.groupIdHex] == nil)
+
+        // 2. Terminal GroupRemoved stops both polling and tracking immediately.
+        let termRuntime = FakeMarmotRuntime(accounts: [])
+        termRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        termRuntime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-term")
+        let termGate = PollStepGate()
+        defer { termGate.releaseAll() }
+        let termLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: termRuntime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await termGate.sleep($0) }
+        )
+        _ = try #require(await termLedger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(await waitFor { termGate.totalSleeps >= 1 })
+        termRuntime.localSendStatusError = MarmotKitError.GroupRemoved(groupIdHex: F.groupIdHex)
+        termGate.releaseAll()
+
+        #expect(await waitFor { !termLedger.isInFlight(groupIdHex: F.groupIdHex, request: secret) })
+        #expect(termGate.totalSleeps == 1)
     }
 
     /// A secret answer whose send call fails after MDK refused it for new members surfaces the
@@ -1207,7 +1398,7 @@ struct AgentItemTests {
 
         let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
         #expect(ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
-        await gate.waitUntilParked(expectedCount: 1)
+        #expect(await waitFor { gate.totalSleeps >= 1 })
 
         runtime.localSendStatuses["token-1"] = .completed(
             summary: SendSummaryFfi(published: 1, messageIds: ["secret-1"]))
@@ -1261,7 +1452,7 @@ struct AgentItemTests {
             statusPollSleep: { try await watchGate.sleep($0) }
         )
         _ = try #require(await watchLedger.send(secret, groupIdHex: F.groupIdHex))
-        await watchGate.waitUntilParked(expectedCount: 1)
+        #expect(await waitFor { watchGate.totalSleeps >= 1 })
         watchLedger.stop()
         watchRuntime.localSendStatuses["token-1"] = .refusedNewMembers
         #expect(await waitFor { watchGate.totalCancellations == 1 })
@@ -1287,7 +1478,7 @@ struct AgentItemTests {
         let modelB = AgentChatModel(groupIdHex: chatB, ledger: convLedger)
 
         _ = try #require(await convLedger.send(secret, groupIdHex: chatA))
-        await convGate.waitUntilParked(expectedCount: 1)
+        #expect(await waitFor { convGate.totalSleeps >= 1 })
         modelA.leavePane()
 
         convRuntime.localSendStatuses["token-1"] = .refusedNewMembers
@@ -1916,29 +2107,28 @@ private nonisolated final class PollStepGate: @unchecked Sendable {
     private let lock = NSLock()
     private var sleepCount = 0
     private var cancelledCount = 0
+    private var durations: [Duration] = []
     private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
-    private var parkWaiters: [CheckedContinuation<Void, Never>] = []
 
     var totalSleeps: Int { lock.withLock { sleepCount } }
     var totalCancellations: Int { lock.withLock { cancelledCount } }
+    var recordedDurations: [Duration] { lock.withLock { durations } }
 
     func sleep(_ duration: Duration) async throws {
         try Task.checkCancellation()
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let (alreadyCancelled, notify) = lock.withLock { () -> (Bool, [CheckedContinuation<Void, Never>]) in
+                let alreadyCancelled = lock.withLock { () -> Bool in
                     if Task.isCancelled {
                         cancelledCount += 1
-                        return (true, [])
+                        return true
                     }
                     sleepCount += 1
+                    durations.append(duration)
                     waiters[id] = continuation
-                    let notify = parkWaiters
-                    parkWaiters = []
-                    return (false, notify)
+                    return false
                 }
-                notify.forEach { $0.resume() }
                 if alreadyCancelled {
                     continuation.resume(throwing: CancellationError())
                 }
@@ -1950,17 +2140,6 @@ private nonisolated final class PollStepGate: @unchecked Sendable {
                 return cont
             }
             continuation?.resume(throwing: CancellationError())
-        }
-    }
-
-    func waitUntilParked(expectedCount: Int = 1) async {
-        await withCheckedContinuation { continuation in
-            let ready = lock.withLock { () -> Bool in
-                if sleepCount >= expectedCount { return true }
-                parkWaiters.append(continuation)
-                return false
-            }
-            if ready { continuation.resume() }
         }
     }
 

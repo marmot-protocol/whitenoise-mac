@@ -79,6 +79,11 @@ final class AgentRequestLedger {
         .seconds(1),
         .seconds(2),
     ]
+    private static let secretStatusTransientErrorBackoff: [Duration] = [
+        .milliseconds(250),
+        .seconds(1),
+        .seconds(2),
+    ]
     private static let secretStatusSteadyPollDelay: Duration = .seconds(5)
     private static let maxConsecutiveStatusErrors = 3
 
@@ -472,16 +477,28 @@ final class AgentRequestLedger {
         guard !isStopped, runtime != nil else { return }
         let idHex = tracked.messageIdHex
         trackedSecretSends[idHex] = tracked
+        startSecretStatusTask(for: idHex)
+    }
+
+    private func startSecretStatusTask(for idHex: String) {
+        guard !isStopped, runtime != nil, trackedSecretSends[idHex] != nil else { return }
         secretStatusTasks[idHex]?.cancel()
         secretStatusTasks[idHex] = Task { [weak self] in
             var attempt = 0
             var consecutiveErrors = 0
             while !Task.isCancelled {
                 guard let self, !self.isStopped, self.trackedSecretSends[idHex] != nil else { return }
-                let delay =
+                let normalDelay =
                     attempt < Self.secretStatusPollSchedule.count
                     ? Self.secretStatusPollSchedule[attempt]
                     : Self.secretStatusSteadyPollDelay
+                let delay: Duration
+                if consecutiveErrors > 0 {
+                    let backoffIndex = min(consecutiveErrors - 1, Self.secretStatusTransientErrorBackoff.count - 1)
+                    delay = max(normalDelay, Self.secretStatusTransientErrorBackoff[backoffIndex])
+                } else {
+                    delay = normalDelay
+                }
                 attempt += 1
                 do {
                     try await self.statusPollSleep(delay)
@@ -497,7 +514,10 @@ final class AgentRequestLedger {
                 case .transientError:
                     consecutiveErrors += 1
                     if consecutiveErrors >= Self.maxConsecutiveStatusErrors {
-                        self.stopTrackingSecretSend(idHex: idHex)
+                        // Pause bounded polling while retaining `trackedSecretSends[idHex]` so later
+                        // `queuedIntentRefused` / `groupStateUpdated` events still reconcile refusal
+                        // and duplicate submissions stay blocked.
+                        self.stopSecretStatusTask(idHex: idHex)
                         return
                     }
                 }
@@ -511,7 +531,12 @@ final class AgentRequestLedger {
             .filter { $0.groupIdHex.caseInsensitiveCompare(groupIdHex) == .orderedSame }
             .map(\.messageIdHex)
         for id in ids {
-            reconcileSecretSend(idHex: id)
+            if reconcileSecretSend(idHex: id) == .pending,
+                trackedSecretSends[id] != nil,
+                secretStatusTasks[id] == nil
+            {
+                startSecretStatusTask(for: id)
+            }
         }
     }
 
@@ -548,10 +573,14 @@ final class AgentRequestLedger {
         }
     }
 
-    private func stopTrackingSecretSend(idHex: String) {
-        trackedSecretSends.removeValue(forKey: idHex)
+    private func stopSecretStatusTask(idHex: String) {
         let task = secretStatusTasks.removeValue(forKey: idHex)
         task?.cancel()
+    }
+
+    private func stopTrackingSecretSend(idHex: String) {
+        trackedSecretSends.removeValue(forKey: idHex)
+        stopSecretStatusTask(idHex: idHex)
     }
 
     private func clearUnconfirmed(matching clientToken: String) {
