@@ -7,8 +7,10 @@
 //  or policy-gated next source, active-message deletion, and stale callback fencing.
 //
 
+import AppKit
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -400,5 +402,82 @@ struct ConversationVoicePlaybackTests {
         cancellationWaiter.cancel()
         try #require(await waitUntil { cancellationFinished })
         await cancellationWaiter.value
+    }
+
+    @Test func downloadingAutoplayRowExposesStopControlThatCancelsPendingPlayback() async throws {
+        let account = AccountSummaryFfi(
+            label: "desktop",
+            accountIdHex: String(repeating: "1", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+
+        let audio1 = Self.audioAttachment(id: "a1")
+        let audio2 = Self.audioAttachment(id: "a2")
+        let message2 = Self.message(id: "m2", attachments: [audio2])
+        let stateStore2 = workspace.mediaDownloadStateStore(for: message2, attachment: audio2)
+        stateStore2.update(.loading)
+
+        let item1 = VoicePlaybackItemID(messageId: "m1", attachmentId: "a1")
+        let item2 = VoicePlaybackItemID(messageId: "m2", attachmentId: "a2")
+        let entries: [VoiceNoteTimelineEntry] = [
+            .voiceNotes(messageId: "m1", attachmentIDs: [audio1.id]),
+            .voiceNotes(messageId: "m2", attachmentIDs: [audio2.id]),
+        ]
+        var createdPlayers: [FakeAudioPlayerController] = []
+
+        let coordinator = ConversationVoicePlaybackCoordinator(
+            entriesProvider: { entries },
+            payloadLoader: { _ in
+                await stateStore2.waitUntilSettled()
+                guard !Task.isCancelled else { return nil }
+                return VoicePlaybackPayload(payloadID: "p-a2", data: Data("a2".utf8))
+            },
+            preparePlayer: { data in
+                await MainActor.run {
+                    let player = FakeAudioPlayerController(payload: data)
+                    createdPlayers.append(player)
+                    return player
+                }
+            }
+        )
+
+        coordinator.play(itemID: item1, payload: VoicePlaybackPayload(payloadID: "p-a1", data: Data("a1".utf8)))
+        try #require(await waitUntil { coordinator.isPlaying(item1) && createdPlayers.count == 1 })
+
+        let view = MessageMediaAttachmentView(
+            downloadState: stateStore2,
+            message: message2,
+            attachment: audio2,
+            isOutgoing: false,
+            voicePlayback: coordinator
+        )
+        .frame(width: 280, height: 64, alignment: .topLeading)
+        .environment(workspace)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 280, height: 64))
+        defer { host.close() }
+        _ = try #require(await host.steadyDrawing())
+
+        // Finish note 1 so coordinator advances to downloading note 2 and enters `.isPreparing(item2)`.
+        createdPlayers[0].finish(successfully: true)
+        try #require(await waitUntil { coordinator.isPreparing(item2) })
+        _ = try #require(await host.steadyDrawing())
+
+        // Clicking the leading 30x30 Stop control on the downloading row must cancel pending autoplay.
+        host.click(at: CGPoint(x: 19, y: 17))
+        try #require(await waitUntil { !coordinator.isPreparing && coordinator.activeItemID == nil })
+
+        // Even once the slow download finishes later, the cancelled autoplay must never start playing.
+        stateStore2.update(.failed("cancelled"))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(!coordinator.isPlaying)
+        #expect(createdPlayers.count == 1)
     }
 }

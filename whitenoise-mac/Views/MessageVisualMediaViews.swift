@@ -515,9 +515,15 @@ struct MessageMediaAttachmentView: View {
                     // Audio keeps the player's shell while it downloads so the row does not reflow
                     // when the payload lands; every other kind still names the file it is fetching.
                     if attachment.kind == .audio {
+                        let itemID = VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
+                        let isPreparingAutoplay = voicePlayback?.isPreparing(itemID) == true
                         MessageAudioAttachmentPlaceholder(
                             isOutgoing: isOutgoing,
-                            accessibilityLabel: attachment.previewLabel
+                            accessibilityLabel: isPreparingAutoplay
+                                ? L10n.string("Stop") : attachment.previewLabel,
+                            retryAction: isPreparingAutoplay ? { voicePlayback?.stop() } : nil,
+                            retryHelp: L10n.string("Stop"),
+                            retrySystemImage: "stop.fill"
                         )
                     } else {
                         MessageAttachmentStatusRow(

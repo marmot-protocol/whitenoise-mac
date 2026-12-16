@@ -176,7 +176,7 @@ struct MessageAudioAttachmentPlaceholder: View {
                 MessageAudioSpeedBadge(speed: .initial, isOutgoing: isOutgoing)
             }
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: retryAction == nil ? .combine : .contain)
         .accessibilityLabel(accessibilityLabel)
     }
 }
