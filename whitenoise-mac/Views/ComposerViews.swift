@@ -847,15 +847,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.font = Self.typingFont
         textView.textColor = WNNSColor.textPrimary
         textView.insertionPointColor = WNNSColor.textPrimary
-        // Selection in ink: black under white text in Light, white under black in Dark.
-        textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(name: nil) {
-                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
-            },
-            .foregroundColor: NSColor(name: nil) {
-                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
-            },
-        ]
         // Plain text is the baseline; only a mention marker adds attributes on top of it.
         textView.typingAttributes = Self.plainTypingAttributes
         textView.textContainerInset = NSSize(width: 0, height: 1)
@@ -867,9 +858,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: ComposerMessageInputMetrics.minHeight)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         configureHandlers(for: textView, coordinator: context.coordinator)
-        // Selection stops at each line's last character, as in Signal, instead of running to the
-        // field's edge on every line but the last.
-        textView.textContainer?.replaceLayoutManager(ComposerTightSelectionLayoutManager())
 
         scrollView.documentView = textView
         DispatchQueue.main.async {
@@ -1484,45 +1472,6 @@ enum ComposerMentionMarkerStore {
 private extension NSAttributedString.Key {
     static let composerMentionNpub = NSAttributedString.Key("whitenoise.composerMentionNpub")
     static let composerMentionDisplayText = NSAttributedString.Key("whitenoise.composerMentionDisplayText")
-}
-
-@MainActor
-/// Draws a selection (and any background) only as far as the text on each line runs: a selected
-/// line break no longer fills the rest of its line. An empty line keeps a sliver so it still reads
-/// as selected.
-final class ComposerTightSelectionLayoutManager: NSLayoutManager {
-    private static let emptyLineWidth: CGFloat = 4
-
-    override func fillBackgroundRectArray(
-        _ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange,
-        color: NSColor
-    ) {
-        guard let container = textContainers.first, numberOfGlyphs > 0 else {
-            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
-            return
-        }
-        let origin = container.textView?.textContainerOrigin ?? .zero
-        var rects: [NSRect] = []
-        for index in 0..<rectCount {
-            var rect = rectArray[index]
-            let point = NSPoint(x: rect.minX - origin.x + 0.5, y: rect.midY - origin.y)
-            if extraLineFragmentTextContainer === container, extraLineFragmentRect.contains(point) {
-                rect.size.width = min(rect.width, Self.emptyLineWidth)
-                rects.append(rect)
-                continue
-            }
-            let glyph = glyphIndex(for: point, in: container)
-            let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
-            let textEnd = used.maxX + origin.x
-            let width = textEnd - rect.minX
-            rect.size.width = min(rect.width, width > 0.5 ? width : Self.emptyLineWidth)
-            rects.append(rect)
-        }
-        rects.withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else { return }
-            super.fillBackgroundRectArray(base, count: buffer.count, forCharacterRange: charRange, color: color)
-        }
-    }
 }
 
 final class ComposerPasteInterceptingTextView: NSTextView {

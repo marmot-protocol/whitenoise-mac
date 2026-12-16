@@ -28,6 +28,47 @@ import Testing
         #expect(plainColor == WNNSColor.textPrimary)
     }
 
+    @Test func composerTextViewUsesNativeSelectionAttributesAndLayoutManager() async throws {
+        var draft = "First line.\n\nSecond line."
+        var measuredHeight: CGFloat = 22
+        var mentionSelections: [ComposerMentionSelection] = []
+        let caret = ComposerCaretTracker()
+        let host = HostedViewWindow(
+            ComposerMessageTextViewRepresentable(
+                text: Binding(get: { draft }, set: { draft = $0 }),
+                measuredHeight: Binding(get: { measuredHeight }, set: { measuredHeight = $0 }),
+                emojiInsertion: nil,
+                onEmojiInsertionConsumed: { _ in },
+                mentionInsertion: nil,
+                onMentionInsertionConsumed: { _ in },
+                mentionSelections: Binding(get: { mentionSelections }, set: { mentionSelections = $0 }),
+                mentionContextScope: nil,
+                onMentionContextChange: { _ in },
+                onMentionCommand: { _ in false },
+                onPasteMedia: { _ in },
+                onSend: {},
+                caret: caret
+            )
+            .frame(width: 360, height: 80),
+            size: CGSize(width: 360, height: 80)
+        )
+        defer { host.close() }
+
+        #expect(await host.settle { caret.textView != nil })
+        let textView = try #require(caret.textView)
+        let nativeDefaults = NSTextView().selectedTextAttributes
+
+        #expect(
+            textView.selectedTextAttributes[.backgroundColor] as? NSColor
+                == nativeDefaults[.backgroundColor] as? NSColor
+        )
+        #expect(
+            textView.selectedTextAttributes[.foregroundColor] as? NSColor
+                == nativeDefaults[.foregroundColor] as? NSColor
+        )
+        #expect(textView.layoutManager.map { type(of: $0) == NSLayoutManager.self } == true)
+    }
+
     @Test func replyContextCancelButtonInvokesCancelCallback() async throws {
         var didCancel = false
         let size = CGSize(width: 420, height: 64)
