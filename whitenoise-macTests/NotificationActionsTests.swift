@@ -541,19 +541,21 @@ struct NotificationActionsTests {
             #expect(runtime.recordedReplySubmissions.isEmpty)
         }
 
-        // Unreadable block list fails closed
+        // Unreadable block list fails closed and surfaces the operational error.
         do {
             let (runtime, workspace, _, _) = await Self.makeWorkspace()
-            runtime.getBlockedUsersError = FakeMarmotRuntimeError.unused
+            runtime.getBlockedUsersError = MarmotKitError.BlockListUnavailable
             let handler = NotificationActionHandler(workspace: workspace)
             let outcome = await handler.handle(
                 LocalNotificationResponse(
                     notificationIdentifier: "n-block-err",
-                    action: .markRead,
+                    action: .reply(text: "Hello?"),
                     userInfo: Self.makeUserInfo(notificationKey: "n-block-err")
                 )
             )
-            #expect(outcome == .rejectedBlocked)
+            #expect(outcome == .failed)
+            #expect(workspace.backgroundStatus == UserFacingError.message(for: MarmotKitError.BlockListUnavailable))
+            #expect(runtime.recordedReplySubmissions.isEmpty)
             #expect(runtime.recordedMarkReadCalls.isEmpty)
         }
     }

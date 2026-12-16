@@ -104,7 +104,8 @@ final class NotificationActionHandler {
             return .rejectedUnavailableMessage
         }
 
-        // Fail closed when the target account's block list cannot be read.
+        // Fail closed when the target account's block list cannot be read, surfacing the
+        // operational failure rather than treating an unreadable list as an actual block.
         let blockedAccountIDs: Set<String>
         do {
             let accountRef = account.accountRef
@@ -113,7 +114,10 @@ final class NotificationActionHandler {
             }
             blockedAccountIDs = Set(blockedUsers.map { $0.publicKey.lowercased() })
         } catch {
-            return .rejectedBlocked
+            if isStillValid(account: account, runtimeId: runtimeId) {
+                workspace.setBackgroundStatus(UserFacingError.message(for: error))
+            }
+            return .failed
         }
 
         guard isStillValid(account: account, runtimeId: runtimeId) else {
