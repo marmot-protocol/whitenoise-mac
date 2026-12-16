@@ -64,6 +64,16 @@ final class BlockedUsersViewModel {
         blockedAccountIDs.contains(accountID.lowercased())
     }
 
+    /// Whether `accountID`'s messages stay out of lists that gather text across chats (message
+    /// search). Until the block list has been read anyone may be blocked, so everyone but the
+    /// account itself is held, as `MediaAutoDownloadPolicy` holds their media; an unread list is
+    /// never read as empty.
+    func hidesMessageText(from accountID: String, selfAccountID: String) -> Bool {
+        let normalized = accountID.lowercased()
+        guard normalized != selfAccountID.lowercased() else { return false }
+        return !isKnown || blockedAccountIDs.contains(normalized)
+    }
+
     func canMutate(accountID: String) -> Bool {
         let normalized = accountID.lowercased()
         guard isLoaded, !mutatingUserIDs.contains(normalized) else { return false }

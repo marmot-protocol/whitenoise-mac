@@ -1,0 +1,243 @@
+//
+//  GlobalMessageSearchEngine.swift
+//  whitenoise-mac
+//
+//  Account-wide message search on MDK's timeline query: MDK matches and pages, the host drops what
+//  MDK cannot filter yet and names the senders.
+//
+
+import Foundation
+import MarmotKit
+
+/// One load of search results and where the next one starts. An empty `results` with a cursor is
+/// valid: every row MDK matched in this load was one the host has to hide.
+nonisolated struct GlobalMessageSearchPage: Equatable, Sendable {
+    var results: [GlobalMessageSearchResult]
+    /// `nil` once MDK holds no older match.
+    var nextCursor: MessageSearchCursor?
+
+    init(results: [GlobalMessageSearchResult] = [], nextCursor: MessageSearchCursor? = nil) {
+        self.results = results
+        self.nextCursor = nextCursor
+    }
+}
+
+nonisolated enum GlobalMessageSearchEngine {
+    /// Native pages one `searchPage` load may read when the host hides every row MDK returned, so a
+    /// run of hidden matches never turns one scroll into a read of the whole history.
+    static let maxNativePagesPerLoad = 4
+
+    private struct Hit {
+        let record: TimelineMessageRecordFfi
+        let chatTitle: String
+    }
+
+    /// The next page of matches for `query` across `scopes`, newest first, starting below `cursor`
+    /// (the newest matches when `nil`). One account-wide MDK query answers it; rows from chats
+    /// outside `scopes` are dropped here.
+    static func searchPage(
+        client: any MarmotRuntime,
+        accountRef: String,
+        localAccountId: String,
+        localDisplayName: String,
+        nicknames: ContactNicknames = .none,
+        scopes: [GlobalMessageSearchScope],
+        blockedSenders: Set<String> = [],
+        query: String,
+        cursor: MessageSearchCursor? = nil,
+        now: Date = Date(),
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) throws -> GlobalMessageSearchPage {
+        guard let needle = MessageSearchQuery.needle(from: query), !scopes.isEmpty else {
+            return GlobalMessageSearchPage()
+        }
+        let scopesById = Dictionary(scopes.map { ($0.groupId, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var hits: [Hit] = []
+        var seen = Set<String>()
+        var pageCursor = cursor
+        var nextCursor: MessageSearchCursor?
+
+        for _ in 0..<maxNativePagesPerLoad {
+            try checkCancellation()
+            let page = try client.timelineMessages(
+                accountRef: accountRef,
+                query: MessageSearchQuery.ffiQuery(needle: needle, cursor: pageCursor)
+            )
+
+            for record in page.messages.reversed() {
+                guard let scope = scopesById[record.groupIdHex],
+                    MessageSearchQuery.admits(
+                        record,
+                        hiddenMessageIds: scope.hiddenMessageIDs ?? [],
+                        blockedSenders: blockedSenders,
+                        now: now
+                    ),
+                    seen.insert("\(record.groupIdHex):\(record.messageIdHex)").inserted
+                else { continue }
+                hits.append(Hit(record: record, chatTitle: scope.title))
+            }
+
+            guard page.hasMoreBefore, let oldest = page.messages.first else {
+                nextCursor = nil
+                break
+            }
+            let advanced = MessageSearchCursor(record: oldest)
+            guard advanced != pageCursor else {
+                nextCursor = nil
+                break
+            }
+            pageCursor = advanced
+            nextCursor = advanced
+            if !hits.isEmpty { break }
+        }
+
+        return GlobalMessageSearchPage(
+            results: try resolvedResults(
+                from: hits,
+                client: client,
+                localAccountId: localAccountId,
+                localDisplayName: localDisplayName,
+                nicknames: nicknames,
+                needle: needle,
+                checkCancellation: checkCancellation
+            ),
+            nextCursor: nextCursor
+        )
+    }
+
+    /// The newest match in each chat of `scopes`, for the sidebar's chat rows. Each chat is one MDK
+    /// query narrowed to that chat, so no chat's history is read on the host. Unlike `searchPage`
+    /// it reads on until a chat's newest admissible match: this is one answer per chat that no
+    /// caller can resume, and every row MDK returns already matches, so the cost is in matches.
+    static func searchLatestByChat(
+        hiddenIdsByChat: [String: Set<String>] = [:],
+        blockedSenders: Set<String> = [],
+        client: any MarmotRuntime,
+        accountRef: String,
+        localAccountId: String,
+        localDisplayName: String,
+        nicknames: ContactNicknames = .none,
+        scopes: [GlobalMessageSearchScope],
+        query: String,
+        now: Date = Date(),
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) throws -> [GlobalMessageSearchResult] {
+        guard let needle = MessageSearchQuery.needle(from: query) else { return [] }
+
+        var newestHits: [Hit] = []
+        newestHits.reserveCapacity(scopes.count)
+
+        for scope in scopes {
+            try checkCancellation()
+            let hiddenIds = hiddenIdsByChat[scope.groupId] ?? scope.hiddenMessageIDs ?? []
+            var cursor: MessageSearchCursor?
+
+            searchScope: while true {
+                try checkCancellation()
+                let page = try client.timelineMessages(
+                    accountRef: accountRef,
+                    query: MessageSearchQuery.ffiQuery(needle: needle, groupIdHex: scope.groupId, cursor: cursor)
+                )
+
+                for record in page.messages.reversed()
+                where record.groupIdHex == scope.groupId
+                    && MessageSearchQuery.admits(
+                        record,
+                        hiddenMessageIds: hiddenIds,
+                        blockedSenders: blockedSenders,
+                        now: now
+                    )
+                {
+                    newestHits.append(Hit(record: record, chatTitle: scope.title))
+                    break searchScope
+                }
+
+                guard page.hasMoreBefore, let oldest = page.messages.first else { break }
+                let advanced = MessageSearchCursor(record: oldest)
+                guard advanced != cursor else { break }
+                cursor = advanced
+            }
+        }
+
+        newestHits.sort { isNewer($0.record, than: $1.record) }
+        return try resolvedResults(
+            from: newestHits,
+            client: client,
+            localAccountId: localAccountId,
+            localDisplayName: localDisplayName,
+            nicknames: nicknames,
+            needle: needle,
+            checkCancellation: checkCancellation
+        )
+    }
+
+    private static func resolvedResults(
+        from hits: [Hit],
+        client: any MarmotRuntime,
+        localAccountId: String,
+        localDisplayName: String,
+        nicknames: ContactNicknames = .none,
+        needle: String,
+        checkCancellation: @escaping @Sendable () throws -> Void
+    ) throws -> [GlobalMessageSearchResult] {
+        try checkCancellation()
+        let senderIds = Set(hits.map(\.record.sender))
+        var senderNames: [String: String] = [
+            localAccountId: PeerDisplayText.sanitize(localDisplayName) ?? abbreviated(localAccountId)
+        ]
+        for senderId in senderIds where senderId != localAccountId {
+            try checkCancellation()
+            // The viewer's private nickname outranks the published sources, exactly as it does in
+            // the timeline projection. `chatTitle` needs no equivalent: the scopes it comes from
+            // are the already-nicknamed chat rows.
+            if let nickname = nicknames.nickname(forContactAccountIdHex: senderId) {
+                senderNames[senderId] = nickname
+                continue
+            }
+            let profile = try? client.userProfile(accountIdHex: senderId)
+            senderNames[senderId] =
+                firstNonBlank([
+                    PeerDisplayText.sanitize(profile?.displayName),
+                    PeerDisplayText.sanitize(profile?.name),
+                    PeerDisplayText.sanitize(client.displayName(accountIdHex: senderId)),
+                ]) ?? abbreviated(senderId)
+        }
+
+        return hits.map { hit in
+            let record = hit.record
+            return GlobalMessageSearchResult(
+                messageId: record.messageIdHex,
+                groupId: record.groupIdHex,
+                chatTitle: hit.chatTitle,
+                senderName: senderNames[record.sender] ?? abbreviated(record.sender),
+                isOutgoing: record.sender == localAccountId,
+                timelineAt: record.timelineAt,
+                // MDK matched the needle as one literal string, so the snippet centers on all of it,
+                // found by the same rule rather than the looser token one.
+                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, literal: needle),
+                senderId: record.sender
+            )
+        }
+    }
+
+    /// Newest first in MDK's account-wide search order, `(timelineAt, messageId, groupId)`, group
+    /// last as the tie-breaker, so rows from different chats always order the way MDK pages them.
+    private static func isNewer(_ lhs: TimelineMessageRecordFfi, than rhs: TimelineMessageRecordFfi) -> Bool {
+        if lhs.timelineAt != rhs.timelineAt { return lhs.timelineAt > rhs.timelineAt }
+        if lhs.messageIdHex != rhs.messageIdHex { return lhs.messageIdHex > rhs.messageIdHex }
+        return lhs.groupIdHex > rhs.groupIdHex
+    }
+
+    private static func firstNonBlank(_ values: [String?]) -> String? {
+        values.lazy.compactMap { value in
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed?.isEmpty == false ? trimmed : nil
+        }.first
+    }
+
+    private static func abbreviated(_ value: String) -> String {
+        guard value.count > 12 else { return value }
+        return "\(value.prefix(8))…\(value.suffix(4))"
+    }
+}
