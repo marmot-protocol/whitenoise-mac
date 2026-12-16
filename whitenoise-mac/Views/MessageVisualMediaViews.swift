@@ -155,6 +155,7 @@ struct MessageVisualMediaTile: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
+    var voicePlayback: ConversationVoicePlaybackCoordinator? = nil
     let size: CGSize
     let hiddenCount: Int
     /// On the "+N" tile, the first photo it hides: where the album opens when this tile is a video.
@@ -470,6 +471,7 @@ struct MessageMediaAttachmentView: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
+    var voicePlayback: ConversationVoicePlaybackCoordinator? = nil
 
     var body: some View {
         if let rejectionMessage = attachment.rejectionMessage {
@@ -587,7 +589,9 @@ struct MessageMediaAttachmentView: View {
         case .audio:
             MessageAudioAttachmentPlayer(
                 download: download,
-                isOutgoing: isOutgoing
+                isOutgoing: isOutgoing,
+                coordinator: voicePlayback,
+                itemID: VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
             )
         case .video:
             MessageVideoAttachmentPlayer(

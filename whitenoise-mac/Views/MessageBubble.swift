@@ -941,7 +941,8 @@ struct MessageBubble: View {
                         downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
                         message: message,
                         attachment: attachment,
-                        isOutgoing: message.isOutgoing
+                        isOutgoing: message.isOutgoing,
+                        voicePlayback: conversationModel.voicePlayback
                     )
                     // Under photos or a GIF the card spans the shell they set. A bubble of files
                     // alone hugs its widest part instead — the file name, the caption or the quote —

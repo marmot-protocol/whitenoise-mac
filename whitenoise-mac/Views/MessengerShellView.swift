@@ -1792,14 +1792,42 @@ private struct ConversationView: View {
         .task(id: chat.id) {
             await workspace.refreshConversationMetadata(for: chat)
         }
+        .onChange(of: ObjectIdentifier(model), initial: true) { _, _ in
+            configureVoicePlayback()
+        }
+        .onChange(of: mediaAutoDownloadPolicy) { _, _ in
+            configureVoicePlayback()
+        }
+        .onChange(of: workspace.isRecordingVoiceMessage) { _, isRecording in
+            if isRecording { model.voicePlayback.stop() }
+        }
+        .onChange(of: model.dictation.isActive) { _, isDictating in
+            if isDictating { model.voicePlayback.stop() }
+        }
+        .onChange(of: model.agents.threadPath) { _, _ in
+            model.voicePlayback.stop()
+        }
+        .onChange(of: messageIDs) { _, ids in
+            model.voicePlayback.reconcile(presentMessageIDs: Set(ids))
+        }
+        .onChange(of: imageGallery != nil) { _, isPresented in
+            if isPresented { model.voicePlayback.stop() }
+        }
         .onChange(of: mediaViewer?.content?.id) { _, viewerID in
-            if viewerID == nil { markVisibleMessagesRead() }
+            if viewerID != nil {
+                model.voicePlayback.stop()
+            } else {
+                markVisibleMessagesRead()
+            }
         }
         // Chat Info opens again at its root, and the window's viewer never outlives this chat.
         .onChange(of: workspace.isGroupDetailsPresented) { _, isPresented in
             if !isPresented { isSharedMediaLibraryPresented = false }
         }
-        .onDisappear { mediaViewer?.dismiss() }
+        .onDisappear {
+            model.voicePlayback.stop()
+            mediaViewer?.dismiss()
+        }
         .sheet(
             item: Binding(
                 get: { workspace.messageInfoTarget },
@@ -1878,6 +1906,64 @@ private struct ConversationView: View {
             && !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage && !model.isSendingRecordedTake
             && workspace.stagedVoiceMessage == nil
             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+    }
+
+    private func configureVoicePlayback() {
+        let groupIdHex = model.groupIdHex
+        let accountId = model.account.id
+        let policy = mediaAutoDownloadPolicy
+        model.voicePlayback.configure(
+            entriesProvider: { [weak workspace, weak model] in
+                guard let workspace, let model,
+                    workspace.activeAccountId == accountId,
+                    workspace.selectedChat?.id == groupIdHex
+                else { return [] }
+                let transcript = model.agents.transcript(
+                    displayItems: workspace.selectedTimelineDisplayItems,
+                    localAccountIdHex: model.account.accountIdHex
+                )
+                let messages: [MessageItem]
+                if let openThreadId = model.agents.threadPath.last {
+                    messages = transcript.threads[openThreadId] ?? []
+                } else {
+                    messages = transcript.mainItems.map(\.message)
+                }
+                return VoiceNoteAutoplayPolicy.entries(from: messages)
+            },
+            payloadLoader: { [weak workspace] itemID in
+                guard let workspace,
+                    workspace.activeAccountId == accountId,
+                    workspace.selectedChat?.id == groupIdHex,
+                    let message = workspace.messageTimelineStores[groupIdHex]?.lookup[itemID.messageId],
+                    !message.isDeleted,
+                    let attachment = message.contentMediaAttachments.first(where: { $0.id == itemID.attachmentId }),
+                    attachment.kind == .audio,
+                    attachment.rejectionMessage == nil
+                else { return nil }
+
+                let stateStore = workspace.mediaDownloadStateStore(for: message, attachment: attachment)
+                switch stateStore.state {
+                case .loaded(let download):
+                    return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+                case .failed:
+                    return nil
+                case .loading:
+                    await stateStore.waitUntilSettled()
+                case .idle:
+                    guard !policy.requiresManualDownload(for: attachment, in: message) else { return nil }
+                    await workspace.loadMediaAttachment(attachment, for: message)
+                    if case .loading = stateStore.state {
+                        await stateStore.waitUntilSettled()
+                    }
+                }
+                guard !Task.isCancelled,
+                    workspace.activeAccountId == accountId,
+                    workspace.selectedChat?.id == groupIdHex,
+                    case .loaded(let download) = stateStore.state
+                else { return nil }
+                return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+            }
+        )
     }
 
     /// Photos open immediately, using library order when the clicked photo is already loaded.
