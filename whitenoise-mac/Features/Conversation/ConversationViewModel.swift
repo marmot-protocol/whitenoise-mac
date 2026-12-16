@@ -804,11 +804,7 @@ final class ConversationViewModel {
             guard replacement.revision.sequence > current.revision.sequence else { return }
         }
         snapshot = replacement
-        voicePlayback.reconcile(
-            presentMessageIDs: Set(
-                replacement.messages.compactMap { $0.timeline.deleted ? nil : $0.timeline.messageIdHex }
-            )
-        )
+        voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: replacement))
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
@@ -838,8 +834,15 @@ final class ConversationViewModel {
         if presents, let snapshotObserver {
             await snapshotObserver(replacement)
             guard self.subscription === subscription else { return }
+            if let latestSnapshot = snapshot {
+                voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: latestSnapshot))
+            }
             hasPresentedWindow = true
         }
+    }
+
+    private static func liveMessageIDs(in snapshot: ConversationWindowSnapshotFfi) -> Set<String> {
+        Set(snapshot.messages.compactMap { $0.timeline.deleted ? nil : $0.timeline.messageIdHex })
     }
 
     private static func unreadDivider(in snapshot: ConversationWindowSnapshotFfi) -> ConversationUnreadDivider? {

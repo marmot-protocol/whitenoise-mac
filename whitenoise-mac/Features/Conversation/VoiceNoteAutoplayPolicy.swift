@@ -18,17 +18,24 @@ nonisolated enum VoiceNoteTimelineEntry: Equatable, Sendable {
 
 /// Pure chronological policy deciding which voice note, if any, plays after natural completion.
 nonisolated enum VoiceNoteAutoplayPolicy {
-    static func entries(from messages: [MessageItem]) -> [VoiceNoteTimelineEntry] {
-        messages.map(entry(for:))
+    static func entries(
+        from messages: [MessageItem],
+        deletedMessageIDs: Set<String> = []
+    ) -> [VoiceNoteTimelineEntry] {
+        messages.map { entry(for: $0, deletedMessageIDs: deletedMessageIDs) }
     }
 
-    static func entry(for message: MessageItem) -> VoiceNoteTimelineEntry {
-        if message.presentation == .groupSystem, !message.isDeleted {
+    static func entry(
+        for message: MessageItem,
+        deletedMessageIDs: Set<String> = []
+    ) -> VoiceNoteTimelineEntry {
+        if message.presentation == .groupSystem, !message.isDeleted, !deletedMessageIDs.contains(message.id) {
             return .system
         }
         guard
             message.presentation == .chat,
             !message.isDeleted,
+            !deletedMessageIDs.contains(message.id),
             message.invalidationStatus == nil,
             message.trimmedBody.isEmpty,
             message.remoteGiphyMedia == nil,

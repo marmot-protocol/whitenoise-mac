@@ -184,6 +184,18 @@ struct ConversationVoicePlaybackTests {
                 in: entries
             ) == VoicePlaybackItemID(messageId: "m8", attachmentId: "a8")
         )
+
+        // Messages already deleted in the model snapshot break the chain even before projection updates.
+        let snapshotDeletedEntries = VoiceNoteAutoplayPolicy.entries(
+            from: [voice1, voice2],
+            deletedMessageIDs: ["m2"]
+        )
+        #expect(
+            VoiceNoteAutoplayPolicy.nextItem(
+                after: VoicePlaybackItemID(messageId: "m1", attachmentId: "a1"),
+                in: snapshotDeletedEntries
+            ) == nil
+        )
     }
 
     // MARK: - Coordinator behavior

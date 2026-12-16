@@ -1928,12 +1928,21 @@ private struct ConversationView: View {
                 } else {
                     messages = transcript.mainItems.map(\.message)
                 }
-                return VoiceNoteAutoplayPolicy.entries(from: messages)
+                let deletedSnapshotIDs = Set(
+                    (model.snapshot?.messages ?? []).compactMap { $0.timeline.deleted ? $0.timeline.messageIdHex : nil }
+                )
+                return VoiceNoteAutoplayPolicy.entries(from: messages, deletedMessageIDs: deletedSnapshotIDs)
             },
-            payloadLoader: { [weak workspace] itemID in
+            payloadLoader: { [weak workspace, weak model] itemID in
+                let isDeletedInSnapshot: () -> Bool = {
+                    model?.snapshot?.messages.contains(where: {
+                        $0.timeline.messageIdHex == itemID.messageId && $0.timeline.deleted
+                    }) ?? false
+                }
                 guard let workspace,
                     workspace.activeAccountId == accountId,
                     workspace.selectedChat?.id == groupIdHex,
+                    !isDeletedInSnapshot(),
                     let message = workspace.messageTimelineStores[groupIdHex]?.lookup[itemID.messageId],
                     !message.isDeleted,
                     let attachment = message.contentMediaAttachments.first(where: { $0.id == itemID.attachmentId }),
@@ -1959,6 +1968,7 @@ private struct ConversationView: View {
                 guard !Task.isCancelled,
                     workspace.activeAccountId == accountId,
                     workspace.selectedChat?.id == groupIdHex,
+                    !isDeletedInSnapshot(),
                     case .loaded(let download) = stateStore.state
                 else { return nil }
                 return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
