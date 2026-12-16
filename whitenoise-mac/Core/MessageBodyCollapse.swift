@@ -210,6 +210,12 @@ nonisolated private struct MarkdownExcerptCutter {
                 keptRows.append(MarkdownDisplayTableRow(id: row.id, cells: cut(row.cells)))
             }
             return .table(header: keptHeader, rows: keptRows)
+        case .details(let summary, let isInitiallyOpen, let nodes):
+            let keptSummary =
+                summary.characters.isEmpty
+                ? summary : prefix(summary, hasFollowingBlock: more || !nodes.isEmpty)
+            let keptNodes = remaining > 0 ? prefix(nodes, hasFollowingBlock: more) : []
+            return .details(summary: keptSummary, isInitiallyOpen: isInitiallyOpen, blocks: keptNodes)
         }
     }
 }
@@ -232,6 +238,9 @@ extension MarkdownDisplayBlock {
             items.flatMap { $0.blocks.flatMap { $0.block.excerptFields } }
         case .table(let header, let rows):
             (header + rows.flatMap(\.cells)).map { String($0.text.characters) }
+        case .details(let summary, _, let nodes):
+            (summary.characters.isEmpty ? [] : [String(summary.characters)])
+                + nodes.flatMap { $0.block.excerptFields }
         }
     }
 }
