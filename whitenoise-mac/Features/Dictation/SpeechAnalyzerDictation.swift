@@ -27,9 +27,17 @@ nonisolated enum DictationRecognizer: Sendable {
         }
     }
 
+    /// What the recognizer listens to.
+    nonisolated enum Source: Hashable, Sendable {
+        /// The microphone, live: interim guesses as the person speaks.
+        case microphone
+        /// A received recording, read whole: final text only.
+        case recording
+    }
+
     /// The first candidate language either model supports, preferring `SpeechTranscriber` for
     /// each language before moving to the next.
-    static func resolve(_ identifiers: [String]) async -> DictationRecognizer? {
+    static func resolve(_ identifiers: [String], source: Source = .microphone) async -> DictationRecognizer? {
         let speechAvailable = SpeechTranscriber.isAvailable
         for identifier in identifiers {
             let requested = Locale(identifier: identifier)
@@ -38,7 +46,7 @@ nonisolated enum DictationRecognizer: Sendable {
                     SpeechTranscriber(
                         locale: locale,
                         transcriptionOptions: [],
-                        reportingOptions: [.volatileResults, .fastResults],
+                        reportingOptions: source == .microphone ? [.volatileResults, .fastResults] : [],
                         attributeOptions: []
                     ))
             }
@@ -46,9 +54,9 @@ nonisolated enum DictationRecognizer: Sendable {
                 return .dictation(
                     DictationTranscriber(
                         locale: locale,
-                        contentHints: [.shortForm],
+                        contentHints: source == .microphone ? [.shortForm] : [],
                         transcriptionOptions: [.punctuation],
-                        reportingOptions: [.volatileResults, .frequentFinalization],
+                        reportingOptions: source == .microphone ? [.volatileResults, .frequentFinalization] : [],
                         attributeOptions: []
                     ))
             }
