@@ -14,6 +14,7 @@ struct GroupDetailsIdentitySection: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
+    @Environment(\.officialAccounts) private var officialAccounts
     let chat: ChatItem
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
@@ -46,6 +47,8 @@ struct GroupDetailsIdentitySection: View {
             onEditImage: permissions.canEditProfile ? onEditProfile : nil,
             // The person's key as the profile shows it: a copyable pill under the name.
             publicKey: directPeer?.publicKey ?? "",
+            // A direct chat's person looks as their profile does, badge included.
+            isOfficial: officialAccounts.isOfficialDirectChat(chat),
             isHeroDisabled: isGroupCommitInFlight
         ) {
             ProfileImageAvatarView(

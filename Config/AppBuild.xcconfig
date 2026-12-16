@@ -33,4 +33,10 @@ WN_MODERATION_REPORT_PUBKEY = $(WN_MODERATION_REPORT_PUBKEY_$(CONFIGURATION))
 // Website and Email links.
 WN_SUPPORT_PUBKEY = npub1zymqqmvktw8lkr5dp6zzw5xk3fkdqcynj4l3f080k3amy28ses6setzznv
 
+// White Noise's own accounts (npubs, public by design), badged Official wherever they appear, as is
+// the support account above. Every flavor uses the same keys. Leave one empty to badge no account
+// for it.
+WN_WHITENOISE_PUBKEY = npub1whtn0s68y3cs98zysa4nxrfzss5g5snhndv35tk5m2sudsr7ltms48r3ec
+WN_MARMOT_PUBKEY = npub1marm0t9qkmv8lq7pe7vdx60ed8fl2d876a2ytk3ade208dlyfweqg5r6m9
+
 #include? "AppSecrets.xcconfig"

@@ -45,6 +45,10 @@
 	<string>$(WN_MODERATION_REPORT_PUBKEY)</string>
 	<key>WhiteNoiseSupportPubkey</key>
 	<string>$(WN_SUPPORT_PUBKEY)</string>
+	<key>WhiteNoiseOfficialPubkey</key>
+	<string>$(WN_WHITENOISE_PUBKEY)</string>
+	<key>WhiteNoiseMarmotPubkey</key>
+	<string>$(WN_MARMOT_PUBKEY)</string>
 	<key>WhiteNoiseAuditLogBearerToken</key>
 	<string>$(WN_AUDIT_LOG_BEARER_TOKEN)</string>
 	<key>WhiteNoiseAuditOTLPEndpoint</key>
