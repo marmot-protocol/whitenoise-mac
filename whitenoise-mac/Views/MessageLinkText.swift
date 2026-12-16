@@ -56,6 +56,7 @@ nonisolated final class MessageLinkRegions: Sendable {
     }
 
     private let regions = Mutex<[String: [Region]]>([:])
+    private let hoveredLinkLayouts = Mutex<Set<String>>([])
 
     func record(_ rects: [CGRect], layoutID: String) {
         record(regions: rects.map { Region(rect: $0) }, layoutID: layoutID)
@@ -63,6 +64,32 @@ nonisolated final class MessageLinkRegions: Sendable {
 
     func record(regions recorded: [Region], layoutID: String) {
         regions.withLock { $0[layoutID] = recorded }
+    }
+
+    func setHovered(isOverLink: Bool, layoutID: String) {
+        hoveredLinkLayouts.withLock { hovered in
+            if isOverLink {
+                hovered.insert(layoutID)
+            } else {
+                hovered.remove(layoutID)
+            }
+        }
+    }
+
+    var isPointerOverLink: Bool {
+        hoveredLinkLayouts.withLock { !$0.isEmpty }
+    }
+
+    /// Whether a tap at `point` in the message body's local coordinate space landed on a link or
+    /// mention: honors live per-block hover tracking across multi-block Markdown, and falls back
+    /// to direct hit-testing when the message has a single recorded link layout (e.g. synthetic
+    /// clicks without a prior hover event).
+    func isPointOverLink(_ point: CGPoint) -> Bool {
+        if isPointerOverLink { return true }
+        return regions.withLock { byLayout in
+            guard byLayout.count == 1, let onlyRegions = byLayout.values.first else { return false }
+            return onlyRegions.contains { $0.rect.contains(point) }
+        }
     }
 
     func linkRects(layoutID: String) -> [CGRect] {
@@ -200,12 +227,17 @@ struct MessageLinkText: View {
                     }
                 }
                 .onContinuousHover(coordinateSpace: .local) { phase in
-                    cursor.sync(isOverLink: Self.isOverLink(phase, in: regions, layoutID: layoutID))
+                    let overLink = Self.isOverLink(phase, in: regions, layoutID: layoutID)
+                    cursor.sync(isOverLink: overLink)
+                    regions.setHovered(isOverLink: overLink, layoutID: layoutID)
                     let hovered = Self.disclosedURL(phase, in: regions, layoutID: layoutID)
                     if hovered != hoveredURL { hoveredURL = hovered }
                 }
                 .help(hoveredURL.map { Self.tooltip(for: $0) } ?? "")
-                .onDisappear { cursor.sync(isOverLink: false) }
+                .onDisappear {
+                    cursor.sync(isOverLink: false)
+                    regions.setHovered(isOverLink: false, layoutID: layoutID)
+                }
         } else {
             appendingTrailing(to: CustomEmojiTextBuilder.text(text, glyphs: glyphs))
         }

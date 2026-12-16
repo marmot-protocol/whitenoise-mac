@@ -125,6 +125,42 @@ nonisolated enum MessageReactionPick: Equatable {
     }
 }
 
+/// Pure eligibility and accessibility-action copy for double-clicking a message bubble to toggle
+/// the user's configured default reaction.
+nonisolated enum MessageDoubleClickReaction {
+    /// Only interactive, confirmed, non-deleted chat bubbles qualify: disabled on sending, failed,
+    /// deleted, non-bubble rows, selection mode, active search, read-only chats (pending
+    /// invitations, left/ended/blocked chats), and moderation/reader previews.
+    static func isEligible(
+        message: MessageItem,
+        deliveryIndicator: MessageDeliveryIndicator,
+        isSelectionMode: Bool,
+        isSearchActive: Bool,
+        isReadOnly: Bool,
+        isPreview: Bool = false
+    ) -> Bool {
+        guard message.supportsChatActions, message.canReact else { return false }
+        guard !isSelectionMode, !isSearchActive, !isReadOnly, !isPreview else { return false }
+        guard deliveryIndicator != .sending, deliveryIndicator != .failed else { return false }
+        guard !message.isPendingDelivery, !message.isLocalPublishFailure else { return false }
+        return true
+    }
+
+    /// VoiceOver action label for toggling `emoji` on `reactions`.
+    static func accessibilityActionTitle(
+        emoji: String,
+        reactions: [MessageReaction],
+        locale: Locale
+    ) -> String {
+        switch MessageReactionPick.resolve(emoji: emoji, reactions: reactions) {
+        case .add:
+            String(format: L10n.string("React with %@", locale: locale), emoji)
+        case .remove:
+            String(format: L10n.string("Remove %@ reaction", locale: locale), emoji)
+        }
+    }
+}
+
 /// One message's reactions as a conversation window prepares them: the per-emoji tallies plus the
 /// exact aggregates for kinds the window left out.
 nonisolated struct PreparedMessageReactions: Hashable {

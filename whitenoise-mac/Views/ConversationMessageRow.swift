@@ -252,6 +252,8 @@ struct ConversationMessageRow: View {
     let isDirect: Bool
     /// Whether this account can vote here; mirrors whether the composer is usable.
     var canVoteInPolls = false
+    /// Whether in-chat Find is currently open.
+    var isSearchActive = false
     var showsDebugMetadata = false
     var timestampReferenceDate = Date()
     var timestampLocale = AppLanguage.currentLocale
@@ -358,6 +360,8 @@ struct ConversationMessageRow: View {
                 customEmojiImages: conversationModel.customEmojiImages,
                 conversationModel: conversationModel,
                 isDirect: isDirect,
+                isSearchActive: isSearchActive,
+                isReadOnly: !canVoteInPolls,
                 showsDebugMetadata: showsDebugMetadata,
                 timestampReferenceDate: timestampReferenceDate,
                 timestampLocale: timestampLocale,
