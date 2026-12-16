@@ -788,8 +788,10 @@ struct AgentItemTests {
         return GroupDetailsFfi(group: group, members: members)
     }
 
-    /// Secret answers verify the live roster before sending: an unnamed direct chat with only this
-    /// account and the asking agent succeeds, and `containsSecret` stays local (never on the wire).
+    /// Secret answers verify the live roster before sending, bind MDK encryption to `[self, agent]`
+    /// via `sendCustomEventToMembersWithClientToken`, and keep `containsSecret` local (never on the
+    /// wire). Non-secret requests continue using the unrestricted custom-event API with no extra
+    /// `groupDetails` read.
     @Test func secretAnswerSendsInDirectChatWithAskingAgentWithoutChangingWireFormat() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
@@ -813,19 +815,22 @@ struct AgentItemTests {
         let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
         #expect(sent.targetEventIdHex == F.eventId(5))
         #expect(runtime.groupDetailsCallCounts[F.groupIdHex] == 1)
+        let secretWire = try #require(runtime.sentCustomEvents.first)
         #expect(runtime.sentCustomEvents.count == 1)
+        #expect(secretWire.allowedMembers == [F.person, F.agent])
         #expect(ledger.failures[F.groupIdHex] == nil)
 
-        // Non-secret requests do not pay for an extra group-details read.
+        // Non-secret requests do not pay for an extra group-details read or member restriction.
         let plainRuntime = FakeMarmotRuntime(accounts: [])
         let plainLedger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: plainRuntime)
         _ = try #require(await plainLedger.send(plain, groupIdHex: F.groupIdHex))
         #expect(plainRuntime.groupDetailsCallCounts[F.groupIdHex] == nil)
+        #expect(plainRuntime.sentCustomEvents.first?.allowedMembers == nil)
     }
 
     /// Secret answers refuse to send if the asking agent was replaced by another peer (still two
-    /// members), a third member joined, the chat is a named group, or live membership cannot be
-    /// verified.
+    /// members), a third member joined, the chat is a named group, live membership cannot be
+    /// verified, or the target agent identity is malformed.
     @Test func secretAnswerRefusesWrongAudienceOrUnknownMembership() async {
         let secret = AgentRequest(
             agentAccountIdHex: F.agent,
@@ -838,6 +843,8 @@ struct AgentItemTests {
         let cases: [GroupDetailsFfi?] = [
             // Agent left and another person joined (count is still 2).
             Self.secretDetails(memberIds: [F.person, bystander]),
+            // Agent left leaving only self (count is 1).
+            Self.secretDetails(memberIds: [F.person]),
             // Third member joined between UI render and send.
             Self.secretDetails(memberIds: [F.person, F.agent, bystander]),
             // Named two-member group chat.
@@ -857,6 +864,25 @@ struct AgentItemTests {
             let sent = await ledger.send(secret, groupIdHex: F.groupIdHex)
 
             #expect(sent == nil)
+            #expect(runtime.sentCustomEvents.isEmpty)
+            #expect(
+                ledger.failures[F.groupIdHex]
+                    == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+        }
+
+        // Malformed or self-targeted agent keys fail closed without touching MDK.
+        for badAgent in ["not-hex", F.person] {
+            let runtime = FakeMarmotRuntime(accounts: [])
+            let ledger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: runtime)
+            let invalid = AgentRequest(
+                agentAccountIdHex: badAgent,
+                targetEventIdHex: F.eventId(5),
+                action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+                content: "Answered",
+                containsSecret: true
+            )
+            #expect(await ledger.send(invalid, groupIdHex: F.groupIdHex) == nil)
+            #expect(runtime.groupDetailsCallCounts[F.groupIdHex] == nil)
             #expect(runtime.sentCustomEvents.isEmpty)
             #expect(
                 ledger.failures[F.groupIdHex]
@@ -888,6 +914,390 @@ struct AgentItemTests {
         #expect(await task.value == nil)
         #expect(runtime.sentCustomEvents.isEmpty)
         #expect(ledger.failures[F.groupIdHex] == nil)
+    }
+
+    /// When a third member joins or replaces the agent after `groupDetails` and MDK refuses the
+    /// admitted secret answer at encryption time (`refusedNewMembers`), the ledger retracts the
+    /// pending entry, surfaces the terminal-fallback message without widening the audience, blocks
+    /// duplicate submissions while queued, and mints a fresh token only if membership recovers.
+    @Test func secretAnswerDelayedRefusalRetractsPendingEntryAndMintsFreshTokenOnRecovery() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-1")
+        let gate = PollStepGate()
+        defer { gate.releaseAll() }
+        var issued = 0
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: {
+                issued += 1
+                return "token-\(issued)"
+            },
+            statusPollSleep: { try await gate.sleep($0) }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(sent.idHex == "secret-1")
+        #expect(runtime.sentCustomEvents.map(\.allowedMembers) == [[F.person, F.agent]])
+        #expect(ledger.sent["secret-1"] == sent)
+        // While queued in MDK, duplicate submissions for the same question are blocked.
+        #expect(ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        #expect(runtime.sentCustomEvents.count == 1)
+
+        await gate.waitUntilParked(expectedCount: 1)
+        // MDK's engine sees an unlisted member right before encryption and refuses the send.
+        runtime.localSendStatuses["token-1"] = .refusedNewMembers
+        gate.releaseAll()
+
+        #expect(await waitFor { ledger.sent["secret-1"] == nil })
+        #expect(!ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+        // No automatic retry or widened member list.
+        #expect(runtime.sentCustomEvents.count == 1)
+
+        // If the extra member leaves and the user explicitly retries, a fresh token is minted.
+        runtime.localSendStatuses["token-2"] = .completed(
+            summary: SendSummaryFfi(published: 1, messageIds: ["secret-2"]))
+        let retried = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(retried.idHex == "secret-2")
+        #expect(runtime.sentCustomEvents.map(\.clientToken) == ["token-1", "token-2"])
+        #expect(runtime.sentCustomEvents.map(\.allowedMembers) == [[F.person, F.agent], [F.person, F.agent]])
+        #expect(ledger.failures[F.groupIdHex] == nil)
+    }
+
+    /// If the asking agent is replaced by another member between `groupDetails` and encryption,
+    /// `sendCustomEventToMembersWithClientToken` restricts encryption to `[self, askingAgent]` so
+    /// MDK refuses delivery (`.refusedNewMembers`), and any subsequent retry against the replaced
+    /// two-member roster fails closed before admission without expanding the audience.
+    @Test func secretAnswerAgentReplacementBetweenCheckAndEncryptionRefusesDeliveryAndRetry() async {
+        let bystander = String(repeating: "c", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        // Simulate encryption-time refusal already settled right after admission.
+        runtime.localSendStatuses["token-1"] = .refusedNewMembers
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: { "token-1" }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        #expect(runtime.sentCustomEvents.map(\.allowedMembers) == [[F.person, F.agent]])
+        #expect(ledger.sent.isEmpty)
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+
+        // Roster now reflects the replacement peer (count still 2): retry fails closed pre-admission.
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, bystander]))
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        #expect(runtime.sentCustomEvents.count == 1)
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+    }
+
+    /// A queued secret answer refused during convergence (`QueuedIntentRefused`) reconciles
+    /// immediately on the runtime event without waiting for a poll tick, and cancels its watcher.
+    @Test func secretAnswerQueuedIntentRefusalReconcilesImmediatelyOnEvent() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.localSendStatuses["token-1"] = .engineOwned(messageIdHex: "secret-1")
+        let gate = PollStepGate()
+        defer { gate.releaseAll() }
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await gate.sleep($0) }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(sent.idHex == "secret-1")
+        await gate.waitUntilParked(expectedCount: 1)
+
+        // An event for a different account is ignored.
+        let otherAccount = String(repeating: "dd", count: 32)
+        runtime.localSendStatuses["token-1"] = .refusedNewMembers
+        ledger.observe(
+            .groupEvent(
+                accountIdHex: otherAccount,
+                accountLabel: "other",
+                groupIdHex: F.groupIdHex,
+                event: .queuedIntentRefused(
+                    intentIdHex: "intent-1",
+                    intentKind: "app_message",
+                    reason: "app_message_new_members",
+                    artifact: nil,
+                    sizeClass: nil
+                )
+            )
+        )
+        #expect(ledger.sent["secret-1"] != nil)
+
+        // The matching account's refusal event reconciles immediately and cancels the poll watcher.
+        ledger.observe(
+            .groupEvent(
+                accountIdHex: F.person,
+                accountLabel: "me",
+                groupIdHex: F.groupIdHex,
+                event: .queuedIntentRefused(
+                    intentIdHex: "intent-1",
+                    intentKind: "app_message",
+                    reason: "app_message_new_members",
+                    artifact: nil,
+                    sizeClass: nil
+                )
+            )
+        )
+        #expect(ledger.sent["secret-1"] == nil)
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+        #expect(await waitFor { gate.totalCancellations == 1 })
+    }
+
+    /// A secret answer whose send call fails after MDK refused it for new members surfaces the
+    /// audience-refusal copy, discards the dead token, and mints a fresh token on a later retry.
+    @Test func secretAnswerErrorWithRefusedNewMembersStatusDiscardsTokenAndShowsAudienceCopy() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.sendCustomEventError = MarmotKitError.StorageClosed(details: "interrupted")
+        runtime.localSendStatuses["token-1"] = .refusedNewMembers
+        var issued = 0
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: {
+                issued += 1
+                return "token-\(issued)"
+            }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        #expect(ledger.sent.isEmpty)
+        #expect(
+            ledger.failures[F.groupIdHex]
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+
+        // The refused token is final: a subsequent retry uses a new client token.
+        runtime.sendCustomEventError = nil
+        runtime.localSendStatuses["token-2"] = .completed(
+            summary: SendSummaryFfi(published: 1, messageIds: ["secret-2"]))
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(sent.idHex == "secret-2")
+        #expect(runtime.sentCustomEvents.map(\.clientToken) == ["token-2"])
+    }
+
+    /// An unconfirmed secret send reuses its client token (and exact allowed members) when admission
+    /// is still unknown, preventing duplicates, but mints a fresh token if the earlier token settled
+    /// to `refusedNewMembers` before the retry.
+    @Test func unconfirmedSecretAnswerPreservesTokenIdempotencyAndRotatesRefusedToken() async throws {
+        // Case 1: admission stays unknown -> retry reuses token-1 with identical allowedMembers.
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.sendCustomEventError = MarmotKitError.StorageClosed(details: "interrupted")
+        runtime.localSendStatusError = MarmotKitError.StorageClosed(details: "busy")
+        var issued = 0
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: {
+                issued += 1
+                return "token-\(issued)"
+            }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        #expect(await ledger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        runtime.sendCustomEventError = nil
+        runtime.localSendStatusError = nil
+        _ = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(runtime.sentCustomEvents.map(\.clientToken) == ["token-1"])
+        #expect(runtime.sentCustomEvents.map(\.allowedMembers) == [[F.person, F.agent]])
+
+        // Case 2: unconfirmed token actually settled to refusedNewMembers -> retry mints token-2.
+        let refusedRuntime = FakeMarmotRuntime(accounts: [])
+        refusedRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        refusedRuntime.sendCustomEventError = MarmotKitError.StorageClosed(details: "interrupted")
+        refusedRuntime.localSendStatusError = MarmotKitError.StorageClosed(details: "busy")
+        var issued2 = 0
+        let refusedLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: refusedRuntime,
+            makeClientToken: {
+                issued2 += 1
+                return "token-\(issued2)"
+            }
+        )
+        #expect(await refusedLedger.send(secret, groupIdHex: F.groupIdHex) == nil)
+        refusedRuntime.sendCustomEventError = nil
+        refusedRuntime.localSendStatusError = nil
+        refusedRuntime.localSendStatuses["token-1"] = .refusedNewMembers
+        _ = try #require(await refusedLedger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(refusedRuntime.sentCustomEvents.map(\.clientToken) == ["token-2"])
+    }
+
+    /// Successful secret-answer delivery transitions cleanly from `.queued` to `.completed`, keeps
+    /// the sent entry pending agent settlement, clears `isInFlight`, and stops polling.
+    @Test func secretAnswerSuccessfulDeliveryKeepsSentEntryAndStopsWatching() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-1")
+        let gate = PollStepGate()
+        defer { gate.releaseAll() }
+        let ledger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: runtime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await gate.sleep($0) }
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret))
+        await gate.waitUntilParked(expectedCount: 1)
+
+        runtime.localSendStatuses["token-1"] = .completed(
+            summary: SendSummaryFfi(published: 1, messageIds: ["secret-1"]))
+        gate.releaseAll()
+
+        #expect(await waitFor { !ledger.isInFlight(groupIdHex: F.groupIdHex, request: secret) })
+        #expect(ledger.sent["secret-1"] == sent)
+        #expect(ledger.failures[F.groupIdHex] == nil)
+        #expect(gate.totalSleeps == 1)
+    }
+
+    /// Stopping the ledger (account switch or sign-out) cancels both an in-flight UI-submitted
+    /// secret send and any active status watcher, while switching conversations within the same
+    /// account preserves refusal tracking isolated to the originating chat.
+    @Test func secretAnswerLifecycleHandlesAccountStopAndConversationSwitch() async throws {
+        // 1. Account switch / sign-out cancels an in-flight submit before it reaches MDK send.
+        let stopRuntime = FakeMarmotRuntime(accounts: [])
+        stopRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        stopRuntime.groupDetailsGateEnabled = true
+        defer { stopRuntime.releaseGroupDetailsGate() }
+        let stopLedger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: stopRuntime)
+        let chatModel = AgentChatModel(groupIdHex: F.groupIdHex, ledger: stopLedger)
+        let actions = chatModel.actions(memberCount: 2, isDirect: true, copyText: { _ in })
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        actions.send(secret)
+        #expect(await waitFor { stopRuntime.didReachGroupDetailsGate })
+        stopLedger.stop()
+        stopRuntime.releaseGroupDetailsGate()
+        #expect(await waitFor { !stopLedger.isInFlight(groupIdHex: F.groupIdHex, request: secret) })
+        #expect(stopRuntime.sentCustomEvents.isEmpty)
+        #expect(stopLedger.failures[F.groupIdHex] == nil)
+
+        // 2. Stopping the ledger while a secret send is queued cancels the status watcher cleanly.
+        let watchRuntime = FakeMarmotRuntime(accounts: [])
+        watchRuntime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        watchRuntime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-1")
+        let watchGate = PollStepGate()
+        defer { watchGate.releaseAll() }
+        let watchLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: watchRuntime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await watchGate.sleep($0) }
+        )
+        _ = try #require(await watchLedger.send(secret, groupIdHex: F.groupIdHex))
+        await watchGate.waitUntilParked(expectedCount: 1)
+        watchLedger.stop()
+        watchRuntime.localSendStatuses["token-1"] = .refusedNewMembers
+        #expect(await waitFor { watchGate.totalCancellations == 1 })
+        #expect(watchLedger.failures[F.groupIdHex] == nil)
+
+        // 3. Switching conversations within the same account preserves refusal tracking for chat A
+        //    without leaking failure state to chat B.
+        let chatA = F.groupIdHex
+        let chatB = String(repeating: "b2", count: 32)
+        let convRuntime = FakeMarmotRuntime(accounts: [])
+        convRuntime.installGroupDetails(Self.secretDetails(groupIdHex: chatA, memberIds: [F.person, F.agent]))
+        convRuntime.localSendStatuses["token-1"] = .queued(messageIdHex: "secret-a")
+        let convGate = PollStepGate()
+        defer { convGate.releaseAll() }
+        let convLedger = AgentRequestLedger(
+            accountRef: "me",
+            accountIdHex: F.person,
+            runtime: convRuntime,
+            makeClientToken: { "token-1" },
+            statusPollSleep: { try await convGate.sleep($0) }
+        )
+        let modelA = AgentChatModel(groupIdHex: chatA, ledger: convLedger)
+        let modelB = AgentChatModel(groupIdHex: chatB, ledger: convLedger)
+
+        _ = try #require(await convLedger.send(secret, groupIdHex: chatA))
+        await convGate.waitUntilParked(expectedCount: 1)
+        modelA.leavePane()
+
+        convRuntime.localSendStatuses["token-1"] = .refusedNewMembers
+        convGate.releaseAll()
+
+        #expect(await waitFor { convLedger.sent["secret-a"] == nil })
+        #expect(
+            modelA.failure
+                == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+        #expect(modelB.failure == nil)
     }
 
     /// The pane's view and its scroll request change together, so the table made for a new view
@@ -1500,4 +1910,66 @@ struct AgentItemTests {
 private struct Failure: Error {
     let what: String
     init(_ what: String) { self.what = what }
+}
+
+private nonisolated final class PollStepGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sleepCount = 0
+    private var cancelledCount = 0
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var parkWaiters: [CheckedContinuation<Void, Never>] = []
+
+    var totalSleeps: Int { lock.withLock { sleepCount } }
+    var totalCancellations: Int { lock.withLock { cancelledCount } }
+
+    func sleep(_ duration: Duration) async throws {
+        try Task.checkCancellation()
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let (alreadyCancelled, notify) = lock.withLock { () -> (Bool, [CheckedContinuation<Void, Never>]) in
+                    if Task.isCancelled {
+                        cancelledCount += 1
+                        return (true, [])
+                    }
+                    sleepCount += 1
+                    waiters[id] = continuation
+                    let notify = parkWaiters
+                    parkWaiters = []
+                    return (false, notify)
+                }
+                notify.forEach { $0.resume() }
+                if alreadyCancelled {
+                    continuation.resume(throwing: CancellationError())
+                }
+            }
+        } onCancel: {
+            let continuation = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+                guard let cont = waiters.removeValue(forKey: id) else { return nil }
+                cancelledCount += 1
+                return cont
+            }
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+
+    func waitUntilParked(expectedCount: Int = 1) async {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> Bool in
+                if sleepCount >= expectedCount { return true }
+                parkWaiters.append(continuation)
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    func releaseAll() {
+        let pending = lock.withLock { () -> [CheckedContinuation<Void, Error>] in
+            let values = Array(waiters.values)
+            waiters.removeAll()
+            return values
+        }
+        pending.forEach { $0.resume() }
+    }
 }

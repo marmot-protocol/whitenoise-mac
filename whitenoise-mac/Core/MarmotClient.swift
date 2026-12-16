@@ -562,6 +562,19 @@ nonisolated protocol MarmotRuntime: Sendable {
         content: String,
         clientToken: String
     ) async throws -> LocalSendAcceptanceFfi
+    /// Durably admits an app-defined event that only `members` (64-char hex account pubkeys,
+    /// including the sender) may receive. Right before encrypting, MDK checks the member accounts
+    /// present in the selected encryption epoch; if an unlisted account is present, the event is
+    /// not sent and `localSendStatus` settles to `.refusedNewMembers`.
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi
     func sendMessageDraftWithClientToken(
         accountRef: String,
         revision: MessageDraftRevisionFfi,
@@ -2149,6 +2162,26 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             kind: kind,
             tags: tags,
             content: content,
+            clientToken: clientToken
+        )
+    }
+
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi {
+        try await marmot.sendCustomEventToMembersWithClientToken(
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            kind: kind,
+            tags: tags,
+            content: content,
+            members: members,
             clientToken: clientToken
         )
     }
