@@ -103,6 +103,7 @@ struct SettingsBackDestination {
 }
 
 struct SettingsNativeForm<Content: View>: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -110,10 +111,24 @@ struct SettingsNativeForm<Content: View>: View {
     }
 
     var body: some View {
-        Form {
-            content
+        // The reader lets a control that Settings search reveals scroll itself into view
+        // (`settingsSearchTarget`).
+        ScrollViewReader { proxy in
+            Form {
+                content
+            }
+            .formStyle(.grouped)
+            .environment(\.settingsFormScrollProxy, proxy)
+            // A grouped form is table-backed and draws only the rows in view, so a control far
+            // below the fold has no task of its own to reveal it yet. The form scrolls to it
+            // first; once drawn, the control outlines and focuses itself.
+            .task(id: settings?.searchReveal?.id) {
+                guard let target = settings?.searchReveal?.target else { return }
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(target, anchor: .center)
+            }
         }
-        .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

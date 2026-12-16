@@ -128,6 +128,7 @@ struct RelayListSettingsView: View {
                     Text(L10n.string("Add Relay…"))
                 }
                 .disabled(model.isSaving)
+                .settingsSearchTarget(.addRelay)
             }
 
             if let error = model.error?.message {

@@ -37,6 +37,7 @@ struct ProfileKeysSettingsView: View {
             if let account = workspace.activeAccount {
                 ProfileKeyGroups {
                     ProfileKeysPublicKeySection(account: account, purpose: Self.purpose)
+                        .settingsSearchTarget(.publicKey)
                     ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
                     if account.localSigning {
                         ProfileKeysBackupSection(
@@ -46,6 +47,7 @@ struct ProfileKeysSettingsView: View {
                             },
                             willBackUp: model.hidePrivateKey
                         )
+                        .settingsSearchTarget(.backUpPrivateKey)
                     }
                 }
                 if !account.localSigning {
@@ -60,6 +62,7 @@ struct ProfileKeysSettingsView: View {
                     }
                     if account.externalSigning, let remoteSigner {
                         RemoteSignerSettingsSection(model: remoteSigner)
+                            .settingsSearchTarget(.remoteSigner)
                     }
                 }
             } else {

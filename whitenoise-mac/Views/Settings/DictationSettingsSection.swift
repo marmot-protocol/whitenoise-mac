@@ -23,6 +23,7 @@ struct DictationSettingsSection: View {
                     set: { preference.setEnabled($0) }
                 )
             )
+            .settingsSearchTarget(.dictation)
 
             // The model's row depends on the switch (M-33): it stays on screen while dictation
             // is off, dimmed, rather than the group changing shape under the switch.

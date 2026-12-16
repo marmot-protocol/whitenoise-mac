@@ -23,10 +23,23 @@ struct SettingsWindowView: View {
             {
                 // The sidebar always shows (M-33): a fixed width, no toggle, no collapse.
                 NavigationSplitView(columnVisibility: .constant(.all)) {
-                    sidebarContent(scope: scope, account: account)
-                        .navigationSplitViewColumnWidth(MessagesLayout.settingsSidebarWidth)
-                        .background(SplitColumnThicknessPin(width: MessagesLayout.settingsSidebarWidth))
-                        .toolbar(removing: .sidebarToggle)
+                    SettingsSearchSidebar(
+                        coordinator: coordinator,
+                        context: SettingsSearchContext(
+                            devicesAvailable: scope.deviceLinking.isAvailable,
+                            developerModeEnabled: workspace.developerMode,
+                            localSigning: account.localSigning,
+                            dictationSupported: Self.dictationSupported,
+                            // Profile Keys shows the Remote Signer section under the same condition.
+                            externalSigning: account.externalSigning && !account.localSigning
+                        ),
+                        isAccountMutationInProgress: workspace.isAccountMutationInProgress
+                    ) {
+                        sidebarContent(scope: scope, account: account)
+                    }
+                    .navigationSplitViewColumnWidth(MessagesLayout.settingsSidebarWidth)
+                    .background(SplitColumnThicknessPin(width: MessagesLayout.settingsSidebarWidth))
+                    .toolbar(removing: .sidebarToggle)
                 } detail: {
                     SettingsPanelView(
                         model: scope.settingsModel, deviceLinking: scope.deviceLinking, page: coordinator.page
@@ -161,6 +174,11 @@ struct SettingsWindowView: View {
         {
             isPostQuantumReady = PostQuantumPresentation.isDevicePostQuantumReady(status)
         }
+    }
+
+    /// Preferences offers Dictate Messages only where `SpeechAnalyzer` exists.
+    private static var dictationSupported: Bool {
+        if #available(macOS 26.0, *) { true } else { false }
     }
 
     private func openDevicesSettings() {

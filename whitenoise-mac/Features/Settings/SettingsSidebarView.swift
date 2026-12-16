@@ -706,7 +706,8 @@ extension View {
     /// A sidebar row's shared geometry and selection: the same inner padding on every row, a
     /// whole-row target, and the main sidebar's quiet gray fill when selected, with the list's own
     /// highlight switched off (M-36). Pair it with `.listRowInsets(EdgeInsets())` on the row.
-    fileprivate func settingsSidebarRowContent(isSelected: Bool) -> some View {
+    /// Settings search's result rows wear it too, so a chosen result is never the accent highlight.
+    func settingsSidebarRowContent(isSelected: Bool) -> some View {
         padding(.vertical, SettingsSidebarRowMetrics.verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, SettingsSidebarRowMetrics.horizontalPadding)

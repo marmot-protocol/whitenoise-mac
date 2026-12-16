@@ -75,11 +75,13 @@ struct PrivacySecuritySettingsView: View {
                     )
                 }
                 .disabled(workspace.isAccountMutationInProgress)
+                .settingsSearchTarget(.eraseAppData)
             }
 
             // Last on the page (M-138): who you've blocked is looked up now and then, not set.
             SettingsSection {
                 SettingsNavigationRow(page: .blockedUsers, value: blockedUsersCount)
+                    .settingsSearchTarget(.blockedUsers)
             }
         }
         .task {
@@ -144,6 +146,7 @@ struct RemoteContentSection: View {
                     )
                 )
             }
+            .settingsSearchTarget(.remoteGIFs)
 
             WNToggle(
                 isOn: Binding(
@@ -158,6 +161,7 @@ struct RemoteContentSection: View {
                     )
                 )
             }
+            .settingsSearchTarget(.stickers)
 
             WNToggle(
                 isOn: Binding(
@@ -172,6 +176,7 @@ struct RemoteContentSection: View {
                     )
                 )
             }
+            .settingsSearchTarget(.linkPreviews)
         }
     }
 }
