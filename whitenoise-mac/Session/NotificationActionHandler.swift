@@ -189,6 +189,7 @@ final class NotificationActionHandler {
         case .markRead:
             return await executeMarkRead(
                 targetMessage: targetMessage,
+                manuallyMarkedUnread: snapshot.readState.manuallyMarkedUnread,
                 payload: payload,
                 dedupKey: dedupKey,
                 account: account,
@@ -209,6 +210,7 @@ final class NotificationActionHandler {
             return await executeReply(
                 text: text,
                 targetMessage: targetMessage,
+                manuallyMarkedUnread: snapshot.readState.manuallyMarkedUnread,
                 payload: payload,
                 dedupKey: dedupKey,
                 account: account,
@@ -239,26 +241,23 @@ final class NotificationActionHandler {
 
     private func executeMarkRead(
         targetMessage: TimelineMessageRecordFfi,
+        manuallyMarkedUnread: Bool,
         payload: ActionPayload,
         dedupKey: DeduplicationKey,
         account: AccountItem,
         client: any MarmotRuntime,
         runtimeId: ObjectIdentifier
     ) async -> Outcome {
-        do {
-            _ = try await workspace.commitReadMarker(
-                ReadMarker(
-                    sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
-                    messageId: targetMessage.messageIdHex
-                ),
+        guard
+            await commitReadAndClearManualUnread(
+                targetMessage: targetMessage,
+                manuallyMarkedUnread: manuallyMarkedUnread,
                 groupIdHex: payload.groupIdHex,
                 account: account,
-                client: client
+                client: client,
+                runtimeId: runtimeId
             )
-        } catch {
-            if isStillValid(account: account, runtimeId: runtimeId) {
-                workspace.setBackgroundStatus(UserFacingError.message(for: error))
-            }
+        else {
             return .failed
         }
 
@@ -270,6 +269,7 @@ final class NotificationActionHandler {
     private func executeReply(
         text: String,
         targetMessage: TimelineMessageRecordFfi,
+        manuallyMarkedUnread: Bool,
         payload: ActionPayload,
         dedupKey: DeduplicationKey,
         account: AccountItem,
@@ -290,14 +290,19 @@ final class NotificationActionHandler {
             clientToken: clientToken,
             client: client
         ) {
+            guard
+                await commitReadAndClearManualUnread(
+                    targetMessage: targetMessage,
+                    manuallyMarkedUnread: manuallyMarkedUnread,
+                    groupIdHex: payload.groupIdHex,
+                    account: account,
+                    client: client,
+                    runtimeId: runtimeId
+                )
+            else {
+                return .failed
+            }
             rememberCompletedKey(dedupKey)
-            await reconcileReplyReadMarker(
-                targetMessage: targetMessage,
-                groupIdHex: payload.groupIdHex,
-                account: account,
-                client: client,
-                runtimeId: runtimeId
-            )
             await dismissNotifications(for: payload)
             return .ignoredDuplicate
         }
@@ -337,35 +342,59 @@ final class NotificationActionHandler {
             }
         }
 
+        guard
+            await commitReadAndClearManualUnread(
+                targetMessage: targetMessage,
+                manuallyMarkedUnread: manuallyMarkedUnread,
+                groupIdHex: payload.groupIdHex,
+                account: account,
+                client: client,
+                runtimeId: runtimeId
+            )
+        else {
+            return .failed
+        }
         rememberCompletedKey(dedupKey)
-        await reconcileReplyReadMarker(
-            targetMessage: targetMessage,
-            groupIdHex: payload.groupIdHex,
-            account: account,
-            client: client,
-            runtimeId: runtimeId
-        )
         await dismissNotifications(for: payload)
         return .succeeded
     }
 
-    private func reconcileReplyReadMarker(
+    private func commitReadAndClearManualUnread(
         targetMessage: TimelineMessageRecordFfi,
+        manuallyMarkedUnread: Bool,
         groupIdHex: String,
         account: AccountItem,
         client: any MarmotRuntime,
         runtimeId: ObjectIdentifier
-    ) async {
-        guard isStillValid(account: account, runtimeId: runtimeId) else { return }
-        _ = try? await workspace.commitReadMarker(
-            ReadMarker(
-                sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
-                messageId: targetMessage.messageIdHex
-            ),
-            groupIdHex: groupIdHex,
-            account: account,
-            client: client
-        )
+    ) async -> Bool {
+        guard isStillValid(account: account, runtimeId: runtimeId) else { return false }
+        do {
+            _ = try await workspace.commitReadMarker(
+                ReadMarker(
+                    sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
+                    messageId: targetMessage.messageIdHex
+                ),
+                groupIdHex: groupIdHex,
+                account: account,
+                client: client
+            )
+            if manuallyMarkedUnread {
+                let accountRef = account.accountRef
+                _ = try await FFIExecutor.run {
+                    try client.setChatManuallyUnread(
+                        accountRef: accountRef,
+                        groupIdHex: groupIdHex,
+                        manuallyUnread: false
+                    )
+                }
+            }
+            return true
+        } catch {
+            if isStillValid(account: account, runtimeId: runtimeId) {
+                workspace.setBackgroundStatus(UserFacingError.message(for: error))
+            }
+            return false
+        }
     }
 
     private func hasDurableAdmission(

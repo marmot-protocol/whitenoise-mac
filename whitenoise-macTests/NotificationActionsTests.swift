@@ -60,6 +60,7 @@ struct NotificationActionsTests {
         disbanding: Bool = false,
         unrecoverable: Bool = false,
         lifecycle: GroupLifecycleStateFfi = .stable,
+        manuallyMarkedUnread: Bool = false,
         includeMessage: Bool = true
     ) -> ConversationWindowSnapshotFfi {
         let record = TimelineMessageRecordFfi(
@@ -150,7 +151,7 @@ struct NotificationActionsTests {
                 initialized: true,
                 lastReadMessageIdHex: nil,
                 lastReadTimelineAt: nil,
-                manuallyMarkedUnread: false,
+                manuallyMarkedUnread: manuallyMarkedUnread,
                 unreadCount: 1,
                 unreadMentionCount: 0,
                 firstUnreadMessageIdHex: messageIdHex
@@ -900,5 +901,62 @@ struct NotificationActionsTests {
         #expect(outcome == .rejectedUnavailableMessage)
         #expect(runtime.recordedReplySubmissions.isEmpty)
         #expect(runtime.recordedMarkReadCalls.isEmpty)
+    }
+
+    @Test func markReadClearsManualUnreadReminderForTargetAccount() async {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(
+            snapshot: Self.makeSnapshot(manuallyMarkedUnread: true)
+        )
+        let handler = NotificationActionHandler(workspace: workspace)
+        let outcome = await handler.handle(
+            LocalNotificationResponse(
+                notificationIdentifier: "n-manual-unread",
+                action: .markRead,
+                userInfo: Self.makeUserInfo(notificationKey: "n-manual-unread")
+            )
+        )
+        #expect(outcome == .succeeded)
+        #expect(runtime.recordedMarkReadCalls.count == 1)
+        #expect(runtime.setChatManuallyUnreadCallCount == 1)
+        #expect(runtime.lastManuallyUnreadValue == false)
+        #expect(center.removedDeliveredIdentifiers.contains("n-manual-unread"))
+    }
+
+    @Test func failedReplyReadReconciliationSurfacesErrorAndRemainsRetryableWithoutDuplicateSend() async {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace()
+        let transientError = MarmotKitError.Io(details: "disk busy")
+        runtime.markTimelineMessageReadError = transientError
+
+        let response = LocalNotificationResponse(
+            notificationIdentifier: "n-read-retry",
+            action: .reply(text: "On it"),
+            userInfo: Self.makeUserInfo(notificationKey: "n-read-retry")
+        )
+        let handler = NotificationActionHandler(workspace: workspace)
+
+        // First attempt sends the reply, fails read reconciliation, surfaces UserFacingError, and
+        // does not dismiss the notification or mark the action completed.
+        let firstOutcome = await handler.handle(response)
+        #expect(firstOutcome == .failed)
+        #expect(runtime.recordedReplySubmissions.count == 1)
+        #expect(workspace.backgroundStatus == UserFacingError.message(for: transientError))
+        #expect(!center.removedDeliveredIdentifiers.contains("n-read-retry"))
+
+        // Simulate MDK durable admission on retry after transient storage error clears.
+        let token = NotificationActionHandler.replyClientToken(
+            accountIdHex: Self.secondaryAccount.accountIdHex,
+            groupIdHex: Self.secondaryGroupId,
+            messageIdHex: Self.targetMessageId,
+            notificationKey: "n-read-retry",
+            text: "On it"
+        )
+        runtime.localSendStatuses[token] = .engineOwned(messageIdHex: "reply-1")
+        runtime.markTimelineMessageReadError = nil
+
+        let retryOutcome = await handler.handle(response)
+        #expect(retryOutcome == .ignoredDuplicate)
+        #expect(runtime.recordedReplySubmissions.count == 1)
+        #expect(runtime.recordedMarkReadCalls.count == 2)
+        #expect(center.removedDeliveredIdentifiers.contains("n-read-retry"))
     }
 }
