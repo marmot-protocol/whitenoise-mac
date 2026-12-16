@@ -704,6 +704,16 @@ struct NotificationActionsTests {
         )
         #expect(outcome == .ignoredDuplicate)
         #expect(runtime.recordedReplySubmissions.isEmpty)
+        #expect(
+            runtime.recordedMarkReadCalls
+                == [
+                    RecordedMarkReadCall(
+                        accountRef: Self.secondaryAccount.label,
+                        groupIdHex: Self.secondaryGroupId,
+                        messageIdHex: Self.targetMessageId
+                    )
+                ]
+        )
         #expect(center.removedDeliveredIdentifiers.contains("n-restart"))
 
         // Whitespace-only reply is rejected without touching the runtime.
@@ -809,6 +819,83 @@ struct NotificationActionsTests {
 
         let outcome = await task.value
         #expect(outcome == .rejectedUnavailableAccount)
+        #expect(runtime.recordedReplySubmissions.isEmpty)
+        #expect(runtime.recordedMarkReadCalls.isEmpty)
+    }
+
+    @Test func operationalLookupErrorSurfacesBackgroundStatusWhileMissingGroupRejectsSilently() async {
+        // Operational timeout error during lookup must surface UserFacingError on backgroundStatus.
+        do {
+            let (runtime, workspace, _, _) = await Self.makeWorkspace()
+            let timeoutError = MarmotKitError.AccountWorkerResponseTimedOut
+            runtime.openConversationWindowHandler = { _, _, _, _ in
+                throw timeoutError
+            }
+            let handler = NotificationActionHandler(workspace: workspace)
+            let outcome = await handler.handle(
+                LocalNotificationResponse(
+                    notificationIdentifier: "n-timeout",
+                    action: .reply(text: "Hello?"),
+                    userInfo: Self.makeUserInfo(notificationKey: "n-timeout")
+                )
+            )
+            #expect(outcome == .failed)
+            #expect(workspace.backgroundStatus == UserFacingError.message(for: timeoutError))
+            #expect(runtime.recordedReplySubmissions.isEmpty)
+            #expect(runtime.recordedMarkReadCalls.isEmpty)
+        }
+
+        // Genuine missing group returns `.rejectedUnavailableMessage` without reporting an operational error.
+        do {
+            let (runtime, workspace, _, _) = await Self.makeWorkspace()
+            runtime.openConversationWindowHandler = { _, _, _, _ in
+                throw MarmotKitError.UnknownGroup(groupIdHex: Self.secondaryGroupId)
+            }
+            let handler = NotificationActionHandler(workspace: workspace)
+            let outcome = await handler.handle(
+                LocalNotificationResponse(
+                    notificationIdentifier: "n-missing-group",
+                    action: .reply(text: "Hello?"),
+                    userInfo: Self.makeUserInfo(notificationKey: "n-missing-group")
+                )
+            )
+            #expect(outcome == .rejectedUnavailableMessage)
+            #expect(workspace.backgroundStatus == nil)
+            #expect(runtime.recordedReplySubmissions.isEmpty)
+        }
+    }
+
+    @Test func locallyHidingMessageWhileLookupSuspendedBlocksReplyBeforeSend() async {
+        let (runtime, workspace, _, _) = await Self.makeWorkspace()
+        let snapshotGate = AsyncFfiGate()
+        snapshotGate.isEnabled = true
+        let snapshot = Self.makeSnapshot()
+        runtime.openConversationWindowHandler = { _, _, _, _ in
+            await snapshotGate.passIfArmed()
+            return FakeConversationWindowSubscription(initial: snapshot, updates: [])
+        }
+
+        let handler = NotificationActionHandler(workspace: workspace)
+        let task = Task {
+            await handler.handle(
+                LocalNotificationResponse(
+                    notificationIdentifier: "n-hide-race",
+                    action: .reply(text: "Should not send"),
+                    userInfo: Self.makeUserInfo(notificationKey: "n-hide-race")
+                )
+            )
+        }
+
+        await snapshotGate.waitUntilReached()
+        workspace.hideMessageLocally(
+            accountId: Self.secondaryAccount.label,
+            groupIdHex: Self.secondaryGroupId,
+            messageIds: [Self.targetMessageId]
+        )
+        snapshotGate.release()
+
+        let outcome = await task.value
+        #expect(outcome == .rejectedUnavailableMessage)
         #expect(runtime.recordedReplySubmissions.isEmpty)
         #expect(runtime.recordedMarkReadCalls.isEmpty)
     }

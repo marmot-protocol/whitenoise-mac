@@ -48,12 +48,17 @@ final class NotificationActionHandler {
     private static let messageLookupTimeoutMs: UInt32 = 5_000
 
     private let workspace: WorkspaceState
+    private let snapshotReader: any ConversationMessageSnapshotReading
     private var inFlightKeys: Set<DeduplicationKey> = []
     private var completedKeys: Set<DeduplicationKey> = []
     private var completedKeyOrder: [DeduplicationKey] = []
 
-    init(workspace: WorkspaceState) {
+    init(
+        workspace: WorkspaceState,
+        snapshotReader: (any ConversationMessageSnapshotReading)? = nil
+    ) {
         self.workspace = workspace
+        self.snapshotReader = snapshotReader ?? ConversationMessageSnapshotReader()
     }
 
     @discardableResult
@@ -119,19 +124,39 @@ final class NotificationActionHandler {
             return .rejectedBlocked
         }
 
-        guard
-            let snapshot = await fetchAuthoritativeMessageSnapshot(
-                account: account,
-                groupIdHex: payload.groupIdHex,
-                messageIdHex: payload.messageIdHex,
-                client: client
-            )
-        else {
-            return .rejectedUnavailableMessage
+        let snapshot: ConversationWindowSnapshotFfi
+        do {
+            guard
+                let loaded = try await snapshotReader.readSnapshot(
+                    accountRef: account.accountRef,
+                    accountIdHex: account.accountIdHex,
+                    groupIdHex: payload.groupIdHex,
+                    messageIdHex: payload.messageIdHex,
+                    timeoutMs: Self.messageLookupTimeoutMs,
+                    client: client
+                )
+            else {
+                return .rejectedUnavailableMessage
+            }
+            snapshot = loaded
+        } catch {
+            if Self.isMissingTargetError(error) {
+                return .rejectedUnavailableMessage
+            }
+            if isStillValid(account: account, runtimeId: runtimeId) {
+                workspace.setBackgroundStatus(UserFacingError.message(for: error))
+            }
+            return .failed
         }
 
         guard isStillValid(account: account, runtimeId: runtimeId) else {
             return .rejectedUnavailableAccount
+        }
+
+        if isLocallyHidden(
+            accountId: account.id, groupIdHex: payload.groupIdHex, messageIdHex: payload.messageIdHex)
+        {
+            return .rejectedUnavailableMessage
         }
 
         guard !snapshot.pendingConfirmation, !snapshot.header.archived else {
@@ -262,12 +287,25 @@ final class NotificationActionHandler {
             client: client
         ) {
             rememberCompletedKey(dedupKey)
+            await reconcileReplyReadMarker(
+                targetMessage: targetMessage,
+                groupIdHex: payload.groupIdHex,
+                account: account,
+                client: client,
+                runtimeId: runtimeId
+            )
             await dismissNotifications(for: payload)
             return .ignoredDuplicate
         }
 
         guard isStillValid(account: account, runtimeId: runtimeId) else {
             return .rejectedUnavailableAccount
+        }
+
+        if isLocallyHidden(
+            accountId: account.id, groupIdHex: payload.groupIdHex, messageIdHex: payload.messageIdHex)
+        {
+            return .rejectedUnavailableMessage
         }
 
         do {
@@ -296,19 +334,34 @@ final class NotificationActionHandler {
         }
 
         rememberCompletedKey(dedupKey)
-        if isStillValid(account: account, runtimeId: runtimeId) {
-            _ = try? await workspace.commitReadMarker(
-                ReadMarker(
-                    sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
-                    messageId: targetMessage.messageIdHex
-                ),
-                groupIdHex: payload.groupIdHex,
-                account: account,
-                client: client
-            )
-        }
+        await reconcileReplyReadMarker(
+            targetMessage: targetMessage,
+            groupIdHex: payload.groupIdHex,
+            account: account,
+            client: client,
+            runtimeId: runtimeId
+        )
         await dismissNotifications(for: payload)
         return .succeeded
+    }
+
+    private func reconcileReplyReadMarker(
+        targetMessage: TimelineMessageRecordFfi,
+        groupIdHex: String,
+        account: AccountItem,
+        client: any MarmotRuntime,
+        runtimeId: ObjectIdentifier
+    ) async {
+        guard isStillValid(account: account, runtimeId: runtimeId) else { return }
+        _ = try? await workspace.commitReadMarker(
+            ReadMarker(
+                sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
+                messageId: targetMessage.messageIdHex
+            ),
+            groupIdHex: groupIdHex,
+            account: account,
+            client: client
+        )
     }
 
     private func hasDurableAdmission(
@@ -332,27 +385,14 @@ final class NotificationActionHandler {
         }
     }
 
-    private func fetchAuthoritativeMessageSnapshot(
-        account: AccountItem,
-        groupIdHex: String,
-        messageIdHex: String,
-        client: any MarmotRuntime
-    ) async -> ConversationWindowSnapshotFfi? {
-        guard
-            let subscription = try? await client.openConversationWindow(
-                accountRef: account.accountRef,
-                groupIdHex: groupIdHex,
-                mode: .message,
-                messageIdHex: messageIdHex,
-                initialRows: 1,
-                timeoutMs: Self.messageLookupTimeoutMs
-            )
-        else {
-            return nil
+    private static func isMissingTargetError(_ error: Error) -> Bool {
+        guard let coreError = error as? MarmotKitError else { return false }
+        switch coreError {
+        case .UnknownGroup, .GroupRemoved, .UnknownAccount, .AccountUnlinked:
+            return true
+        default:
+            return false
         }
-        let snapshot = client.conversationWindowSnapshot(subscription: subscription)
-        await client.cancelConversationWindow(subscription: subscription)
-        return snapshot
     }
 
     private func dismissNotifications(for payload: ActionPayload) async {

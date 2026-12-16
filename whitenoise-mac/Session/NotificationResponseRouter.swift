@@ -26,7 +26,7 @@ import Foundation
 final class NotificationResponseRouter {
     /// Resumes a waiter continuation at most once, including on deinit if a cold-launch bootstrap
     /// never transitions out of `.bootstrapping`.
-    private final class PendingActionWaiter: @unchecked Sendable {
+    private nonisolated final class PendingActionWaiter: @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Void, Never>?
         private var finished = false
@@ -80,11 +80,12 @@ final class NotificationResponseRouter {
 
     init(
         workspace: WorkspaceState,
+        snapshotReader: (any ConversationMessageSnapshotReading)? = nil,
         onOpenSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
         onboarding: @escaping @MainActor () -> OnboardingCoordinator?
     ) {
         self.workspace = workspace
-        self.actionHandler = NotificationActionHandler(workspace: workspace)
+        self.actionHandler = NotificationActionHandler(workspace: workspace, snapshotReader: snapshotReader)
         self.onOpenSettingsPage = onOpenSettingsPage
         self.onboarding = onboarding
     }
