@@ -219,6 +219,33 @@ struct ChatInfoTimerPanelTests {
         #expect(ChatInfoFloatingPanel.shouldDismissOnMouseDown(target: host.window, panel: child))
     }
 
+    /// #1370: whoever may change the timer reads the caveat before choosing, timer off included;
+    /// everyone else reads it beside an active timer only.
+    @Test(arguments: [
+        (true, UInt64(0), true), (true, UInt64(3_600), true), (false, UInt64(86_400), true),
+        (false, UInt64(0), false),
+    ])
+    func offlineNoticeShowsWhereATimerCanBeSetOrIsActive(canSet: Bool, seconds: UInt64, shown: Bool) {
+        #expect(DisappearingMessagesNotice.isShown(canSetTimer: canSet, currentSeconds: seconds) == shown)
+    }
+
+    /// The panel is sized to fit, so the notice must wrap to the controls' width rather than
+    /// stretch the panel to its one-line length (#1370).
+    @Test func customDurationPanelWrapsTheOfflineNoticeToTheControlsWidth() {
+        let locale = Locale(identifier: "en_US")
+        let notice = L10n.string(DisappearingMessagesNotice.key, locale: locale)
+        let oneLine = (notice as NSString).size(withAttributes: [
+            .font: NSFont.preferredFont(forTextStyle: .footnote)
+        ])
+        let hosting = NSHostingView(
+            rootView: DisappearingCustomDurationPanel(currentSeconds: 3_600, onCancel: {}, onSet: { _ in })
+                .environment(\.locale, locale)
+                .fixedSize())
+        let size = hosting.fittingSize
+        #expect(size.width < oneLine.width / 2)
+        #expect(size.height > oneLine.height * 3)
+    }
+
     private func popups(in view: NSView) -> [NSPopUpButton] {
         if let popup = view as? NSPopUpButton { return [popup] }
         return view.subviews.flatMap { popups(in: $0) }

@@ -69650,6 +69650,71 @@
         }
       }
     },
+    "If someone stays offline from the time a message is sent until its timer runs out, they may miss it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer vom Senden einer Nachricht bis zum Ablauf ihres Timers offline bleibt, verpasst sie möglicherweise."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si alguien permanece sin conexión desde que se envía un mensaje hasta que se agota su temporizador, puede que no lo reciba."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos joku on offline-tilassa viestin lähettämisestä sen ajastimen päättymiseen asti, hän voi jäädä ilman viestiä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si quelqu’un reste hors ligne entre l’envoi d’un message et l’expiration de son minuteur, il risque de ne pas le recevoir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se qualcuno resta offline dal momento in cui un messaggio viene inviato fino alla scadenza del suo timer, potrebbe non riceverlo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se alguém ficar offline desde o envio de uma mensagem até o fim do temporizador, poderá não recebê-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если кто-то не в сети с момента отправки сообщения до истечения его таймера, он может его не получить."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir mesaj gönderildiği andan zamanlayıcısı dolana kadar çevrimdışı kalan biri mesajı kaçırabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果有人从消息发送时起一直离线，直到其计时器结束，可能会错过这条消息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果有人從訊息傳送時起一直離線，直到其計時器結束，可能會錯過這則訊息。"
+          }
+        }
+      }
+    },
     "If you decline, this chat will be removed from your chat list.": {
       "extractionState": "manual",
       "localizations": {
