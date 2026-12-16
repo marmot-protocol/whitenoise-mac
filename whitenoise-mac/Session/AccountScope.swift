@@ -203,11 +203,9 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime,
             onSweep: { [attachmentLibrary] in
-                let didSweep = await sweepExpiredRetention()
-                if didSweep {
-                    await attachmentLibrary.handleAccountHistoryInvalidation()
-                }
-                return didSweep
+                let hadFailure = await sweepExpiredRetention()
+                await attachmentLibrary.handleAccountHistoryInvalidation()
+                return hadFailure
             }
         )
         self.productAnalytics = productAnalytics

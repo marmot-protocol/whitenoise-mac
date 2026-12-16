@@ -446,6 +446,45 @@ struct AccountAttachmentLibraryTests {
         #expect(runtime.accountAttachmentHistoryVersionCallCount == 0)
     }
 
+    @Test func successfulRetentionSweepInvalidatesAttachmentLibraryImmediately() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let v1 = FakeAccountAttachmentVersion(token: 1)
+        let vPruned = FakeAccountAttachmentVersion(token: 2) { _ in .restartRequired }
+        let entry = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "g1",
+            entry: sharedEntry(messageId: "m1", fileName: "expiring.png", category: .image, timelineAt: 10)
+        )
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(page: AccountAttachmentPageFfi(entries: [entry], version: v1, nextCursor: nil, nextExpiry: nil)),
+            .page(page: AccountAttachmentPageFfi(entries: [], version: vPruned, nextCursor: nil, nextExpiry: nil)),
+        ]
+        runtime.accountAttachmentHistoryVersionResult = vPruned
+
+        var sweepCalls = 0
+        let scope = AccountScope(
+            account: AccountItem.samples[0],
+            runtime: runtime,
+            sweepExpiredRetention: {
+                sweepCalls += 1
+                // `sweepExpiredRetention` returns `hadFailure`, so `false` means the sweep succeeded.
+                return false
+            }
+        )
+        await scope.attachmentLibrary.refreshHistory()
+        try #require(scope.attachmentLibrary.entries.count == 1)
+
+        // Simulate the Media & Files window being open so invalidation refreshes immediately.
+        let owner = scope.attachmentLibrary.beginTransferObservation()
+        defer { scope.attachmentLibrary.endTransferObservation(owner) }
+
+        await scope.retentionSweep.runSweepAndReschedule()
+
+        #expect(sweepCalls == 1)
+        #expect(scope.attachmentLibrary.entries.isEmpty)
+        await scope.cancelAll()
+    }
+
     @Test func loadMorePreservesPendingAdditionsUntilRestartRefresh() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let v1 = FakeAccountAttachmentVersion(token: 1)
