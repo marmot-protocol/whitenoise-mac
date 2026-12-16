@@ -52,6 +52,8 @@ final class AccountScope {
     let agentRequests: AgentRequestLedger
     /// The language this account's messages are translated into, and whether translation exists.
     let translationSettings: MessageTranslationSettingsViewModel
+    /// Dictations still settling into the draft of a chat this account has left.
+    let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
     /// Groups whose End Group run is in flight. Kept here, observed, rather than read off the
     /// per-group models: those are created lazily from view bodies, so a query over them would not
@@ -349,6 +351,7 @@ final class AccountScope {
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests,
+            dictationSettlements: dictationSettlements,
             translationSettings: translationSettings
         )
         let cancellation = addCancellation { [model] in model.stop() }
@@ -486,6 +489,9 @@ final class AccountScope {
         for cancel in pending {
             cancel()
         }
+        // After the conversations stop: a dictation they handed off writes nothing once the
+        // account is gone.
+        dictationSettlements.retireAll()
         await attachmentPolicy.revoke()
     }
 }
