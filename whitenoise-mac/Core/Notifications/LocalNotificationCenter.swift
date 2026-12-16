@@ -11,5 +11,9 @@ protocol LocalNotificationCenter: AnyObject {
     /// Withdraws this Mac's notifications for `accountIdHexes`, delivered or still pending, plus
     /// `includingIdentifiers` (a request just posted may not have been delivered yet).
     func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async
-    func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void)
+    /// Dismisses specific delivered notifications (for example after an inline action succeeds).
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async
+    func setResponseHandler(
+        _ handler: @escaping @MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void
+    )
 }
