@@ -26,6 +26,7 @@ struct ConversationToolbarModifier: ViewModifier {
     @Environment(\.locale) private var locale
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
+    @Environment(\.officialAccounts) private var officialAccounts
     let messenger: MessengerCommandContext
     let chat: ChatItem
     let model: ConversationViewModel
@@ -111,7 +112,8 @@ struct ConversationToolbarModifier: ViewModifier {
                         ConversationToolbarHeaderLabel(
                             chat: chat,
                             subtitle: toolbarSubtitle,
-                            disappearingSeconds: toolbarDisappearingSeconds
+                            disappearingSeconds: toolbarDisappearingSeconds,
+                            isOfficial: officialAccounts.isOfficialDirectChat(chat)
                         )
                     }
                     // No pressed dimming: a click opens or closes Chat Info, and the header stays still.
@@ -122,7 +124,11 @@ struct ConversationToolbarModifier: ViewModifier {
                     .allowsHitTesting(!workspace.isTimelineSelectionMode)
                     .pointerStyle(workspace.isTimelineSelectionMode ? .default : .link)
                     .help(workspace.isTimelineSelectionMode ? "" : infoTitle)
-                    .accessibilityLabel(chat.title)
+                    // The label replaces the header's own, so it names the badge too.
+                    .accessibilityLabel(
+                        ConversationToolbarHeaderLabel.accessibilityTitle(
+                            chat: chat, isOfficial: officialAccounts.isOfficialDirectChat(chat), locale: locale)
+                    )
                     .accessibilityHint(workspace.isTimelineSelectionMode ? "" : infoTitle)
                     .accessibilityIdentifier("conversation.info.open")
                     .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
@@ -303,6 +309,16 @@ struct ConversationToolbarHeaderLabel: View {
     let subtitle: String
     /// The chat's disappearing-message timer, drawn after the subtitle in its compact form.
     var disappearingSeconds: UInt64? = nil
+    /// A direct chat with one of White Noise's own accounts: the Official badge after the name.
+    /// Decided per chat by the caller, so opening another chat — a look-alike name, a nickname,
+    /// a group — draws the header without it.
+    var isOfficial = false
+
+    /// What VoiceOver reads for the header button, whose label replaces the one drawn here.
+    static func accessibilityTitle(chat: ChatItem, isOfficial: Bool, locale: Locale) -> String {
+        guard isOfficial else { return chat.title }
+        return "\(chat.title), \(L10n.string("Official verified account", locale: locale))"
+    }
 
     var body: some View {
         HStack(spacing: Self.avatarSpacing) {
@@ -316,14 +332,20 @@ struct ConversationToolbarHeaderLabel: View {
             )
 
             VStack(alignment: .leading, spacing: 0) {
-                Text(chat.title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    // The full name over the title itself, which a narrow header truncates; the
-                    // rest of the button keeps its own Show / Hide Chat Info help.
-                    .help(chat.title)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(chat.title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        // The full name over the title itself, which a narrow header truncates; the
+                        // rest of the button keeps its own Show / Hide Chat Info help.
+                        .help(chat.title)
+                    // Fixed size, so a narrow header truncates the name and keeps the badge whole.
+                    if isOfficial {
+                        OfficialAccountBadge()
+                    }
+                }
                 if !subtitle.isEmpty || (disappearingSeconds ?? 0) > 0 {
                     DisappearingMessageHeaderSubtitle(durationSeconds: disappearingSeconds, subtitle: subtitle)
                         .font(.subheadline)
@@ -345,6 +367,7 @@ struct ConversationToolbarHeaderLabel: View {
 /// titlebar.
 struct ConversationSwitchingPlaceholderView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.officialAccounts) private var officialAccounts
     let chat: ChatItem
     let metadata: ConversationMetadata?
 
@@ -359,7 +382,8 @@ struct ConversationSwitchingPlaceholderView: View {
                     ConversationToolbarHeaderLabel(
                         chat: chat,
                         subtitle: ConversationHeaderSubtitle.text(chat: chat, metadata: metadata),
-                        disappearingSeconds: metadata?.disappearingMessageSecs
+                        disappearingSeconds: metadata?.disappearingMessageSecs,
+                        isOfficial: officialAccounts.isOfficialDirectChat(chat)
                     )
                 }
                 .sharedBackgroundVisibilityIfAvailable(.hidden)
@@ -736,6 +760,11 @@ struct SelectedMessagesDeletion: Equatable {
 
 #Preview("Conversation header label") {
     ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "3 members")
+        .padding()
+}
+
+#Preview("Conversation header label — official") {
+    ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "", isOfficial: true)
         .padding()
 }
 

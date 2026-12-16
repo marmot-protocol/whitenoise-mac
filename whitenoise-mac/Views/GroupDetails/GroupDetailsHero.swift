@@ -21,6 +21,8 @@ struct GroupDetailsHero<Avatar: View>: View {
     let description: String
     /// Set when the reader may change the group image; the avatar becomes its button.
     var onEditImage: (() -> Void)?
+    /// Draws the Official badge beside the name: a person whose key is one of White Noise's own.
+    let isOfficial: Bool
     let avatar: Avatar
 
     init(
@@ -28,12 +30,14 @@ struct GroupDetailsHero<Avatar: View>: View {
         subtitle: String?,
         description: String,
         onEditImage: (() -> Void)? = nil,
+        isOfficial: Bool = false,
         @ViewBuilder avatar: () -> Avatar
     ) {
         self.title = title
         self.subtitle = subtitle
         self.description = description
         self.onEditImage = onEditImage
+        self.isOfficial = isOfficial
         self.avatar = avatar()
     }
 
@@ -51,15 +55,21 @@ struct GroupDetailsHero<Avatar: View>: View {
             }
 
             VStack(spacing: 4) {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    // Long names wrap rather than cut off the part that tells groups apart;
-                    // the tooltip covers anything longer still.
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(title)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                        // Long names wrap rather than cut off the part that tells groups apart;
+                        // the tooltip covers anything longer still.
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(title)
+
+                    if isOfficial {
+                        OfficialAccountBadge()
+                    }
+                }
 
                 if let subtitle {
                     Text(subtitle)
@@ -98,6 +108,22 @@ struct GroupDetailsHero<Avatar: View>: View {
     }
     .padding()
     .frame(width: 420)
+}
+
+#Preview("Official person") {
+    GroupDetailsHero(
+        title: "White Noise Support",
+        subtitle: nil,
+        description: "",
+        isOfficial: true
+    ) {
+        AvatarView(
+            seed: "support", initials: "White Noise Support", size: MessagesLayout.groupDetailsAvatarSize,
+            isSelected: false
+        )
+    }
+    .padding()
+    .frame(width: 320)
 }
 
 #Preview("Admin, no description") {

@@ -15,6 +15,7 @@ import SwiftUI
 /// iOS's Verified Nostr Address line is left out: checking it means fetching the peer's own
 /// domain, which tells that domain who is looking.
 struct ContactIdentitySection: View {
+    @Environment(\.officialAccounts) private var officialAccounts
     let contact: NewChatRecipient
     /// Nil draws no Message circle.
     let onMessage: (() -> Void)?
@@ -26,7 +27,10 @@ struct ContactIdentitySection: View {
         ChatInfoIdentityHeader(
             title: contact.title,
             subtitle: publishedNameCaption,
-            publicKey: contact.npub.isEmpty ? contact.accountIdHex : contact.npub
+            publicKey: contact.npub.isEmpty ? contact.accountIdHex : contact.npub,
+            // By key alone: a nickname, a copied name or avatar, or a profile still loading changes
+            // nothing.
+            isOfficial: officialAccounts.isOfficial(contact)
         ) {
             ProfileImageAvatarView(
                 seed: contact.accountIdHex,
@@ -82,6 +86,28 @@ struct ContactIdentitySection: View {
             ),
             onMessage: {},
             isMessageEnabled: true
+        )
+    }
+    .formStyle(.grouped)
+    .frame(width: 380, height: 420)
+    .environment(WorkspaceState.preview())
+}
+
+#Preview("Official, loading") {
+    let whiteNoiseNpub = OfficialAccountsBuildConfig.current().whiteNoisePubkey ?? ""
+    Form {
+        ContactIdentitySection(
+            contact: NewChatRecipient(
+                sourceQuery: whiteNoiseNpub,
+                memberRef: whiteNoiseNpub,
+                accountIdHex: OfficialAccounts.canonicalHex(whiteNoiseNpub) ?? "",
+                npub: whiteNoiseNpub,
+                displayName: "White Noise",
+                pictureURL: nil
+            ),
+            onMessage: {},
+            isMessageEnabled: true,
+            isLoading: true
         )
     }
     .formStyle(.grouped)

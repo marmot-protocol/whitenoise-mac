@@ -25,6 +25,8 @@ struct ChatInfoIdentityHeader<Avatar: View, Actions: View>: View {
     var onEditImage: (() -> Void)?
     /// A person's npub, drawn as a copyable pill under the name; empty draws none.
     let publicKey: String
+    /// Draws the Official badge beside the name (`OfficialAccounts`).
+    let isOfficial: Bool
     /// Disables the hero alone (a group image change while another commit runs), not the actions.
     let isHeroDisabled: Bool
     let avatar: Avatar
@@ -36,6 +38,7 @@ struct ChatInfoIdentityHeader<Avatar: View, Actions: View>: View {
         description: String = "",
         onEditImage: (() -> Void)? = nil,
         publicKey: String = "",
+        isOfficial: Bool = false,
         isHeroDisabled: Bool = false,
         @ViewBuilder avatar: () -> Avatar,
         @ViewBuilder actions: () -> Actions
@@ -45,6 +48,7 @@ struct ChatInfoIdentityHeader<Avatar: View, Actions: View>: View {
         self.description = description
         self.onEditImage = onEditImage
         self.publicKey = publicKey
+        self.isOfficial = isOfficial
         self.isHeroDisabled = isHeroDisabled
         self.avatar = avatar()
         self.actions = actions()
@@ -61,7 +65,8 @@ struct ChatInfoIdentityHeader<Avatar: View, Actions: View>: View {
                         title: title,
                         subtitle: subtitle,
                         description: description,
-                        onEditImage: onEditImage
+                        onEditImage: onEditImage,
+                        isOfficial: isOfficial
                     ) {
                         avatar
                     }
