@@ -86,6 +86,9 @@ final class ConversationViewModel {
     /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
     /// still on its way when the chat closes or the account switches is never applied.
     let translation: MessageTranslationViewModel
+    /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
+    /// the conversation goes away, so no transcript outlives its chat or its account.
+    let audioTranscriptions: AudioTranscriptionsViewModel
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -184,7 +187,8 @@ final class ConversationViewModel {
         agentRequests: AgentRequestLedger? = nil,
         dictationEngine: DictationEngine = .live,
         dictationSettlements: DictationSettlements? = nil,
-        translationSettings: MessageTranslationSettingsViewModel? = nil
+        translationSettings: MessageTranslationSettingsViewModel? = nil,
+        audioTranscriptionEngine: AudioTranscriptionEngine = .live
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -213,6 +217,7 @@ final class ConversationViewModel {
             groupIdHex: groupIdHex
         )
         self.dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        self.audioTranscriptions = AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
         // The translation model reads each message's current revision from this model's window;
         // the reference is filled in once `self` exists.
@@ -298,8 +303,8 @@ final class ConversationViewModel {
         }
     }
 
-    /// The conversation is going away: its window, and the custom emoji images and event previews
-    /// still loading.
+    /// The conversation is going away: its window, the custom emoji images and event previews
+    /// still loading, and any recording still being transcribed.
     func stop() {
         stopWindow()
         reactionDetails?.cancel()
@@ -311,6 +316,7 @@ final class ConversationViewModel {
         // Words the person already stopped dictating keep settling into this chat's draft.
         dictation.leave()
         translation.stop()
+        audioTranscriptions.cancelAll()
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.

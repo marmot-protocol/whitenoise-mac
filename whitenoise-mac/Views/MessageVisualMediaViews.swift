@@ -470,6 +470,11 @@ struct MessageMediaAttachmentView: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
+    /// The conversation's transcripts, which offer Transcribe under a received recording; nil where
+    /// no conversation owns the row.
+    var audioTranscriptions: AudioTranscriptionsViewModel?
+    /// Whether the bubble is the transcript's active, selectable one (whitenoise-mac#205).
+    var isTextSelectable = false
 
     var body: some View {
         if let rejectionMessage = attachment.rejectionMessage {
@@ -585,10 +590,22 @@ struct MessageMediaAttachmentView: View {
                 )
             }
         case .audio:
-            MessageAudioAttachmentPlayer(
-                download: download,
-                isOutgoing: isOutgoing
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                MessageAudioAttachmentPlayer(
+                    download: download,
+                    isOutgoing: isOutgoing
+                )
+                // Received recordings only: the sender of an own one already knows what it says.
+                if let audioTranscriptions, audioTranscriptions.isAvailable, !isOutgoing, !message.isDeleted {
+                    MessageAudioTranscriptionView(
+                        model: audioTranscriptions,
+                        key: AudioTranscriptionKey(messageID: message.id, attachment: attachment),
+                        audio: download.payload,
+                        isOutgoing: isOutgoing,
+                        isTextSelectable: isTextSelectable
+                    )
+                }
+            }
         case .video:
             MessageVideoAttachmentPlayer(
                 download: download,
