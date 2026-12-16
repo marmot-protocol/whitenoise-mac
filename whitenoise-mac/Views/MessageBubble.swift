@@ -991,6 +991,7 @@ struct MessageBubble: View {
         .textSelection(.disabled)
         .environment(\.messageTextSelectable, isSelectable)
         .environment(\.messageLinkRegions, linkRegions)
+        .environment(\.markdownDetailsExpansion, conversationModel.markdownDetailsExpansion)
         // Quotes, links and Markdown's quieter runs take the bubble's own foreground set.
         .environment(\.messageBubblePolarity, bubblePolarity)
         .padding(.horizontal, bubbleHorizontalInset)

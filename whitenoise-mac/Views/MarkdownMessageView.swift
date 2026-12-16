@@ -8,7 +8,49 @@
 //
 
 import MarmotKit
+import Observation
 import SwiftUI
+
+/// Per-message expansion overrides for Markdown `<details>` blocks, keyed by block `layoutID`.
+/// Kept outside `MessageBubble`'s hover-gated `.textSelectable(isSelectable)` wrapper (and owned
+/// by `ConversationViewModel` via `MarkdownDetailsExpansionStore`) so moving the pointer off a
+/// bubble or recycling its table cell does not reset user-toggled disclosures back to
+/// `isInitiallyOpen`.
+@MainActor
+@Observable
+final class MessageMarkdownDetailsState {
+    private var expandedByLayoutID: [String: Bool] = [:]
+
+    func isExpanded(layoutID: String, default initialValue: Bool) -> Bool {
+        expandedByLayoutID[layoutID] ?? initialValue
+    }
+
+    func setExpanded(_ expanded: Bool, layoutID: String) {
+        expandedByLayoutID[layoutID] = expanded
+    }
+}
+
+/// Lazily hands out one `MessageMarkdownDetailsState` per message id so messages without `<details>`
+/// blocks allocate nothing and toggling a disclosure only invalidates that message's views.
+@MainActor
+final class MarkdownDetailsExpansionStore {
+    private var statesByMessageID: [String: MessageMarkdownDetailsState] = [:]
+
+    func state(for messageID: String) -> MessageMarkdownDetailsState {
+        if let existing = statesByMessageID[messageID] {
+            return existing
+        }
+        let created = MessageMarkdownDetailsState()
+        statesByMessageID[messageID] = created
+        return created
+    }
+}
+
+extension EnvironmentValues {
+    /// Set by `MessageBubble` outside its hover-gated selection wrapper so `<details>` disclosure
+    /// state survives hover enter/exit and transcript cell recycling.
+    @Entry var markdownDetailsExpansion: MarkdownDetailsExpansionStore? = nil
+}
 
 struct MarkdownMessageView: View {
     let message: MessageItem
@@ -68,7 +110,7 @@ private struct MarkdownMessageContent: View {
         } else if let document {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(document.blocks) { block in
-                    MarkdownBlockView(block: block.block, layoutID: "\(block.id)")
+                    MarkdownBlockView(block: block.block, messageID: message.id, layoutID: "\(block.id)")
                 }
                 if document.truncated {
                     Text(L10n.string("… (message truncated)"))
@@ -134,6 +176,7 @@ nonisolated enum MarkdownSecondaryContent {
 private struct MarkdownBlockView: View {
     @Environment(\.messageBubblePolarity) private var bubblePolarity
     let block: MarkdownDisplayBlock
+    let messageID: String
     /// This block's path from the top of the message, e.g. `2.l0.1` — see `MessageLinkText`.
     let layoutID: String
 
@@ -159,14 +202,15 @@ private struct MarkdownBlockView: View {
                     .frame(width: 3)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(blocks) { inner in
-                        MarkdownBlockView(block: inner.block, layoutID: "\(layoutID).q\(inner.id)")
+                        MarkdownBlockView(
+                            block: inner.block, messageID: messageID, layoutID: "\(layoutID).q\(inner.id)")
                     }
                 }
                 .foregroundStyle(MarkdownSecondaryContent.color(on: bubblePolarity))
             }
 
         case .list(let items):
-            MarkdownListView(items: items, layoutID: layoutID)
+            MarkdownListView(items: items, messageID: messageID, layoutID: layoutID)
 
         case .table(let header, let rows):
             MarkdownTableView(header: header, rows: rows, layoutID: layoutID)
@@ -179,6 +223,7 @@ private struct MarkdownBlockView: View {
                 summary: summary,
                 isInitiallyOpen: isInitiallyOpen,
                 blocks: blocks,
+                messageID: messageID,
                 layoutID: layoutID
             )
         }
@@ -187,24 +232,47 @@ private struct MarkdownBlockView: View {
 }
 
 private struct MarkdownDetailsView: View {
-    @Environment(\.messageBubblePolarity) private var bubblePolarity
+    @Environment(\.markdownDetailsExpansion) private var detailsExpansion
     private let summary: AttributedString
+    private let isInitiallyOpen: Bool
     private let blocks: [MarkdownDisplayBlockNode]
+    private let messageID: String
     private let layoutID: String
-    @State private var isExpanded: Bool
+    @State private var fallbackExpanded: Bool
 
-    init(summary: AttributedString, isInitiallyOpen: Bool, blocks: [MarkdownDisplayBlockNode], layoutID: String) {
+    init(
+        summary: AttributedString,
+        isInitiallyOpen: Bool,
+        blocks: [MarkdownDisplayBlockNode],
+        messageID: String,
+        layoutID: String
+    ) {
         self.summary = summary
+        self.isInitiallyOpen = isInitiallyOpen
         self.blocks = blocks
+        self.messageID = messageID
         self.layoutID = layoutID
-        self._isExpanded = State(initialValue: isInitiallyOpen)
+        self._fallbackExpanded = State(initialValue: isInitiallyOpen)
+    }
+
+    private var isExpandedBinding: Binding<Bool> {
+        if let state = detailsExpansion?.state(for: messageID) {
+            return Binding(
+                get: { state.isExpanded(layoutID: layoutID, default: isInitiallyOpen) },
+                set: { state.setExpanded($0, layoutID: layoutID) }
+            )
+        }
+        return $fallbackExpanded
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
+        // Keep the bubble's inherited `.tint(bodyColor)` rather than dimming to secondary, so Nostr
+        // `@mention` links in both the summary and body retain primary contrast alongside the rest
+        // of the bubble.
+        DisclosureGroup(isExpanded: isExpandedBinding) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(blocks) { inner in
-                    MarkdownBlockView(block: inner.block, layoutID: "\(layoutID).d\(inner.id)")
+                    MarkdownBlockView(block: inner.block, messageID: messageID, layoutID: "\(layoutID).d\(inner.id)")
                 }
             }
             .padding(.top, 4)
@@ -215,7 +283,6 @@ private struct MarkdownDetailsView: View {
                 MarkdownInlineText(text: summary, layoutID: "\(layoutID).ds")
             }
         }
-        .tint(MarkdownSecondaryContent.color(on: bubblePolarity))
     }
 }
 
@@ -281,6 +348,7 @@ private struct MarkdownCodeBlock: View {
 private struct MarkdownListView: View {
     @Environment(\.messageBubblePolarity) private var bubblePolarity
     let items: [MarkdownDisplayListItem]
+    let messageID: String
     let layoutID: String
 
     var body: some View {
@@ -292,7 +360,8 @@ private struct MarkdownListView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(item.blocks) { block in
                             MarkdownBlockView(
-                                block: block.block, layoutID: "\(layoutID).l\(item.id).\(block.id)")
+                                block: block.block, messageID: messageID,
+                                layoutID: "\(layoutID).l\(item.id).\(block.id)")
                         }
                     }
                 }

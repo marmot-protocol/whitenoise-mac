@@ -137,6 +137,10 @@ final class ConversationViewModel {
     /// Long messages the reader opened with "Read more". Kept here rather than in the bubble, whose
     /// state goes with its table cell when the row scrolls away.
     private(set) var expandedBodies = ExpandedMessageBodies()
+    /// User-toggled Markdown `<details>` disclosure states, kept per message id so they survive
+    /// hover-driven `.textSelectable` rebuilds and transcript cell recycling without widening
+    /// observation across unrelated bubbles.
+    @ObservationIgnored let markdownDetailsExpansion = MarkdownDetailsExpansionStore()
     /// A blocked leave's cancel in flight (MarmotKit 0.15 `cancelLeave`), and why the last one failed.
     private(set) var isCancellingLeave = false
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
