@@ -137,7 +137,10 @@ final class HostedViewWindow {
             if NSStringFromClass(type(of: view)).contains("HostingView") {
                 break
             }
-            if view is NSControl {
+            // A text view (SwiftUI's `TextEditor`) is no `NSControl`, but its mouse-down runs a
+            // selection-tracking loop all the same, which waits for the release. Without the
+            // pre-posted release it blocks until a real mouse event arrives: never, on a CI runner.
+            if view is NSControl || view is NSText {
                 tracksSynchronously = true
             }
             hit = view.superview
