@@ -348,6 +348,7 @@ struct MessageBubble: View {
                     onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
                     translation: conversationModel.translation,
+                    readAloud: conversationModel.readAloud,
                     discardFailedSend: discardFailedSend
                 )
             }
@@ -754,6 +755,7 @@ struct MessageBubble: View {
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
                 translation: conversationModel.translation,
+                readAloud: conversationModel.readAloud,
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,

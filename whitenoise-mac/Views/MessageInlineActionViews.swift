@@ -14,6 +14,7 @@ struct MessageInlineActions: View {
     let onReactionPick: (String) -> Void
     let moderation: MessageModerationActions
     var translation: MessageTranslationViewModel?
+    var readAloud: ReadAloudViewModel?
     var discardFailedSend: (() -> Void)?
     /// The room beside the message is too narrow for every control: Download moves into More.
     var foldsDownloadIntoMenu = false
@@ -117,6 +118,7 @@ struct MessageInlineActions: View {
                             message: message,
                             moderation: moderation,
                             translation: translation,
+                            readAloud: readAloud,
                             discardFailedSend: discardFailedSend,
                             download: foldsDownloadIntoMenu ? download : nil
                         )

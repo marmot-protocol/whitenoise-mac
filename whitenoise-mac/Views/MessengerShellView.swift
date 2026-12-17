@@ -3291,12 +3291,16 @@ struct ConversationComposerControls: View {
                                     }
                                 },
                                 onVoiceMessage: {
+                                    // The microphone would take the spoken passage into the take.
+                                    if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
                                     Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
                                 },
                                 onDictate: {
                                     if model.dictation.isActive {
                                         model.dictation.stop()
                                     } else {
+                                        // Dictation would transcribe the spoken passage.
+                                        model.readAloud.pause()
                                         panels.startDictation(in: workspace, model: model)
                                     }
                                 },
@@ -3710,12 +3714,20 @@ private struct ConversationFooter<Composer: View>: View {
                 .padding(.horizontal, ConversationFooterLayout.horizontalInset)
 
             if isSelectionMode, let selectionBar {
+                // Selecting hides the composer, not the voice: the passage stays reachable to
+                // pause or stop it.
+                ReadAloudFooterItems(model: model.readAloud)
+                    .padding(.horizontal, ConversationFooterLayout.horizontalInset)
                 selectionBar
                     .padding(.horizontal, 16)
                     // Align the bar with the composer's bottom inset.
                     .padding(.bottom, 16)
             } else if !isSelectionMode {
                 VStack(spacing: 8) {
+                    // Above the composer and above whatever notice replaces it: a message in a
+                    // chat that can no longer be written to can still be read aloud, and the
+                    // passage has to stay reachable to pause or stop it.
+                    ReadAloudFooterItems(model: model.readAloud)
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
