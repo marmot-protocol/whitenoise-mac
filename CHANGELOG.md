@@ -2,6 +2,23 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.18
+
+### Added
+- On-demand message translation with Show Original, and on-device transcription for received audio attachments.
+- Global message search powered by MDK's timeline query, plus Settings search to jump directly to controls.
+- Quantum-safe readiness badge, key package details, chat encryption status, readable MLS components, and NIP-46 remote signer support.
+- Double-click-to-react on message bubbles, Appearance setting, Official badges for Marmot/White Noise accounts, and Delete From This Device / Delete for Everyone on bulk message delete.
+- Copy group member list as CSV in the developer section, and clearer guidance that offline recipients can miss disappearing messages.
+- Upgraded to Stable MarmotKit 0.24.0.
+
+### Fixed
+- Enforce encryption-time audience for secret agent answers, harden handling of untrusted message content, and guard avatar caches against wipe repopulation.
+- Restore native text selection in the composer, render Markdown `<details>` disclosure blocks (including in translations), keep the composer visible when a reply draft wraps, and keep dictation settling into its own draft across chat switches.
+- Enlarge device-link confirmation buttons, make the recently-linked notice dismissible, name who ended a group on the disband row, and draw reply quotes on pending media sends.
+- Fix concurrency isolation, scoped async locking, and lifecycle races across conversations, chat list search, account recovery status, and restored account scopes.
+- Keep refused attachment tiles across later picks, preserve run timestamps after failed sends, start no-default confirmation alerts on Cancel, and don't treat named two-member groups as blocked DMs.
+
 ## 2026.12.09
 
 ### Added
