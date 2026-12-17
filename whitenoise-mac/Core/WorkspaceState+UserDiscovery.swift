@@ -297,7 +297,7 @@ extension WorkspaceState {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         // A pasted npub/NIP-05 already names one person, so a graph traversal for it is pure
         // waste — the identifier resolver owns that branch (mirrors iOS's `shouldSearch` gate).
-        guard !query.isEmpty, !looksLikeMemberRef(query) else {
+        guard !query.isEmpty, !looksLikeMemberRef(query) || isBareDomainQuery(query) else {
             isSearchingPeople = false
             return
         }

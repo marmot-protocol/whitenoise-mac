@@ -6109,6 +6109,80 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.resolvedNewChatRecipient?.pictureURL == "https://example.com/avatar.png")
     }
 
+    // MARK: - Bare domains (#1388)
+
+    @Test func nip05IdentifierAcceptsABareDomainAsTheRootAddress() {
+        let bare = NIP05Identifier("example.com")
+        #expect(bare?.name == "_")
+        #expect(bare?.domain == "example.com")
+        // Case, one trailing root dot and surrounding whitespace are normalized like any domain.
+        #expect(NIP05Identifier("Example.COM.")?.domain == "example.com")
+        #expect(NIP05Identifier("Example.COM.")?.name == "_")
+        #expect(NIP05Identifier("  example.com  ")?.domain == "example.com")
+        #expect(NIP05Identifier("sub.example.co.uk")?.domain == "sub.example.co.uk")
+        // The explicit root address keeps working and means the same thing.
+        #expect(NIP05Identifier("_@example.com")?.name == "_")
+        #expect(NIP05Identifier("_@example.com")?.domain == "example.com")
+    }
+
+    @Test func nip05IdentifierRejectsBareInputThatIsNotAPublicHostname() {
+        let rejected = [
+            "alice", "localhost", "example", "127.0.0.1", "8.8.8.8", "10.0.0.1",
+            "example.com:8443", "https://example.com", "http://example.com", "example.com/path",
+            "example.com?x=1", "exa mple.com", "example.c0m", "example.123", "example.com..",
+            ".com", "-a.com", "a-.com", "[::1]", "ex_ample.com", "",
+        ]
+        for input in rejected {
+            #expect(NIP05Identifier(input) == nil, "\(input) must not start a lookup")
+        }
+    }
+
+    @Test func aBareDomainAsksForTheRootNameOfItsWellKnownDocument() {
+        #expect(
+            NIP05Identifier("Example.COM.")?.wellKnownRequestURL()?.absoluteString
+                == "https://example.com/.well-known/nostr.json?name=_")
+    }
+
+    @MainActor
+    @Test func aBareDomainIsAMemberReferenceAndAPlainNameIsNot() {
+        let state = WorkspaceState(nip05Resolver: StubNIP05Resolver(accountReferences: [:]))
+        #expect(state.looksLikeMemberRef("example.com"))
+        #expect(state.looksLikeMemberRef("Example.COM."))
+        #expect(!state.looksLikeMemberRef("alice"))
+        #expect(!state.looksLikeMemberRef("localhost"))
+        #expect(!state.looksLikeMemberRef("127.0.0.1"))
+        #expect(!state.looksLikeMemberRef("example.com:8443"))
+    }
+
+    @MainActor
+    @Test func onlyABareDomainKeepsNameMatchesBesideItsResolvedPerson() {
+        let state = WorkspaceState(nip05Resolver: StubNIP05Resolver(accountReferences: [:]))
+        #expect(state.isBareDomainQuery("example.com"))
+        #expect(state.isBareDomainQuery("  Example.COM. "))
+        // An address with a name, a profile reference or a key already names one person.
+        #expect(!state.isBareDomainQuery("alice@example.com"))
+        #expect(!state.isBareDomainQuery("_@example.com"))
+        #expect(!state.isBareDomainQuery("npub1alyce"))
+        #expect(!state.isBareDomainQuery(String(repeating: "a", count: 64)))
+        #expect(!state.isBareDomainQuery("alice"))
+        #expect(!state.isBareDomainQuery(""))
+    }
+
+    @MainActor
+    @Test func aBareDomainQueryResolvesThroughTheRootAddress() async throws {
+        let account = desktopAccount()
+        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let resolver = StubNIP05Resolver(accountReferences: ["example.com": aliceId])
+        let state = WorkspaceState(nip05Resolver: resolver, clientFactory: { runtime })
+
+        let reference = try await state.memberRefCandidate(for: "example.com")
+        #expect(reference == aliceId)
+        // A nostr reference never goes through the resolver, bare domain or not.
+        let npub = try await state.memberRefCandidate(for: "npub1alyce")
+        #expect(npub == "npub1alyce")
+    }
+
     @Test func nip05IdentifierAcceptsCanonicalASCIIDomains() {
         // #527: domains must be stored as canonical lowercase ASCII hostnames.
         let alice = NIP05Identifier("alice@example.com")

@@ -282,6 +282,11 @@ import Testing
         #expect(workspace.isProfileNostrAddressDraftValid)
         #expect(workspace.canSaveProfileEdits)
 
+        // A bare domain is the root address and is accepted too.
+        workspace.profileDraft.nip05 = "whitenoise.chat"
+        #expect(workspace.isProfileNostrAddressDraftValid)
+        #expect(workspace.canSaveProfileEdits)
+
         // Discarding restores the published draft and clears unsaved edits.
         workspace.discardProfileEdits()
         #expect(!workspace.hasUnsavedProfileEdits)

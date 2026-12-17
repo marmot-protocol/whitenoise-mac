@@ -143,22 +143,35 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
     private static let maxDomainInputUTF8Bytes = maxDomainLength * 4
     private static let maxLabelLength = 63
 
+    /// The local part of a domain's root address: `_@example.com`, which NIP-05 lets a client show
+    /// as just `example.com`.
+    static let rootName = "_"
+
     let name: String
     let domain: String
 
+    /// Accepts `name@domain`, and a bare public hostname (`example.com`) as the root address
+    /// `_@example.com`.
     init?(_ rawValue: String) {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-            trimmed.firstIndex(of: "@") == trimmed.lastIndex(of: "@"),
-            let separator = trimmed.firstIndex(of: "@")
-        else {
-            return nil
-        }
+        guard !trimmed.isEmpty else { return nil }
 
-        let rawName = String(trimmed[..<separator])
-        let rawDomain = String(trimmed[trimmed.index(after: separator)...])
+        let rawName: String
+        let rawDomain: String
+        let isBareDomain: Bool
+        if let separator = trimmed.firstIndex(of: "@") {
+            guard separator == trimmed.lastIndex(of: "@") else { return nil }
+            rawName = String(trimmed[..<separator])
+            rawDomain = String(trimmed[trimmed.index(after: separator)...])
+            isBareDomain = false
+        } else {
+            rawName = Self.rootName
+            rawDomain = trimmed
+            isBareDomain = true
+        }
         guard let name = Self.validatedName(rawName),
             let domain = Self.canonicalDomain(from: rawDomain),
+            !isBareDomain || Self.hasAlphabeticTopLevelLabel(domain),
             !RemoteImageURLPolicy.isDisallowedHost(domain)
         else {
             return nil
@@ -166,6 +179,14 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
 
         self.name = name
         self.domain = domain
+    }
+
+    /// A bare input only counts as a hostname when it ends in a real-looking top-level label, which
+    /// keeps `127.0.0.1`, `8.8.8.8` and `example.123` from starting a lookup. `canonicalDomain`
+    /// already requires two labels and rejects schemes, paths, ports and IP literals.
+    private static func hasAlphabeticTopLevelLabel(_ domain: String) -> Bool {
+        guard let label = domain.split(separator: ".").last, label.count >= 2 else { return false }
+        return label.unicodeScalars.allSatisfy { (97...122).contains($0.value) }
     }
 
     func wellKnownRequestURL() -> URL? {
