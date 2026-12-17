@@ -534,6 +534,10 @@ build.
   an old-shape item: show its plain content as a simple row. Answers and controls are kind 1202
   sent through `sendCustomEventWithClientToken` (`AgentRequest`, `AgentRequestLedger` on
   `AccountScope`): a press stays pending until some item version lists its event id in `settles`.
+  Secret answers (`containsSecret == true`) instead go through
+  `sendCustomEventToMembersWithClientToken` restricted to the local account and asking agent, and
+  `AgentRequestLedger` reconciles post-admission `.refusedNewMembers` by retracting the pending
+  entry and surfacing the terminal-fallback copy.
   `AgentTranscript` (`Features/Agents/`) moves a subagent's items and comments into its `task`
   row's thread when that row is loaded, and leaves them in the main chat otherwise. MDK decides
   every agent alert (`alerts`, `["phase","commentary"]`, kind 1202); the app adds none. The agent's
