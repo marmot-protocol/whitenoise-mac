@@ -124,6 +124,8 @@ final class DeviceLinkingViewModel {
     /// a finished prompt listed, so this keeps one from re-appearing on the Devices page or sidebar
     /// notice; it is never persisted, and a new request is a new prompt id.
     private var settledPromptIds: Set<String> = []
+    /// Slot IDs of recently linked sibling devices whose sidebar notice the user dismissed.
+    private var dismissedRecentlyLinkedSlotIds: Set<String> = []
     /// Observed revision bumped whenever `requestLedger` changes so sidebar notices re-evaluate.
     private var requestLedgerRevision = 0
     /// Outcome of declining/rejecting an unrecognized or repeated link request, used by the
@@ -207,6 +209,8 @@ final class DeviceLinkingViewModel {
         self.now = now
         self.linkApprovalDelay = linkApprovalDelay
         self.ignoredSignInSlotIds = noticeStore?.ignoredSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
+        self.dismissedRecentlyLinkedSlotIds =
+            noticeStore?.dismissedRecentlyLinkedSlotIds(accountIdHex: self.accountIdHex) ?? []
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -246,7 +250,7 @@ final class DeviceLinkingViewModel {
     }
 
     /// Active sibling devices (excluding this Mac and the founding device) linked within the last
-    /// 72 hours, sorted newest first.
+    /// 72 hours that have not been dismissed, sorted newest first.
     var recentlyLinkedDevices: [LinkedDeviceFfi] {
         guard isAvailable else { return [] }
         let currentTimestamp = now().timeIntervalSince1970
@@ -257,10 +261,18 @@ final class DeviceLinkingViewModel {
                     && device.linkedBySlotIdHex != nil
                     && device.status == .active
                     && !device.removalPending
+                    && !dismissedRecentlyLinkedSlotIds.contains(device.slotIdHex.lowercased())
                     && device.linkedAt > 0
                     && currentTimestamp - TimeInterval(device.linkedAt) <= Self.recentlyLinkedNoticeWindowSeconds
             }
             .sorted { $0.linkedAt > $1.linkedAt }
+    }
+
+    func dismissRecentlyLinkedDevices() {
+        let slotIds = recentlyLinkedDevices.map { $0.slotIdHex.lowercased() }
+        guard !slotIds.isEmpty else { return }
+        dismissedRecentlyLinkedSlotIds.formUnion(slotIds)
+        noticeStore?.dismissRecentlyLinkedNotices(accountIdHex: accountIdHex, slotIds: slotIds)
     }
 
     func approvalStage(for promptId: String) -> DeviceLinkPromptApprovalStage {

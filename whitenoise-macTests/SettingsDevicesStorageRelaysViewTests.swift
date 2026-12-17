@@ -120,6 +120,39 @@ struct SettingsDevicesStorageRelaysViewTests {
             #expect(DrawnText.contains("I didn't start this", in: preDrawing))
             #expect(DrawnText.contains("Someone asked me to do this", in: preDrawing))
             #expect(!DrawnText.contains("cactus", in: preDrawing))
+
+            func buttonBezelWidth(forPhrase phrase: String) -> CGFloat? {
+                guard let center = DrawnText.center(of: phrase, in: preDrawing),
+                    let data = preDrawing.bitmapData, preDrawing.samplesPerPixel == 4, !preDrawing.isPlanar
+                else { return nil }
+                let row = max(0, min(preDrawing.pixelsHigh - 1, Int(center.y * HostedViewWindow.scale)))
+                let groundOffset = (preDrawing.pixelsHigh - 2) * preDrawing.bytesPerRow + 4
+                let groundBrightness = Int(max(data[groundOffset], data[groundOffset + 1], data[groundOffset + 2]))
+                let groundAlpha = Int(data[groundOffset + 3])
+                var first: Int?
+                var last: Int?
+                for col in 0..<preDrawing.pixelsWide {
+                    let offset = row * preDrawing.bytesPerRow + col * 4
+                    let brightness = Int(max(data[offset], data[offset + 1], data[offset + 2]))
+                    let alpha = Int(data[offset + 3])
+                    if abs(brightness - groundBrightness) > 20 || abs(alpha - groundAlpha) > 20 {
+                        if first == nil { first = col }
+                        last = col
+                    }
+                }
+                guard let first, let last else { return nil }
+                return CGFloat(last - first) / HostedViewWindow.scale
+            }
+            let choiceWidths = [
+                buttonBezelWidth(forPhrase: "The new device is with me"),
+                buttonBezelWidth(forPhrase: "I didn't start this"),
+                buttonBezelWidth(forPhrase: "Someone asked me to do this"),
+            ].compactMap(\.self)
+            #expect(choiceWidths.count == 3)
+            if let minWidth = choiceWidths.min(), let maxWidth = choiceWidths.max() {
+                #expect(minWidth > 300)
+                #expect(maxWidth - minWidth <= 4)
+            }
         } else {
             Issue.record("Expected pre-emoji confirmation step on DeviceLinkPromptSheet")
         }

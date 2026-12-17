@@ -19,6 +19,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let version: Int
         let accountIdHex: String
         var dismissedPostLinkSlotIds: [String]
+        var dismissedRecentlyLinkedSlotIds: [String] = []
         var ignoredSignInSlotIds: [String] = []
         var notifiedSignInSlotIds: [String] = []
         var notifiedCompromiseKeys: [String] = []
@@ -27,6 +28,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             case version
             case accountIdHex
             case dismissedPostLinkSlotIds
+            case dismissedRecentlyLinkedSlotIds
             case ignoredSignInSlotIds
             case notifiedSignInSlotIds
             case notifiedCompromiseKeys
@@ -36,6 +38,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             version: Int,
             accountIdHex: String,
             dismissedPostLinkSlotIds: [String],
+            dismissedRecentlyLinkedSlotIds: [String] = [],
             ignoredSignInSlotIds: [String] = [],
             notifiedSignInSlotIds: [String] = [],
             notifiedCompromiseKeys: [String] = []
@@ -43,6 +46,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             self.version = version
             self.accountIdHex = accountIdHex
             self.dismissedPostLinkSlotIds = dismissedPostLinkSlotIds
+            self.dismissedRecentlyLinkedSlotIds = dismissedRecentlyLinkedSlotIds
             self.ignoredSignInSlotIds = ignoredSignInSlotIds
             self.notifiedSignInSlotIds = notifiedSignInSlotIds
             self.notifiedCompromiseKeys = notifiedCompromiseKeys
@@ -54,6 +58,8 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             accountIdHex = try container.decode(String.self, forKey: .accountIdHex)
             dismissedPostLinkSlotIds =
                 try container.decodeIfPresent([String].self, forKey: .dismissedPostLinkSlotIds) ?? []
+            dismissedRecentlyLinkedSlotIds =
+                try container.decodeIfPresent([String].self, forKey: .dismissedRecentlyLinkedSlotIds) ?? []
             ignoredSignInSlotIds = try container.decodeIfPresent([String].self, forKey: .ignoredSignInSlotIds) ?? []
             notifiedSignInSlotIds = try container.decodeIfPresent([String].self, forKey: .notifiedSignInSlotIds) ?? []
             notifiedCompromiseKeys = try container.decodeIfPresent([String].self, forKey: .notifiedCompromiseKeys) ?? []
@@ -99,6 +105,28 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             var record = recordLocked(for: account)
             guard !record.dismissedPostLinkSlotIds.contains(slot) else { return }
             record.dismissedPostLinkSlotIds = Array(Set(record.dismissedPostLinkSlotIds + [slot])).sorted()
+            saveLocked(record)
+        }
+    }
+
+    func dismissedRecentlyLinkedSlotIds(accountIdHex: String) -> Set<String> {
+        let account = accountIdHex.lowercased()
+        return lock.withLock {
+            guard loadIfNeededLocked() else { return [] }
+            return Set(cache[account]?.dismissedRecentlyLinkedSlotIds ?? [])
+        }
+    }
+
+    func dismissRecentlyLinkedNotices(accountIdHex: String, slotIds: [String]) {
+        let account = accountIdHex.lowercased()
+        let normalized = slotIds.map { $0.lowercased() }.filter { !$0.isEmpty }
+        guard !normalized.isEmpty else { return }
+        lock.withLock {
+            guard loadIfNeededLocked() else { return }
+            var record = recordLocked(for: account)
+            let updated = Array(Set(record.dismissedRecentlyLinkedSlotIds + normalized)).sorted()
+            guard updated != record.dismissedRecentlyLinkedSlotIds else { return }
+            record.dismissedRecentlyLinkedSlotIds = updated
             saveLocked(record)
         }
     }
