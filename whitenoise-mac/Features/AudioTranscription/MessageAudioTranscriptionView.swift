@@ -45,15 +45,8 @@ struct MessageAudioTranscriptionView: View {
                     .accessibilityLabel(L10n.string("Voice message"))
                     .accessibilityValue(text)
                     .accessibilityIdentifier("message.audioTranscript.text")
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    // The words are the recognizer's, not the sender's.
-                    Text(L10n.string("Transcribed on this Mac"))
-                        .font(.caption)
-                        .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
-                    Spacer(minLength: 8)
-                    AudioTranscriptionActionButton(title: L10n.string("Hide Transcript"), isOutgoing: isOutgoing) {
-                        model.setShown(false, for: key)
-                    }
+                AudioTranscriptionActionButton(title: L10n.string("Hide Transcript"), isOutgoing: isOutgoing) {
+                    model.setShown(false, for: key)
                 }
             case .transcribed(_, isShown: false):
                 AudioTranscriptionActionButton(title: L10n.string("Show Transcript"), isOutgoing: isOutgoing) {

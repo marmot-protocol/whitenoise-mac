@@ -196,14 +196,15 @@ struct MessageRowAction: Identifiable {
         case .queued, .translating:
             return nil
         case .translated:
-            return MessageRowAction(kind: .translate, title: L10n.string("Show Original"), systemImage: nil, role: nil)
-            {
+            return MessageRowAction(
+                kind: .translate, title: L10n.string("Show Original"), systemImage: "globe", role: nil
+            ) {
                 translation.showOriginal(messageId: messageId)
                 dismiss()
             }
         case .showingOriginal:
             return MessageRowAction(
-                kind: .translate, title: L10n.string("Show Translation"), systemImage: nil, role: nil
+                kind: .translate, title: L10n.string("Show Translation"), systemImage: "globe", role: nil
             ) {
                 translation.showTranslation(messageId: messageId)
                 dismiss()
@@ -214,7 +215,9 @@ struct MessageRowAction: Identifiable {
                 text: text,
                 sourceDigest: MessageTranslationSource.digest(of: message.wireBody)
             )
-            return MessageRowAction(kind: .translate, title: L10n.string("Translate"), systemImage: nil, role: nil) {
+            return MessageRowAction(
+                kind: .translate, title: L10n.string("Translate"), systemImage: "globe", role: nil
+            ) {
                 translation.request(request)
                 dismiss()
             }
