@@ -124,8 +124,9 @@ final class DeviceLinkingViewModel {
     /// a finished prompt listed, so this keeps one from re-appearing on the Devices page or sidebar
     /// notice; it is never persisted, and a new request is a new prompt id.
     private var settledPromptIds: Set<String> = []
-    /// Slot IDs of recently linked sibling devices whose sidebar notice the user dismissed.
-    private var dismissedRecentlyLinkedSlotIds: Set<String> = []
+    /// Per-link (`slotIdHex:linkedAt`) keys of recently linked sibling devices whose sidebar notice
+    /// the user dismissed. Keying by `linkedAt` ensures a later re-link of the same slot still alerts.
+    private var dismissedRecentlyLinkedKeys: Set<String> = []
     /// Observed revision bumped whenever `requestLedger` changes so sidebar notices re-evaluate.
     private var requestLedgerRevision = 0
     /// Outcome of declining/rejecting an unrecognized or repeated link request, used by the
@@ -209,8 +210,8 @@ final class DeviceLinkingViewModel {
         self.now = now
         self.linkApprovalDelay = linkApprovalDelay
         self.ignoredSignInSlotIds = noticeStore?.ignoredSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
-        self.dismissedRecentlyLinkedSlotIds =
-            noticeStore?.dismissedRecentlyLinkedSlotIds(accountIdHex: self.accountIdHex) ?? []
+        self.dismissedRecentlyLinkedKeys =
+            noticeStore?.dismissedRecentlyLinkedKeys(accountIdHex: self.accountIdHex) ?? []
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -261,7 +262,12 @@ final class DeviceLinkingViewModel {
                     && device.linkedBySlotIdHex != nil
                     && device.status == .active
                     && !device.removalPending
-                    && !dismissedRecentlyLinkedSlotIds.contains(device.slotIdHex.lowercased())
+                    && !dismissedRecentlyLinkedKeys.contains(
+                        LinkedDevicesNoticeFileStore.recentlyLinkedKey(
+                            slotIdHex: device.slotIdHex,
+                            linkedAt: device.linkedAt
+                        )
+                    )
                     && device.linkedAt > 0
                     && currentTimestamp - TimeInterval(device.linkedAt) <= Self.recentlyLinkedNoticeWindowSeconds
             }
@@ -269,10 +275,12 @@ final class DeviceLinkingViewModel {
     }
 
     func dismissRecentlyLinkedDevices() {
-        let slotIds = recentlyLinkedDevices.map { $0.slotIdHex.lowercased() }
-        guard !slotIds.isEmpty else { return }
-        dismissedRecentlyLinkedSlotIds.formUnion(slotIds)
-        noticeStore?.dismissRecentlyLinkedNotices(accountIdHex: accountIdHex, slotIds: slotIds)
+        let keys = recentlyLinkedDevices.map {
+            LinkedDevicesNoticeFileStore.recentlyLinkedKey(slotIdHex: $0.slotIdHex, linkedAt: $0.linkedAt)
+        }
+        guard !keys.isEmpty else { return }
+        dismissedRecentlyLinkedKeys.formUnion(keys)
+        noticeStore?.dismissRecentlyLinkedNotices(accountIdHex: accountIdHex, keys: keys)
     }
 
     func approvalStage(for promptId: String) -> DeviceLinkPromptApprovalStage {

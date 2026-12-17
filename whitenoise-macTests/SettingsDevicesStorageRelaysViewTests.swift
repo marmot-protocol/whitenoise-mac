@@ -126,16 +126,24 @@ struct SettingsDevicesStorageRelaysViewTests {
                     let data = preDrawing.bitmapData, preDrawing.samplesPerPixel == 4, !preDrawing.isPlanar
                 else { return nil }
                 let row = max(0, min(preDrawing.pixelsHigh - 1, Int(center.y * HostedViewWindow.scale)))
-                let groundOffset = (preDrawing.pixelsHigh - 2) * preDrawing.bytesPerRow + 4
-                let groundBrightness = Int(max(data[groundOffset], data[groundOffset + 1], data[groundOffset + 2]))
-                let groundAlpha = Int(data[groundOffset + 3])
+                // Sample inside the sheet's 20 pt horizontal padding (460 pt sheet centered in 480 pt window).
+                let marginCol = Int(15 * HostedViewWindow.scale)
+                let endCol = min(preDrawing.pixelsWide - 1, Int(465 * HostedViewWindow.scale))
+                let groundOffset = row * preDrawing.bytesPerRow + marginCol * 4
+                let groundR = Int(data[groundOffset])
+                let groundG = Int(data[groundOffset + 1])
+                let groundB = Int(data[groundOffset + 2])
                 var first: Int?
                 var last: Int?
-                for col in 0..<preDrawing.pixelsWide {
+                for col in marginCol...endCol {
                     let offset = row * preDrawing.bytesPerRow + col * 4
-                    let brightness = Int(max(data[offset], data[offset + 1], data[offset + 2]))
-                    let alpha = Int(data[offset + 3])
-                    if abs(brightness - groundBrightness) > 20 || abs(alpha - groundAlpha) > 20 {
+                    let diff =
+                        max(
+                            abs(Int(data[offset]) - groundR),
+                            abs(Int(data[offset + 1]) - groundG),
+                            abs(Int(data[offset + 2]) - groundB)
+                        )
+                    if diff > 10 {
                         if first == nil { first = col }
                         last = col
                     }
@@ -151,6 +159,7 @@ struct SettingsDevicesStorageRelaysViewTests {
             #expect(choiceWidths.count == 3)
             if let minWidth = choiceWidths.min(), let maxWidth = choiceWidths.max() {
                 #expect(minWidth > 300)
+                #expect(maxWidth <= 428)
                 #expect(maxWidth - minWidth <= 4)
             }
         } else {

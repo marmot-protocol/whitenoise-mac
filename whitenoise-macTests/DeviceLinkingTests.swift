@@ -1008,6 +1008,15 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         await relaunched.refreshAll()
         #expect(relaunched.recentlyLinkedDevices.isEmpty)
 
+        // Re-linking the same slot with a newer `linkedAt` surfaces the notice again.
+        runtime.deviceLinking.devices[1] = LinkedDeviceFfi(
+            slotIdHex: firstSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+            linkedAt: 1_760_000_060, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+            bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+            removalPending: false)
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [firstSlot])
+
         // A newly linked device with a different slot still surfaces.
         runtime.deviceLinking.devices.append(
             LinkedDeviceFfi(
@@ -1017,7 +1026,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
                 removalPending: false)
         )
         await relaunched.refreshAll()
-        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [secondSlot])
+        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [secondSlot, firstSlot])
     }
 
     // MARK: This device asks to be linked
