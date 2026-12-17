@@ -36,7 +36,7 @@ struct OnboardingView: View {
             if workspace.signedInAccounts.count <= 1 {
                 OnboardingCard {
                     VStack(spacing: 0) {
-                        if workspace.isOffline { OfflineNoticeBand() }
+                        if workspace.isOffline { OfflineNoticeBubble() }
                         panes
                     }
                 }
