@@ -1029,6 +1029,96 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [secondSlot, firstSlot])
     }
 
+    @Test func openingTheDevicesPageRetiresTheRecentlyLinkedNoticeButALaterLinkStillAlerts() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let founderSlot = String(repeating: "a", count: 64)
+        let firstSlot = String(repeating: "b", count: 64)
+        let secondSlot = String(repeating: "d", count: 64)
+        let runtime = makeRuntime()
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: founderSlot, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 1_759_999_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: firstSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+        ]
+        let model = DeviceLinkingViewModel(
+            accountRef: "alice",
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore,
+            now: { clock.now }
+        )
+        await model.refreshAll()
+        #expect(model.recentlyLinkedDevices.map(\.slotIdHex) == [firstSlot])
+
+        // Visiting Settings → Devices answers the notice.
+        await model.refreshForDevicesPage()
+        #expect(model.recentlyLinkedDevices.isEmpty)
+
+        // Persisted: a relaunch does not bring it back.
+        let relaunched = DeviceLinkingViewModel(
+            accountRef: "alice",
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath),
+            now: { clock.now }
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.isEmpty)
+
+        // A device linked after the visit still raises the notice.
+        runtime.deviceLinking.devices.append(
+            LinkedDeviceFfi(
+                slotIdHex: secondSlot, isThisDevice: false, label: "iPad", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_120, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false)
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [secondSlot])
+    }
+
+    @Test func openingTheDevicesPageOnAColdModelLoadsTheRosterBeforeRetiringTheNotice() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let founderSlot = String(repeating: "a", count: 64)
+        let firstSlot = String(repeating: "b", count: 64)
+        let runtime = makeRuntime()
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: founderSlot, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 1_759_999_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: firstSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+        ]
+        let model = DeviceLinkingViewModel(
+            accountRef: "alice",
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore,
+            now: { clock.now }
+        )
+        // No refresh first: the page is the first thing to read the roster.
+        await model.refreshForDevicesPage()
+        #expect(model.devices.count == 2)
+        #expect(model.recentlyLinkedDevices.isEmpty)
+        #expect(
+            noticeStore.dismissedRecentlyLinkedKeys(accountIdHex: Self.account.accountIdHex)
+                == [LinkedDevicesNoticeFileStore.recentlyLinkedKey(slotIdHex: firstSlot, linkedAt: 1_760_000_000)])
+    }
+
     // MARK: This device asks to be linked
 
     @Test func startingALinkOpensTheNewDeviceSheetAndWaitsForAnAnswer() async {

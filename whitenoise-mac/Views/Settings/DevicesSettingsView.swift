@@ -55,7 +55,7 @@ struct DevicesSettingsView: View {
             }
         }
         .task(id: ObjectIdentifier(model)) {
-            await model.refreshAll()
+            await model.refreshForDevicesPage()
             await model.closedChats.observe(
                 loadInitially: model.chatsClosedToLinkedDevices > 0 || model.closedChats.hasClosedChats)
         }

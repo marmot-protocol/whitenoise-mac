@@ -71,7 +71,12 @@ struct DeviceLinkSidebarNoticesView: View {
                 if !recentlyLinked.isEmpty {
                     DeviceLinkRecentlyLinkedNoticeContent(
                         devices: recentlyLinked,
-                        onOpenDevicesSettings: onOpenDevicesSettings,
+                        // Opening Devices answers the notice, even when the page is already up
+                        // in the Settings window and so does not reappear to retire it itself.
+                        onOpenDevicesSettings: {
+                            model?.dismissRecentlyLinkedDevices()
+                            onOpenDevicesSettings()
+                        },
                         onDismiss: { model?.dismissRecentlyLinkedDevices() }
                     )
                 }
