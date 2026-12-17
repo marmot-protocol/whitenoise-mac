@@ -163,8 +163,12 @@ nonisolated enum DeviceLinkPresentation {
     }
 
     static func needsAttention(_ state: DeviceLinkAttemptStateFfi) -> Bool {
-        if case .pending = state { return true }
-        return false
+        switch state {
+        case .pending, .cannotLink:
+            true
+        case .linking, .linked, .ended:
+            false
+        }
     }
 
     static func isEndedUnansweredOrDeclinedAttemptState(_ state: DeviceLinkAttemptStateFfi) -> Bool {

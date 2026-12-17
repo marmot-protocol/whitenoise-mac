@@ -97,7 +97,7 @@
         }
     }
 
-    extension FakeMarmotRuntime {
+    nonisolated extension FakeMarmotRuntime {
         func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             deviceLinking.countSnapshotRead()
             try deviceLinking.read()

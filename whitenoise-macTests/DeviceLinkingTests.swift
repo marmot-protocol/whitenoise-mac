@@ -3160,6 +3160,29 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         // Snapshot is only read for the local-signing active account, never for the external-signer account.
         #expect(runtime.deviceLinking.snapshotReadCount == 1)
 
+        // Emitting `.deviceLinkChanged` for an external-signer account must not trigger a snapshot read.
+        runtime.deviceLinking.activity = [
+            DeviceLinkAttemptFfi(attemptId: "a2", receivedAt: 1_760_000_005, state: .cannotLink)
+        ]
+        runtime.eventHub.emit(
+            .deviceLinkChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil { monitor.pending[remoteAccount.accountIdHex] == ["a2"] }
+        #expect(runtime.deviceLinking.activityReadCount == 2)
+        #expect(runtime.deviceLinking.snapshotReadCount == 1)
+
+        // A transient read error preserves the last known pending notice.
+        runtime.deviceLinking.error = MarmotKitError.Runtime(details: "transient")
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil { runtime.deviceLinking.activityReadCount == 3 }
+        #expect(monitor.pending[remoteAccount.accountIdHex] == ["a2"])
+        runtime.deviceLinking.error = nil
+
         // When activity becomes unavailable (`nil`, e.g., during reconnect backoff), pending clears.
         runtime.deviceLinking.activity = nil
         runtime.eventHub.emit(

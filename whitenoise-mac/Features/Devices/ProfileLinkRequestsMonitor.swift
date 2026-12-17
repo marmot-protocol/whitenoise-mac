@@ -213,6 +213,9 @@ final class ProfileLinkRequestsMonitor {
             let currentTime = now()
             var changed = false
             for attempt in attempts {
+                // Passive activity carries no `slotIdHex` or `.addedElsewhere` state; `.linked`
+                // marks this attempt handled, while an attempt resolved on another device clears
+                // when the profile is opened or the ledger window ages out.
                 if case .linked = attempt.state {
                     if requestLedger.markHandled([attempt.attemptId], accountIdHex: id) {
                         changed = true
