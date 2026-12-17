@@ -162,6 +162,25 @@ nonisolated enum DeviceLinkPresentation {
         prompt.requestedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(prompt.requestedAt)) : now
     }
 
+    static func needsAttention(_ state: DeviceLinkAttemptStateFfi) -> Bool {
+        if case .pending = state { return true }
+        return false
+    }
+
+    static func isEndedUnansweredOrDeclinedAttemptState(_ state: DeviceLinkAttemptStateFfi) -> Bool {
+        switch state {
+        case .ended(reason: .timedOut), .ended(reason: .cancelled), .ended(reason: .cancelledElsewhere),
+            .ended(reason: .rejected), .ended(reason: .codesDiffer), .ended(reason: .verificationFailed):
+            true
+        default:
+            false
+        }
+    }
+
+    static func attemptOccurredAt(for attempt: DeviceLinkAttemptFfi, fallback now: Date) -> Date {
+        attempt.receivedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(attempt.receivedAt)) : now
+    }
+
     static func preEmojiWarningMessage(locale: Locale = AppLanguage.currentLocale) -> String {
         L10n.string(
             "Only continue if you’re setting up White Noise on another device yourself and it’s in front of you now. White Noise never contacts you to ask you to link a device or check emoji. If someone asked you to do this, it’s a scam.",

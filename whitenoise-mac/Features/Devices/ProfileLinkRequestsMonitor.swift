@@ -71,7 +71,16 @@ final class ProfileLinkRequestsMonitor {
             switch event {
             case .deviceLinkChanged(let accountIdHex, _):
                 let id = accountIdHex.lowercased()
-                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }) {
+                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }),
+                    !account.externalSigning
+                {
+                    await refresh(account, runtime: runtime, requestLedger: requestLedger, now: now)
+                }
+            case .deviceLinkActivityChanged(let accountIdHex, _):
+                let id = accountIdHex.lowercased()
+                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }),
+                    account.externalSigning
+                {
                     await refresh(account, runtime: runtime, requestLedger: requestLedger, now: now)
                 }
             case .unrecognizedSignInsChanged(let accountIdHex, _):
@@ -140,11 +149,15 @@ final class ProfileLinkRequestsMonitor {
         requestLedger: DeviceLinkRequestLedger?,
         now: @Sendable () -> Date
     ) async {
-        let id = account.accountIdHex.lowercased()
         // A replaced observer's read can finish after its successor pruned or re-read this profile,
         // so a cancelled one writes nothing.
-        guard !account.signedOut, !Task.isCancelled,
-            let snapshot = try? await runtime.deviceLinkSnapshot(accountRef: account.accountRef),
+        guard !account.signedOut, !Task.isCancelled else { return }
+        if account.externalSigning {
+            await refreshExternalSignerActivity(account, runtime: runtime, requestLedger: requestLedger, now: now)
+            return
+        }
+        let id = account.accountIdHex.lowercased()
+        guard let snapshot = try? await runtime.deviceLinkSnapshot(accountRef: account.accountRef),
             !Task.isCancelled
         else { return }
         if let requestLedger {
@@ -174,6 +187,55 @@ final class ProfileLinkRequestsMonitor {
         }
         let prompts = snapshot.prompts.filter { DeviceLinkPresentation.needsAttention($0.state) }.map(\.promptId)
         pending[id] = prompts.isEmpty ? nil : prompts
+    }
+
+    /// Reads passive device-link activity for external-signer accounts so background monitoring
+    /// never advances pairing or triggers an unsolicited remote-signer prompt.
+    private func refreshExternalSignerActivity(
+        _ account: AccountItem,
+        runtime: any MarmotRuntime,
+        requestLedger: DeviceLinkRequestLedger?,
+        now: @Sendable () -> Date
+    ) async {
+        let id = account.accountIdHex.lowercased()
+        let attempts: [DeviceLinkAttemptFfi]?
+        do {
+            attempts = try await runtime.deviceLinkActivity(accountRef: account.accountRef)
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        guard let attempts else {
+            pending[id] = nil
+            return
+        }
+        if let requestLedger {
+            let currentTime = now()
+            var changed = false
+            for attempt in attempts {
+                if case .linked = attempt.state {
+                    if requestLedger.markHandled([attempt.attemptId], accountIdHex: id) {
+                        changed = true
+                    }
+                } else if DeviceLinkPresentation.isEndedUnansweredOrDeclinedAttemptState(attempt.state) {
+                    let occurredAt = DeviceLinkPresentation.attemptOccurredAt(for: attempt, fallback: currentTime)
+                    if requestLedger.record(
+                        promptId: attempt.attemptId,
+                        slotIdHex: nil,
+                        accountIdHex: id,
+                        occurredAt: occurredAt,
+                        now: currentTime
+                    ) {
+                        changed = true
+                    }
+                }
+            }
+            if changed {
+                ledgerRevision += 1
+            }
+        }
+        let activeAttempts = attempts.filter { DeviceLinkPresentation.needsAttention($0.state) }.map(\.attemptId)
+        pending[id] = activeAttempts.isEmpty ? nil : activeAttempts
     }
 
     private func refreshSignIns(

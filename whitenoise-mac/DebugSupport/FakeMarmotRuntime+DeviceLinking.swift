@@ -13,6 +13,7 @@
 
     nonisolated final class FakeDeviceLinkingState: @unchecked Sendable {
         var snapshot = DeviceLinkSnapshotFfi(newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false)
+        var activity: [DeviceLinkAttemptFfi]? = []
         var devices: [LinkedDeviceFfi] = []
         var signIns: [UnrecognizedSignInFfi] = []
         var compromiseItems: [CompromiseWarningItemFfi] = []
@@ -43,6 +44,7 @@
         let declineGate = AsyncFfiGate()
 
         private(set) var snapshotReadCount = 0
+        private(set) var activityReadCount = 0
         private(set) var deviceReadCount = 0
         private(set) var linkCalls: [(promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool)] = []
         private(set) var declinedPromptIds: [String] = []
@@ -70,6 +72,7 @@
         }
 
         fileprivate func countSnapshotRead() { snapshotReadCount += 1 }
+        fileprivate func countActivityRead() { activityReadCount += 1 }
         fileprivate func countDeviceRead() { deviceReadCount += 1 }
         fileprivate func recordLink(_ call: (String, String, Bool, Bool)) { linkCalls.append(call) }
         fileprivate func recordDecline(_ promptId: String) { declinedPromptIds.append(promptId) }
@@ -101,6 +104,12 @@
             let snapshot = deviceLinking.snapshot
             await deviceLinking.snapshotReadGate.passIfArmed()
             return snapshot
+        }
+
+        func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]? {
+            deviceLinking.countActivityRead()
+            try deviceLinking.read()
+            return deviceLinking.activity
         }
 
         func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {

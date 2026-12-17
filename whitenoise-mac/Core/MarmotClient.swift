@@ -183,6 +183,7 @@ nonisolated protocol MarmotRuntime: Sendable {
 
     // Device linking.
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]?
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
@@ -781,13 +782,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         session: any Nip46SessionHandle,
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi {
-        guard session is LiveNip46SessionHandle else {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
             throw MarmotKitError.ExternalSignerMismatch
         }
-        // TODO(marmotkit-rc): Swap to `try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)`
-        // once `just sync-rc` lands the RC containing marmot-protocol/mdk#4358.
-        _ = options
-        throw MarmotKitError.OnboardingActionUnavailable
+        return try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)
     }
 
     func nip46Login(
@@ -1170,6 +1168,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
         try await marmot.deviceLinkSnapshot(accountRef: accountRef)
+    }
+
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]? {
+        try await marmot.deviceLinkActivity(accountRef: accountRef)
     }
 
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
