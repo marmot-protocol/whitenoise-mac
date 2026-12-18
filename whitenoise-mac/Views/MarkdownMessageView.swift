@@ -51,9 +51,10 @@ extension EnvironmentValues {
     /// state survives hover enter/exit and transcript cell recycling.
     @Entry var markdownDetailsExpansion: MarkdownDetailsExpansionStore? = nil
 
-    /// True while `MarkdownMessageView` is rendering a collapsed `MessageBodyCollapse.Excerpt`,
-    /// so code blocks do not offer to copy truncated text with an ellipsis appended.
-    @Entry var isMarkdownExcerpt = false
+    /// True while `MarkdownMessageView` is rendering a collapsed `MessageBodyCollapse.Excerpt`
+    /// or a document truncated by MarmotKit's Markdown safety cap, so code blocks do not offer to
+    /// copy incomplete text.
+    @Entry var isMarkdownTruncated = false
 }
 
 struct MarkdownMessageView: View {
@@ -90,7 +91,7 @@ struct MarkdownMessageView: View {
                     message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
             }
         }
-        .environment(\.isMarkdownExcerpt, excerpt != nil)
+        .environment(\.isMarkdownTruncated, excerpt != nil || document?.truncated == true)
     }
 }
 
@@ -200,7 +201,7 @@ private struct MarkdownBlockView: View {
             Divider().padding(.vertical, 2)
 
         case .codeBlock(let content):
-            MarkdownCodeBlock(content: content)
+            MarkdownCodeBlock(content: content, layoutID: layoutID)
 
         case .blockQuote(let blocks):
             HStack(spacing: 8) {
@@ -223,7 +224,7 @@ private struct MarkdownBlockView: View {
             MarkdownTableView(header: header, rows: rows, layoutID: layoutID)
 
         case .mathBlock(let content):
-            MarkdownCodeBlock(content: content)
+            MarkdownCodeBlock(content: content, layoutID: layoutID)
 
         case .details(let summary, let isInitiallyOpen, let blocks):
             MarkdownDetailsView(
@@ -334,21 +335,15 @@ nonisolated enum MarkdownCodeBlockPalette {
     static let nsSecondaryContent = WNNSColor.codeBlockSecondaryContent
 }
 
-/// Decides whether a code block offers a copy action and what text it puts on the pasteboard.
-/// Collapsed excerpts truncate the last visible block with an ellipsis, so copying is withheld
-/// until the reader expands the message.
-nonisolated enum MarkdownCodeBlockCopy {
-    static func copyableText(for content: String, isExcerpt: Bool) -> String? {
-        guard !isExcerpt, !content.isEmpty else { return nil }
-        return content
-    }
-}
-
 private struct MarkdownCodeBlock: View {
     @Environment(\.messageSearchHighlight) private var searchHighlight
-    @Environment(\.isMarkdownExcerpt) private var isExcerpt
+    @Environment(\.isMarkdownTruncated) private var isTruncated
+    @Environment(\.messageLinkRegions) private var linkRegions
     @State private var isCopyHovered = false
     let content: String
+    let layoutID: String
+
+    private var copyLayoutID: String { "\(layoutID).copy" }
 
     var body: some View {
         // No `.textSelection(.enabled)` — see the note in MarkdownMessageView.body.
@@ -358,9 +353,9 @@ private struct MarkdownCodeBlock: View {
                 .foregroundStyle(MarkdownCodeBlockPalette.content)
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
 
-            if let copyableText = MarkdownCodeBlockCopy.copyableText(for: content, isExcerpt: isExcerpt) {
+            if !isTruncated, !content.isEmpty {
                 CopyToClipboardButton(
-                    value: copyableText,
+                    value: content,
                     actionDescription: L10n.string("Copy")
                 ) { isConfirming in
                     Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
@@ -375,7 +370,19 @@ private struct MarkdownCodeBlock: View {
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
-                .onHover { isCopyHovered = $0 }
+                .onHover { hovering in
+                    isCopyHovered = hovering
+                    linkRegions?.setHovered(isOverLink: hovering, layoutID: copyLayoutID)
+                }
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named(MessageLinkRegions.bodyCoordinateSpace))
+                } action: { frame in
+                    linkRegions?.recordInteractiveControl(frame, layoutID: copyLayoutID)
+                }
+                .onDisappear {
+                    linkRegions?.setHovered(isOverLink: false, layoutID: copyLayoutID)
+                    linkRegions?.removeInteractiveControl(layoutID: copyLayoutID)
+                }
             }
         }
         .padding(.leading, 12)
