@@ -71,6 +71,8 @@ final class AccountScope {
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
     @ObservationIgnored private let preferences: AppPreferencesStore
+    /// Whether the workspace's voice recorder has the microphone, which Read Aloud must not talk into.
+    @ObservationIgnored private let isRecordingVoiceMessage: @MainActor () -> Bool
 
     init(
         account: AccountItem,
@@ -86,8 +88,10 @@ final class AccountScope {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.isRecordingVoiceMessage = isRecordingVoiceMessage
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
         self.preferences = resolvedPreferences
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
@@ -362,7 +366,8 @@ final class AccountScope {
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests,
             dictationSettlements: dictationSettlements,
-            translationSettings: translationSettings
+            translationSettings: translationSettings,
+            isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         let cancellation = addCancellation { [model] in model.stop() }
         conversations[groupIdHex] = (model, cancellation)

@@ -353,6 +353,11 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return false }
                 return await workspace.sweepExpiredRetentionBestEffort()
+            },
+            // Read Aloud stays silent while the composer records: the recorder is the workspace's.
+            isRecordingVoiceMessage: { [weak workspace] in
+                guard let workspace else { return false }
+                return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
             }
         )
         guard let scope = session.accountScope else { return }
