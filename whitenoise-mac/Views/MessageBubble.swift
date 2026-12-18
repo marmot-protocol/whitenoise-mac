@@ -1342,6 +1342,7 @@ struct MessageBodyTextInteraction: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .coordinateSpace(name: MessageLinkRegions.bodyCoordinateSpace)
             .modifier(
                 MessageReactionHoldGesture(
                     presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)
