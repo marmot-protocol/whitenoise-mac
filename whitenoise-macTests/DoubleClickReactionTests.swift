@@ -381,51 +381,21 @@ struct DoubleClickReactionTests {
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        func doubleClick(at point: CGPoint) {
-            let nsPoint = CGPoint(x: point.x, y: size.height - point.y)
-            for clickCount in 1...2 {
-                let timestamp = ProcessInfo.processInfo.systemUptime
-                if let down = NSEvent.mouseEvent(
-                    with: .leftMouseDown,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2 - 1,
-                    clickCount: clickCount,
-                    pressure: 1
-                ) {
-                    host.window.sendEvent(down)
-                }
-                if let up = NSEvent.mouseEvent(
-                    with: .leftMouseUp,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2,
-                    clickCount: clickCount,
-                    pressure: 0
-                ) {
-                    host.window.sendEvent(up)
-                }
-            }
-        }
-
         // Double-click inside link rect: ignored.
-        doubleClick(at: CGPoint(x: 30, y: 20))
+        Self.sendDoubleClick(to: host, size: size, at: CGPoint(x: 30, y: 20))
         try? await Task.sleep(for: .milliseconds(50))
         #expect(reactionCount == 0)
 
         // Double-click on plain text outside link rect: triggers once.
-        doubleClick(at: CGPoint(x: 180, y: 20))
+        Self.sendDoubleClick(to: host, size: size, at: CGPoint(x: 180, y: 20))
         #expect(await host.settle { reactionCount == 1 })
     }
 
     @Test func doubleClickingCodeBlockCopyButtonDoesNotReactAndTruncatedBlocksHideCopy() async {
-        let workspace = WorkspaceState.preview()
+        var copied: [(text: String, concealed: Bool)] = []
+        let workspace = WorkspaceState(copyTextHandler: { text, concealed in
+            copied.append((text: text, concealed: concealed))
+        })
 
         struct CodeBlockFixture: View {
             @State var presentation = MessageInlineActionPresentation()
@@ -456,7 +426,7 @@ struct DoubleClickReactionTests {
         }
 
         // 1. Full code block: Copy button registers its interactive region; double-clicking it
-        // does not trigger a reaction, while double-clicking the code text still does.
+        // copies without triggering a reaction, while double-clicking the code text still reacts.
         let fullDoc = MarkdownDocumentFfi(
             blocks: [.codeBlock(kind: .fenced, info: "bash", content: "echo hello\n")],
             truncated: false
@@ -480,45 +450,15 @@ struct DoubleClickReactionTests {
         let copyButtonPoint = CGPoint(x: 302, y: 18)
         #expect(fullRegions.isPointOverLink(copyButtonPoint))
 
-        func doubleClick(_ host: HostedViewWindow, at point: CGPoint) {
-            let nsPoint = CGPoint(x: point.x, y: size.height - point.y)
-            for clickCount in 1...2 {
-                let timestamp = ProcessInfo.processInfo.systemUptime
-                if let down = NSEvent.mouseEvent(
-                    with: .leftMouseDown,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2 - 1,
-                    clickCount: clickCount,
-                    pressure: 1
-                ) {
-                    host.window.sendEvent(down)
-                }
-                if let up = NSEvent.mouseEvent(
-                    with: .leftMouseUp,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2,
-                    clickCount: clickCount,
-                    pressure: 0
-                ) {
-                    host.window.sendEvent(up)
-                }
-            }
-        }
-
-        doubleClick(fullHost, at: copyButtonPoint)
-        try? await Task.sleep(for: .milliseconds(50))
+        Self.sendDoubleClick(to: fullHost, size: size, at: copyButtonPoint)
+        #expect(await fullHost.settle { !copied.isEmpty })
+        #expect(copied.allSatisfy { $0.text == "echo hello" && $0.concealed })
         #expect(reactionCount == 0)
 
-        doubleClick(fullHost, at: CGPoint(x: 40, y: 18))
+        Self.sendDoubleClick(to: fullHost, size: size, at: CGPoint(x: 40, y: 18))
         #expect(await fullHost.settle { reactionCount == 1 })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(reactionCount == 1)
 
         // 2. Collapsed excerpt: Copy button is withheld so truncated text with "…" is not copied.
         let longLines = (1...15).map { "echo line \($0)" }.joined(separator: "\n")
@@ -558,5 +498,38 @@ struct DoubleClickReactionTests {
         defer { truncatedHost.close() }
         _ = await truncatedHost.steadyDrawing()
         #expect(!truncatedRegions.isPointOverLink(copyButtonPoint))
+    }
+
+    private static func sendDoubleClick(to host: HostedViewWindow, size: CGSize, at point: CGPoint) {
+        let nsPoint = CGPoint(x: point.x, y: size.height - point.y)
+        for clickCount in 1...2 {
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            if let down = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: nsPoint,
+                modifierFlags: [],
+                timestamp: timestamp,
+                windowNumber: host.window.windowNumber,
+                context: nil,
+                eventNumber: clickCount * 2 - 1,
+                clickCount: clickCount,
+                pressure: 1
+            ) {
+                host.window.sendEvent(down)
+            }
+            if let up = NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: nsPoint,
+                modifierFlags: [],
+                timestamp: timestamp,
+                windowNumber: host.window.windowNumber,
+                context: nil,
+                eventNumber: clickCount * 2,
+                clickCount: clickCount,
+                pressure: 0
+            ) {
+                host.window.sendEvent(up)
+            }
+        }
     }
 }
