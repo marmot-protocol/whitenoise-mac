@@ -50,6 +50,10 @@ extension EnvironmentValues {
     /// Set by `MessageBubble` outside its hover-gated selection wrapper so `<details>` disclosure
     /// state survives hover enter/exit and transcript cell recycling.
     @Entry var markdownDetailsExpansion: MarkdownDetailsExpansionStore? = nil
+
+    /// True while `MarkdownMessageView` is rendering a collapsed `MessageBodyCollapse.Excerpt`,
+    /// so code blocks do not offer to copy truncated text with an ellipsis appended.
+    @Entry var isMarkdownExcerpt = false
 }
 
 struct MarkdownMessageView: View {
@@ -75,15 +79,18 @@ struct MarkdownMessageView: View {
         let plainBody: String? =
             if case .plain(let text) = excerpt { text } else { nil }
         // Only documents with a `<t:…>` timestamp pay for re-formatting at draw time.
-        if let document, document.timestamps != .none {
-            MarkdownTimestampRefresher(document: document) { refreshed in
+        Group {
+            if let document, document.timestamps != .none {
+                MarkdownTimestampRefresher(document: document) { refreshed in
+                    MarkdownMessageContent(
+                        message: message, document: refreshed, plainBody: plainBody, trailingMetadata: trailingMetadata)
+                }
+            } else {
                 MarkdownMessageContent(
-                    message: message, document: refreshed, plainBody: plainBody, trailingMetadata: trailingMetadata)
+                    message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
             }
-        } else {
-            MarkdownMessageContent(
-                message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
         }
+        .environment(\.isMarkdownExcerpt, excerpt != nil)
     }
 }
 
@@ -327,8 +334,19 @@ nonisolated enum MarkdownCodeBlockPalette {
     static let nsSecondaryContent = WNNSColor.codeBlockSecondaryContent
 }
 
+/// Decides whether a code block offers a copy action and what text it puts on the pasteboard.
+/// Collapsed excerpts truncate the last visible block with an ellipsis, so copying is withheld
+/// until the reader expands the message.
+nonisolated enum MarkdownCodeBlockCopy {
+    static func copyableText(for content: String, isExcerpt: Bool) -> String? {
+        guard !isExcerpt, !content.isEmpty else { return nil }
+        return content
+    }
+}
+
 private struct MarkdownCodeBlock: View {
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    @Environment(\.isMarkdownExcerpt) private var isExcerpt
     @State private var isCopyHovered = false
     let content: String
 
@@ -340,9 +358,9 @@ private struct MarkdownCodeBlock: View {
                 .foregroundStyle(MarkdownCodeBlockPalette.content)
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
 
-            if !content.isEmpty {
+            if let copyableText = MarkdownCodeBlockCopy.copyableText(for: content, isExcerpt: isExcerpt) {
                 CopyToClipboardButton(
-                    value: content,
+                    value: copyableText,
                     actionDescription: L10n.string("Copy")
                 ) { isConfirming in
                     Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
@@ -356,6 +374,7 @@ private struct MarkdownCodeBlock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .onHover { isCopyHovered = $0 }
             }
         }

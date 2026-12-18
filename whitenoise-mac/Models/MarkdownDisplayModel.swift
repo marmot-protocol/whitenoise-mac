@@ -248,16 +248,11 @@ nonisolated enum MarkdownDisplayBlock: Sendable {
     /// immediately if pasted into a terminal). Strip trailing newlines while keeping leading
     /// indentation and internal blank lines intact.
     private static func trimmingTrailingNewlines(_ text: String) -> String {
-        var end = text.endIndex
-        while end > text.startIndex {
-            let prev = text.index(before: end)
-            if text[prev].isNewline {
-                end = prev
-            } else {
-                break
-            }
+        var trimmed = text
+        while trimmed.last?.isNewline == true {
+            trimmed.removeLast()
         }
-        return end == text.endIndex ? text : String(text[..<end])
+        return trimmed
     }
 
     private static func listItems(

@@ -4641,6 +4641,34 @@ struct PureValueTests {
         #expect(math == "E = mc^2")
     }
 
+    @Test func markdownCodeBlockWithholdsCopyForCollapsedExcerpt() {
+        let lines = (1...15).map { "echo line \($0)" }.joined(separator: "\n")
+        let document = MarkdownDocumentFfi(
+            blocks: [.codeBlock(kind: .fenced, info: "bash", content: lines + "\n")],
+            truncated: false
+        )
+        let message = MessageItem(
+            id: "long-code",
+            senderName: "Hermes",
+            body: lines,
+            contentMarkdown: document,
+            sentAt: Date(),
+            isOutgoing: false
+        )
+        guard
+            case .document(let cut) = MessageBodyCollapse.excerpt(
+                for: message, isExpanded: false, isSearchMatch: false),
+            case .codeBlock(let cutCode) = cut.blocks.first?.block
+        else {
+            Issue.record("expected a collapsed document excerpt containing a truncated code block")
+            return
+        }
+        #expect(cutCode.hasSuffix("…"))
+        #expect(MarkdownCodeBlockCopy.copyableText(for: cutCode, isExcerpt: true) == nil)
+        #expect(MarkdownCodeBlockCopy.copyableText(for: lines, isExcerpt: false) == lines)
+        #expect(MarkdownCodeBlockCopy.copyableText(for: "", isExcerpt: false) == nil)
+    }
+
     @Test func markdownDisplayUnderlinesLinksButNotMentions() async throws {
         let webAutolink = MarkdownDisplayInlineBuilder.attributedString(
             from: [

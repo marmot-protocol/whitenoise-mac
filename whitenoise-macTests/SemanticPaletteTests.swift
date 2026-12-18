@@ -290,28 +290,13 @@ struct SemanticPaletteTests {
 
     // MARK: - Markdown code blocks
 
-    /// A fenced code block (and a math block, which shares the view) has to *name* its foreground
-    /// rather than inherit one, and this is what says so in both appearances.
-    ///
-    /// Two failures hide behind one inheritance. A code block nested in a block quote inherits the
-    /// quote's `backgroundContentSecondary` tint, which is the code block's own fill — so the code
-    /// was drawn in exactly the color behind it and vanished, in both appearances. Everywhere else
-    /// it inherits the app-wide `backgroundContentPrimary`, which clears that mid-gray fill in light
-    /// appearance and only reaches 2.52:1 in dark. The named pair fixes both at once, which is why
-    /// the nested case is covered here rather than by rendering a quote: what went wrong was the
-    /// token, and the token is the same one whatever the block is nested in.
+    /// A fenced code block (and a math block, which shares the view) draws its own terminal
+    /// surface — almost-white with dark text in Light appearance, almost-black with almost-white
+    /// text in Dark appearance — so it reads cleanly inside both received and sent bubbles and
+    /// when nested in a block quote. Both primary text and the copy-button chrome must clear WCAG
+    /// AA against the fill in both appearances.
     @Test func markdownCodeBlockNamesAForegroundThatClearsItsFillInBothAppearances() throws {
         for appearance in try Self.appearances() {
-            let inherited = try Self.resolvedHex(WNNSColor.backgroundContentSecondary, in: appearance)
-            let named = try Self.resolvedHex(MarkdownCodeBlockPalette.nsContent, in: appearance)
-            #expect(
-                named != inherited,
-                """
-                a code block nested in a block quote would inherit \(inherited) in \
-                \(appearance.name.rawValue), which is its own fill
-                """
-            )
-
             let ratio = try Self.contrast(
                 MarkdownCodeBlockPalette.nsFill, MarkdownCodeBlockPalette.nsContent, in: appearance)
             #expect(
@@ -323,35 +308,17 @@ struct SemanticPaletteTests {
             #expect(
                 secondaryRatio >= 4.5,
                 "code block copy-icon contrast \(secondaryRatio) in \(appearance.name.rawValue)")
-        }
 
-        // Light mode uses a light terminal fill with dark text; Dark mode flips to a dark fill
-        // with light text.
-        let lightAppearance = try #require(NSAppearance(named: .aqua))
-        let darkAppearance = try #require(NSAppearance(named: .darkAqua))
-        var lightFillLum = 0.0
-        var lightTextLum = 0.0
-        lightAppearance.performAsCurrentDrawingAppearance {
-            if let fill = MarkdownCodeBlockPalette.nsFill.usingColorSpace(.sRGB),
-                let text = MarkdownCodeBlockPalette.nsContent.usingColorSpace(.sRGB)
-            {
-                lightFillLum = Self.relativeLuminance(of: fill)
-                lightTextLum = Self.relativeLuminance(of: text)
+            let fillHex = try Self.resolvedHex(MarkdownCodeBlockPalette.nsFill, in: appearance)
+            let contentHex = try Self.resolvedHex(MarkdownCodeBlockPalette.nsContent, in: appearance)
+            if appearance.name == .darkAqua {
+                #expect(fillHex == "0A0A0A", "dark mode code block fill should be near-black, got \(fillHex)")
+                #expect(contentHex == "FAFAFA", "dark mode code block text should be near-white, got \(contentHex)")
+            } else {
+                #expect(fillHex == "FAFAFA", "light mode code block fill should be near-white, got \(fillHex)")
+                #expect(contentHex == "0A0A0A", "light mode code block text should be near-black, got \(contentHex)")
             }
         }
-        #expect(lightFillLum > lightTextLum, "light mode code block should have light background and dark text")
-
-        var darkFillLum = 0.0
-        var darkTextLum = 0.0
-        darkAppearance.performAsCurrentDrawingAppearance {
-            if let fill = MarkdownCodeBlockPalette.nsFill.usingColorSpace(.sRGB),
-                let text = MarkdownCodeBlockPalette.nsContent.usingColorSpace(.sRGB)
-            {
-                darkFillLum = Self.relativeLuminance(of: fill)
-                darkTextLum = Self.relativeLuminance(of: text)
-            }
-        }
-        #expect(darkFillLum < darkTextLum, "dark mode code block should have dark background and light text")
     }
 
     // MARK: - QR codes
