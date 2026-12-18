@@ -210,10 +210,41 @@ struct DisbandedChatPreviewTests {
         return messages.first?.body
     }
 
+    /// An ended group's row draws no unread count and no mention badge, even with unread messages
+    /// still on it: the row reads "Group ended", and MDK already leaves it out of the Unread list
+    /// and the account and Dock badges.
+    @Test func endedGroupWithUnreadMessagesShowsNoUnreadBadge() {
+        let chat = groupChat(preview: "Alice: @you", lifecycle: .ended, unreadCount: 3, unreadMentionCount: 1)
+
+        #expect(chat.hasUnread)
+        #expect(!ChatRowBadge.showsUnread(for: chat))
+    }
+
+    /// A group still ending keeps its unread count beside the "Ending" capsule.
+    @Test func endingGroupWithUnreadMessagesKeepsItsUnreadBadge() {
+        let chat = groupChat(preview: "Alice: bye", lifecycle: .ending, unreadCount: 3)
+
+        #expect(ChatRowBadge.showsUnread(for: chat))
+    }
+
+    @Test func activeGroupWithUnreadMessagesShowsItsUnreadBadge() {
+        let chat = groupChat(preview: "Alice: hi", lifecycle: .active, unreadCount: 3)
+
+        #expect(ChatRowBadge.showsUnread(for: chat))
+    }
+
+    @Test func activeGroupWithoutUnreadMessagesShowsNoUnreadBadge() {
+        let chat = groupChat(preview: "Alice: hi", lifecycle: .active)
+
+        #expect(!ChatRowBadge.showsUnread(for: chat))
+    }
+
     private func groupChat(
         preview: String,
         lifecycle: GroupLifecycle,
-        membership: ChatSelfMembership = .member
+        membership: ChatSelfMembership = .member,
+        unreadCount: Int = 0,
+        unreadMentionCount: Int = 0
     ) -> ChatItem {
         ChatItem(
             id: "group",
@@ -223,7 +254,8 @@ struct DisbandedChatPreviewTests {
             updatedAt: nil,
             avatarSeed: "seed",
             pictureURL: nil,
-            unreadCount: 0,
+            unreadCount: unreadCount,
+            unreadMentionCount: unreadMentionCount,
             isDirect: false,
             pendingConfirmation: false,
             selfMembership: membership,

@@ -1689,7 +1689,7 @@ struct ChatRowContent: View {
                     // and a count beside it would offer messages the invite has not let you open.
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge()
-                    } else if chat.hasUnread {
+                    } else if ChatRowBadge.showsUnread(for: chat) {
                         // The unread signals are prominent `WNBadge`s, muted or not (M-24, M-120).
                         if chat.hasMention {
                             WNBadge(symbol: WNBadge.mentionSymbol)
