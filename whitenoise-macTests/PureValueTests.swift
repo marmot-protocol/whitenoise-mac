@@ -4602,6 +4602,45 @@ struct PureValueTests {
         #expect(!containsBidiEmbeddingOrIsolate(mathContent))
     }
 
+    @Test func markdownDisplayTrimsTrailingNewlinesFromCodeAndMathBlocks() {
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .codeBlock(
+                        kind: .fenced,
+                        info: "bash",
+                        content: "  echo one\n\n  echo two\n"
+                    ),
+                    .codeBlock(
+                        kind: .fenced,
+                        info: "",
+                        content: "cd ~/code && bash install.sh\r\n\n"
+                    ),
+                    .mathBlock(content: "E = mc^2\n"),
+                ],
+                truncated: false
+            )
+        )
+        #expect(document.blocks.count == 3)
+        guard case .codeBlock(let firstCode) = document.blocks[0].block else {
+            Issue.record("expected first code block")
+            return
+        }
+        #expect(firstCode == "  echo one\n\n  echo two")
+
+        guard case .codeBlock(let secondCode) = document.blocks[1].block else {
+            Issue.record("expected second code block")
+            return
+        }
+        #expect(secondCode == "cd ~/code && bash install.sh")
+
+        guard case .mathBlock(let math) = document.blocks[2].block else {
+            Issue.record("expected math block")
+            return
+        }
+        #expect(math == "E = mc^2")
+    }
+
     @Test func markdownDisplayUnderlinesLinksButNotMentions() async throws {
         let webAutolink = MarkdownDisplayInlineBuilder.attributedString(
             from: [
