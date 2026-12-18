@@ -372,11 +372,10 @@ private struct SettingsPostQuantumReadyBadge: View {
         Button {
             isPopoverPresented.toggle()
         } label: {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.caption.weight(.semibold))
+            Image(systemName: "lock.circle.fill")
+                .font(.body)
                 .foregroundStyle(WNColor.intentionSuccessContent)
-                .frame(width: 22, height: 22)
-                .background(WNColor.intentionSuccessBackground, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(tooltipText)
