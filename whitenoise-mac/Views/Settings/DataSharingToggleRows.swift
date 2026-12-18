@@ -86,6 +86,7 @@ private struct UsageSharingToggle: View {
             )
         }
         .disabled(model.settings == nil || model.isLoading || model.isSavingUsage)
+        .settingsSearchTarget(.usageSharing)
     }
 }
 
@@ -109,6 +110,7 @@ private struct GroupLogSharingToggle: View {
             )
         }
         .disabled(model.auditSettings == nil || model.isLoading || model.isSavingAudit)
+        .settingsSearchTarget(.groupDiagnosticLogs)
     }
 }
 

@@ -508,7 +508,7 @@ nonisolated private enum SharedMediaViewerMediaSize {
     static func image(_ data: Data) -> CGSize? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard
-            let source = CGImageSourceCreateWithData(data as CFData, options),
+            let source = MediaContentSniffer.imageSource(for: data, options: options),
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
             let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
             let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,

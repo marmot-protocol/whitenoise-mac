@@ -176,6 +176,13 @@ curl --fail --location --retry 3 --silent --show-error \
     --output "$CARGO_TOML"
 UNIFFI_VERSION="$(sed -nE 's/^uniffi = (\{ version = )?"([^"]+)".*/\2/p' "$CARGO_TOML" | head -1)"
 if [[ -z "$UNIFFI_VERSION" ]]; then
+    ROOT_CARGO_TOML="$TEMP_DIR/root-Cargo.toml"
+    curl --fail --location --retry 3 --silent --show-error \
+        "https://raw.githubusercontent.com/marmot-protocol/mdk/$SOURCE_SHA/Cargo.toml" \
+        --output "$ROOT_CARGO_TOML"
+    UNIFFI_VERSION="$(sed -nE 's/^uniffi = (\{ version = )?"([^"]+)".*/\2/p' "$ROOT_CARGO_TOML" | head -1)"
+fi
+if [[ -z "$UNIFFI_VERSION" ]]; then
     echo "error: could not determine UniFFI version for $SOURCE_SHA" >&2
     exit 1
 fi

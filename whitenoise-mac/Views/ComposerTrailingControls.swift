@@ -51,10 +51,10 @@ struct ComposerTrailingControls: View {
             }
 
             if showsVoiceMessage, !isEditing {
-                // The iOS composer's voice symbol; the microphone is Dictate's.
+                // The microphone, matching the recording indicator; the waveform is Dictate's.
                 ComposerInlineIconButton(
                     title: L10n.string("Voice Message"),
-                    systemImage: "waveform",
+                    systemImage: "mic",
                     isDisabled: !isVoiceMessageEnabled,
                     accessibilityIdentifier: "composer.voiceMessage",
                     action: onVoiceMessage

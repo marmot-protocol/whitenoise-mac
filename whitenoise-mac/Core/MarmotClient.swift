@@ -44,6 +44,20 @@ nonisolated protocol MarmotRuntime: Sendable {
         signer: ExternalAccountSignerFfi,
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi
+    func nip46New(configJson: String) throws -> any Nip46SessionHandle
+    func beginNip46Onboarding(
+        session: any Nip46SessionHandle,
+        options: OnboardingOptionsFfi
+    ) async throws -> OnboardingSnapshotFfi
+    func nip46Login(
+        session: any Nip46SessionHandle,
+        defaultRelays: [String],
+        bootstrapRelays: [String],
+        inboxRelays: [String]
+    ) async throws -> AccountSummaryFfi
+    func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws
+    func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle
+    func nip46Remove(accountRef: String) async throws
     func publishUserProfileUsingAccountRelays(
         accountRef: String, profile: UserProfileMetadataFfi
     ) async throws -> UserProfileMetadataFfi
@@ -126,7 +140,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// Fetches one untrusted kind:0 `picture` URL under MDK's dial-safe HTTPS policy, address
     /// pinning and bounded streaming. The app's only way to fetch a profile picture
     /// (`ProfileImageLoader`); it decodes the bytes itself.
-    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data
+    func downloadProfileImage(
+        accountRef: String,
+        profileAccountIdHex: String,
+        url: String,
+        maxBytes: UInt64
+    ) async throws -> Data
     /// Manage Storage: one profile's retained-attachment figures, largest-first listings and bulk
     /// removals. MDK owns the bytes; these only read and ask it to remove.
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi
@@ -164,6 +183,8 @@ nonisolated protocol MarmotRuntime: Sendable {
 
     // Device linking.
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]?
+    func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
@@ -190,6 +211,14 @@ nonisolated protocol MarmotRuntime: Sendable {
     func startedFresh(accountRef: String) async throws -> Bool
     func compromiseWarning(accountRef: String) async throws -> [CompromiseWarningItemFfi]
     func dismissCompromiseWarning(accountRef: String) async throws
+    func peerPqKeyAlerts(accountRef: String) async throws -> [PeerPqKeyAlertFfi]
+    func confirmPeerPqKey(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws
+    func dismissPeerPqKeyAlert(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws
+    func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws
     /// Publishes a fresh KeyPackage for this device; linking needs one after a device-group reset.
     func rotateKeyPackage(accountRef: String) async throws -> UInt64
     /// What turning on account-devices in the group waits on, so linked devices can join.
@@ -360,6 +389,7 @@ nonisolated protocol MarmotRuntime: Sendable {
     func declineGroupInvite(accountRef: String, groupIdHex: String) async throws -> GroupInviteDeclineResultFfi
     func groupDetails(accountRef: String, groupIdHex: String) async throws -> GroupDetailsFfi
     func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi
+    func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi
     /// Invites the members MDK can reach (MarmotKit 0.17.0). `invite.summary` is nil when nobody was
     /// available and no commit was made; `invite.memberOutcomes` names every requested account.
     func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws
@@ -490,8 +520,12 @@ nonisolated protocol MarmotRuntime: Sendable {
     func clearMessageDraftIfRevision(accountRef: String, revision: MessageDraftRevisionFfi) throws
         -> SelectedMessageDraftFfi
     func listMedia(accountRef: String, groupIdHex: String, limit: UInt32?) throws -> [MediaRecordFfi]
-    func downloadMedia(accountRef: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) async throws
-        -> MediaDownloadResultFfi
+    func downloadMedia(
+        accountRef: String,
+        groupIdHex: String,
+        messageIdHex: String,
+        reference: MediaAttachmentReferenceFfi
+    ) async throws -> MediaDownloadResultFfi
     func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws
         -> MediaUploadResultFfi
     func uploadMediaWithClientToken(
@@ -527,6 +561,19 @@ nonisolated protocol MarmotRuntime: Sendable {
         kind: UInt64,
         tags: [[String]],
         content: String,
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi
+    /// Durably admits an app-defined event that only `members` (64-char hex account pubkeys,
+    /// including the sender) may receive. Right before encrypting, MDK checks the member accounts
+    /// present in the selected encryption epoch; if an unlisted account is present, the event is
+    /// not sent and `localSendStatus` settles to `.refusedNewMembers`.
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
         clientToken: String
     ) async throws -> LocalSendAcceptanceFfi
     func sendMessageDraftWithClientToken(
@@ -588,6 +635,7 @@ nonisolated protocol MarmotRuntime: Sendable {
         -> SendSummaryFfi
     func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi
+    func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi
     func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws -> ChatListRowFfi?
     func chatNotificationSettings(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi
     func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
@@ -737,6 +785,52 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi {
         try await marmot.beginExternalSignerOnboarding(publicKey: publicKey, signer: signer, options: options)
+    }
+
+    func nip46New(configJson: String) throws -> any Nip46SessionHandle {
+        LiveNip46SessionHandle(rawSession: try marmot.nip46New(configJson: configJson))
+    }
+
+    func beginNip46Onboarding(
+        session: any Nip46SessionHandle,
+        options: OnboardingOptionsFfi
+    ) async throws -> OnboardingSnapshotFfi {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        return try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)
+    }
+
+    func nip46Login(
+        session: any Nip46SessionHandle,
+        defaultRelays: [String],
+        bootstrapRelays: [String],
+        inboxRelays: [String]
+    ) async throws -> AccountSummaryFfi {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        return try await marmot.nip46Login(
+            session: liveSession.rawSession,
+            defaultRelays: defaultRelays,
+            bootstrapRelays: bootstrapRelays,
+            inboxRelays: inboxRelays
+        )
+    }
+
+    func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        try await marmot.nip46Register(accountRef: accountRef, session: liveSession.rawSession)
+    }
+
+    func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
+        LiveNip46SessionHandle(rawSession: try await marmot.nip46Resume(accountRef: accountRef))
+    }
+
+    func nip46Remove(accountRef: String) async throws {
+        try await marmot.nip46Remove(accountRef: accountRef)
     }
 
     func publishUserProfileUsingAccountRelays(
@@ -983,8 +1077,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.clearAvatarCache(accountRef: accountRef)
     }
 
-    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
-        try await marmot.downloadProfileImage(url: url, maxBytes: maxBytes)
+    func downloadProfileImage(
+        accountRef: String,
+        profileAccountIdHex: String,
+        url: String,
+        maxBytes: UInt64
+    ) async throws -> Data {
+        try await marmot.downloadProfileImage(
+            accountRef: accountRef,
+            profileAccountIdHex: profileAccountIdHex,
+            url: url,
+            maxBytes: maxBytes
+        )
     }
 
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {
@@ -1079,6 +1183,14 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.deviceLinkSnapshot(accountRef: accountRef)
     }
 
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]? {
+        try await marmot.deviceLinkActivity(accountRef: accountRef)
+    }
+
+    func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
+        try await marmot.deviceSecurityStatus(accountRef: accountRef)
+    }
+
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
         try await marmot.startDeviceLink(accountRef: accountRef)
     }
@@ -1171,6 +1283,34 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func dismissCompromiseWarning(accountRef: String) async throws {
         try await marmot.dismissCompromiseWarning(accountRef: accountRef)
+    }
+
+    func peerPqKeyAlerts(accountRef: String) async throws -> [PeerPqKeyAlertFfi] {
+        try await marmot.peerPqKeyAlerts(accountRef: accountRef)
+    }
+
+    func confirmPeerPqKey(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws {
+        try await marmot.confirmPeerPqKey(
+            accountRef: accountRef,
+            peerAccountIdHex: peerAccountIdHex,
+            observedPqKeyHashHex: observedPqKeyHashHex
+        )
+    }
+
+    func dismissPeerPqKeyAlert(
+        accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
+    ) async throws {
+        try await marmot.dismissPeerPqKeyAlert(
+            accountRef: accountRef,
+            peerAccountIdHex: peerAccountIdHex,
+            observedPqKeyHashHex: observedPqKeyHashHex
+        )
+    }
+
+    func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws {
+        try await marmot.dismissReinitSuccessorNotice(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
     func rotateKeyPackage(accountRef: String) async throws -> UInt64 {
@@ -1595,6 +1735,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.groupManagementState(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
+    func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
+        try await marmot.groupMlsState(accountRef: accountRef, groupIdHex: groupIdHex)
+    }
+
     func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws
         -> GroupInviteResultFfi
     {
@@ -1929,10 +2073,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try marmot.listMedia(accountRef: accountRef, groupIdHex: groupIdHex, limit: limit)
     }
 
-    func downloadMedia(accountRef: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) async throws
-        -> MediaDownloadResultFfi
-    {
-        try await marmot.downloadMedia(accountRef: accountRef, groupIdHex: groupIdHex, reference: reference)
+    func downloadMedia(
+        accountRef: String,
+        groupIdHex: String,
+        messageIdHex: String,
+        reference: MediaAttachmentReferenceFfi
+    ) async throws -> MediaDownloadResultFfi {
+        try await marmot.downloadMedia(
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            messageIdHex: messageIdHex,
+            reference: reference
+        )
     }
 
     func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws
@@ -2012,6 +2164,26 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             kind: kind,
             tags: tags,
             content: content,
+            clientToken: clientToken
+        )
+    }
+
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi {
+        try await marmot.sendCustomEventToMembersWithClientToken(
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            kind: kind,
+            tags: tags,
+            content: content,
+            members: members,
             clientToken: clientToken
         )
     }
@@ -2193,6 +2365,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
         try await marmot.sweepExpiredRetention(accountRef: accountRef, nowMs: nowMs)
+    }
+
+    func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
+        try await marmot.nextRetentionSweepDue(accountRef: accountRef, nowMs: nowMs)
     }
 
     func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws -> ChatListRowFfi? {

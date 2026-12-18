@@ -1,6 +1,6 @@
 import Foundation
 
-struct TimelinePagingState: Equatable {
+nonisolated struct TimelinePagingState: Equatable, Sendable {
     var hasMoreBefore: Bool
     var hasMoreAfter: Bool
     var isLoadingBefore: Bool

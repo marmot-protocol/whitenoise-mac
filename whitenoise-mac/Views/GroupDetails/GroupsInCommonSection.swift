@@ -57,6 +57,9 @@ struct GroupsInCommonSection: View {
                                 size: 34,
                                 isSelected: false
                             )
+                            // Another chat, shown inside an open one (perhaps an invitation): held by its own state.
+                            .holdingInviteImages(
+                                chatID: commonGroup.id, isPendingInvitation: commonGroup.pendingConfirmation)
                             VStack(alignment: .leading, spacing: 2) {
                                 // The member rows' title style, so a person's groups read like the
                                 // group's people.

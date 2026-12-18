@@ -40,9 +40,12 @@ nonisolated enum StickerLoadPolicy {
     /// Whether a sticker in the timeline loads without a click. Loading contacts the pack author's
     /// server, so a received sticker loads by itself only from a pack the person installed, unless
     /// they turned on "Automatically Load Stickers" (`StickerLoadingPreference`). Their own
-    /// stickers were already loaded to send them.
-    static func loadsAutomatically(isFromMe: Bool, packInstalled: Bool, loadsEverySticker: Bool) -> Bool {
-        isFromMe || packInstalled || loadsEverySticker
+    /// stickers were already loaded to send them. A held message (`MediaAutoDownloadPolicy`: a
+    /// pending invitation or a blocked sender) loads none without a click.
+    static func loadsAutomatically(isFromMe: Bool, packInstalled: Bool, loadsEverySticker: Bool, isHeld: Bool)
+        -> Bool
+    {
+        !isHeld && (isFromMe || packInstalled || loadsEverySticker)
     }
 
     /// The text that stands in for a sticker: its emoji when the pack names one, otherwise the

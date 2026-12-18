@@ -180,6 +180,20 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
                 if choices.indices.contains(index) { choices[index].action() }
                 request.onEnd(request.item)
             }
+            focusCancel(cancel, of: alert)
+        }
+
+        /// `NSAlert` focuses its first button, which here is an action: with full keyboard access
+        /// on, Space would carry it out. Start on Cancel instead. AppKit may settle the sheet's
+        /// focus after `beginSheetModal` returns, so set it again on the next turn.
+        private func focusCancel(_ cancel: NSButton, of alert: NSAlert) {
+            let window = alert.window
+            window.initialFirstResponder = cancel
+            window.makeFirstResponder(cancel)
+            DispatchQueue.main.async { [weak self, weak cancel] in
+                guard let self, self.alert === alert, let cancel, window.firstResponder !== cancel else { return }
+                window.makeFirstResponder(cancel)
+            }
         }
 
         /// End the sheet on its original window, including when another sheet is ahead of it.

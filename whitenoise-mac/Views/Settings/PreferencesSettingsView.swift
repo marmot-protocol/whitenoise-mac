@@ -15,6 +15,8 @@ import SwiftUI
 struct PreferencesSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
     @State private var launchAtLogin = LaunchAtLoginController()
+    /// The signed-in account's translation settings; nil leaves the section out.
+    var translationSettings: MessageTranslationSettingsViewModel?
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Preferences")) {
@@ -23,6 +25,7 @@ struct PreferencesSettingsView: View {
             // explanation stays with the switch it belongs to.
             SettingsSection(title: L10n.string("Startup")) {
                 LaunchAtLoginRow(controller: launchAtLogin)
+                    .settingsSearchTarget(.launchAtLogin)
 
                 WNToggle(
                     isOn: Binding(
@@ -37,9 +40,15 @@ struct PreferencesSettingsView: View {
                         )
                     )
                 }
+                .settingsSearchTarget(.restoreLastSelectedChat)
             }
 
             QuickReactionsSettingsSection()
+
+            if let translationSettings {
+                MessageTranslationSettingsSection(model: translationSettings)
+                    .settingsSearchTarget(.messageTranslation)
+            }
 
             if #available(macOS 26.0, *) {
                 DictationSettingsSection(preference: workspace.preferences.dictation, installer: .shared)
@@ -216,6 +225,7 @@ struct QuickReactionsSettingsSection: View {
 
                 Spacer(minLength: 0)
             }
+            .settingsSearchTarget(.quickReactions)
         } footerActions: {
             // A list action, so it trails in the footer (M-33). It restores at once — no
             // confirmation follows — so no ellipsis; it stays visible and dims at the defaults.

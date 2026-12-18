@@ -13,7 +13,7 @@ import os
 
 /// An in-memory `UserDefaults` subclass that never talks to `cfprefsd` or creates `.plist` files
 /// in `~/Library/Preferences`. Used by `-uiFixture` launches, previews, and unit tests.
-nonisolated final class EphemeralUserDefaults: UserDefaults, @unchecked Sendable {
+nonisolated final class EphemeralUserDefaults: UserDefaults {
     private let storage = OSAllocatedUnfairLock<[String: Any]>(initialState: [:])
 
     override init?(suiteName suitename: String?) {
@@ -72,6 +72,7 @@ final class AppPreferencesStore {
     let stickerLoading: StickerLoadingPreference
     let dictation: DictationPreference
     let linkPreview: LinkPreviewPreference
+    let doubleClickReaction: DoubleClickReactionPreference
 
     var developerMode: Bool {
         didSet {
@@ -116,6 +117,7 @@ final class AppPreferencesStore {
         self.stickerLoading = StickerLoadingPreference(defaults: defaults)
         self.dictation = DictationPreference(defaults: defaults)
         self.linkPreview = LinkPreviewPreference(defaults: defaults)
+        self.doubleClickReaction = DoubleClickReactionPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
         let storedAppearance = defaults.string(forKey: Key.appearancePreference)
@@ -208,5 +210,6 @@ final class AppPreferencesStore {
         StickerDefaultPackLedger(defaults: defaults).reset()
         DeviceLinkRequestLedger(defaults: defaults).reset()
         linkPreview.reset()
+        doubleClickReaction.reset()
     }
 }

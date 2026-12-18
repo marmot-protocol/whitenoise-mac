@@ -12,7 +12,7 @@ typealias MarkdownMentionNames = [String: String]
 // module's default main-actor isolation — otherwise constructing it from `MessageItem.init`
 // (nonisolated) warns about calling a main-actor initializer from a nonisolated context.
 
-nonisolated struct MarkdownDisplayDocument {
+nonisolated struct MarkdownDisplayDocument: Sendable {
     let blocks: [MarkdownDisplayBlockNode]
     let truncated: Bool
     /// Whether any run is a MarmotKit 0.13 `<t:…>` timestamp, so views only re-format documents
@@ -131,12 +131,12 @@ nonisolated fileprivate struct MarkdownDisplayBudget {
     }
 }
 
-nonisolated struct MarkdownDisplayBlockNode: Identifiable {
+nonisolated struct MarkdownDisplayBlockNode: Identifiable, Sendable {
     let id: Int
     let block: MarkdownDisplayBlock
 }
 
-nonisolated enum MarkdownDisplayBlock {
+nonisolated enum MarkdownDisplayBlock: Sendable {
     case paragraph(AttributedString)
     case heading(level: UInt8, text: AttributedString)
     case thematicBreak
@@ -145,6 +145,7 @@ nonisolated enum MarkdownDisplayBlock {
     case list(items: [MarkdownDisplayListItem])
     case table(header: [MarkdownDisplayTableCell], rows: [MarkdownDisplayTableRow])
     case mathBlock(String)
+    case details(summary: AttributedString, isInitiallyOpen: Bool, blocks: [MarkdownDisplayBlockNode])
 
     fileprivate init(
         _ block: MarkdownBlockFfi,
@@ -222,6 +223,21 @@ nonisolated enum MarkdownDisplayBlock {
             self = .table(header: displayHeader, rows: displayRows)
         case .mathBlock(let content):
             self = .mathBlock(PeerDisplayText.strippingBidiControls(content))
+        case .details(let summary, let open, let body, _):
+            let summaryText = MarkdownDisplayInlineBuilder.attributedString(
+                from: summary,
+                remainingDepth: remainingDepth,
+                mentionNames: mentionNames,
+                truncated: &truncated
+            )
+            let bodyBlocks = MarkdownDisplayDocument.makeBlocks(
+                from: body,
+                remainingDepth: remainingDepth - 1,
+                mentionNames: mentionNames,
+                budget: &budget,
+                truncated: &truncated
+            )
+            self = .details(summary: summaryText, isInitiallyOpen: open, blocks: bodyBlocks)
         @unknown default:
             self = .paragraph(AttributedString())
         }
@@ -295,23 +311,23 @@ nonisolated enum MarkdownDisplayBlock {
     }
 }
 
-nonisolated struct MarkdownDisplayListItem: Identifiable {
+nonisolated struct MarkdownDisplayListItem: Identifiable, Sendable {
     let id: Int
     let marker: MarkdownDisplayListMarker
     let blocks: [MarkdownDisplayBlockNode]
 }
 
-nonisolated enum MarkdownDisplayListMarker {
+nonisolated enum MarkdownDisplayListMarker: Sendable {
     case checkbox(Bool)
     case text(String)
 }
 
-nonisolated struct MarkdownDisplayTableCell: Identifiable {
+nonisolated struct MarkdownDisplayTableCell: Identifiable, Sendable {
     let id: Int
     let text: AttributedString
 }
 
-nonisolated struct MarkdownDisplayTableRow: Identifiable {
+nonisolated struct MarkdownDisplayTableRow: Identifiable, Sendable {
     let id: Int
     let cells: [MarkdownDisplayTableCell]
 }
@@ -419,11 +435,11 @@ nonisolated enum MarkdownDisplayInlineBuilder {
                 mentionNames: mentionNames,
                 truncated: &truncated
             )
-        case .link(let dest, _, let children, let classification):
+        case .link(_, _, let children, _, let verdict):
             return concat(
                 children,
                 intent: intent,
-                link: actionableURL(from: dest, classification: classification),
+                link: actionableURL(from: verdict),
                 remainingDepth: remainingDepth - 1,
                 mentionNames: mentionNames,
                 truncated: &truncated
@@ -440,8 +456,8 @@ nonisolated enum MarkdownDisplayInlineBuilder {
                 )
             }
             return styled(title ?? "", intent: intent, link: link)
-        case .autolink(let url, _, let classification):
-            return styled(url, intent: intent, link: actionableURL(from: url, classification: classification))
+        case .autolink(let url, _, _, let verdict):
+            return styled(url, intent: intent, link: actionableURL(from: verdict))
         case .math(let content):
             return styled(content, intent: intent.union(.code), link: link)
         case .nostrMention(let entity), .nostrUri(let entity):
@@ -461,15 +477,32 @@ nonisolated enum MarkdownDisplayInlineBuilder {
     }
 
     private static func actionableURL(
-        from destination: String,
-        classification: MarkdownLinkDestinationKindFfi
+        from verdict: MarkdownLinkVerdictFfi
     ) -> MarkdownDisplayLink? {
-        switch classification {
-        case .web, .app, .nostr:
-            guard let url = MarkdownLinkPolicy.sanitizedURL(from: destination) else { return nil }
-            return MarkdownDisplayLink(url: url, presentation: .underlined)
-        case .contact, .relative, .unknown, .dangerous, .sensitive:
+        switch verdict {
+        case .inert:
             return nil
+        case .inApp(let urlString):
+            guard let url = URL(string: urlString) else { return nil }
+            return MarkdownDisplayLink(url: url, presentation: .underlined)
+        case .external(let urlString, let displayHost, let confirmationReasons):
+            guard let url = URL(string: urlString) else { return nil }
+            let scheme = url.scheme?.lowercased()
+            if scheme == "http" || scheme == "https" {
+                guard MarkdownLinkPolicy.isAllowedExternalURL(url) else { return nil }
+            } else if scheme != "mailto" {
+                return nil
+            }
+            if !confirmationReasons.isEmpty {
+                MarkdownLinkVerdictRegistry.shared.recordFlagged(
+                    url: url,
+                    displayHost: displayHost,
+                    confirmationReasons: confirmationReasons
+                )
+            } else {
+                MarkdownLinkVerdictRegistry.shared.recordClean(url: url)
+            }
+            return MarkdownDisplayLink(url: url, presentation: .underlined)
         @unknown default:
             return nil
         }

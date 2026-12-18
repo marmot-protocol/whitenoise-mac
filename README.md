@@ -119,7 +119,7 @@ The Mac app builds in three flavors that install side by side:
 | --- | --- | --- | --- |
 | Scheme | `whitenoise-mac (Production)` (Archive) | `whitenoise-mac (Production)` (Run, Test) | `whitenoise-mac (Staging)` |
 | Configurations | `Release` | `Debug` | `Debug-Staging`, `Release-Staging` |
-| App | `White Noise.app` | `White Noise Dev.app` (shown as "WN Dev", blue icon) | `White Noise Staging.app` (shown as "WN Staging", blue icon) |
+| App | `White Noise.app` | `White Noise Dev.app` (shown as "WN Dev", purple icon) | `White Noise Staging.app` (shown as "WN Staging", blue icon) |
 | Bundle ID | `dev.ipf.whitenoise.mac` | `dev.ipf.whitenoise.mac.dev` | `dev.ipf.whitenoise.mac.staging` |
 | Application Support | `White Noise/` | `White Noise Dev/` | `White Noise Staging/` |
 | Keychain services | `com.marmot.whitenoise`, `dev.ipf.whitenoise.media-cache` | the same with a `.dev` suffix | the same with a `.staging` suffix |

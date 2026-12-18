@@ -1279,7 +1279,14 @@ struct TimelineTests: WorkspaceTestSupport {
                                 dest: "https://example.com",
                                 title: nil,
                                 children: [.text(content: "link text")],
-                                classification: .web
+                                classification: .web,
+                                verdict: .external(
+                                    url: "https://example.com",
+                                    displayHost: MarkdownLinkDisplayHostFfi(
+                                        ascii: "example.com", unicode: "example.com"
+                                    ),
+                                    confirmationReasons: [.labelNotUrl]
+                                )
                             )
                         ])
                     ])
@@ -6060,10 +6067,47 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.selectedTimelineMessagesForAction.count == 2)
         var discarded: [String] = []
 
-        await state.deleteSelectedMessages { discarded.append($0.id) }
+        await state.deleteSelectedMessages(scope: .forEveryone) { discarded.append($0.id) }
 
         #expect(discarded == ["failed"])
         #expect(runtime.deletedMessage == DeletedMessage(groupIdHex: "group", targetMessageId: "delivered"))
+    }
+
+    @MainActor
+    @Test func deleteForMeLeavesNoHideForAnAccountRemovedDuringTheDiscard() async throws {
+        // Delete From This Device hides after awaiting the selection's failed-send discards. An account
+        // removed in that time has had its hidden sets purged; the resumed hide must not write
+        // them back, or the messages stay hidden if the same account is added again.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whitenoise-hidden-removed-account-\(UUID().uuidString)", isDirectory: true)
+        let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first { $0.id == "group" })
+        state.selectChat(chat)
+        let removed = try #require(state.activeAccount)
+        func own(_ id: String, invalidationStatus: String?) -> MessageItem {
+            MessageItem(
+                id: id, groupIdHex: "group", sourceMessageIdHex: nil, senderAccountIdHex: account.accountIdHex,
+                senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
+                isOutgoing: true)
+        }
+        state.messageTimelineStores["group"] = .loaded(with: [
+            own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
+        ])
+        state.selectedTimelineMessageIds = ["failed", "delivered"]
+
+        await state.deleteSelectedMessages(scope: .forMe) { _ in
+            _ = await state.removeAccount(removed)
+        }
+
+        #expect(!state.accounts.contains { $0.id == removed.id })
+        #expect(state.hiddenMessageIds(accountId: removed.id, groupIdHex: "group").isEmpty)
+        #expect(try hiddenMessageStore.loadAll().keys.allSatisfy { $0.accountId != removed.id })
     }
 
     @MainActor
@@ -8068,7 +8112,7 @@ struct TimelineTests: WorkspaceTestSupport {
         }
 
         let everyone = L10n.string("Delete for Everyone", locale: locale)
-        let local = L10n.string("Delete for Me", locale: locale)
+        let local = L10n.string("Delete From This Device", locale: locale)
         #expect(state.canDeleteMessage(message))
         let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
         delete.run()
@@ -10593,7 +10637,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(
             state.messageDeletionScopeExplanation(peerNonAdminTarget)
-                == L10n.string("This message will be hidden on this device only.")
+                == L10n.string("This message will be hidden on this Mac only.")
         )
         #expect(
             state.messageDeletionScopeExplanation(ownTarget)
@@ -10639,6 +10683,36 @@ struct TimelineTests: WorkspaceTestSupport {
         state.deleteForMe(editableMessage)
         #expect(state.editingMessageContext == nil)
         #expect(state.draftText == "Unfinished note")
+    }
+
+    @MainActor
+    @Test func deletingAnEditRestoresItsPreservedReplyOnlyWhenThatReplyTargetSurvives() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        func message(_ id: String, at time: TimeInterval) -> MessageItem {
+            MessageItem(
+                id: id, groupIdHex: chat.id, senderName: "Me", body: id,
+                sentAt: Date(timeIntervalSince1970: time), isOutgoing: true)
+        }
+        let deletedReplyTarget = message("deleted-reply-target", at: 10)
+        let keptReplyTarget = message("kept-reply-target", at: 20)
+        let firstEdit = message("first-edit", at: 30)
+        let secondEdit = message("second-edit", at: 40)
+
+        // The edit preserved a reply to a message deleted in the same batch: it must not come back.
+        state.startReply(to: deletedReplyTarget)
+        state.startEditingMessage(firstEdit)
+        let batch = try [firstEdit, deletedReplyTarget].map { try #require(state.messageDeletionTarget(for: $0)) }
+        state.deleteForMe(batch)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.replyDraftContext == nil)
+
+        // A preserved reply to a message outside the deleted set is restored.
+        state.startReply(to: keptReplyTarget)
+        state.startEditingMessage(secondEdit)
+        state.deleteForMe(secondEdit)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.replyDraftContext?.targetMessageId == keptReplyTarget.id)
     }
 
     @MainActor

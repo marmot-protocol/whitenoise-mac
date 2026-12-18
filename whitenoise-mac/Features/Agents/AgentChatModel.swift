@@ -59,7 +59,7 @@ final class AgentChatModel {
         canInterrupt: @escaping @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true },
         navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
         insertCommand: @escaping @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in },
-        copyText: @escaping @MainActor (String) -> Void
+        copyText: @escaping @MainActor @Sendable (String) -> Void
     ) -> AgentRowActions {
         let groupIdHex = groupIdHex
         let ledger = ledger
@@ -72,7 +72,7 @@ final class AgentChatModel {
             canInterrupt: canInterrupt,
             send: { request in
                 guard let ledger else { return }
-                Task { await ledger.send(request, groupIdHex: groupIdHex) }
+                ledger.submit(request, groupIdHex: groupIdHex)
             },
             isSending: { request in ledger?.isInFlight(groupIdHex: groupIdHex, request: request) ?? false },
             openThread: { [weak self] id in self?.openThread(id) },

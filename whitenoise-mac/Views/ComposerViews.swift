@@ -847,15 +847,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.font = Self.typingFont
         textView.textColor = WNNSColor.textPrimary
         textView.insertionPointColor = WNNSColor.textPrimary
-        // Selection in ink: black under white text in Light, white under black in Dark.
-        textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(name: nil) {
-                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
-            },
-            .foregroundColor: NSColor(name: nil) {
-                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
-            },
-        ]
         // Plain text is the baseline; only a mention marker adds attributes on top of it.
         textView.typingAttributes = Self.plainTypingAttributes
         textView.textContainerInset = NSSize(width: 0, height: 1)
@@ -867,9 +858,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: ComposerMessageInputMetrics.minHeight)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         configureHandlers(for: textView, coordinator: context.coordinator)
-        // Selection stops at each line's last character, as in Signal, instead of running to the
-        // field's edge on every line but the last.
-        textView.textContainer?.replaceLayoutManager(ComposerTightSelectionLayoutManager())
 
         scrollView.documentView = textView
         DispatchQueue.main.async {
@@ -1486,45 +1474,6 @@ private extension NSAttributedString.Key {
     static let composerMentionDisplayText = NSAttributedString.Key("whitenoise.composerMentionDisplayText")
 }
 
-@MainActor
-/// Draws a selection (and any background) only as far as the text on each line runs: a selected
-/// line break no longer fills the rest of its line. An empty line keeps a sliver so it still reads
-/// as selected.
-final class ComposerTightSelectionLayoutManager: NSLayoutManager {
-    private static let emptyLineWidth: CGFloat = 4
-
-    override func fillBackgroundRectArray(
-        _ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange,
-        color: NSColor
-    ) {
-        guard let container = textContainers.first, numberOfGlyphs > 0 else {
-            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
-            return
-        }
-        let origin = container.textView?.textContainerOrigin ?? .zero
-        var rects: [NSRect] = []
-        for index in 0..<rectCount {
-            var rect = rectArray[index]
-            let point = NSPoint(x: rect.minX - origin.x + 0.5, y: rect.midY - origin.y)
-            if extraLineFragmentTextContainer === container, extraLineFragmentRect.contains(point) {
-                rect.size.width = min(rect.width, Self.emptyLineWidth)
-                rects.append(rect)
-                continue
-            }
-            let glyph = glyphIndex(for: point, in: container)
-            let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
-            let textEnd = used.maxX + origin.x
-            let width = textEnd - rect.minX
-            rect.size.width = min(rect.width, width > 0.5 ? width : Self.emptyLineWidth)
-            rects.append(rect)
-        }
-        rects.withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else { return }
-            super.fillBackgroundRectArray(base, count: buffer.count, forCharacterRange: charRange, color: color)
-        }
-    }
-}
-
 final class ComposerPasteInterceptingTextView: NSTextView {
     var mediaPasteHandler: (() -> Bool)?
     var returnKeySendHandler: (() -> Void)?
@@ -2135,7 +2084,8 @@ struct WindowEscapeKeyMonitor: NSViewRepresentable {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
-                return MainActor.assumeIsolated { self.handle(event) ? nil : event }
+                let handled = MainActor.assumeIsolated { self.handle(event) }
+                return handled ? nil : event
             }
         }
 
@@ -2920,9 +2870,24 @@ struct PendingGroupInviteComposerNotice: View {
     }
 
     var body: some View {
+        let alertsModel = session.accountScope?.peerPqKeyAlerts
+        let welcomeAlerts = alertsModel?.welcomeAlerts(forGroupIdHex: chat.id) ?? []
+        let acceptBlockedByKeyAlert = !welcomeAlerts.isEmpty
+
         // At the empty states' sizes (M-186): the envelope, the invitation and its consequence,
         // then the answer row a step further off.
         VStack(spacing: 20) {
+            if let alertsModel, !welcomeAlerts.isEmpty {
+                PeerPqKeyAlertsBanner(
+                    alerts: welcomeAlerts,
+                    model: alertsModel,
+                    displayName: { accountIdHex in
+                        alertsModel.displayName(forAccountIdHex: accountIdHex)
+                    }
+                )
+                .frame(maxWidth: 460)
+            }
+
             ComposerReplacementHeader(
                 systemImage: "envelope",
                 title: {
@@ -2932,7 +2897,13 @@ struct PendingGroupInviteComposerNotice: View {
                         onOpenProfile: openInviterProfile
                     )
                 },
-                detail: L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale)
+                detail: acceptBlockedByKeyAlert
+                    ? L10n.string(
+                        "Accepting this invitation is blocked until you confirm the changed security key above.",
+                        locale: locale
+                    )
+                    : L10n.string(
+                        "If you decline, this chat will be removed from your chat list.", locale: locale)
             )
 
             PendingInviteActionButtons(
@@ -2943,6 +2914,7 @@ struct PendingGroupInviteComposerNotice: View {
                 },
                 isAccepting: workspace.isAcceptingGroupInvite,
                 isDeclining: workspace.isDecliningGroupInvite,
+                isAcceptDisabled: acceptBlockedByKeyAlert,
                 usesGlass: true
             )
             // M-4: the largest capsules here, where the row stands alone like a sheet footer.
@@ -3103,6 +3075,8 @@ struct ProfileImageAvatarView: View {
     let localImagePayload: DownloadedMediaPayload?
     let size: CGFloat
     let isSelected: Bool
+    let accountRef: String?
+    let loader: ProfileImageLoader
 
     init(
         seed: String,
@@ -3110,7 +3084,9 @@ struct ProfileImageAvatarView: View {
         sanitizedPictureURL: URL?,
         localImagePayload: DownloadedMediaPayload? = nil,
         size: CGFloat,
-        isSelected: Bool
+        isSelected: Bool,
+        accountRef: String? = nil,
+        loader: ProfileImageLoader = .shared
     ) {
         self.seed = seed
         self.initials = initials
@@ -3118,42 +3094,72 @@ struct ProfileImageAvatarView: View {
         self.localImagePayload = localImagePayload
         self.size = size
         self.isSelected = isSelected
+        self.accountRef = accountRef
+        self.loader = loader
+    }
+
+    /// Set inside a pending invitation whose pictures wait for a click (`InviteImageReveals`).
+    @Environment(\.avatarImageHold) private var hold
+    /// Carries the account's blocked people (set for the whole window in `ContentView`, and per
+    /// conversation in each transcript cell).
+    @Environment(\.mediaAutoDownloadPolicy) private var policy
+
+    /// The URL to fetch, or nil for a person who is or may be blocked (the block list has not
+    /// loaded): for a person `seed` is their account id, and fetching a picture from the server
+    /// they chose would tell them this device is online. Bytes MDK already holds
+    /// (`localImagePayload`) still draw.
+    private var fetchedPictureURL: URL? {
+        policy.mayBeBlocked(seed) ? nil : sanitizedPictureURL
     }
 
     var body: some View {
-        Group {
-            if let localImagePayload {
-                DownsampledDataImage(payload: localImagePayload, maxPixelSize: size * 2) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } placeholder: {
+        if let hold {
+            // Neither decoded nor fetched until the user asks. Held even with no picture in hand:
+            // MDK fetches nothing of an invitation's until asked, so the click is what brings it.
+            HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected, reveal: hold.reveal)
+        } else {
+            Group {
+                if let localImagePayload {
+                    DownsampledDataImage(payload: localImagePayload, maxPixelSize: size * 2) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } placeholder: {
+                        AvatarView(
+                            seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
+                    }
+                } else if let imageURL = fetchedPictureURL {
+                    // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
+                    // the initials stay.
+                    ProfilePictureImage(
+                        url: imageURL,
+                        profileAccountIdHex: seed,
+                        accountRef: accountRef,
+                        maxPixelSize: size * 2,
+                        loader: loader
+                    ) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } placeholder: {
+                        AvatarView(
+                            seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
+                    }
+                } else {
                     AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
                 }
-            } else if let imageURL = sanitizedPictureURL {
-                // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
-                // the initials stay.
-                ProfilePictureImage(url: imageURL, maxPixelSize: size * 2) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } placeholder: {
-                    AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
-                }
-            } else {
-                AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
             }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .modifier(AvatarChromeModifier(isSelected: isSelected, ringColor: ringColor))
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .modifier(AvatarChromeModifier(isSelected: isSelected, ringColor: ringColor))
     }
 
     /// A picture keeps the neutral hairline; the initials fallback wears its accent border, whose
     /// pale fill needs the ring to read as an object. Keyed on whether an image will be *attempted*
     /// rather than on whether one has decoded, so the ring does not change color mid-load.
     private var ringColor: Color {
-        let showsPicture = localImagePayload != nil || sanitizedPictureURL != nil
+        let showsPicture = localImagePayload != nil || fetchedPictureURL != nil
         return showsPicture ? AvatarChromeModifier.neutralRing : AvatarPalette.colors(for: seed).border
     }
 }

@@ -52,6 +52,13 @@ nonisolated enum BlockedConversationPresentation {
     }
 }
 
+/// A weak path back to a `ConversationViewModel` for the models it builds in its own `init`,
+/// before `self` can be captured.
+@MainActor
+private final class ConversationWindowReference {
+    weak var model: ConversationViewModel?
+}
+
 /// One screen-scoped, complete conversation projection. Every accepted update replaces the
 /// snapshot wholesale; the view never assembles a transcript from independently timed reads.
 @MainActor
@@ -76,6 +83,12 @@ final class ConversationViewModel {
     /// Dictation into this conversation's composer; cancelled when the conversation goes away,
     /// so words spoken for one chat never land in another's draft.
     let dictation: ComposerDictationController
+    /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
+    /// still on its way when the chat closes or the account switches is never applied.
+    let translation: MessageTranslationViewModel
+    /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
+    /// the conversation goes away, so no transcript outlives its chat or its account.
+    let audioTranscriptions: AudioTranscriptionsViewModel
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -83,10 +96,18 @@ final class ConversationViewModel {
     private(set) var voiceRecordingNotice: VoiceRecordingStartFailure?
     private(set) var snapshot: ConversationWindowSnapshotFfi?
     private(set) var isLoading = false
-    /// True while a page, a jump, or a return to the latest is in flight. Each quotes the window's
-    /// current revision, so the transcript starts no page while one is outstanding.
-    var isPaging: Bool { windowCommandsInFlight > 0 }
-    private var windowCommandsInFlight = 0
+    /// True while a page, a jump, or a return to the latest is in flight on the active
+    /// subscription. Keyed by `ObjectIdentifier(subscription)` because `page`, `jump`, and
+    /// `returnToLatest` run on caller-owned tasks (`MessengerShellView` / transcript) that
+    /// `stopWindow()` cannot cancel: a subscription-blind counter would leave `isPaging == true`
+    /// and block paging in a reopened window while the superseded command unwinds.
+    var isPaging: Bool {
+        let counts = windowCommandsInFlightBySubscription
+        guard let subscription else { return false }
+        return (counts[ObjectIdentifier(subscription)] ?? 0) > 0
+    }
+
+    private var windowCommandsInFlightBySubscription: [ObjectIdentifier: Int] = [:]
     private(set) var error: ConversationFeatureError?
     /// Set from the first snapshot of an open that MarmotKit anchored on the first unread row.
     private(set) var unreadDivider: ConversationUnreadDivider?
@@ -119,11 +140,23 @@ final class ConversationViewModel {
     /// Long messages the reader opened with "Read more". Kept here rather than in the bubble, whose
     /// state goes with its table cell when the row scrolls away.
     private(set) var expandedBodies = ExpandedMessageBodies()
+    /// User-toggled Markdown `<details>` disclosure states, kept per message id so they survive
+    /// hover-driven `.textSelectable` rebuilds and transcript cell recycling without widening
+    /// observation across unrelated bubbles.
+    @ObservationIgnored let markdownDetailsExpansion = MarkdownDetailsExpansionStore()
     /// A blocked leave's cancel in flight (MarmotKit 0.15 `cancelLeave`), and why the last one failed.
     private(set) var isCancellingLeave = false
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
     @ObservationIgnored private var discardingMessageIds: Set<String> = []
     private(set) var cancelLeaveFailure: String?
+    /// ReInit post-quantum successor status for a reinitialized chat, read on chat open because
+    /// MDK computes the day-elapsed transition on read.
+    private(set) var reinitSuccessorStatus: ReInitSuccessorStatusFfi?
+    /// The successor group id when this chat has been reinitialized, used to follow the successor
+    /// seamlessly when MDK stitches the chat.
+    private(set) var reinitSuccessorGroupIdHex: String?
+    private(set) var isDismissingReinitNotice = false
+    private(set) var dismissReinitNoticeFailure: String?
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
@@ -133,13 +166,14 @@ final class ConversationViewModel {
     /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
     /// both paging and expiry work without a separate staleness generation.
     @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var reinitStatusTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
     @ObservationIgnored private var agentAutoExpand = AgentAutoExpandTracker()
-    /// Counts in-flight history navigation commands (`page(.older)` and `jump(to:)`) so that if
-    /// MarmotKit delivers the command's subscription echo before the command reply resolves,
-    /// `install(_:)` still suppresses agent auto-expand for that historical window.
-    @ObservationIgnored private var historyNavigationCommandsInFlight = 0
+    /// Subscription-scoped counts for in-flight history navigation commands (`page(.older)` and
+    /// `jump(to:)`) run on caller-owned tasks that `stopWindow()` cannot cancel, so a stream echo
+    /// still suppresses agent auto-expand within the active opening without leaking into a reopen.
+    @ObservationIgnored private var historyNavigationCommandsInFlightBySubscription: [ObjectIdentifier: Int] = [:]
 
     init(
         account: AccountItem,
@@ -151,7 +185,10 @@ final class ConversationViewModel {
         isBlocked: @escaping @MainActor (_ accountIdHex: String) -> Bool = { _ in false },
         mayFetchLinkPreviews: @escaping @MainActor () -> Bool = { LinkPreviewPreference.shared.showsPreviews },
         agentRequests: AgentRequestLedger? = nil,
-        dictationEngine: DictationEngine = .live
+        dictationEngine: DictationEngine = .live,
+        dictationSettlements: DictationSettlements? = nil,
+        translationSettings: MessageTranslationSettingsViewModel? = nil,
+        audioTranscriptionEngine: AudioTranscriptionEngine = .live
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -179,8 +216,25 @@ final class ConversationViewModel {
             accountRef: account.accountRef,
             groupIdHex: groupIdHex
         )
-        self.dictation = ComposerDictationController(engine: dictationEngine)
+        self.dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        self.audioTranscriptions = AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
+        // The translation model reads each message's current revision from this model's window;
+        // the reference is filled in once `self` exists.
+        let windowReference = ConversationWindowReference()
+        self.translation = MessageTranslationViewModel(
+            target: translationSettings?.targetLanguage ?? MessageTranslationSettingsViewModel.appLanguage(),
+            isAvailable: { [weak translationSettings] in translationSettings?.isAvailable ?? true },
+            source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
+        )
+        windowReference.model = self
+    }
+
+    /// The revision of a message the window holds, for translation's stale-result check.
+    func translationSource(messageId: String) -> MessageTranslationSource? {
+        guard let record = snapshot?.messages.first(where: { $0.timeline.messageIdHex == messageId })?.timeline
+        else { return nil }
+        return MessageTranslationSource(plaintext: record.plaintext, isDeleted: record.deleted)
     }
 
     /// What the pickers and composer can send here: the built-ins, the account's installed set
@@ -213,6 +267,26 @@ final class ConversationViewModel {
         cancelLeaveFailure = BlockedLeaveCancellation.failureMessage(for: outcome)
     }
 
+    func refreshReinitSuccessorStatus() async {
+        guard let details = try? await runtime.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex)
+        else { return }
+        reinitSuccessorGroupIdHex = details.group.successorGroupIdHex
+        reinitSuccessorStatus = details.group.successorStatus
+    }
+
+    func dismissReinitSuccessorNotice() async {
+        guard !isDismissingReinitNotice else { return }
+        isDismissingReinitNotice = true
+        dismissReinitNoticeFailure = nil
+        defer { isDismissingReinitNotice = false }
+        do {
+            try await runtime.dismissReinitSuccessorNotice(accountRef: account.accountRef, groupIdHex: groupIdHex)
+            await refreshReinitSuccessorStatus()
+        } catch {
+            dismissReinitNoticeFailure = UserFacingError.message(for: error)
+        }
+    }
+
     func start(mode: ConversationOpenModeFfi = .automatic, messageIdHex: String? = nil) {
         stopWindow()
         isLoading = snapshot == nil
@@ -229,8 +303,8 @@ final class ConversationViewModel {
         }
     }
 
-    /// The conversation is going away: its window, and the custom emoji images and event previews
-    /// still loading.
+    /// The conversation is going away: its window, the custom emoji images and event previews
+    /// still loading, and any recording still being transcribed.
     func stop() {
         stopWindow()
         reactionDetails?.cancel()
@@ -239,15 +313,24 @@ final class ConversationViewModel {
         nostrEventPreviews.cancelAll()
         customEmojiSender.stop()
         search.end()
-        dictation.cancel()
+        // Words the person already stopped dictating keep settling into this chat's draft.
+        dictation.leave()
+        translation.stop()
+        audioTranscriptions.cancelAll()
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
     private func stopWindow() {
+        if !windowCommandsInFlightBySubscription.isEmpty {
+            windowCommandsInFlightBySubscription.removeAll()
+        }
+        historyNavigationCommandsInFlightBySubscription.removeAll()
         subscriptionTask?.cancel()
         subscriptionTask = nil
         retentionExpiryTask?.cancel()
         retentionExpiryTask = nil
+        reinitStatusTask?.cancel()
+        reinitStatusTask = nil
         if let subscription {
             self.subscription = nil
             let runtime = runtime
@@ -258,9 +341,11 @@ final class ConversationViewModel {
     func setSnapshotObserver(
         _ observer: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     ) async {
+        let observedSubscription = subscription
         snapshotObserver = observer
         if let snapshot, let observer {
             await observer(snapshot)
+            guard !Task.isCancelled, self.subscription === observedSubscription else { return }
             hasPresentedWindow = true
         }
     }
@@ -291,58 +376,73 @@ final class ConversationViewModel {
         count: UInt32 = 50,
         visibleAnchorMessageIdHex: String? = nil
     ) async {
-        guard !isPaging, let subscription, snapshot != nil else { return }
-        if direction == .older, snapshot?.hasMoreBefore != true { return }
-        if direction == .newer, snapshot?.hasMoreAfter != true { return }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
+        guard !isPaging, let subscription, let initialSnapshot = snapshot else { return }
+        if direction == .older, initialSnapshot.hasMoreBefore != true { return }
+        if direction == .newer, initialSnapshot.hasMoreAfter != true { return }
+        let streamGeneration = initialSnapshot.revision.generation
         let isOlderPage = direction == .older
-        if isOlderPage { historyNavigationCommandsInFlight += 1 }
-        defer { if isOlderPage { historyNavigationCommandsInFlight -= 1 } }
+        beginWindowCommand(for: subscription, isHistoryNavigation: isOlderPage)
+        defer { endWindowCommand(for: subscription, isHistoryNavigation: isOlderPage) }
         // Commands run while the subscription's receive loop keeps installing replacements, so
         // each step quotes the newest installed revision rather than the reply it awaited: a
         // background update that landed in between supersedes that reply. One stale reply is
         // retried from the current snapshot, unless the window was re-anchored meanwhile (the
-        // reader returned to the latest): paging that window would undo the move.
-        let anchorKind = snapshot?.anchor.kind
+        // reader returned to the latest): paging that window would undo the move. Cancelling the
+        // Swift caller does not undo an accepted MDK move, so a received reply still installs as
+        // long as `subscription` remains active.
+        let anchorKind = initialSnapshot.anchor.kind
         var remainingStaleRetries = 1
-        while true {
+        while !Task.isCancelled, self.subscription === subscription {
             do {
                 if let visibleAnchorMessageIdHex, let revision = snapshot?.revision {
                     // A viewport move over the same rows: install it for its revision, but do not
                     // re-present 200 unchanged rows — the page reply right after carries the rows.
+                    let anchorSnapshot = try await subscription.setVisibleAnchor(
+                        revision: revision,
+                        messageIdHex: visibleAnchorMessageIdHex,
+                        timeoutMs: 0
+                    )
+                    guard self.subscription === subscription else { return }
                     await install(
-                        try await subscription.setVisibleAnchor(
-                            revision: revision,
-                            messageIdHex: visibleAnchorMessageIdHex,
-                            timeoutMs: 0
-                        ),
+                        anchorSnapshot,
+                        for: subscription,
                         presents: false,
-                        isHistoryNavigation: isOlderPage
+                        isHistoryNavigation: isOlderPage,
+                        expectedStreamGeneration: streamGeneration
                     )
                 }
-                guard let revision = snapshot?.revision else { return }
+                guard !Task.isCancelled, self.subscription === subscription, let revision = snapshot?.revision else {
+                    return
+                }
+                let pageSnapshot = try await subscription.page(
+                    revision: revision,
+                    direction: direction,
+                    count: count,
+                    timeoutMs: 0
+                )
+                guard self.subscription === subscription else { return }
                 await install(
-                    try await subscription.page(
-                        revision: revision,
-                        direction: direction,
-                        count: count,
-                        timeoutMs: 0
-                    ),
-                    isHistoryNavigation: isOlderPage
+                    pageSnapshot,
+                    for: subscription,
+                    isHistoryNavigation: isOlderPage,
+                    expectedStreamGeneration: streamGeneration
                 )
                 return
             } catch is CancellationError {
                 return
             } catch MarmotKitError.ConversationWindowStale {
+                guard self.subscription === subscription else { return }
                 guard snapshot?.anchor.kind == anchorKind else { return }
                 guard remainingStaleRetries > 0 else {
-                    self.error = .staleWindow
+                    if !Task.isCancelled { self.error = .staleWindow }
                     return
                 }
                 remainingStaleRetries -= 1
             } catch {
-                self.error = .unavailable(UserFacingError.message(for: error))
+                guard self.subscription === subscription else { return }
+                if !Task.isCancelled {
+                    self.error = .unavailable(UserFacingError.message(for: error))
+                }
                 return
             }
         }
@@ -352,36 +452,45 @@ final class ConversationViewModel {
     /// likeliest while searching a busy chat) is retried once from the current snapshot, as
     /// `returnToLatest` does. Counts as a window command, so a page cannot start over it: holding
     /// ⌘G in a search fires a jump per step, and a page quoting the same revision would leave one
-    /// of the two stale.
+    /// of the two stale. Cancelling the caller's task stops stale retries, but an accepted jump
+    /// reply still installs onto the live subscription because MDK has already moved the window.
     @discardableResult
     func jump(to messageIdHex: String) async -> ConversationJumpOutcome {
         guard let subscription else { return .failed }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
-        historyNavigationCommandsInFlight += 1
-        defer { historyNavigationCommandsInFlight -= 1 }
+        let streamGeneration = snapshot?.revision.generation
+        beginWindowCommand(for: subscription, isHistoryNavigation: true)
+        defer { endWindowCommand(for: subscription, isHistoryNavigation: true) }
         var remainingStaleRetries = 1
-        while let revision = snapshot?.revision {
+        while !Task.isCancelled, self.subscription === subscription, let revision = snapshot?.revision {
             do {
-                await install(
-                    try await subscription.jumpToMessage(
-                        revision: revision,
-                        messageIdHex: messageIdHex,
-                        timeoutMs: 0
-                    ),
-                    isHistoryNavigation: true
+                let jumpedSnapshot = try await subscription.jumpToMessage(
+                    revision: revision,
+                    messageIdHex: messageIdHex,
+                    timeoutMs: 0
                 )
+                guard self.subscription === subscription else { return .failed }
+                await install(
+                    jumpedSnapshot,
+                    for: subscription,
+                    isHistoryNavigation: true,
+                    expectedStreamGeneration: streamGeneration
+                )
+                guard self.subscription === subscription else { return .failed }
                 return .landed
             } catch is CancellationError {
                 return .failed
             } catch MarmotKitError.ConversationWindowStale {
+                guard self.subscription === subscription else { return .failed }
                 guard remainingStaleRetries > 0 else {
-                    self.error = .staleWindow
+                    if !Task.isCancelled { self.error = .staleWindow }
                     return .failed
                 }
                 remainingStaleRetries -= 1
             } catch {
-                self.error = .unavailable(UserFacingError.message(for: error))
+                guard self.subscription === subscription else { return .failed }
+                if !Task.isCancelled {
+                    self.error = .unavailable(UserFacingError.message(for: error))
+                }
                 return Self.isMissingTarget(error) ? .notFound : .failed
             }
         }
@@ -402,25 +511,54 @@ final class ConversationViewModel {
     /// stale reply is retried once from the current snapshot, as a page's is.
     func returnToLatest() async {
         guard let subscription else { return }
-        windowCommandsInFlight += 1
-        defer { windowCommandsInFlight -= 1 }
+        let streamGeneration = snapshot?.revision.generation
+        beginWindowCommand(for: subscription, isHistoryNavigation: false)
+        defer { endWindowCommand(for: subscription, isHistoryNavigation: false) }
         var remainingStaleRetries = 1
-        while let revision = snapshot?.revision {
+        while !Task.isCancelled, self.subscription === subscription, let revision = snapshot?.revision {
             do {
-                await install(try await subscription.returnToLatest(revision: revision, timeoutMs: 0))
+                let latestSnapshot = try await subscription.returnToLatest(revision: revision, timeoutMs: 0)
+                guard self.subscription === subscription else { return }
+                await install(
+                    latestSnapshot,
+                    for: subscription,
+                    expectedStreamGeneration: streamGeneration
+                )
                 return
             } catch is CancellationError {
                 return
             } catch MarmotKitError.ConversationWindowStale {
+                guard self.subscription === subscription else { return }
                 guard remainingStaleRetries > 0 else {
-                    self.error = .staleWindow
+                    if !Task.isCancelled { self.error = .staleWindow }
                     return
                 }
                 remainingStaleRetries -= 1
             } catch {
-                self.error = .unavailable(UserFacingError.message(for: error))
+                guard self.subscription === subscription else { return }
+                if !Task.isCancelled {
+                    self.error = .unavailable(UserFacingError.message(for: error))
+                }
                 return
             }
+        }
+    }
+
+    private func beginWindowCommand(for subscription: ConversationWindowSubscription, isHistoryNavigation: Bool) {
+        let id = ObjectIdentifier(subscription)
+        windowCommandsInFlightBySubscription[id, default: 0] += 1
+        if isHistoryNavigation {
+            historyNavigationCommandsInFlightBySubscription[id, default: 0] += 1
+        }
+    }
+
+    private func endWindowCommand(for subscription: ConversationWindowSubscription, isHistoryNavigation: Bool) {
+        let id = ObjectIdentifier(subscription)
+        if let count = windowCommandsInFlightBySubscription[id] {
+            windowCommandsInFlightBySubscription[id] = count > 1 ? count - 1 : nil
+        }
+        if isHistoryNavigation, let count = historyNavigationCommandsInFlightBySubscription[id] {
+            historyNavigationCommandsInFlightBySubscription[id] = count > 1 ? count - 1 : nil
         }
     }
 
@@ -613,23 +751,38 @@ final class ConversationViewModel {
                 initialRows: 50,
                 timeoutMs: 0
             )
-            try Task.checkCancellation()
+            // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.
+            guard !Task.isCancelled else {
+                await runtime.cancelConversationWindow(subscription: subscription)
+                return
+            }
             self.subscription = subscription
             guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
                 throw CancellationError()
             }
-            await install(initial)
+            let streamGeneration = initial.revision.generation
+            await install(
+                initial,
+                for: subscription,
+                expectedStreamGeneration: streamGeneration
+            )
+            guard !Task.isCancelled, self.subscription === subscription else { return }
             productAnalytics?.recordTiming(.timelineWindow, since: timing)
-            let generation = initial.revision.generation
 
             while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
-                try Task.checkCancellation()
-                guard replacement.revision.generation == generation else { break }
-                await install(replacement)
+                guard !Task.isCancelled, self.subscription === subscription else { return }
+                guard replacement.revision.generation == streamGeneration else { break }
+                await install(
+                    replacement,
+                    for: subscription,
+                    expectedStreamGeneration: streamGeneration
+                )
+                guard !Task.isCancelled, self.subscription === subscription else { return }
             }
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
             self.error = .unavailable(UserFacingError.message(for: error))
             isLoading = false
@@ -638,38 +791,53 @@ final class ConversationViewModel {
 
     private func install(
         _ replacement: ConversationWindowSnapshotFfi,
+        for subscription: ConversationWindowSubscription,
         presents: Bool = true,
-        isHistoryNavigation: Bool = false
+        isHistoryNavigation: Bool = false,
+        expectedStreamGeneration: String? = nil
     ) async {
+        guard self.subscription === subscription else { return }
+        if let expectedStreamGeneration, replacement.revision.generation != expectedStreamGeneration {
+            return
+        }
+        let subscriptionID = ObjectIdentifier(subscription)
         // MarmotKit delivers a command's result both as its reply and as a stream echo, in either
-        // order; ignore an equal or older sequence within the generation, so each window is
-        // mapped and presented once rather than twice.
-        if let current = snapshot {
-            guard current.revision.generation == replacement.revision.generation,
-                replacement.revision.sequence > current.revision.sequence
-            else { return }
+        // order. Each `openConversationWindow` carries a fresh `revision.generation`, so equal or
+        // older sequences are dropped within the same generation while a reopened subscription with
+        // a new generation replaces the previous window.
+        if let current = snapshot, current.revision.generation == replacement.revision.generation {
+            guard replacement.revision.sequence > current.revision.sequence else { return }
         }
         snapshot = replacement
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
         }
+        let hasHistoryCommand = (historyNavigationCommandsInFlightBySubscription[subscriptionID] ?? 0) > 0
         let autoExpandedIds = agentAutoExpand.messageIdsToExpand(
             from: replacement,
             localAccountIdHex: account.accountIdHex,
-            isHistoryNavigation: isHistoryNavigation || historyNavigationCommandsInFlight > 0
+            isHistoryNavigation: isHistoryNavigation || hasHistoryCommand
         )
         for messageIdHex in autoExpandedIds {
             expandedBodies.insert(messageIdHex)
         }
         scheduleRetentionExpiry(for: replacement)
+        if replacement.header.lifecycle == .reinitialized {
+            reinitStatusTask?.cancel()
+            reinitStatusTask = Task { [weak self] in
+                await self?.refreshReinitSuccessorStatus()
+            }
+        }
         clearProjectedPollSelections(in: replacement)
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()
+        translation.reconcile()
         error = nil
         isLoading = false
         if presents, let snapshotObserver {
             await snapshotObserver(replacement)
+            guard self.subscription === subscription else { return }
             hasPresentedWindow = true
         }
     }

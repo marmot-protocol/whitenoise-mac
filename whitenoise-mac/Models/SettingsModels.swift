@@ -6,7 +6,7 @@ enum WorkspaceSelection: Equatable {
     case settings(SettingsPage)
 }
 
-enum SettingsPage: Equatable, Hashable, Identifiable {
+nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
     var id: Self { self }
     case overview
     case preferences
@@ -123,7 +123,8 @@ enum SettingsPage: Equatable, Hashable, Identifiable {
         L10n.string(titleKey, locale: locale)
     }
 
-    private var titleKey: String {
+    /// The catalog key of `title(in:)`; Settings search indexes pages by it.
+    var titleKey: String {
         switch self {
         case .overview:
             "Settings"
@@ -407,7 +408,7 @@ struct ProfileDraft: Equatable {
     }
 }
 
-struct RelaySettingsSnapshot: Equatable {
+nonisolated struct RelaySettingsSnapshot: Equatable, Sendable {
     var nip65: [String]
     var inbox: [String]
     var defaultRelays: [String]
@@ -460,7 +461,7 @@ struct RelaySettingsSnapshot: Equatable {
             ?? MarmotClient.seedRelays
     }
 
-    nonisolated private static func normalizedRelayURLs(_ relays: [String]) -> [String] {
+    private static func normalizedRelayURLs(_ relays: [String]) -> [String] {
         var seen = Set<String>()
         return
             relays

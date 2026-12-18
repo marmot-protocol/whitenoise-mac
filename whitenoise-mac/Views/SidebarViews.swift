@@ -628,7 +628,7 @@ struct ChatListDrawerView: View {
             if reachedMessage, let results {
                 // From the first message match, up goes back to the last matching chat, or to the
                 // field with nothing reached when no chat matched.
-                if results.results.first?.id == results.selectedResultID {
+                if results.visibleResults.first?.id == results.selectedResultID {
                     if let last = chats.last {
                         reach(chat: last.id)
                     } else {
@@ -1595,6 +1595,7 @@ private struct ChatSidebarRowMenuItems: View {
 
 struct ChatRowContent: View {
     @Environment(\.locale) private var locale
+    @Environment(\.officialAccounts) private var officialAccounts
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let chat: ChatItem
     var isPinned = false
@@ -1615,6 +1616,8 @@ struct ChatRowContent: View {
                 size: MessagesLayout.chatRowAvatarSize,
                 isSelected: false
             )
+            // An invitation's picture waits for a click (`InviteImageReveals`).
+            .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
             .overlay(alignment: .bottomTrailing) {
                 if isPinned {
                     ChatAvatarPinBadge()
@@ -1630,6 +1633,10 @@ struct ChatRowContent: View {
                         .lineLimit(1)
                         // A truncated name stays readable in full on hover.
                         .help(chat.title)
+                    // The seal alone, so the title keeps a narrow sidebar's room; it never truncates.
+                    if officialAccounts.isOfficialDirectChat(chat) {
+                        OfficialAccountBadge(style: .compact)
+                    }
                     // Precedence lives in `ChatRowStatus` so the badge and the row's
                     // destructive menu item are decided by one rule.
                     switch rowStatus {

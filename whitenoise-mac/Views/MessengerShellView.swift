@@ -285,6 +285,56 @@ private struct GlobalSearchActiveChatsSync: View {
     }
 }
 
+/// Drops the transcripts of recordings that left the conversation's window, in a zero-size observer
+/// leaf so `ConversationView` neither reads the window's messages nor builds their set: that happens
+/// here, and only while some recording has a transcript or one under way.
+private struct AudioTranscriptionWindowObserver: View {
+    let workspace: WorkspaceState
+    let transcriptions: AudioTranscriptionsViewModel
+
+    var body: some View {
+        if transcriptions.hasWork {
+            AudioTranscriptionWindowSync(workspace: workspace, transcriptions: transcriptions)
+        }
+    }
+}
+
+private struct AudioTranscriptionWindowSync: View {
+    let workspace: WorkspaceState
+    let transcriptions: AudioTranscriptionsViewModel
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: AudioTranscriptionSources.liveMessageIDs(in: workspace.selectedMessages), initial: true) {
+                _, liveMessageIDs in
+                transcriptions.retain(liveMessageIDs: liveMessageIDs)
+            }
+    }
+}
+
+#Preview("Audio transcription window observer") {
+    let workspace = WorkspaceState.preview()
+    let transcriptions = AudioTranscriptionsViewModel(
+        engine: AudioTranscriptionEngine(isAvailable: true) { _, _ in
+            try await Task.sleep(for: .seconds(3_600))
+            return ""
+        },
+        localeIdentifiers: { [] },
+        requestModelDownload: { _ in .unknown }
+    )
+    // A recording in the window, mid-transcription: the observer mounts the sync, which keeps it.
+    let key = AudioTranscriptionKey(
+        messageID: workspace.selectedMessages.first?.id ?? "preview", attachmentID: "audio", contentID: "sha")
+    transcriptions.transcribe(key, audio: Data())
+    return Text(verbatim: "Transcript window")
+        .padding()
+        .background {
+            AudioTranscriptionWindowObserver(workspace: workspace, transcriptions: transcriptions)
+        }
+}
+
 /// Records the active screen for product analytics in a zero-size observer leaf so reading
 /// `workspace.selectedChat` (which bumps on any chat-list mutation) never invalidates
 /// `MessengerShellView`.
@@ -399,11 +449,15 @@ private struct DetailPaneView: View {
                                     isDeletingMessageSelection: $isDeletingMessageSelection
                                 )
                                 .onOpenPreferences { settings.open(at: .preferences) }
+                                // The header, transcript and Chat Info of an invitation draw no
+                                // picture until the user loads them (`InviteImageReveals`).
+                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                             } else {
                                 ConversationSwitchingPlaceholderView(
                                     chat: chat,
                                     metadata: workspace.conversationMetadataByChat[chat.id]
                                 )
+                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                             }
                         } else {
                             EmptyDetailView(
@@ -561,6 +615,7 @@ nonisolated struct TranscriptRowContext: Equatable {
     let canVoteInPolls: Bool
     let showsDebugMetadata: Bool
     let isSelectionMode: Bool
+    var isSearchActive: Bool = false
     let localeIdentifier: String
     let referenceDay: Int
     let isDirect: Bool
@@ -696,12 +751,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         if paging.hasMoreAfter { rows.append(.loadingNewer(isLoading: paging.isLoadingAfter)) }
         rows += pendingOutgoingRows.map { TranscriptRow.pending($0) }
         rows.append(.footer(height: footerHeight))
-        let positions = MessageClusterProjection.positions(for: rows.map(\.clusterEntry))
+        let entries = rows.indices.map { index in
+            rows[index].clusterEntry(after: index > rows.startIndex ? rows[index - 1] : nil)
+        }
+        let positions = MessageClusterProjection.positions(for: entries)
         return zip(rows, positions).map { $0.placed(in: $1) }
     }
 
     /// What this row groups as, or nil when it breaks a run of messages.
-    private var clusterEntry: MessageClusterProjection.Entry? {
+    ///
+    /// A failed send starts its own run after a committed message: it draws "Not delivered" where
+    /// its time would be, so continuing the run would leave the run with no time at all.
+    private func clusterEntry(after previous: TranscriptRow?) -> MessageClusterProjection.Entry? {
         switch self {
         case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _, _):
             MessageClusterProjection.Entry(
@@ -709,10 +770,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
                 followsBoundary: showsUnreadDivider || importedAbove != nil
             )
         case .pending(let row, _):
-            MessageClusterProjection.Entry(author: .me, sentAt: row.createdAt)
+            MessageClusterProjection.Entry(
+                author: .me,
+                sentAt: row.createdAt,
+                followsBoundary: row.isFailed && previous?.isMessage == true
+            )
         case .loadingOlder, .loadingNewer, .footer:
             nil
         }
+    }
+
+    private var isMessage: Bool {
+        if case .message = self { true } else { false }
     }
 
     private func placed(in cluster: MessageClusterPosition) -> TranscriptRow {
@@ -799,6 +868,9 @@ private struct TranscriptRowCell: View {
     let composerFocusRequester: ComposerFocusRequester
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
+    /// Whether this chat's media loads as it scrolls into view (not in a pending invitation, nor
+    /// from a blocked sender).
+    let mediaAutoDownloadPolicy: MediaAutoDownloadPolicy
 
     var body: some View {
         Group {
@@ -828,6 +900,7 @@ private struct TranscriptRowCell: View {
                         conversationModel: conversationModel,
                         isDirect: context.isDirect,
                         canVoteInPolls: context.canVoteInPolls,
+                        isSearchActive: context.isSearchActive,
                         showsDebugMetadata: context.showsDebugMetadata,
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
@@ -853,7 +926,8 @@ private struct TranscriptRowCell: View {
                 PendingOutgoingMessageBubble(
                     message: message,
                     timestampReferenceDate: timestampReferenceDate,
-                    timestampLocale: locale
+                    timestampLocale: locale,
+                    onNavigateToMessage: onNavigateToMessage
                 )
                 .modifier(PendingSendMenuTarget(rowID: row.id))
                 .allowsHitTesting(!workspace.isTimelineSelectionMode)
@@ -874,6 +948,15 @@ private struct TranscriptRowCell: View {
         .environment(\.openURL, openURL)
         .environment(\.conversationHoverSelectionCoordinator, hoverSelectionCoordinator)
         .environment(\.composerFocusRequester, composerFocusRequester)
+        // The hover strip's and context menu's Download report to the account's toast.
+        .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
+        .environment(\.mediaAutoDownloadPolicy, mediaAutoDownloadPolicy)
+        // A cell is its own hosting view, so the conversation's picture hold does not reach it:
+        // an invitation's sender avatars are held here too (`InviteImageReveals`).
+        .holdingInviteImages(
+            chatID: conversationModel.groupIdHex, isPendingInvitation: mediaAutoDownloadPolicy.isPendingInvitation
+        )
+        .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
     }
 }
 
@@ -965,15 +1048,14 @@ private struct ConversationView: View {
     /// when it closes one.
     @State private var forwardModel: MessageForwardViewModel?
     @State private var isFileDropTargeted = false
-    /// The files the last staging batch could not attach, shown as failed tiles in the staging
-    /// strip. Replaced by the next batch, so a selection that fully succeeds clears the tiles
-    /// for the files the user just fixed.
+    /// The files staging batches could not attach, shown as failed tiles in the staging strip.
+    /// Each batch adds to them (`ComposerAttachmentRejections.merging`), so a later pick of other
+    /// files does not take away the reason an earlier file was refused; a tile goes when it is
+    /// dismissed, the message is sent, or a later batch stages that same file. Batches overlap (a
+    /// second drop while the first is still preparing) and finish in any order, which merging makes
+    /// harmless: tiles follow the order batches finish in, not the order they were picked, and no
+    /// generation token is wanted to put them back in pick order.
     @State private var attachmentRejections: ComposerAttachmentRejections?
-    /// The staging batch allowed to set or clear `attachmentRejections`: the most recent one.
-    /// Batches overlap (a second drop while the first is still preparing) and finish in any
-    /// order. Cancelling the earlier batch instead would throw away files the user picked, so
-    /// it runs to completion and only loses the right to touch the notice.
-    @State private var latestAttachmentStagingBatch: UUID?
     /// Isolated composer panel/overlay state (mentions, emoji picker, `+` menu, expand pill,
     /// dictation insertion). Mutated by composer controls and read only by composer leaves so
     /// typing, voice ticks, and panel toggles never invalidate `ConversationView.body`.
@@ -1066,6 +1148,16 @@ private struct ConversationView: View {
         )
     }
 
+    private var mediaAutoDownloadPolicy: MediaAutoDownloadPolicy {
+        MediaAutoDownloadPolicy(
+            isPendingInvitation: chat.pendingConfirmation,
+            blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
+            isBlockListKnown: blockedUsersModel.isKnown,
+            automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
+        )
+    }
+
     private var isBlockedDirectPeer: Bool {
         chat.directPeerAccountIdHex.map {
             blockedUsersModel.isBlocked(accountID: $0)
@@ -1146,6 +1238,7 @@ private struct ConversationView: View {
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
             isSelectionMode: workspace.isTimelineSelectionMode,
+            isSearchActive: model.search.isActive,
             localeIdentifier: locale.identifier,
             referenceDay: Calendar.current.ordinality(of: .day, in: .era, for: timestampReferenceDate) ?? 0,
             isDirect: chat.isDirect
@@ -1352,6 +1445,7 @@ private struct ConversationView: View {
                                         pinnedDate.day = row?.pinnedDay(startsAboveViewport: startsAbove)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
+                                    cellContext: AnyHashable(mediaAutoDownloadPolicy),
                                     cell: { row in
                                         TranscriptRowCell(
                                             row: row,
@@ -1364,16 +1458,25 @@ private struct ConversationView: View {
                                             timestampReferenceDate: timestampReferenceDate,
                                             openURL: openURL,
                                             hoverSelectionCoordinator: hoverSelectionCoordinator,
-                                            composerFocusRequester: composerFocusRequester
-                                        ) { gallery in
-                                            openBubbleMedia(gallery)
-                                        } onNavigateToMessage: { targetMessageId in
-                                            Task { await revealMessage(targetMessageId) }
-                                        }
+                                            composerFocusRequester: composerFocusRequester,
+                                            onOpenImageGallery: { gallery in
+                                                openBubbleMedia(gallery)
+                                            },
+                                            onNavigateToMessage: { targetMessageId in
+                                                Task { await revealMessage(targetMessageId) }
+                                            },
+                                            mediaAutoDownloadPolicy: mediaAutoDownloadPolicy
+                                        )
                                     }
                                 )
                                 // Before macOS 26 the same, by identity: a fresh table per thread.
                                 .id(nativeScrollEdges ? nil : openThreadId ?? "")
+                                // A recording deleted, hidden from this device or moved out of the
+                                // window stops being transcribed, and its transcript goes with it.
+                                .background {
+                                    AudioTranscriptionWindowObserver(
+                                        workspace: workspace, transcriptions: model.audioTranscriptions)
+                                }
                                 .background {
                                     if nativeScrollEdges {
                                         WindowToolbarOverlapReader(overlap: $transcriptToolbarOverlap)
@@ -1411,6 +1514,11 @@ private struct ConversationView: View {
                 // `hasMoreAfter`, with no row or viewport change to react to.
                 .onChange(of: paging.hasMoreAfter) { _, _ in
                     handleFoot()
+                }
+                .onChange(of: blockedUsersModel.blockedAccountIDs) { previous, current in
+                    if !previous.subtracting(current).isEmpty {
+                        model.customEmojiImages.clearBlockedHolds()
+                    }
                 }
                 // Switching chats resets the per-chat state in the same handler that opens the
                 // new window: a cached model can arrive already presented, in the same update as
@@ -1651,6 +1759,8 @@ private struct ConversationView: View {
                 .allowsHitTesting(false)
             }
         }
+        // The conversation's one translation session, here rather than on the reused rows.
+        .background { MessageTranslationHost(translation: model.translation) }
         .conversationToolbar(
             messenger: messengerContext,
             chat: chatWithHeaderAvatar,
@@ -1949,17 +2059,14 @@ private struct ConversationView: View {
     }
 
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.
-    private func stageMediaAttachments(_ stage: () async -> [AttachmentRejection]) async {
+    private func stageMediaAttachments(_ stage: () async -> AttachmentStagingResult) async {
         let chatId = chat.id
-        let batch = UUID()
-        latestAttachmentStagingBatch = batch
-        let rejections = await stage()
+        let result = await stage()
         // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
-        // batch whose chat was switched away returns nothing and must not clear the new chat's
-        // failed tiles, and an older batch must not replace a newer one's.
-        guard latestAttachmentStagingBatch == batch, workspace.selectedChat?.id == chatId else { return }
-        attachmentRejections =
-            rejections.isEmpty ? nil : ComposerAttachmentRejections(chatId: chatId, rejections: rejections)
+        // batch whose chat was switched away must not put its tiles over the new chat's.
+        guard workspace.selectedChat?.id == chatId else { return }
+        attachmentRejections = ComposerAttachmentRejections.merging(
+            result, forChat: chatId, into: attachmentRejections)
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2340,7 +2447,17 @@ struct ConversationSearchCommandModifier: ViewModifier {
 final class ComposerPanelState {
     var isComposerEmojiPickerPresented = false
     /// The words dictation has written into the field so far; nil while not dictating.
-    var dictationInsertion: ComposerDictationInsertion?
+    var dictationInsertion: ComposerDictationInsertion? {
+        didSet {
+            // The last state of the run, kept for words that finish settling after the chat has
+            // gone away; clearing the field's insertion leaves it as it was.
+            if let dictationInsertion, dictationInsertion.attempt === dictationSettleTarget {
+                dictationSettleTarget?.insertion = dictationInsertion
+            }
+        }
+    }
+    /// Where the current run's words land if the chat goes away while they settle.
+    @ObservationIgnored private var dictationSettleTarget: ComposerDictationSettleTarget?
     var composerEmojiInsertion: ComposerEmojiInsertion?
     var composerMentionContext: ComposerMentionContext?
     /// The picker row Tab or Return would take. Back to the top whenever the "@query" changes.
@@ -2551,17 +2668,33 @@ final class ComposerPanelState {
         guard let draftKey = workspace.selectedComposerDraftKey else { return }
         composerCaret.focusPreservingSelection()
         let base = workspace.draftText
+        let target = ComposerDictationSettleTarget()
+        dictationSettleTarget = target
         dictationInsertion = ComposerDictationInsertion(
             draftKey: draftKey, base: base, range: composerCaret.selection(in: base),
-            originalMentions: workspace.composerMentionSelections)
+            originalMentions: workspace.composerMentionSelections,
+            editedMessageID: workspace.editingMessageContext?.targetMessageId, attempt: target)
+        let settleAway: (DictationResult) -> Void = { [weak workspace] result in
+            guard let workspace, let insertion = target.insertion else { return }
+            ComposerDictationSettleTarget.settle(result.text, insertion: insertion, in: workspace)
+        }
         model.dictation.begin(
             localeIdentifiers: DictationLanguages.candidates,
             restoreDraft: { [weak self, weak workspace, weak model] in
                 guard let self, let workspace, let model else { return }
                 self.cancelDictation(in: workspace, model: model, restoringDraft: true)
             },
+            settleAway: settleAway,
             onFinish: { [weak self, weak workspace, weak model] result in
-                guard let self, let workspace, let model else { return }
+                guard let workspace else { return }
+                // The field may already have moved to another chat, its insertion gone with it,
+                // before this chat's model was released: the words still belong to this draft.
+                guard let self, let model, let insertion = self.dictationInsertion, insertion.attempt === target,
+                    insertion.draftKey == workspace.selectedComposerDraftKey
+                else {
+                    settleAway(result)
+                    return
+                }
                 self.writeDictation(result.text, isFinal: true, in: workspace, model: model)
             })
     }
@@ -2580,9 +2713,14 @@ final class ComposerPanelState {
             dictationInsertion = insertion
             return
         }
-        guard workspace.selectedComposerDraftKey == insertion.draftKey,
-            ComposerEditorText(workspace.draftText) == insertion.expectedDraft
-        else {
+        guard workspace.selectedComposerDraftKey == insertion.draftKey else {
+            // Another chat is selected: words the person already stopped keep settling into
+            // their own draft.
+            dictationInsertion = nil
+            model.dictation.leave()
+            return
+        }
+        guard ComposerEditorText(workspace.draftText) == insertion.expectedDraft else {
             dictationInsertion = nil
             model.dictation.cancel()
             return
@@ -2622,7 +2760,12 @@ final class ComposerPanelState {
             return
         }
         dictationInsertion = nil
-        model.dictation.cancel()
+        if !restoringDraft, workspace.selectedComposerDraftKey != insertion.draftKey {
+            // The chat changed: a run already stopped settles into its own draft.
+            model.dictation.leave()
+        } else {
+            model.dictation.cancel()
+        }
         if let pendingID = insertion.pendingID, composerEmojiInsertion?.id == pendingID {
             composerEmojiInsertion = nil
         }
@@ -2636,6 +2779,13 @@ final class ComposerPanelState {
         insertion.waitingText = nil
         dictationInsertion = insertion
         writeDictation("", isFinal: true, in: workspace, model: model)
+    }
+
+    /// The field is going away with the chat still selected (a window closing, the conversation
+    /// unmounting). A run already stopped settles into its draft; one still listening is cancelled.
+    func leaveDictation(in workspace: WorkspaceState, model: ConversationViewModel) {
+        dictationInsertion = nil
+        model.dictation.leave()
     }
 
     func isFinishingDictation(in model: ConversationViewModel) -> Bool {
@@ -2844,7 +2994,7 @@ struct ConversationComposerControls: View {
     @Binding var attachmentRejections: ComposerAttachmentRejections?
     let onAttachFiles: () -> Void
     let onCreatePoll: () -> Void
-    let onStageMediaAttachments: (@escaping () async -> [AttachmentRejection]) async -> Void
+    let onStageMediaAttachments: (@escaping () async -> AttachmentStagingResult) async -> Void
     let onJumpToNewest: () async -> Void
     var panels: ComposerPanelState = ComposerPanelState()
     var blockedUsersModel: BlockedUsersViewModel? = nil
@@ -3220,7 +3370,7 @@ struct ConversationComposerControls: View {
                 }
                 .onDisappear {
                     panels.composerEmojiInsertion = nil
-                    panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
+                    panels.leaveDictation(in: workspace, model: model)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -3482,6 +3632,8 @@ private enum ConversationScrollEdges {
 /// notice that replaces it. Reports its height, which the transcript's foot row reserves so the
 /// newest message rests above it on every system.
 private struct ConversationFooter<Composer: View>: View {
+    @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
     let chat: ChatItem
     let model: ConversationViewModel
     let deviceLinking: DeviceLinkingViewModel
@@ -3535,6 +3687,25 @@ private struct ConversationFooter<Composer: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if let alertsModel = session.accountScope?.peerPqKeyAlerts {
+                let memberIds = Set(
+                    (workspace.groupMemberDetailsCache[chat.id]?.map(\.memberIdHex) ?? [])
+                        + (chat.directPeerAccountIdHex.map { [$0] } ?? [])
+                )
+                let chatAlerts = alertsModel.alerts(forGroupIdHex: chat.id, memberAccountIds: memberIds)
+                    .filter { !(chat.pendingConfirmation && $0.source == .welcome) }
+                if !chatAlerts.isEmpty {
+                    PeerPqKeyAlertsBanner(
+                        alerts: chatAlerts,
+                        model: alertsModel,
+                        displayName: { accountIdHex in
+                            alertsModel.displayName(forAccountIdHex: accountIdHex)
+                        }
+                    )
+                    .padding(.horizontal, ConversationFooterLayout.horizontalInset)
+                }
+            }
+
             ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                 .padding(.horizontal, ConversationFooterLayout.horizontalInset)
 
@@ -3549,9 +3720,15 @@ private struct ConversationFooter<Composer: View>: View {
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
                     if !chat.lifecycle.allowsMessaging {
-                        // A disband ends the group for everyone, members included, so it
-                        // outranks where this account stood in it.
-                        GroupLifecycleComposerNotice(lifecycle: chat.lifecycle)
+                        // A disband or ReInit ends messaging on this group id for everyone,
+                        // members included, so it outranks where this account stood in it.
+                        GroupLifecycleComposerNotice(
+                            lifecycle: chat.lifecycle,
+                            reinitSuccessorStatus: model.reinitSuccessorStatus,
+                            isDismissingReinitNotice: model.isDismissingReinitNotice,
+                            dismissReinitNoticeFailure: model.dismissReinitNoticeFailure,
+                            onDismissReinitNotice: { Task { await model.dismissReinitSuccessorNotice() } }
+                        )
                     } else if chat.isNoLongerMember {
                         MembershipEndedComposerNotice(membership: chat.selfMembership)
                     } else if isBlockedDirectPeer {
@@ -3887,16 +4064,57 @@ struct ComposerDictationInsertion {
     var isFinishing = false
 
     let originalMentions: [ComposerMentionSelection]
+    /// The message being edited when dictation started, or nil for a new message.
+    let editedMessageID: String?
+    /// The run these words belong to. Weak: the run's target keeps this insertion as its last
+    /// state, so a strong reference back would keep every run's target, text and mentions alive.
+    /// The panel and the run's result callbacks hold the target until delivery ends.
+    weak var attempt: ComposerDictationSettleTarget?
 
     init(
         draftKey: WorkspaceState.ComposerDraftKey, base: String, range: NSRange,
-        originalMentions: [ComposerMentionSelection]
+        originalMentions: [ComposerMentionSelection], editedMessageID: String? = nil,
+        attempt: ComposerDictationSettleTarget? = nil
     ) {
         self.originalMentions = originalMentions
+        self.editedMessageID = editedMessageID
+        self.attempt = attempt
         self.draftKey = draftKey
         self.base = base
         self.range = range
         writtenLength = range.length
         expectedDraft = ComposerEditorText(base)
+    }
+}
+
+/// One dictation run's last insertion, kept apart from the field: when the person stops in one
+/// chat and moves to another before recognition finishes, the final words still land in the draft
+/// they were spoken into, with its reply or edit, never in the editor on screen.
+@MainActor
+final class ComposerDictationSettleTarget {
+    var insertion: ComposerDictationInsertion?
+
+    /// Puts `transcript` in place of what the run last wrote into its draft. A draft that changed
+    /// since, an edit that ended or moved to another message, or an account that is no longer
+    /// active leaves the draft as it is, for the person to review; nothing is ever sent.
+    static func settle(_ transcript: String, insertion: ComposerDictationInsertion, in workspace: WorkspaceState) {
+        let key = insertion.draftKey
+        guard workspace.activeAccountId == key.accountId,
+            workspace.editingMessageContextByConversation[key]?.targetMessageId == insertion.editedMessageID,
+            let outcome = DictationDraftSettlement.settle(
+                transcript,
+                base: insertion.base,
+                range: insertion.range,
+                writtenLength: insertion.writtenLength,
+                expectedDraft: insertion.expectedDraft.string,
+                storedDraft: workspace.draftTextByConversation[key] ?? "",
+                mentions: workspace.composerMentionSelectionsByConversation[key] ?? [],
+                originalMentions: insertion.originalMentions
+            )
+        else { return }
+        workspace.draftTextByConversation[key] = outcome.text.isEmpty ? nil : outcome.text
+        workspace.composerMentionSelectionsByConversation[key] =
+            outcome.text.isEmpty || outcome.mentions.isEmpty ? nil : outcome.mentions
+        workspace.composerDraftDidChange(for: key)
     }
 }

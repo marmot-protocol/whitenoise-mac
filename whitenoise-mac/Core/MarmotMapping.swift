@@ -2,8 +2,8 @@ import Foundation
 import MarmotKit
 import OSLog
 
-extension AccountItem {
-    nonisolated init(summary: AccountSummaryFfi) {
+nonisolated extension AccountItem {
+    init(summary: AccountSummaryFfi) {
         let accountRef = summary.label.isEmpty ? summary.accountIdHex : summary.label
         let title = summary.label.isEmpty ? DisplayText.short(accountRef) : summary.label
         self.init(
@@ -1004,9 +1004,15 @@ nonisolated extension MessageItem {
                 return text
             }
         case GroupLifecycle.disbandedSystemType:
-            // MDK's own text for this row is unlocalized English; the chat-list row draws the same
-            // localized wording for an ended group, so the two always agree.
-            return GroupLifecycle.disbandedSystemText()
+            // MDK's own text for this row is unlocalized English, so it is never shown. The row
+            // names who ended the group; the chat-list row keeps the actor-less "Group ended".
+            return groupDisbandedText(
+                event,
+                activeAccountIdHex: activeAccountIdHex,
+                senderProfiles: senderProfiles
+            )
+        case GroupLifecycle.reinitializedSystemType:
+            return GroupLifecycle.reinitializedSystemText()
         case "disappearing_timer_changed":
             if let text = disappearingTimerChangedText(
                 event,
@@ -1322,6 +1328,27 @@ nonisolated extension MessageItem {
             )
         }
         return String(format: L10n.string("The group was renamed to \"%@\""), isolatedName)
+    }
+
+    /// The timeline row a disband leaves behind: who ended the group, or `disbandedSystemText()`
+    /// ("Group ended", the chat-list row's wording) when the event names no actor.
+    private static func groupDisbandedText(
+        _ event: GroupSystemEventFfi,
+        activeAccountIdHex: String?,
+        senderProfiles: [String: ChatPeerProfile]
+    ) -> String {
+        let actorName = systemAccountName(
+            event.actorAccountIdHex,
+            activeAccountIdHex: activeAccountIdHex,
+            senderProfiles: senderProfiles,
+            position: .subject
+        )
+        guard let actorName else { return GroupLifecycle.disbandedSystemText() }
+        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
+        if isActiveAccount(event.actorAccountIdHex, activeAccountIdHex) {
+            return L10n.string("You ended the group")
+        }
+        return String(format: L10n.string("%@ ended the group"), actorName)
     }
 
     private static func groupAvatarChangedText(
@@ -1691,6 +1718,8 @@ nonisolated extension MessageItem {
             return L10n.string("Disappearing timer changed")
         case GroupLifecycle.disbandedSystemType:
             return GroupLifecycle.disbandedSystemText()
+        case GroupLifecycle.reinitializedSystemType:
+            return GroupLifecycle.reinitializedSystemText()
         default:
             return L10n.string("Group updated")
         }

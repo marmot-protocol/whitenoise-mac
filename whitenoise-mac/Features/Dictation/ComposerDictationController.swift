@@ -76,10 +76,17 @@ final class ComposerDictationController {
         var stopRequestedWhileStarting = false
         var onFinish: ((DictationResult) -> Void)?
         var restoreDraft: (() -> Void)?
+        /// Lands the result in the draft the words were spoken into, once the conversation has
+        /// gone away (`leave`) with them still settling.
+        var settleAway: ((DictationResult) -> Void)?
+        /// Set by `leave`: the result goes to `settleAway` through `settlements`, not to the
+        /// controller, which has moved on.
+        var isSettlingAway = false
     }
 
     @ObservationIgnored private let engine: DictationEngine
     @ObservationIgnored private let maximumDuration: Duration
+    @ObservationIgnored private let settlements: DictationSettlements
     @ObservationIgnored private var current: Attempt?
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var limitTask: Task<Void, Never>?
@@ -87,9 +94,13 @@ final class ComposerDictationController {
 
     var isActive: Bool { state.isActive }
 
-    init(engine: DictationEngine = .live, maximumDuration: Duration = DictationSupport.maximumDuration) {
+    init(
+        engine: DictationEngine = .live, maximumDuration: Duration = DictationSupport.maximumDuration,
+        settlements: DictationSettlements? = nil
+    ) {
         self.engine = engine
         self.maximumDuration = maximumDuration
+        self.settlements = settlements ?? DictationSettlements()
     }
 
     isolated deinit {
@@ -101,14 +112,18 @@ final class ComposerDictationController {
 
     /// Starts listening. `onFinish` receives the recognized text once the person stops (or the
     /// duration limit does); nothing is delivered for a cancelled run or a failed start.
+    /// `settleAway` receives it instead when the conversation went away (`leave`) after the stop,
+    /// while the last words were settling; without one, leaving discards the run.
     func begin(
         localeIdentifiers: [String], restoreDraft: (() -> Void)? = nil,
+        settleAway: ((DictationResult) -> Void)? = nil,
         onFinish: @escaping (DictationResult) -> Void
     ) {
         guard state == .idle else { return }
         let attempt = Attempt()
         attempt.onFinish = onFinish
         attempt.restoreDraft = restoreDraft
+        attempt.settleAway = settleAway
         current = attempt
         state = .starting
         transcript = DictationTranscript()
@@ -170,6 +185,34 @@ final class ComposerDictationController {
         if restoringDraft { attempt.restoreDraft?() }
     }
 
+    /// The conversation is going away. A run the person already stopped keeps settling, and its
+    /// words go to `settleAway` — the draft they were spoken into — rather than being thrown away
+    /// with it: the microphone is already released, so a new take can start elsewhere meanwhile.
+    /// Any other run (still starting or listening) is cancelled, as `cancel` does.
+    func leave() {
+        guard let attempt = current, state == .finishing, attempt.settleAway != nil,
+            settlements.adopt(
+                attempt,
+                retire: {
+                    attempt.settleAway = nil
+                    attempt.session?.cancel()
+                })
+        else {
+            cancel()
+            return
+        }
+        attempt.isSettlingAway = true
+        current = nil
+        // The finish task keeps running and now answers to `settlements`, not to this controller.
+        finishTask = nil
+        startTask?.cancel()
+        startTask = nil
+        limitTask?.cancel()
+        limitTask = nil
+        state = .idle
+        transcript = DictationTranscript()
+    }
+
     func dismissNotice() {
         notice = nil
     }
@@ -186,8 +229,15 @@ final class ComposerDictationController {
         limitTask?.cancel()
         limitTask = nil
         state = .finishing
-        finishTask = Task { [weak self] in
+        finishTask = Task { [weak self, settlements] in
             let result = await session.finish()
+            if attempt.isSettlingAway {
+                let settleAway = attempt.settleAway
+                attempt.settleAway = nil
+                guard settlements.settle(attempt) else { return }
+                settleAway?(result)
+                return
+            }
             guard let self, self.current === attempt else { return }
             let onFinish = attempt.onFinish
             self.reset()

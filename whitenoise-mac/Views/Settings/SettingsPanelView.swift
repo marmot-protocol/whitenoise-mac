@@ -29,11 +29,11 @@ struct SettingsPanelView: View {
             case .overview:
                 ProfileSettingsView()
             case .preferences:
-                PreferencesSettingsView()
+                PreferencesSettingsView(translationSettings: session.accountScope?.translationSettings)
             case .profile:
                 ProfileSettingsView()
             case .identityKeys:
-                ProfileKeysSettingsView(model: model.profileKeys)
+                ProfileKeysSettingsView(model: model.profileKeys, remoteSigner: model.remoteSigner)
             case .devices:
                 DevicesSettingsView(
                     model: deviceLinking,

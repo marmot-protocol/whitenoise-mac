@@ -71,6 +71,7 @@
         private var recordedCommands: [Command] = []
         private let advancesSequence: Bool
         private let endsWhenExhausted: Bool
+        private let nextGate: AsyncFfiGate?
         private let anchorGate: AsyncFfiGate?
         private let pageGate: AsyncFfiGate?
         private let onAnchorCancelled: @Sendable () -> Void
@@ -86,6 +87,7 @@
             nextErrors = []
             advancesSequence = false
             endsWhenExhausted = false
+            nextGate = nil
             anchorGate = nil
             pageGate = nil
             onAnchorCancelled = {}
@@ -96,13 +98,14 @@
         /// anchor or unscripted page answers with the next sequence, as MDK installs a new snapshot
         /// for every accepted command. With `endsWhenExhausted`, `next()` ends instead of waiting.
         init(
-            initial: ChatListWindowSnapshotFfi,
+            initial: ChatListWindowSnapshotFfi?,
             updates: [ChatListWindowSnapshotFfi] = [],
             pages: [ChatListWindowSnapshotFfi] = [],
             pageErrors: [Error] = [],
             nextErrors: [Error] = [],
             advancesSequence: Bool = false,
             endsWhenExhausted: Bool = false,
+            nextGate: AsyncFfiGate? = nil,
             anchorGate: AsyncFfiGate? = nil,
             pageGate: AsyncFfiGate? = nil,
             onAnchorCancelled: @escaping @Sendable () -> Void = {}
@@ -114,6 +117,7 @@
             self.nextErrors = nextErrors
             self.advancesSequence = advancesSequence
             self.endsWhenExhausted = endsWhenExhausted
+            self.nextGate = nextGate
             self.anchorGate = anchorGate
             self.pageGate = pageGate
             self.onAnchorCancelled = onAnchorCancelled
@@ -125,6 +129,9 @@
         }
 
         override func next() async throws -> ChatListWindowSnapshotFfi? {
+            if let nextGate {
+                await nextGate.passIfArmed()
+            }
             if !nextErrors.isEmpty { throw nextErrors.removeFirst() }
             guard !updates.isEmpty else {
                 if endsWhenExhausted { return nil }
@@ -273,10 +280,14 @@
         var jumpError: Error?
         /// Holds the first `jumpToMessage` while armed, so a test can look at the model mid-jump.
         let jumpGate = AsyncFfiGate()
+        /// What `jumpToMessage` answers with, and makes current; the current snapshot when nil.
+        var jumpSnapshot: ConversationWindowSnapshotFfi?
         /// What `returnToLatest` answers with, and makes current; the current snapshot when nil.
         var latestSnapshot: ConversationWindowSnapshotFfi?
         /// Runs before a stale `page` reply is thrown, for a command racing that page.
         var beforeStalePage: (@MainActor () async -> Void)?
+        /// Mirrors MDK's stream-echo behaviour when `true`, yielding accepted command results to `next()`.
+        var echoesCommandsOnStream = false
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
@@ -347,7 +358,9 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             if let jumpError { throw jumpError }
+            if let jumpSnapshot { current = jumpSnapshot }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -364,6 +377,7 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -378,6 +392,7 @@
             }
             if let latestSnapshot { current = latestSnapshot }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
 
@@ -388,6 +403,7 @@
         ) async throws -> ConversationWindowSnapshotFfi {
             commands.append("anchor:\(messageIdHex)")
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
         }
     }

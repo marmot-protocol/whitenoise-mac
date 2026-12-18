@@ -38,6 +38,9 @@ struct DevicesSettingsView: View {
                     DeviceMovesSection(model: model)
                 }
                 SignInsSection(model: model)
+                if !model.devices.isEmpty || model.resetOutcome != nil {
+                    DeviceGroupRepairSection(model: model)
+                }
                 if let error = model.actionError, model.presentedSheet == nil, selectedDevice == nil {
                     SettingsSection {
                         SettingsErrorView(error: error)
@@ -126,16 +129,16 @@ private struct DeviceWarningsSection: View {
                     .disabled(model.isBusy(.reset))
             }
             .confirmationDialog(
-                L10n.string("Reset this Mac’s device list?"),
+                L10n.string("Reset this Mac’s device group?"),
                 isPresented: $confirmingReset
             ) {
-                Button(L10n.string("Reset"), role: .destructive) {
+                Button(L10n.string("Reset Device Group"), role: .destructive) {
                     Task { await model.resetForRepair() }
                 }
             } message: {
                 Text(
                     L10n.string(
-                        "This Mac forgets its copy of your device list and stops being linked. Your chats, messages and settings stay. Afterwards, link it to another device again."
+                        "This discards only this Mac’s copy of the hidden device group. It does not sign you out, delete chats, or remove your keys. Afterwards, link your devices again."
                     ))
             }
         }
@@ -210,6 +213,7 @@ private struct LinkedDevicesSection: View {
                 if !revealsSheetElsewhere { model.showAddNewDevice() }
             }
             .disabled(linking)
+            .settingsSearchTarget(.addDevice)
             Button {
                 if !revealsSheetElsewhere { Task { await model.startLink() } }
             } label: {
@@ -219,6 +223,7 @@ private struct LinkedDevicesSection: View {
                 )
             }
             .disabled(linking || model.isBusy(.startLink))
+            .settingsSearchTarget(.linkThisMac)
         }
     }
 
@@ -700,6 +705,14 @@ private struct SignInRow: View {
                 .font(.subheadline)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if signIn.otherPqKey {
+                SettingsStatusNote(
+                    text: L10n.string(
+                        "Another device is using your account with a different quantum-safe key. Link it from this Mac, or your contacts will see a security warning."
+                    ),
+                    intention: .warning
+                )
+            }
             if signIn.previouslyLinkedHere {
                 SettingsStatusNote(
                     text: L10n.string(
@@ -726,11 +739,19 @@ private struct SignInRow: View {
                             .disabled(busy)
                         }
                         // Linking starts on that device; this explains how and waits for its request.
-                        Button(L10n.string("Link This Device…")) {
-                            if !revealsSheetElsewhere { model.showAddNewDevice() }
+                        if signIn.otherPqKey {
+                            Button(L10n.string("Link This Device…")) {
+                                if !revealsSheetElsewhere { model.showAddNewDevice() }
+                            }
+                            .wnPrimaryButtonStyle()
+                            .disabled(busy)
+                        } else {
+                            Button(L10n.string("Link This Device…")) {
+                                if !revealsSheetElsewhere { model.showAddNewDevice() }
+                            }
+                            .wnSecondaryButtonStyle()
+                            .disabled(busy)
                         }
-                        .wnSecondaryButtonStyle()
-                        .disabled(busy)
                         Button(L10n.string("Mine, Don’t Link")) {
                             model.setSignInIgnored(true, slotIdHex: signIn.slotIdHex)
                         }
@@ -760,6 +781,82 @@ private struct SignInRow: View {
                 L10n.string(
                     "It’s marked as rejected on all your devices and can’t be linked. Someone else may have your private key."
                 ))
+        }
+    }
+}
+
+// MARK: - Device group repair
+
+private struct DeviceGroupRepairSection: View {
+    let model: DeviceLinkingViewModel
+    @State private var confirmingReset = false
+
+    var body: some View {
+        SettingsSection(
+            title: L10n.string("Device Group Repair"),
+            footer: L10n.string(
+                "Discards only this Mac’s copy of the hidden device group. It does not sign you out, delete chats, or remove your keys."
+            )
+        ) {
+            if let outcome = model.resetOutcome {
+                switch outcome {
+                case .succeeded:
+                    SettingsStatusNote(
+                        text: L10n.string("Device group reset. Link your devices again to sync."),
+                        intention: .success
+                    )
+                case .busy:
+                    SettingsStatusNote(
+                        text: L10n.string(
+                            "Your devices are still syncing an earlier change. Try resetting again in a moment."
+                        ),
+                        intention: .warning
+                    )
+                case .unclear(let message):
+                    SettingsStatusNote(text: message, intention: .warning)
+                }
+            }
+            if !model.devices.isEmpty {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.string("Reset Device Group"))
+                            .font(.body)
+                        Text(
+                            L10n.string(
+                                "Use this if device linking is stuck or to move to a quantum-safe device group."
+                            )
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                    }
+                    Spacer()
+                    Button {
+                        confirmingReset = true
+                    } label: {
+                        DeviceActionBusyLabel(
+                            title: L10n.string("Reset Device Group…"),
+                            isBusy: model.isBusy(.reset)
+                        )
+                    }
+                    .wnSecondaryButtonStyle()
+                    .disabled(model.isBusy(.reset))
+                    .accessibilityIdentifier("devices.resetDeviceGroup")
+                }
+            }
+        }
+        .confirmationDialog(
+            L10n.string("Reset this Mac’s device group?"),
+            isPresented: $confirmingReset
+        ) {
+            Button(L10n.string("Reset Device Group"), role: .destructive) {
+                Task { await model.resetForRepair() }
+            }
+        } message: {
+            Text(
+                L10n.string(
+                    "This discards only this Mac’s copy of the hidden device group. It does not sign you out, delete chats, or remove your keys. Afterwards, link your devices again."
+                )
+            )
         }
     }
 }
@@ -1125,7 +1222,7 @@ private let previewDevices: [LinkedDeviceFfi] = [
                 UnrecognizedSignInFfi(
                     slotIdHex: String(repeating: "c", count: 64), client: "amethyst", appearedAt: 1_760_300_000,
                     lastSeenAt: 1_760_300_000, beforeThisDevice: false, signedIn: true, state: .prompt,
-                    linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+                    linkedBySlotIdHex: nil, previouslyLinkedHere: false, otherPqKey: false)
             ]
         ),
         profileName: "Alice"

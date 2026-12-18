@@ -8,6 +8,9 @@ struct SettingsWindowView: View {
 
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    @State private var isPostQuantumReady = false
+    @State private var postQuantumStatusAccountRef: String?
+    @State private var securityStatusRefreshToken = 0
 
     var body: some View {
         ZStack {
@@ -20,17 +23,20 @@ struct SettingsWindowView: View {
             {
                 // The sidebar always shows (M-33): a fixed width, no toggle, no collapse.
                 NavigationSplitView(columnVisibility: .constant(.all)) {
-                    SettingsSidebarView(
+                    SettingsSearchSidebar(
                         coordinator: coordinator,
-                        account: account,
-                        devicesAvailable: scope.deviceLinking.isAvailable,
-                        devicesBadgeCount: scope.deviceLinking.devicesBadgeCount,
-                        isAccountMutationInProgress: workspace.isAccountMutationInProgress,
-                        preferredLocale: workspace.preferredLocale,
-                        signedInAccounts: workspace.signedInAccounts,
-                        onSelectAccount: { workspace.selectAccount($0) },
-                        attentionModel: scope.attentionModel
-                    )
+                        context: SettingsSearchContext(
+                            devicesAvailable: scope.deviceLinking.isAvailable,
+                            developerModeEnabled: workspace.developerMode,
+                            localSigning: account.localSigning,
+                            dictationSupported: Self.dictationSupported,
+                            // Profile Keys shows the Remote Signer section under the same condition.
+                            externalSigning: account.externalSigning && !account.localSigning
+                        ),
+                        isAccountMutationInProgress: workspace.isAccountMutationInProgress
+                    ) {
+                        sidebarContent(scope: scope, account: account)
+                    }
                     .navigationSplitViewColumnWidth(MessagesLayout.settingsSidebarWidth)
                     .background(SplitColumnThicknessPin(width: MessagesLayout.settingsSidebarWidth))
                     .toolbar(removing: .sidebarToggle)
@@ -48,6 +54,9 @@ struct SettingsWindowView: View {
                         }
                     }
                 }
+                // A window of its own, so it does not inherit the main window's: Manage Storage
+                // draws people's avatars, and none of a blocked person's is fetched.
+                .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
                 .navigationTitle(
                     coordinator.title(in: workspace.preferredLocale) { groupIdHex in
                         scope.settingsModel.manageStorage.chat(
@@ -104,6 +113,9 @@ struct SettingsWindowView: View {
                 whenFocused: notification.object as? NSWindow)
             coordinator.updateDeviceLinkHost(
                 sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
+            if (notification.object as? NSWindow) === SettingsWindowIdentity.window {
+                securityStatusRefreshToken &+= 1
+            }
         }
         .onChange(of: session.accountScope?.deviceLinking.presentedSheet) {
             coordinator.updateDeviceLinkHost(
@@ -122,6 +134,51 @@ struct SettingsWindowView: View {
                 coordinator.focusMainWindow()
             }
         }
+    }
+
+    @ViewBuilder
+    private func sidebarContent(scope: AccountScope, account: AccountItem) -> some View {
+        SettingsSidebarView(
+            coordinator: coordinator,
+            account: account,
+            devicesAvailable: scope.deviceLinking.isAvailable,
+            devicesBadgeCount: scope.deviceLinking.devicesBadgeCount,
+            isPostQuantumReady: isPostQuantumReady,
+            isAccountMutationInProgress: workspace.isAccountMutationInProgress,
+            preferredLocale: workspace.preferredLocale,
+            signedInAccounts: workspace.signedInAccounts,
+            onSelectAccount: { workspace.selectAccount($0) },
+            attentionModel: scope.attentionModel
+        )
+        .task(id: "\(account.accountRef):\(securityStatusRefreshToken)") {
+            await refreshPostQuantumReadiness(for: account.accountRef)
+        }
+        .onChange(of: scope.deviceLinking.devices) { _, _ in
+            securityStatusRefreshToken &+= 1
+        }
+        .onChange(of: scope.settingsModel.keyPackageSettings.securityStatus) { _, status in
+            if let status {
+                isPostQuantumReady = PostQuantumPresentation.isDevicePostQuantumReady(status)
+            }
+        }
+    }
+
+    private func refreshPostQuantumReadiness(for accountRef: String) async {
+        if postQuantumStatusAccountRef != accountRef {
+            isPostQuantumReady = false
+            postQuantumStatusAccountRef = accountRef
+        }
+        guard let client = workspace.client else { return }
+        if let status = try? await client.deviceSecurityStatus(accountRef: accountRef),
+            !Task.isCancelled
+        {
+            isPostQuantumReady = PostQuantumPresentation.isDevicePostQuantumReady(status)
+        }
+    }
+
+    /// Preferences offers Dictate Messages only where `SpeechAnalyzer` exists.
+    private static var dictationSupported: Bool {
+        if #available(macOS 26.0, *) { true } else { false }
     }
 
     private func openDevicesSettings() {

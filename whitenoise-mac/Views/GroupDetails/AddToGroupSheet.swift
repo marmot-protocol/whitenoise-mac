@@ -166,6 +166,8 @@ private struct AddToGroupRow: View {
                     size: 34,
                     isSelected: false
                 )
+                // Another chat, shown inside an open one (perhaps an invitation): held by its own state.
+                .holdingInviteImages(chatID: group.chat.id, isPendingInvitation: group.chat.pendingConfirmation)
                 VStack(alignment: .leading, spacing: 2) {
                     // The Groups in Common rows' title style.
                     Text(group.chat.title)

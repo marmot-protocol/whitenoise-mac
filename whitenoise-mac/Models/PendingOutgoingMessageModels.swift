@@ -223,6 +223,14 @@ nonisolated enum PendingOutgoingMessageRow: Identifiable, Hashable, Sendable {
         case .media(let message): message.createdAt
         }
     }
+
+    /// Whether the send did not go out: the row says "Not delivered" where its time would be.
+    var isFailed: Bool {
+        switch self {
+        case .text(let message): message.state == .failed
+        case .media(let message): message.state == .failed
+        }
+    }
 }
 
 nonisolated struct PendingMediaAttachment: Identifiable, Hashable, Sendable {

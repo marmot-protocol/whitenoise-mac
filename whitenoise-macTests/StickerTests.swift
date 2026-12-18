@@ -36,10 +36,16 @@ struct StickerTests {
     // MARK: - Presentation
 
     @Test func onlyOwnStickersAndInstalledPacksLoadWithoutAClickUnlessEveryStickerDoes() {
-        #expect(StickerLoadPolicy.loadsAutomatically(isFromMe: true, packInstalled: false, loadsEverySticker: false))
-        #expect(StickerLoadPolicy.loadsAutomatically(isFromMe: false, packInstalled: true, loadsEverySticker: false))
-        #expect(!StickerLoadPolicy.loadsAutomatically(isFromMe: false, packInstalled: false, loadsEverySticker: false))
-        #expect(StickerLoadPolicy.loadsAutomatically(isFromMe: false, packInstalled: false, loadsEverySticker: true))
+        func load(fromMe: Bool = false, installed: Bool = false, every: Bool = false, held: Bool = false) -> Bool {
+            StickerLoadPolicy.loadsAutomatically(
+                isFromMe: fromMe, packInstalled: installed, loadsEverySticker: every, isHeld: held)
+        }
+        #expect(load(fromMe: true))
+        #expect(load(installed: true))
+        #expect(!load())
+        #expect(load(every: true))
+        // A pending invitation or a blocked sender: nothing loads without a click.
+        #expect(!load(fromMe: true, installed: true, every: true, held: true))
     }
 
     @MainActor

@@ -1,7 +1,7 @@
 import Foundation
 import MarmotKit
 
-nonisolated struct MessageItem: Identifiable, Hashable {
+nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     let id: String
     let groupIdHex: String
     let sourceMessageIdHex: String?

@@ -255,8 +255,11 @@ extension WorkspaceState {
     }
 
     /// Runs MDK's account-wide, fail-closed retention policy without delaying local-ready UI.
-    func sweepExpiredRetentionBestEffort() async {
-        guard let client, let activeAccount else { return }
+    /// Returns `true` if any group sweep failed (or the sweep call itself failed) so
+    /// `RetentionSweepScheduler` can back off before retrying.
+    @discardableResult
+    func sweepExpiredRetentionBestEffort() async -> Bool {
+        guard let client, let activeAccount else { return false }
         let accountId = activeAccount.id
         let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
         guard
@@ -264,35 +267,65 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 nowMs: nowMs
             ), activeAccountId == accountId
-        else { return }
+        else {
+            return true
+        }
 
+        let hadFailure = report.groups.contains { $0.status == .failed }
         let pruned = report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }
-        guard !pruned.isEmpty else { return }
-
-        let prunedGroupIds = Set(pruned.map(\.groupIdHex))
-        for groupIdHex in prunedGroupIds {
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
-            // Leave the open chat's timeline store alone: its active ConversationViewModel owns
-            // its window replacement and may already have applied the post-sweep snapshot.
-            if selectedChat?.id != groupIdHex {
-                messageTimelineStores[groupIdHex]?.clear()
+        if !pruned.isEmpty {
+            let prunedGroupIds = Set(pruned.map(\.groupIdHex))
+            for groupIdHex in prunedGroupIds {
+                clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
+                // Leave the open chat's timeline store alone: its active ConversationViewModel owns
+                // its window replacement and may already have applied the post-sweep snapshot.
+                if selectedChat?.id != groupIdHex {
+                    messageTimelineStores[groupIdHex]?.clear()
+                }
             }
+
+            // The host cache is keyed by attachment references rather than MDK's returned
+            // ciphertext hashes, so purge this account when any swept message owned media.
+            if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
+                resetMediaDownloadStateStores()
+                await mediaDiskCache.purgeAccount(accountId)
+                await refreshMediaCacheFootprint()
+            }
+
+            await reloadChats(forceFreshSnapshot: true)
         }
 
-        // The host cache is keyed by attachment references rather than MDK's returned
-        // ciphertext hashes, so purge this account when any swept message owned media.
-        if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
-            resetMediaDownloadStateStores()
-            await mediaDiskCache.purgeAccount(accountId)
-            await refreshMediaCacheFootprint()
-        }
-
-        await reloadChats(forceFreshSnapshot: true)
+        return hadFailure
     }
 
     func showLogin() {
         authenticationMode = .login
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
+        lastError = nil
+    }
+
+    /// Opens the NIP-46 remote-signer sign-in pane. When a `bunker://` URI was pasted directly
+    /// into the Private Key field, scrubs that field and starts at permission review.
+    func showRemoteSigner(pastedLink: String? = nil) {
+        clearEnteredLoginIdentity()
+        lastError = nil
+        authenticationMode = .remoteSigner
+        if let pastedLink {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.remoteSignerSignIn.beginFromPastedLink(pastedLink) { [weak self] in
+                    await self?.clientForAuthentication()
+                }
+            }
+        } else {
+            remoteSignerSignIn.reset()
+        }
+    }
+
+    func cancelRemoteSigner() {
+        remoteSignerSignIn.reset()
+        authenticationMode = .login
         lastError = nil
     }
 
@@ -321,6 +354,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
         phase = .onboarding
     }
@@ -350,6 +384,7 @@ extension WorkspaceState {
         guard canLeaveAccountOnboarding, !isAuthenticating else { return }
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
         phase = .ready
         if returningToSettings {
@@ -360,6 +395,7 @@ extension WorkspaceState {
     func cancelLogin() {
         authenticationMode = .landing
         clearEnteredLoginIdentity()
+        remoteSignerSignIn.reset()
         lastError = nil
     }
 
@@ -493,6 +529,83 @@ extension WorkspaceState {
         } catch {
             lastError = SignInFailure.message
             return nil
+        }
+    }
+
+    /// Adopts an already-verified `Ready` NIP-46 remote-signer session into MDK's durable
+    /// interactive onboarding flow (`beginNip46Onboarding`), falling back to `nip46Login` when
+    /// `OnboardingActionUnavailable` is returned. Mirrors `login(onSetupStarted:)`.
+    func completeNip46SignIn(
+        session: any Nip46SessionHandle,
+        onSetupStarted: ((String) -> Void)? = nil
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        guard !isAuthenticating else {
+            return .failed(L10n.string("Another sign-in is already in progress."))
+        }
+        lastError = nil
+        authenticationActivity = .remoteSigner
+        defer {
+            authenticationActivity = nil
+            clearEnteredLoginIdentity()
+        }
+
+        guard let client = await clientForAuthentication() else {
+            return .failed(lastError ?? L10n.string("Couldn’t start White Noise right now. Try again."))
+        }
+
+        do {
+            let options = OnboardingOptionsFfi(
+                defaultRelays: MarmotClient.accountRelays,
+                discoveryRelays: MarmotClient.seedRelays,
+                inboxRelays: MarmotClient.seedRelays
+            )
+            let snapshot: OnboardingSnapshotFfi
+            do {
+                snapshot = try await client.beginNip46Onboarding(session: session, options: options)
+            } catch MarmotKitError.OnboardingActionUnavailable {
+                let summary = try await client.nip46Login(
+                    session: session,
+                    defaultRelays: MarmotClient.accountRelays,
+                    bootstrapRelays: MarmotClient.seedRelays,
+                    inboxRelays: MarmotClient.seedRelays
+                )
+                try await bringRuntimeOnline(client)
+                try await refreshAccounts(preferred: summary)
+                authenticationMode = .landing
+                let enteredAccountIdHex = activeAccount?.accountIdHex
+                await activateReadyState()
+                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+                Task { [weak self] in await self?.refreshAccountProfiles() }
+                return .completed
+            }
+
+            let summaries = try await FFIExecutor.run { try client.listAccounts() }
+            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
+                throw MarmotKitError.OnboardingRequired
+            }
+            try await bringRuntimeOnline(client)
+            try await refreshAccounts(preferred: summary)
+            authenticationMode = .landing
+            guard snapshot.ready, !snapshot.cancellationPending else {
+                phase = .onboarding
+                onSetupStarted?(snapshot.accountIdHex)
+                return .completed
+            }
+            let enteredAccountIdHex = activeAccount?.accountIdHex
+            await activateReadyState()
+            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+            Task { [weak self] in await self?.refreshAccountProfiles() }
+            return .completed
+        } catch MarmotKitError.AccountUnlinked(let accountRef) {
+            if !accounts.contains(where: { $0.accountRef == accountRef }) {
+                _ = try? await accountRoster.reload(from: client)
+            }
+            if let account = accounts.first(where: { $0.accountRef == accountRef }) {
+                return .accountUnlinked(account)
+            }
+            return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
+        } catch {
+            return .failed(RemoteSignerErrorCopy.message(for: error))
         }
     }
 
@@ -712,6 +825,8 @@ extension WorkspaceState {
             purgePinnedChats(accountId: removedAccountId)
             purgeContactNicknames(ownerAccountIdHex: removedAccountIdHex)
             purgeRememberedDirectPeers(accountId: removedAccountId)
+            MessageTranslationSettingsFileStore.purge(
+                accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
@@ -1215,6 +1330,7 @@ extension WorkspaceState {
         isSending = false
         authenticationMode = .landing
         loginIdentity = ""
+        remoteSignerSignIn.reset()
         authenticationActivity = nil
         profileDraft = ProfileDraft()
         resetProfileEditingState()

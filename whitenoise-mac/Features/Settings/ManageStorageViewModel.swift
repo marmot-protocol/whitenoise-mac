@@ -69,22 +69,29 @@ final class ManageStorageViewModel {
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private weak var chatList: ChatListViewModel?
     @ObservationIgnored private let attachmentsDidChange: @MainActor () async -> Void
+    @ObservationIgnored private let clearAvatarCacheAction: (@MainActor () async throws -> Void)?
 
-    /// - Parameter attachmentsDidChange: Runs after any removal was attempted. Bulk removals report
-    ///   counts, not which attachments went, so the shell drops every decrypted copy it holds and
-    ///   open conversations re-read through MDK.
+    /// - Parameters:
+    ///   - attachmentsDidChange: Runs after any removal was attempted. Bulk removals report
+    ///     counts, not which attachments went, so the shell drops every decrypted copy it holds and
+    ///     open conversations re-read through MDK.
+    ///   - clearAvatarCache: Optional account-scoped cache clearer. When provided, clearing the
+    ///     picture cache invalidates the account's in-memory avatar stores together with MDK's
+    ///     durable cache.
     init(
         accountRef: String,
         activeAccountIdHex: String,
         runtime: (any MarmotRuntime)?,
         chatList: ChatListViewModel? = nil,
-        attachmentsDidChange: @escaping @MainActor () async -> Void = {}
+        attachmentsDidChange: @escaping @MainActor () async -> Void = {},
+        clearAvatarCache: (@MainActor () async throws -> Void)? = nil
     ) {
         self.accountRef = accountRef
         self.activeAccountIdHex = activeAccountIdHex
         self.runtime = runtime
         self.chatList = chatList
         self.attachmentsDidChange = attachmentsDidChange
+        self.clearAvatarCacheAction = clearAvatarCache
     }
 
     var usage: ManageStoragePresentation.Usage? { usageRefresh.usage }
@@ -179,7 +186,11 @@ final class ManageStorageViewModel {
 
     func clearCache() async {
         await perform(.clearCache) { runtime, accountRef in
-            try await runtime.clearAvatarCache(accountRef: accountRef)
+            if let clearAvatarCacheAction {
+                try await clearAvatarCacheAction()
+            } else {
+                try await runtime.clearAvatarCache(accountRef: accountRef)
+            }
         }
     }
 

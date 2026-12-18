@@ -11,7 +11,7 @@ WN_URL_SCHEME = marmot-staging
 PRODUCT_BUNDLE_IDENTIFIER = dev.ipf.whitenoise.mac.staging
 PRODUCT_NAME = White Noise Staging
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Staging
-EXCLUDED_SOURCE_FILE_NAMES = AppIcon.icon
+EXCLUDED_SOURCE_FILE_NAMES = AppIcon.icon AppIcon-Dev.icon
 
 WN_TELEMETRY_ENVIRONMENT = staging
 

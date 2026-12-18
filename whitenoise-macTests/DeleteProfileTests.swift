@@ -257,7 +257,7 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
         #expect(runtime.removedAccountRefs == ["Backup Account"])
     }
 
-    @Test func aCleanWipeHasNothingToReportButUnreachableDevicesAlwaysDo() {
+    @Test func aCleanWipeHasNothingToReportButUnreachableDevicesAlwaysDo() throws {
         let clean = WipeOutcomeFfi(
             groupsLeft: 3, groupLeaveFailures: [], keyPackagesDeleted: 1, keyPackageFailures: [],
             localCleanup: LocalCleanupReportFfi(completed: true, reason: nil), groupsLeftToSiblings: 0,
@@ -271,9 +271,9 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
         var handedOff = clean
         handedOff.groupsLeftToSiblings = 4
         handedOff.localCleanup = LocalCleanupReportFfi(completed: false, reason: "io")
-        let report = try? #require(AccountWipeReport(outcome: handedOff))
-        #expect(report?.lines.count == 2)
-        #expect(report?.lines.first?.contains("4") == true)
+        let report = try #require(AccountWipeReport(outcome: handedOff))
+        #expect(report.lines.count == 2)
+        #expect(report.lines.first?.contains("4") == true)
 
         // Offline, with everything else clean: the relays still list the profile's key packages.
         var keyPackagesLeft = clean

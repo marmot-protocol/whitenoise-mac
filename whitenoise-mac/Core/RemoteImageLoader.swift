@@ -1269,7 +1269,8 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         // backs up it starves media tiles from displaying mid-scroll.
         TimelineSignpost.decode.interval("downsample", count: data.count) {
             let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-            guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+            // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
+            guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
             // Header-only dimension read, rejecting decompression bombs before any decode.
             guard
                 let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)

@@ -190,7 +190,7 @@ nonisolated enum CustomEmojiSendError: Error, Equatable {
 nonisolated struct CustomEmojiSendable: Identifiable, Equatable, Sendable {
     enum Artwork: Equatable, Sendable {
         /// The image reference it was received with in this chat; MDK still holds its bytes.
-        case chat(reference: MediaAttachmentReferenceFfi)
+        case chat(reference: MediaAttachmentReferenceFfi, messageIdHex: String)
         case builtin(CustomEmojiBuiltin)
         /// An emoji from an installed NIP-51 set; MDK holds its bytes.
         case installed(InstalledCustomEmojiFfi)
@@ -199,9 +199,9 @@ nonisolated struct CustomEmojiSendable: Identifiable, Equatable, Sendable {
     let shortcode: String
     let artwork: Artwork
 
-    init(shortcode: String, chatReference: MediaAttachmentReferenceFfi) {
+    init(shortcode: String, chatReference: MediaAttachmentReferenceFfi, messageIdHex: String) {
         self.shortcode = shortcode
-        artwork = .chat(reference: chatReference)
+        artwork = .chat(reference: chatReference, messageIdHex: messageIdHex)
     }
 
     init(builtin: CustomEmojiBuiltin) {
@@ -220,7 +220,7 @@ nonisolated struct CustomEmojiSendable: Identifiable, Equatable, Sendable {
 
     var plaintextSha256: String {
         switch artwork {
-        case .chat(let reference): reference.plaintextSha256.lowercased()
+        case .chat(let reference, _): reference.plaintextSha256.lowercased()
         case .builtin(let builtin): builtin.plaintextSha256
         case .installed(let emoji): emoji.sha256.lowercased()
         }
@@ -238,6 +238,7 @@ nonisolated struct CustomEmojiSendable: Identifiable, Equatable, Sendable {
 nonisolated struct CustomEmojiChatEntry: Equatable, Sendable {
     let shortcode: String
     let reference: MediaAttachmentReferenceFfi
+    let messageIdHex: String
 }
 
 nonisolated enum CustomEmojiChatCatalog {
@@ -261,7 +262,13 @@ nonisolated enum CustomEmojiChatCatalog {
                     })
                 else { continue }
                 seen.insert(tag.shortcode)
-                entries.append(CustomEmojiChatEntry(shortcode: tag.shortcode, reference: match.reference))
+                entries.append(
+                    CustomEmojiChatEntry(
+                        shortcode: tag.shortcode,
+                        reference: match.reference,
+                        messageIdHex: record.messageIdHex
+                    )
+                )
             }
         }
         return entries
@@ -292,7 +299,13 @@ nonisolated enum CustomEmojiSendCatalog {
         }
         for entry in chat
         where CustomEmojiSendPolicy.isSendable(entry.shortcode) && seen.insert(entry.shortcode).inserted {
-            result.append(CustomEmojiSendable(shortcode: entry.shortcode, chatReference: entry.reference))
+            result.append(
+                CustomEmojiSendable(
+                    shortcode: entry.shortcode,
+                    chatReference: entry.reference,
+                    messageIdHex: entry.messageIdHex
+                )
+            )
         }
         return result
     }

@@ -17,7 +17,7 @@ struct SidebarMessageResultsSection: View {
 
     var body: some View {
         Section {
-            if model.isSearching, model.results.isEmpty {
+            if model.isSearching, model.visibleResults.isEmpty {
                 ProgressView()
                     .controlSize(.small)
                     .frame(maxWidth: .infinity)
@@ -28,7 +28,7 @@ struct SidebarMessageResultsSection: View {
                     .listRowSeparator(.hidden)
                     .selectionDisabled()
             } else {
-                ForEach(model.results) { result in
+                ForEach(model.visibleResults) { result in
                     let isSelected = showsReachedResult && result.id == model.selectedResultID
                     // No separators between matches, as between chat rows (M-36).
                     SidebarGlobalSearchRow(
@@ -51,20 +51,18 @@ struct SidebarMessageResultsSection: View {
                     .selectionDisabled()
                 }
 
-                if model.isTruncated {
-                    Text(
-                        L10n.string(
-                            "Results include the newest 50 matches from your visible chats.",
-                            locale: locale
-                        )
+                if let loadMoreError = model.loadMoreError {
+                    SidebarMessageResultsLoadMoreFailedRow(
+                        detail: loadMoreError,
+                        searchesAgain: model.offersSearchAgain,
+                        retry: model.offersSearchAgain ? model.retry : model.retryLoadMore
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
                     .listRowSeparator(.hidden)
                     .selectionDisabled()
-                    .accessibilityIdentifier("sidebar.globalSearch.truncated")
+                } else if model.hasMoreResults {
+                    SidebarMessageResultsLoadMoreRow(model: model)
+                        .listRowSeparator(.hidden)
+                        .selectionDisabled()
                 }
             }
         } header: {
@@ -72,13 +70,55 @@ struct SidebarMessageResultsSection: View {
                 Text("Messages")
                     .sidebarSearchSectionHeaderStyle()
                 // Earlier matches stay listed while a new query runs; this marks them as updating.
-                if model.isSearching, !model.results.isEmpty {
+                if model.isSearching, !model.visibleResults.isEmpty {
                     ProgressView()
                         .controlSize(.small)
                 }
             }
         }
         .accessibilityIdentifier("message.search.results")
+    }
+}
+
+/// The end of the listed matches while MDK holds older ones: reaching it loads the next page. Keyed
+/// on the cursor, so a page that left this row in view (every match in it hidden here) loads the
+/// one after it too.
+private struct SidebarMessageResultsLoadMoreRow: View {
+    let model: SidebarGlobalSearchViewModel
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("sidebar.globalSearch.loadMore")
+            .task(id: model.nextCursor) {
+                model.loadMore()
+            }
+    }
+}
+
+/// The end of the listed matches when the next older page failed: the list is incomplete, not over.
+/// Try Again reloads the same page; after it fails again, Search Again starts from the newest matches.
+private struct SidebarMessageResultsLoadMoreFailedRow: View {
+    @Environment(\.locale) private var locale
+    /// Why it failed, on hover; the row itself only says older matches are missing.
+    let detail: String
+    let searchesAgain: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(L10n.string("Couldn't load older messages", locale: locale))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .help(detail)
+            Spacer(minLength: 0)
+            Button(L10n.string(searchesAgain ? "Search Again" : "Try Again", locale: locale), action: retry)
+                .wnSecondaryButtonStyle()
+                .controlSize(.small)
+                .accessibilityIdentifier("sidebar.globalSearch.loadMoreRetry")
+        }
     }
 }
 
@@ -134,6 +174,9 @@ struct SidebarGlobalSearchRow: View {
                         localImagePayload: chat?.groupImagePayload,
                         size: MessagesLayout.chatRowAvatarSize,
                         isSelected: false
+                    )
+                    .holdingInviteImages(
+                        chatID: chat?.id ?? result.groupId, isPendingInvitation: chat?.pendingConfirmation == true
                     )
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
@@ -244,8 +287,8 @@ struct SidebarSearchSnippetBubble: View {
 }
 
 #Preview("Sidebar message results") {
-    let model = SidebarGlobalSearchViewModel(debounce: .zero) { _, _ in
-        [
+    let model = SidebarGlobalSearchViewModel(debounce: .zero) { _, _, _ in
+        GlobalMessageSearchPage(results: [
             GlobalMessageSearchResult(
                 messageId: "m1",
                 groupId: "g1",
@@ -266,7 +309,7 @@ struct SidebarSearchSnippetBubble: View {
                     trailing: " tomorrow, and the second volume if anyone still wants to borrow it."
                 )
             ),
-        ]
+        ])
     }
     model.activate(initialQuery: "lunch")
     return List {
@@ -274,6 +317,43 @@ struct SidebarSearchSnippetBubble: View {
     }
     .listStyle(.sidebar)
     .frame(width: 300, height: 400)
+}
+
+#Preview("Sidebar message results, more to load") {
+    let model = SidebarGlobalSearchViewModel(debounce: .zero) { _, cursor, _ in
+        // The first page leaves a cursor; the page after it waits, so the load-more row stays.
+        if cursor != nil { try await Task.sleep(for: .seconds(3_600)) }
+        return GlobalMessageSearchPage(
+            results: [
+                GlobalMessageSearchResult(
+                    messageId: "m1",
+                    groupId: "g1",
+                    chatTitle: "Design Crew",
+                    senderName: "Ana",
+                    timelineAt: 1_760_000_000,
+                    snippet: GlobalMessageSearchSnippet(leading: "Meet for ", match: "lunch", trailing: " at noon?")
+                )
+            ],
+            nextCursor: MessageSearchCursor(timelineAt: 1_760_000_000, messageIdHex: "m1", groupIdHex: "g1")
+        )
+    }
+    model.activate(initialQuery: "lunch")
+    return List {
+        SidebarMessageResultsSection(model: model, onOpenResult: { _ in })
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 240)
+}
+
+#Preview("Sidebar older messages failed") {
+    List {
+        SidebarMessageResultsLoadMoreFailedRow(
+            detail: "The search couldn't read this account's messages.", searchesAgain: false, retry: {})
+        SidebarMessageResultsLoadMoreFailedRow(
+            detail: "The search couldn't read this account's messages.", searchesAgain: true, retry: {})
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 160)
 }
 
 #Preview("Sidebar message search failed") {

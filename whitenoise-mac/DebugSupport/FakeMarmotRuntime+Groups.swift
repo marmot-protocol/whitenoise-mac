@@ -144,7 +144,13 @@
             return true
         }
         func accountRecoveryStatus(accountRef: String) async throws -> AccountRecoveryStatusFfi {
-            accountRecoveryStatusCallCount += 1
+            let callIndex = recordedStateLock.withLock {
+                _accountRecoveryStatusCallCount += 1
+                return _accountRecoveryStatusCallCount
+            }
+            if let handler = accountRecoveryStatusHandler {
+                return try await handler(callIndex)
+            }
             if let accountRecoveryStatusError { throw accountRecoveryStatusError }
             return AccountRecoveryStatusFfi(
                 catchingUpGroupIdsHex: catchingUpGroupIds, inboxCatchingUp: inboxCatchingUp,
@@ -491,6 +497,33 @@
             let state = defaultGroupManagementState(for: details)
             groupManagementStateById[groupIdHex] = state
             return state
+        }
+        func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
+            if let state = groupMlsStateById[groupIdHex] {
+                return state
+            }
+            let details = groupDetailsById[groupIdHex]
+            let lifecycleState: GroupLifecycleStateFfi =
+                if details?.group.reinitialized == true {
+                    .reinitialized
+                } else if details?.group.disbanded == true {
+                    .disbanded
+                } else {
+                    .stable
+                }
+            return AppGroupMlsStateFfi(
+                groupIdHex: groupIdHex,
+                protocolProfile: .current,
+                lifecycleState: lifecycleState,
+                epoch: 0,
+                memberCount: UInt32(details?.members.count ?? 0),
+                unrecoverable: false,
+                requiredAppComponents: [],
+                disbandingEnabled: false,
+                disbanding: false,
+                disbandingBlockers: [],
+                disbandRequest: nil
+            )
         }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each
         /// requested member's outcome. With nobody selected there is no commit and no summary.
@@ -1015,6 +1048,22 @@
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
             sweepExpiredRetentionCallCount += 1
             return retentionSweepReport
+        }
+        func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
+            nextRetentionSweepDueCallCount += 1
+            if let nextRetentionSweepDueError { throw nextRetentionSweepDueError }
+            return nextRetentionSweepDueResult
+        }
+        func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws {
+            if let dismissReinitSuccessorError { throw dismissReinitSuccessorError }
+            dismissedReinitSuccessorGroupIds.append(groupIdHex)
+            if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
+                groups[index].successorStatus = .dismissed
+            }
+            if var details = groupDetailsById[groupIdHex] {
+                details.group.successorStatus = .dismissed
+                groupDetailsById[groupIdHex] = details
+            }
         }
         func releaseSecureDeleteExpiredGate() {
             secureDeleteExpiredGate.release()

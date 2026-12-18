@@ -136,6 +136,7 @@ struct MessageAudioAttachmentPlaceholder: View {
     var retryAction: (() -> Void)?
     /// What the retry control's tooltip says. A download is retried; a send that never left is not.
     var retryHelp: String = L10n.string("Retry download")
+    var retrySystemImage = "arrow.clockwise"
     /// Shows an idle play glyph for failed sends and for audio covered by a shared progress indicator.
     var isSettled = false
 
@@ -148,7 +149,7 @@ struct MessageAudioAttachmentPlaceholder: View {
             control: {
                 if let retryAction {
                     Button(action: retryAction) {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: retrySystemImage)
                             .font(.subheadline.weight(.bold))
                             .audioRowControlChrome(isOutgoing: isOutgoing)
                     }
@@ -316,6 +317,10 @@ struct MessageAudioAttachmentPlayer: View {
                 preparationID = nextPreparationID
                 playbackPreparationID = nextPreparationID
                 let preparedPlayer = try await Task.detached(priority: .userInitiated) {
+                    // Only the containers the app plays reach AudioToolbox's parser.
+                    guard MediaContentSniffer.audioVisualFormat(of: data) != nil else {
+                        throw MediaContentSniffer.UnsupportedContent()
+                    }
                     let audioPlayer = try AVAudioPlayer(data: data)
                     // `rate` is only honoured when rate control is armed before the player
                     // prepares its buffers, so the speed badge has to be enabled here — doing it

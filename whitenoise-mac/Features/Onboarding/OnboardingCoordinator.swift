@@ -36,13 +36,23 @@ final class OnboardingCoordinator {
     /// user back on the checklist, which reopens the same step. Cleared by `install` once the step
     /// passes, is skipped, or a cancellation starts; see `closeFinishedReview()`.
     private(set) var reviewingStep: OnboardingStepFfi?
+    /// Non-nil when the user chose Reconnect Signer on a step waiting for a remote signer.
+    private(set) var reconnectingStep: OnboardingStepFfi?
+    /// Active `https://` `auth_url` challenge observed from `nip46Resume` while an onboarding
+    /// command is waiting on the remote signer.
+    private(set) var signerAuthChallenge: RemoteSignerAuthChallenge?
+    private(set) var hasAcknowledgedSignerAuth = false
+    let isExternalSigner: Bool
 
-    @ObservationIgnored private let accountRef: String
+    @ObservationIgnored let accountRef: String
     /// Nil only for a preview, which renders a fixed snapshot and runs nothing.
-    @ObservationIgnored private let runtime: (any MarmotRuntime)?
+    @ObservationIgnored let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var observationTask: Task<Void, Never>?
     @ObservationIgnored private var operationTask: Task<Void, Never>?
+    @ObservationIgnored private var signerMonitorTask: Task<Void, Never>?
+    @ObservationIgnored private var activeSignerSession: (any Nip46SessionHandle)?
     @ObservationIgnored private var awaitsSignInAfterCancellation = false
+    @ObservationIgnored private let signerPollIntervalNanoseconds: UInt64
     /// The revision an automatic follows action last ran against, so a core that answers it with
     /// the same snapshot stops the loop instead of spinning on it. Not a staleness token: it never
     /// guards a write, it only refuses to repeat one automatic command on an unchanged snapshot.
@@ -55,14 +65,23 @@ final class OnboardingCoordinator {
         runtime?.deviceGroupsEnabled == true
     }
 
-    init(accountRef: String, runtime: any MarmotRuntime) {
+    init(
+        accountRef: String,
+        runtime: any MarmotRuntime,
+        isExternalSigner: Bool = false,
+        signerPollIntervalNanoseconds: UInt64 = 250_000_000
+    ) {
         self.accountRef = accountRef
         self.runtime = runtime
+        self.isExternalSigner = isExternalSigner
+        self.signerPollIntervalNanoseconds = signerPollIntervalNanoseconds
     }
 
-    private init(previewSnapshot: OnboardingSnapshotFfi) {
+    private init(previewSnapshot: OnboardingSnapshotFfi, isExternalSigner: Bool = false) {
         accountRef = previewSnapshot.accountIdHex
         runtime = nil
+        self.isExternalSigner = isExternalSigner
+        self.signerPollIntervalNanoseconds = 250_000_000
         snapshot = previewSnapshot
     }
 
@@ -121,8 +140,49 @@ final class OnboardingCoordinator {
         observationTask = nil
         operationTask?.cancel()
         operationTask = nil
+        stopSignerMonitor()
+        reconnectingStep = nil
         isBusy = false
         isObserving = false
+    }
+
+    func beginReconnectSigner(for step: OnboardingStepFfi) {
+        guard !isBusy, snapshot?.cancellationPending != true else { return }
+        reconnectingStep = step
+    }
+
+    func cancelReconnectSigner() {
+        reconnectingStep = nil
+    }
+
+    func finishReconnectSigner(for step: OnboardingStepFfi) async {
+        reconnectingStep = nil
+        await retry(step)
+    }
+
+    func acknowledgeSignerAuthChallenge() {
+        guard let session = activeSignerSession,
+            let challenge = signerAuthChallenge
+        else { return }
+        do {
+            try session.completeAuth(requestId: challenge.requestId)
+            hasAcknowledgedSignerAuth = true
+        } catch {
+            // Stale challenge id; polling or the in-flight command will update state.
+        }
+    }
+
+    func cancelSignerAuthChallenge() {
+        guard let session = activeSignerSession,
+            let challenge = signerAuthChallenge
+        else { return }
+        do {
+            try session.cancelRequest(requestId: challenge.requestId)
+            signerAuthChallenge = nil
+            hasAcknowledgedSignerAuth = false
+        } catch {
+            // Stale request id; command will settle on its own.
+        }
     }
 
     /// The checkpoint a step's screen renders: `snapshot`, except while a command is in flight,
@@ -406,6 +466,12 @@ final class OnboardingCoordinator {
     ) async {
         guard !isBusy, let runtime else { return }
         isBusy = true
+        if isExternalSigner {
+            startSignerMonitor(runtime: runtime)
+        }
+        defer {
+            stopSignerMonitor()
+        }
         do {
             install(try await operation(runtime, accountRef))
         } catch is CancellationError {
@@ -416,6 +482,42 @@ final class OnboardingCoordinator {
         }
         isBusy = false
         runAutomaticallyIfNeeded()
+    }
+
+    private func startSignerMonitor(runtime: any MarmotRuntime) {
+        stopSignerMonitor()
+        let ref = accountRef
+        let interval = signerPollIntervalNanoseconds
+        signerMonitorTask = Task { [weak self] in
+            guard let session = try? await runtime.nip46Resume(accountRef: ref) else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.activeSignerSession = session
+            while !Task.isCancelled {
+                let status = session.status()
+                if let challenge = RemoteSignerAuthChallenge(status: status) {
+                    if self.signerAuthChallenge?.requestId != challenge.requestId {
+                        self.signerAuthChallenge = challenge
+                        self.hasAcknowledgedSignerAuth = false
+                    }
+                } else if status.state != .approval {
+                    self.signerAuthChallenge = nil
+                    self.hasAcknowledgedSignerAuth = false
+                }
+                do {
+                    try await Task.sleep(nanoseconds: interval)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopSignerMonitor() {
+        signerMonitorTask?.cancel()
+        signerMonitorTask = nil
+        activeSignerSession = nil
+        signerAuthChallenge = nil
+        hasAcknowledgedSignerAuth = false
     }
 
     /// Installs `replacement` unless it is older than the checkpoint on screen. A restore skips
@@ -439,6 +541,7 @@ final class OnboardingCoordinator {
         let finished = state.map { AccountSetupGuide.isComplete($0.status) } ?? true
         if finished || snapshot?.cancellationPending == true || recoveryRequired {
             self.reviewingStep = nil
+            self.reconnectingStep = nil
         }
     }
 

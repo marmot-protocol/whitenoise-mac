@@ -94,9 +94,28 @@ struct AccountSetupProfileStep: View {
                 }
             }
 
+            if let challenge = model.signerAuthChallenge {
+                RemoteSignerAuthChallengeCard(
+                    challenge: challenge,
+                    hasAcknowledged: model.hasAcknowledgedSignerAuth,
+                    onAcknowledge: { model.acknowledgeSignerAuthChallenge() },
+                    onCancel: { model.cancelSignerAuthChallenge() }
+                )
+            }
+
             AccountSetupNoActionLines(step: .profile, snapshot: model.settledSnapshot)
             AccountSetupErrorLine(message: photoError ?? model.error)
         } actions: {
+            if plan.canReconnectSigner, plan.primaryAction != .reconnectSigner {
+                AccountSetupStepButton(
+                    titleKey: "Reconnect Signer",
+                    tier: .secondary,
+                    model: model,
+                    active: $active
+                ) {
+                    model.beginReconnectSigner(for: .profile)
+                }
+            }
             switch plan.primaryAction {
             case .save:
                 AccountSetupStepButton(
@@ -112,6 +131,10 @@ struct AccountSetupProfileStep: View {
             case .retry:
                 AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {
                     await model.retry(.profile)
+                }
+            case .reconnectSigner:
+                AccountSetupStepButton(titleKey: "Reconnect Signer", model: model, active: $active, isDefault: true) {
+                    model.beginReconnectSigner(for: .profile)
                 }
             case nil:
                 EmptyView()

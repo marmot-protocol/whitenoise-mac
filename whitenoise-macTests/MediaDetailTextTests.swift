@@ -42,8 +42,7 @@ struct MediaDetailTextTests {
         #expect(detail.hasPrefix("XYZ • "))
     }
 
-    @Test func kindLabelPrefersTheTypesExtension() {
-        #expect(AttachmentContentType.kindLabel(mediaType: "application/pdf", fileName: "x.bin") == "PDF")
+    @Test func kindLabelUsesTheTypesExtensionOnlyForANameWithout() {
         #expect(AttachmentContentType.kindLabel(mediaType: "image/png", fileName: "x") == "PNG")
     }
 
@@ -55,10 +54,14 @@ struct MediaDetailTextTests {
             AttachmentContentType.kindLabel(mediaType: "application/octet-stream", fileName: "report.pdf") == "PDF")
     }
 
-    @Test func kindLabelKeepsTheTypeWhenTheNameContradictsIt() {
-        // A name is not allowed to relabel a declared type it does not belong to.
-        #expect(AttachmentContentType.kindLabel(mediaType: "application/pdf", fileName: "report.txt") == "PDF")
-        #expect(AttachmentContentType.kindLabel(mediaType: "image/png", fileName: "photo.jpg") == "PNG")
+    @Test func kindLabelNamesTheExtensionWhenTheNameContradictsTheType() {
+        // macOS opens a file by its extension, whatever type the sender declared, so the card
+        // says what will open: `Invoice.terminal` sent as `application/pdf` is not a PDF.
+        #expect(AttachmentContentType.kindLabel(mediaType: "application/pdf", fileName: "report.txt") == "TXT")
+        #expect(AttachmentContentType.kindLabel(mediaType: "application/pdf", fileName: "x.bin") == "BIN")
+        #expect(AttachmentContentType.kindLabel(mediaType: "image/png", fileName: "photo.jpg") == "JPG")
+        #expect(
+            AttachmentContentType.kindLabel(mediaType: "application/pdf", fileName: "Invoice.terminal") == "TERMINAL")
     }
 
     @Test func kindLabelFallsBackToTheFileExtension() {

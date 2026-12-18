@@ -15,7 +15,7 @@ final class HostedViewWindow {
     private var clickNumber = 0
     let window: NSWindow
     /// Snapshot pixels per point.
-    static let scale: CGFloat = 2
+    nonisolated static let scale: CGFloat = 2
 
     init(_ view: some View, size: CGSize) {
         window = NSWindow(
@@ -123,10 +123,25 @@ final class HostedViewWindow {
         // Native buttons use the physical pointer position while tracking. A hit-tested button
         // in an offscreen test window can perform its normal action without moving the pointer.
         var hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+        var tracksSynchronously = false
         while let view = hit {
             if let button = view as? NSButton {
                 if button.isEnabled { button.performClick(nil) }
                 return
+            }
+            // Stop at a SwiftUI hosting boundary (NSHostingView / CellHostingView): clicks inside
+            // a SwiftUI List cell are handled by SwiftUI.AppKitGestureRecognizer rather than the
+            // enclosing NSTableView's synchronous mouseDown tracking loop. Pre-posting leftMouseUp
+            // to NSApp before sendEvent(down) leaves that gesture recognizer stuck in state=Began
+            // on macOS 27 and drops the click.
+            if NSStringFromClass(type(of: view)).contains("HostingView") {
+                break
+            }
+            // A text view (SwiftUI's `TextEditor`) is no `NSControl`, but its mouse-down runs a
+            // selection-tracking loop all the same, which waits for the release. Without the
+            // pre-posted release it blocks until a real mouse event arrives: never, on a CI runner.
+            if view is NSControl || view is NSText {
+                tracksSynchronously = true
             }
             hit = view.superview
         }
@@ -138,13 +153,18 @@ final class HostedViewWindow {
                 eventNumber: clickNumber, clickCount: 1, pressure: 1)
         }
         guard let down = mouseEvent(.leftMouseDown), let up = mouseEvent(.leftMouseUp) else { return }
-        // Native buttons may wait for the release inside their mouse-down handler. Controls
-        // that don't track synchronously still need their release before the next test click.
-        NSApp.postEvent(up, atStart: true)
-        window.sendEvent(down)
-        let peek = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false)
-        if peek?.windowNumber == up.windowNumber, peek?.eventNumber == up.eventNumber {
-            _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+        if tracksSynchronously {
+            // Native controls may wait for the release inside their mouse-down handler. Controls
+            // that don't track synchronously still need their release before the next test click.
+            NSApp.postEvent(up, atStart: true)
+            window.sendEvent(down)
+            let peek = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false)
+            if peek?.windowNumber == up.windowNumber, peek?.eventNumber == up.eventNumber {
+                _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+                window.sendEvent(up)
+            }
+        } else {
+            window.sendEvent(down)
             window.sendEvent(up)
         }
     }

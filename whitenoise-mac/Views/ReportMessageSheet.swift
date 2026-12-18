@@ -85,7 +85,7 @@ struct ReportMessageSheet: View {
                 .disabled(model.isSending)
                 .keyboardShortcut(.cancelAction)
                 Button {
-                    model.beginSubmit(onSubmitted: dismiss)
+                    model.beginSubmit(onSubmitted: { dismiss() })
                 } label: {
                     Text(L10n.string("Report")).frame(minWidth: 72)
                 }

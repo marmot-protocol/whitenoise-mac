@@ -16,6 +16,7 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -273,7 +274,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 query == "release" ? [hit] : []
             }
         )
@@ -288,7 +289,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         }
 
         #expect(model.results == [hit])
-        #expect(!model.isTruncated)
+        #expect(!model.hasMoreResults)
         #expect(model.selectedResultID == nil)
         #expect(model.error == nil)
 
@@ -306,7 +307,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var runnerCalls = 0
         let reorderModel = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 runnerCalls += 1
                 return query == "release" ? [hit] : []
             }
@@ -392,7 +393,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var runnerCalls = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 runnerCalls += 1
                 return query == "release" ? [releaseHit] : [deployHit]
             }
@@ -482,7 +483,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         runtime.attachmentTransferSnapshots = [AttachmentTransferStateFfi.downloading, .ready].map { state in
             AttachmentTransferSnapshotFfi(items: [
                 AttachmentTransferStatusFfi(
-                    reference: "transfer-intent", state: state, attempt: 1,
+                    reference: "transfer-intent", state: state, policyBlockReason: nil, attempt: 1,
                     received: 0, total: nil, retryAt: nil)
             ])
         }
@@ -536,7 +537,8 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
         // The native player takes focus as soon as its view is installed, before decoding frames.
         presentation.initialDownload = MessageMediaDownload(
-            payload: DownloadedMediaPayload(id: "viewer-focus", data: Data([0])),
+            // An MP4 signature: the player is only built for bytes that start like a movie.
+            payload: DownloadedMediaPayload(id: "viewer-focus", data: Data("\0\0\0\u{18}ftypmp42".utf8)),
             fileName: "clip.mp4", mediaType: "video/mp4", sizeBytes: 1)
         let model = AttachmentViewModel(
             accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))
@@ -548,7 +550,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             keyWindow: host.window, conversationWindow: host.window)
         #expect(!countsAsVisible)
         if !beforeLayout {
-            let playerClass = try #require(NSClassFromString("AVPlayerView"))
+            let playerClass: AnyClass = try #require(NSClassFromString("AVPlayerView"))
             func player(in view: NSView) -> NSView? {
                 if view.isKind(of: playerClass) { return view }
                 return view.subviews.lazy.compactMap { player(in: $0) }.first
@@ -831,6 +833,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
                 AttachmentTransferStatusFfi(
                     reference: "ref-1",
                     state: .downloading,
+                    policyBlockReason: nil,
                     attempt: 1,
                     received: 64,
                     total: 128,
@@ -1004,7 +1007,9 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(longSnippet.leading == String(repeating: "a", count: 160) + "…")
     }
 
-    @Test func globalMessageSearchEnginePaginatesOlderPagesUntilItFindsNewestMatch() throws {
+    /// MDK narrows the chat to its matches, so a match under 205 newer rows takes one query, not a
+    /// read of the chat's history.
+    @Test func globalMessageSearchEngineAsksMDKForTheChatsNewestMatch() throws {
         let account = desktopAccount()
         let unknownSender = String(repeating: "e", count: 64)
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -1048,7 +1053,10 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         )
         #expect(results.count == 1)
         #expect(results.first?.messageId == "m-match")
-        #expect(runtime.timelineMessageQueries.count == 2)
+        #expect(runtime.timelineMessageQueries.count == 1)
+        let sent = try #require(runtime.timelineMessageQueries.first)
+        #expect(sent.groupIdHex == "paged-group")
+        #expect(sent.search == "needle")
     }
 
     @Test func completePendingMessageNavigationClearsOnlyMatchingTarget() {
@@ -1081,13 +1089,13 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             timelineAt: 1_700_000_000,
             snippet: GlobalMessageSearchSnippet(leading: "", match: "hello", trailing: "")
         )
-        var shouldFail = true
+        let shouldFail = OSAllocatedUnfairLock(initialState: true)
         var searchRuns = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in
+            resultsRunner: { _, _ in
                 searchRuns += 1
-                if shouldFail { throw FakeMarmotRuntimeError.unused }
+                if shouldFail.withLock({ $0 }) { throw FakeMarmotRuntimeError.unused }
                 return [hit]
             }
         )
@@ -1098,7 +1106,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(model.results.isEmpty)
 
         // Re-activating with a different query updates query; retry re-runs immediately.
-        shouldFail = false
+        shouldFail.withLock { $0 = false }
         model.retry()
         let recovered = await waitForSearchIdle(model)
         #expect(model.error == nil)

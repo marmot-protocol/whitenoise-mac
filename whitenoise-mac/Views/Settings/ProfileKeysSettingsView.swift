@@ -25,6 +25,7 @@ import SwiftUI
 struct ProfileKeysSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
     let model: ProfileKeysViewModel
+    var remoteSigner: RemoteSignerSettingsViewModel?
 
     var body: some View {
         // With an account, the purpose paragraph shares the first group's header with its "Public
@@ -36,6 +37,7 @@ struct ProfileKeysSettingsView: View {
             if let account = workspace.activeAccount {
                 ProfileKeyGroups {
                     ProfileKeysPublicKeySection(account: account, purpose: Self.purpose)
+                        .settingsSearchTarget(.publicKey)
                     ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
                     if account.localSigning {
                         ProfileKeysBackupSection(
@@ -45,6 +47,7 @@ struct ProfileKeysSettingsView: View {
                             },
                             willBackUp: model.hidePrivateKey
                         )
+                        .settingsSearchTarget(.backUpPrivateKey)
                     }
                 }
                 if !account.localSigning {
@@ -56,6 +59,10 @@ struct ProfileKeysSettingsView: View {
                             title: L10n.string("Private key"),
                             value: L10n.string("Not stored on this Mac")
                         )
+                    }
+                    if account.externalSigning, let remoteSigner {
+                        RemoteSignerSettingsSection(model: remoteSigner)
+                            .settingsSearchTarget(.remoteSigner)
                     }
                 }
             } else {

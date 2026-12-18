@@ -4531,7 +4531,12 @@ struct PureValueTests {
                     dest: "https://evil.example/phish",
                     title: nil,
                     children: [.text(content: spoofedLinkLabel)],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://evil.example/phish",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "evil.example", unicode: "evil.example"),
+                        confirmationReasons: [.labelNotUrl, .labelHiddenCharacters]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4542,13 +4547,23 @@ struct PureValueTests {
 
         let spoofedAutolinkURL = "\(rtlOverride)https://example.com\(ltrIsolate)"
         let autolinkAttributed = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: spoofedAutolinkURL, kind: .uri, classification: .web)],
+            from: [
+                .autolink(
+                    url: spoofedAutolinkURL,
+                    kind: .uri,
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelHiddenCharacters]
+                    )
+                )
+            ],
             remainingDepth: 32
         )
         #expect(!containsBidiEmbeddingOrIsolate(String(autolinkAttributed.characters)))
         #expect(String(autolinkAttributed.characters) == "https://example.com")
-        let expectedAutolink = MarkdownLinkPolicy.sanitizedURL(from: spoofedAutolinkURL)
-        #expect(links(in: autolinkAttributed) == (expectedAutolink.map { [$0] } ?? []))
+        #expect(links(in: autolinkAttributed).map(\.absoluteString) == ["https://example.com/"])
 
         let familyEmoji = "👨\(zwj)👩\(zwj)👧"
         let plainAttributed = MarkdownDisplayInlineBuilder.attributedString(
@@ -4589,7 +4604,18 @@ struct PureValueTests {
 
     @Test func markdownDisplayUnderlinesLinksButNotMentions() async throws {
         let webAutolink = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "https://example.com", kind: .uri, classification: .web)],
+            from: [
+                .autolink(
+                    url: "https://example.com",
+                    kind: .uri,
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: []
+                    )
+                )
+            ],
             remainingDepth: 32
         )
         #expect(links(in: webAutolink).map(\.absoluteString) == ["https://example.com"])
@@ -4604,7 +4630,12 @@ struct PureValueTests {
                         .strong(children: [.text(content: "bold")]),
                         .text(content: " plain"),
                     ],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/docs",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4662,7 +4693,12 @@ struct PureValueTests {
                         .text(content: "see "),
                         .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub)),
                     ],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ],
             remainingDepth: 32
@@ -4687,7 +4723,8 @@ struct PureValueTests {
                         dest: "https://example.com",
                         title: nil,
                         children: [.text(content: "label")],
-                        classification: classification
+                        classification: classification,
+                        verdict: .inert
                     )
                 ],
                 remainingDepth: 32
@@ -4699,9 +4736,8 @@ struct PureValueTests {
 
     @Test func markdownDisplayLeavesContactAndForeignAppAutolinksInert() async throws {
         let contactAutolinks: [MarkdownInlineFfi] = [
-            .autolink(url: "a@b.com", kind: .email, classification: .contact),
-            .autolink(url: "mailto:foo@bar.com", kind: .uri, classification: .contact),
-            .autolink(url: "tel:+15551234567", kind: .uri, classification: .contact),
+            .autolink(url: "tel:+15551234567", kind: .uri, classification: .contact, verdict: .inert),
+            .autolink(url: "javascript:alert(1)", kind: .uri, classification: .dangerous, verdict: .inert),
         ]
         for inline in contactAutolinks {
             let attributed = MarkdownDisplayInlineBuilder.attributedString(
@@ -4712,18 +4748,16 @@ struct PureValueTests {
             #expect(underlineStyles(in: attributed) == [nil], "expected no underline for \(inline)")
         }
 
-        // `whitenoise://` classifies as `.app` and stays inert — this app registers `marmot://`.
-        let foreignAppScheme = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "whitenoise://group/abc", kind: .uri, classification: .app)],
-            remainingDepth: 32
-        )
-        #expect(links(in: foreignAppScheme).isEmpty)
-        #expect(underlineStyles(in: foreignAppScheme) == [nil])
-
-        // ...while `marmot://profile/<nprofile>` is the `.app` form the app does consume, so the
-        // branch is not dead.
+        // `marmot://profile/<nprofile>` is an in-app route verdict.
         let profileLink = MarkdownDisplayInlineBuilder.attributedString(
-            from: [.autolink(url: "marmot://profile/nprofile1alyce", kind: .uri, classification: .app)],
+            from: [
+                .autolink(
+                    url: "marmot://profile/nprofile1alyce",
+                    kind: .uri,
+                    classification: .app,
+                    verdict: .inApp(url: "marmot://profile/nprofile1alyce")
+                )
+            ],
             remainingDepth: 32
         )
         #expect(links(in: profileLink).map(\.absoluteString) == ["marmot://profile/nprofile1alyce"])
@@ -4737,7 +4771,12 @@ struct PureValueTests {
                     dest: "https://example.com/profile",
                     title: nil,
                     children: [.text(content: "safe")],
-                    classification: .web
+                    classification: .web,
+                    verdict: .external(
+                        url: "https://example.com/profile",
+                        displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                        confirmationReasons: [.labelNotUrl]
+                    )
                 )
             ], remainingDepth: 32)
         #expect(String(safe.characters) == "safe")
@@ -4749,7 +4788,8 @@ struct PureValueTests {
                     dest: "file:///Applications/Calculator.app",
                     title: nil,
                     children: [.text(content: "unsafe")],
-                    classification: .dangerous
+                    classification: .dangerous,
+                    verdict: .inert
                 )
             ], remainingDepth: 32)
         #expect(String(unsafe.characters) == "unsafe")
@@ -4757,7 +4797,7 @@ struct PureValueTests {
 
         let unsafeAutolink = MarkdownDisplayInlineBuilder.attributedString(
             from: [
-                .autolink(url: "smb://attacker/share", kind: .uri, classification: .unknown)
+                .autolink(url: "smb://attacker/share", kind: .uri, classification: .unknown, verdict: .inert)
             ], remainingDepth: 32)
         #expect(String(unsafeAutolink.characters) == "smb://attacker/share")
         #expect(links(in: unsafeAutolink).isEmpty)
@@ -4768,11 +4808,46 @@ struct PureValueTests {
                     dest: "https://relay.damus.io@evil.example/phish",
                     title: nil,
                     children: [.text(content: "spoof")],
-                    classification: .web
+                    classification: .web,
+                    verdict: .inert
                 )
             ], remainingDepth: 32)
         #expect(String(hostConfusion.characters) == "spoof")
         #expect(links(in: hostConfusion).isEmpty)
+    }
+
+    /// PrimalHQ/primal-web-app#253: a note carrying `javascript:…//HTTPs://player.twitch.tv/abc`
+    /// passed an unanchored "is this a Twitch embed" match and ran as an iframe `src` just by being
+    /// displayed. Whatever MDK classifies such a destination as, it never becomes a link, a
+    /// preview fetch or a GIPHY embed here.
+    @Test func javaScriptURLDisguisedAsAnEmbedIsNeverActionable() async throws {
+        let payloads = [
+            "javascript:alert(document.cookie)//HTTPs://player.twitch.tv/abc",
+            "JaVaScRiPt:alert(1)//https://media.giphy.com/media/abc/giphy.gif",
+            "data:text/html,<script>alert(1)</script>//https://player.twitch.tv/abc",
+        ]
+        let classifications: [MarkdownLinkDestinationKindFfi] = [
+            .web, .app, .nostr, .contact, .relative, .unknown, .dangerous, .sensitive,
+        ]
+        for payload in payloads {
+            for classification in classifications {
+                let link = MarkdownDisplayInlineBuilder.attributedString(
+                    from: [
+                        .link(
+                            dest: payload, title: nil, children: [.text(content: "clip")],
+                            classification: classification, verdict: .inert)
+                    ], remainingDepth: 32)
+                #expect(links(in: link).isEmpty, "link \(payload) as \(classification)")
+                let autolink = MarkdownDisplayInlineBuilder.attributedString(
+                    from: [.autolink(url: payload, kind: .uri, classification: classification, verdict: .inert)],
+                    remainingDepth: 32)
+                #expect(links(in: autolink).isEmpty, "autolink \(payload) as \(classification)")
+            }
+            #expect(MarkdownLinkPolicy.sanitizedURL(from: payload) == nil)
+            #expect(LinkPreviewMetadata.fetchableURL(payload) == nil)
+            #expect(RemoteGiphyMedia.parse(wireText: "\(payload)\nvia GIPHY") == nil)
+            #expect(!RemoteGiphyMedia.isEnvelopeText(payload))
+        }
     }
 
     @Test func markdownInlineBuilderKeepsNostrEntitiesInternal() async throws {
@@ -4872,6 +4947,200 @@ struct PureValueTests {
         #expect(markdownDisplayText(cleared).contains("@\(MarkdownMentionText.shortBech32(alice))"))
         #expect(cleared.relabelingMention(bech32: "npub1nobody", name: "Nobody") == nil)
         #expect(relabeled.relabelingMention(bech32: alice, name: "Mum") == nil)
+    }
+
+    @Test func detailsBlockMapsSummaryOpenStateAndBoundsNestingDepth() {
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "More info")],
+                        open: true,
+                        body: [.paragraph(inlines: [.text(content: "Hidden body")])],
+                        blankLinesBefore: Data([0])
+                    ),
+                    .details(
+                        summary: [],
+                        open: false,
+                        body: [.paragraph(inlines: [.text(content: "Collapsed body")])],
+                        blankLinesBefore: Data([0])
+                    ),
+                ],
+                truncated: false
+            )
+        )
+        #expect(!document.truncated)
+        #expect(document.blocks.count == 2)
+        guard case .details(let firstSummary, let firstOpen, let firstBody) = document.blocks[0].block,
+            case .details(let secondSummary, let secondOpen, let secondBody) = document.blocks[1].block
+        else {
+            Issue.record("expected two details blocks")
+            return
+        }
+        #expect(String(firstSummary.characters) == "More info")
+        #expect(firstOpen)
+        #expect(firstBody.count == 1)
+        #expect(secondSummary.characters.isEmpty)
+        #expect(!secondOpen)
+        #expect(secondBody.count == 1)
+
+        var deep: MarkdownBlockFfi = .paragraph(inlines: [.text(content: "leaf")])
+        for _ in 0..<40 {
+            deep = .details(summary: [.text(content: "level")], open: false, body: [deep], blankLinesBefore: Data([0]))
+        }
+        let bounded = MarkdownDisplayDocument(document: MarkdownDocumentFfi(blocks: [deep], truncated: false))
+        #expect(bounded.truncated)
+
+        let oversizedBody = (0..<(MarkdownDisplayDocument.maxDisplayNodes + 20)).map { index in
+            MarkdownBlockFfi.paragraph(inlines: [.text(content: "row \(index)")])
+        }
+        let budgetBounded = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "Many items")],
+                        open: true,
+                        body: oversizedBody,
+                        blankLinesBefore: Data(repeating: 0, count: oversizedBody.count)
+                    )
+                ],
+                truncated: false
+            )
+        )
+        #expect(budgetBounded.truncated)
+        #expect(markdownDisplayNodeCount(budgetBounded) <= MarkdownDisplayDocument.maxDisplayNodes)
+    }
+
+    @Test func detailsBlockSupportsMentionRelabelTimestampsLinksAndCollapseFields() throws {
+        let alice = "npub1alyce"
+        let mention: MarkdownInlineFfi = .nostrMention(
+            entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alice)
+        )
+        let summaryTimestampUnix: Int64 = 1_700_000_000
+        let bodyTimestampUnix: Int64 = 1_700_000_120
+        let summaryTimestamp: MarkdownInlineFfi = .timestamp(unixSeconds: summaryTimestampUnix, style: .relative)
+        let bodyTimestamp: MarkdownInlineFfi = .timestamp(unixSeconds: bodyTimestampUnix, style: .relative)
+        let link: MarkdownInlineFfi = .autolink(
+            url: "https://example.com/details",
+            kind: .uri,
+            classification: .web,
+            verdict: .external(
+                url: "https://example.com/details",
+                displayHost: MarkdownLinkDisplayHostFfi(ascii: "example.com", unicode: "example.com"),
+                confirmationReasons: []
+            )
+        )
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [mention, .text(content: " "), summaryTimestamp],
+                        open: false,
+                        body: [
+                            .paragraph(inlines: [
+                                mention, .text(content: " "), link, .text(content: " "), bodyTimestamp,
+                            ])
+                        ],
+                        blankLinesBefore: Data([0])
+                    )
+                ],
+                truncated: false
+            ),
+            mentionNames: [alice: "Alice"]
+        )
+
+        #expect(document.timestamps == .relative)
+        let locale = Locale(identifier: "en_US")
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        let early = Date(timeIntervalSince1970: TimeInterval(summaryTimestampUnix + 60))
+        let later = Date(timeIntervalSince1970: TimeInterval(summaryTimestampUnix + 7_200))
+        let refreshedEarly = document.refreshingTimestamps(now: early, locale: locale, timeZone: utc)
+        let refreshedLater = document.refreshingTimestamps(now: later, locale: locale, timeZone: utc)
+        guard case .details(let earlySummary, _, let earlyBody) = refreshedEarly.blocks.first?.block,
+            case .details(let laterSummary, _, let laterBody) = refreshedLater.blocks.first?.block
+        else {
+            Issue.record("expected refreshed details block")
+            return
+        }
+        #expect(String(earlySummary.characters) != String(laterSummary.characters))
+        #expect(
+            markdownDisplayText(MarkdownDisplayDocument(blocks: earlyBody, truncated: false))
+                != markdownDisplayText(MarkdownDisplayDocument(blocks: laterBody, truncated: false)))
+
+        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
+        let flattened = markdownDisplayText(relabeled)
+        #expect(!flattened.contains("@Alice"))
+        #expect(flattened.components(separatedBy: "@Mum").count - 1 == 2)
+
+        let linkTexts = LinkPreviewMetadata.texts(in: document.blocks.map(\.block))
+        #expect(linkTexts.contains { String($0.characters).contains("https://example.com/details") })
+
+        let fields = document.blocks.flatMap { $0.block.excerptFields }
+        #expect(fields.count == 2)
+        #expect(fields[0].contains("@Alice"))
+        #expect(fields[1].contains("https://example.com/details"))
+    }
+
+    @Test func messageBodyCollapseExcerptCutsDetailsSummaryAndBody() {
+        let document = MarkdownDisplayDocument(
+            document: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "Summary")],
+                        open: true,
+                        body: [
+                            .paragraph(inlines: [.text(content: "First paragraph")]),
+                            .paragraph(inlines: [.text(content: "Second paragraph")]),
+                        ],
+                        blankLinesBefore: Data([0, 1])
+                    )
+                ],
+                truncated: false
+            )
+        )
+
+        let summaryCut = MessageBodyCollapse.excerpt(of: document, characterBudget: 4)
+        guard case .details(let cutSummary, let cutSummaryOpen, let cutSummaryBody) = summaryCut.blocks.first?.block
+        else {
+            Issue.record("expected details block in summary-cut excerpt")
+            return
+        }
+        #expect(String(cutSummary.characters) == "Summ…")
+        #expect(cutSummaryOpen)
+        #expect(cutSummaryBody.isEmpty)
+
+        let bodyCut = MessageBodyCollapse.excerpt(of: document, characterBudget: 13)
+        guard case .details(let keptSummary, _, let keptBody) = bodyCut.blocks.first?.block else {
+            Issue.record("expected details block in body-cut excerpt")
+            return
+        }
+        #expect(String(keptSummary.characters) == "Summary")
+        #expect(keptBody.count == 1)
+        if case .paragraph(let keptParagraph) = keptBody[0].block {
+            #expect(String(keptParagraph.characters) == "First…")
+        } else {
+            Issue.record("expected truncated first paragraph in details body")
+        }
+    }
+
+    @MainActor
+    @Test func markdownDetailsExpansionStorePersistsStateByMessageAndLayoutID() {
+        let store = MarkdownDetailsExpansionStore()
+        let firstMessage = store.state(for: "msg-1")
+        let secondMessage = store.state(for: "msg-2")
+
+        #expect(!firstMessage.isExpanded(layoutID: "0", default: false))
+        #expect(firstMessage.isExpanded(layoutID: "1", default: true))
+
+        firstMessage.setExpanded(true, layoutID: "0")
+        firstMessage.setExpanded(false, layoutID: "1")
+
+        // Reading through the store again (e.g., after a hover-driven subtree rebuild or cell reuse)
+        // returns the persisted override without affecting sibling blocks or other messages.
+        let reloaded = store.state(for: "msg-1")
+        #expect(reloaded.isExpanded(layoutID: "0", default: false))
+        #expect(!reloaded.isExpanded(layoutID: "1", default: true))
+        #expect(!secondMessage.isExpanded(layoutID: "0", default: false))
     }
 
     @Test func normalMarkdownTableIsNotTruncatedByDisplayBudget() async throws {
@@ -6903,6 +7172,9 @@ private func markdownDisplayText(_ document: MarkdownDisplayDocument) -> String 
             let headerText = header.map { String($0.text.characters) }
             let rowText = rows.flatMap { $0.cells.map { String($0.text.characters) } }
             return (headerText + rowText).joined(separator: "\n")
+        case .details(let summary, _, let inner):
+            let parts = (summary.characters.isEmpty ? [] : [String(summary.characters)]) + [text(of: inner)]
+            return parts.filter { !$0.isEmpty }.joined(separator: "\n")
         case .codeBlock(let value), .mathBlock(let value):
             return value
         case .thematicBreak:
@@ -6923,6 +7195,8 @@ private func markdownDisplayNodeCount(_ document: MarkdownDisplayDocument) -> In
     func countBlock(_ block: MarkdownDisplayBlock) -> Int {
         switch block {
         case .blockQuote(let inner):
+            return countBlocks(inner)
+        case .details(_, _, let inner):
             return countBlocks(inner)
         case .list(let items):
             return items.reduce(0) { partial, item in

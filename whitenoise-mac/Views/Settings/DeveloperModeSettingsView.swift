@@ -27,11 +27,13 @@ struct DeveloperModeSettingsView: View {
             // purpose paragraph as a second name for it.
             SettingsSection {
                 WNToggle(L10n.string("Developer mode"), isOn: $workspace.developerMode)
+                    .settingsSearchTarget(.developerMode)
 
                 WNToggle(isOn: $workspace.streamingDebugMode) {
                     SettingsToggleLabel(title: L10n.string("Streaming debug"))
                 }
                 .disabled(!workspace.developerMode)
+                .settingsSearchTarget(.streamingDebug)
             }
 
             // Key Packages is a destination of this page rather than a drawer row beside
@@ -43,7 +45,9 @@ struct DeveloperModeSettingsView: View {
                 footer: workspace.developerMode ? nil : L10n.string("Turn on Developer mode to use these.")
             ) {
                 SettingsNavigationRow(page: .keyPackages)
+                    .settingsSearchTarget(.keyPackages)
                 SettingsNavigationRow(page: .quarantinedGroups)
+                    .settingsSearchTarget(.quarantinedGroups)
             }
             .disabled(!workspace.developerMode)
 

@@ -58,10 +58,12 @@ nonisolated enum DeviceLinkPresentation {
 
     static func title(for state: DeviceLinkPromptStateFfi) -> String {
         switch state {
-        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .tooManyDevices:
+        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .updateNewDevice,
+            .updateThisDevice, .tooManyDevices:
             L10n.string("Link a New Device?")
         case .linking: L10n.string("Linking…")
         case .linked, .addedElsewhere: L10n.string("Device Linked")
+        case .ended(reason: .answeredElsewhere): L10n.string("Answered on Another Device")
         case .ended: L10n.string("Linking Stopped")
         }
     }
@@ -79,8 +81,20 @@ nonisolated enum DeviceLinkPresentation {
             String(
                 format: L10n.string("Too many link requests. Try again %@."),
                 relative(retryAt, now: now))
-        case .cannotLink:
-            L10n.string("That device’s version of White Noise can’t be linked. Update it and try again.")
+        case .cannotLink(let missing):
+            if missing.contains(where: { $0.hasPrefix("device_group:") }) {
+                L10n.string(
+                    "This account’s device group needs a reset before new devices can join. Reset it in Settings → Devices, then link again."
+                )
+            } else {
+                L10n.string(
+                    "This account’s device group needs a reset before new devices can join, or one of your devices needs an update."
+                )
+            }
+        case .updateNewDevice:
+            L10n.string("Update White Noise on the new device first, then try linking again.")
+        case .updateThisDevice:
+            L10n.string("Update White Noise on this Mac first, then try linking again.")
         case .tooManyDevices:
             L10n.string("You’ve linked 20 devices. Remove one to link another.")
         case .linking:
@@ -101,7 +115,9 @@ nonisolated enum DeviceLinkPresentation {
     /// user explicitly opened Add a New Device).
     static func needsAttention(_ state: DeviceLinkPromptStateFfi) -> Bool {
         switch state {
-        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .tooManyDevices: true
+        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .updateNewDevice,
+            .updateThisDevice, .tooManyDevices:
+            true
         case .linking, .linked, .addedElsewhere, .ended: false
         }
     }
@@ -110,7 +126,8 @@ nonisolated enum DeviceLinkPresentation {
     static func requiresInitiatorConfirmation(_ state: DeviceLinkPromptStateFfi) -> Bool {
         switch state {
         case .preparing, .comparing: true
-        case .competingRequests, .rateLimited, .cannotLink, .tooManyDevices, .linking, .linked, .addedElsewhere, .ended:
+        case .competingRequests, .rateLimited, .cannotLink, .updateNewDevice, .updateThisDevice, .tooManyDevices,
+            .linking, .linked, .addedElsewhere, .ended:
             false
         }
     }
@@ -121,7 +138,8 @@ nonisolated enum DeviceLinkPresentation {
         switch state {
         case .linking, .linked, .addedElsewhere, .ended(reason: .answeredElsewhere), .ended(reason: .linkFailed):
             true
-        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .tooManyDevices, .ended:
+        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .updateNewDevice,
+            .updateThisDevice, .tooManyDevices, .ended:
             false
         }
     }
@@ -142,6 +160,29 @@ nonisolated enum DeviceLinkPresentation {
     /// Original timestamp for a prompt when MDK reported `requestedAt`, falling back to `now`.
     static func promptOccurredAt(for prompt: DeviceLinkPromptFfi, fallback now: Date) -> Date {
         prompt.requestedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(prompt.requestedAt)) : now
+    }
+
+    static func needsAttention(_ state: DeviceLinkAttemptStateFfi) -> Bool {
+        switch state {
+        case .pending, .cannotLink:
+            true
+        case .linking, .linked, .ended:
+            false
+        }
+    }
+
+    static func isEndedUnansweredOrDeclinedAttemptState(_ state: DeviceLinkAttemptStateFfi) -> Bool {
+        switch state {
+        case .ended(reason: .timedOut), .ended(reason: .cancelled), .ended(reason: .cancelledElsewhere),
+            .ended(reason: .rejected), .ended(reason: .codesDiffer), .ended(reason: .verificationFailed):
+            true
+        default:
+            false
+        }
+    }
+
+    static func attemptOccurredAt(for attempt: DeviceLinkAttemptFfi, fallback now: Date) -> Date {
+        attempt.receivedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(attempt.receivedAt)) : now
     }
 
     static func preEmojiWarningMessage(locale: Locale = AppLanguage.currentLocale) -> String {
@@ -198,9 +239,12 @@ nonisolated enum DeviceLinkPresentation {
         case .verificationFailed:
             L10n.string("The devices couldn’t verify each other, so they weren’t linked. Try again.")
         case .timedOut: L10n.string("Linking timed out. Try again.")
-        case .answeredElsewhere: L10n.string("Another of your devices is linking it.")
+        case .answeredElsewhere:
+            L10n.string("Another of your devices is handling this link request. Approve it on the device you intended.")
         case .cannotLink:
-            L10n.string("That device’s version of White Noise can’t be linked. Update it and try again.")
+            L10n.string("This account’s device group needs a reset before new devices can join.")
+        case .updateOtherDevice:
+            L10n.string("Update White Noise on your other device first, then try again.")
         case .rejected: L10n.string("This sign-in was rejected on one of your devices.")
         case .linkFailed: L10n.string("Linking didn’t finish. Try again.")
         }
@@ -306,6 +350,10 @@ nonisolated enum DeviceLinkPresentation {
         case .foreignOwnSlotKeyPackage:
             String(
                 format: L10n.string("A key package this Mac didn’t make appeared in its place %@. It was replaced."),
+                relative(item.occurredAt, now: now))
+        @unknown default:
+            String(
+                format: L10n.string("Unusual activity was detected on your account %@."),
                 relative(item.occurredAt, now: now))
         }
     }

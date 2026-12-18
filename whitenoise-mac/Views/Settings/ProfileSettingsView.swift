@@ -44,10 +44,13 @@ struct ProfileSettingsView: View {
                     .disabled(!workspace.isProfileFormEnabled)
                     .accessibilityIdentifier("settings.profile.name")
                 }
+                .settingsSearchTarget(.profileName)
 
                 ProfileNostrAddressField()
+                    .settingsSearchTarget(.nostrAddress)
 
                 ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
+                    .settingsSearchTarget(.profileAbout)
             }
 
             // What publishing means, in a card of its own under the fields it is about, then Save

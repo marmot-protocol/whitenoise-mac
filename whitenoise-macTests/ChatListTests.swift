@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -1676,21 +1677,31 @@ struct ChatListTests: WorkspaceTestSupport {
             groupIdHex: "hidden-group"
         )
 
-        let results = try GlobalMessageSearchEngine.search(
+        let page = try GlobalMessageSearchEngine.searchPage(
             client: runtime,
             accountRef: "Desktop Account",
             localAccountId: desktopAccount().accountIdHex,
             localDisplayName: "Desktop Account",
             scopes: [GlobalMessageSearchScope(groupId: "group", title: "Test Group")],
-            query: "cafe\u{0301} shipped",
+            query: " cafe\u{0301} ",
             checkCancellation: {}
         )
+        let results = page.results
 
         #expect(
             results.map(\.messageId) == [comment.messageIdHex, resolvedEdit.messageIdHex, olderRows[3].messageIdHex])
         #expect(results.allSatisfy { $0.groupId == "group" && $0.chatTitle == "Test Group" })
         #expect(results.first?.snippet.match.lowercased() == "café")
-        #expect(runtime.timelineMessageQueries.count == 3)
+        #expect(page.nextCursor == nil)
+        // One account-wide MDK query, with the text trimmed and composed; MDK matches, the host
+        // drops deleted, invalidated, non-text and out-of-scope rows.
+        #expect(runtime.timelineMessageQueries.count == 1)
+        let sent = try #require(runtime.timelineMessageQueries.first)
+        #expect(sent.groupIdHex == nil)
+        // Scalars, not `String ==`, which treats the decomposed form as equal.
+        #expect(sent.search.map { Array($0.unicodeScalars) } == Array("caf\u{00E9}".unicodeScalars))
+        #expect(sent.searchWallClock)
+        #expect(sent.limit == MessageSearchQuery.pageLimit)
     }
 
     @MainActor
@@ -1731,7 +1742,8 @@ struct ChatListTests: WorkspaceTestSupport {
 
         #expect(await waitFor { !search.isSearching && !search.results.isEmpty })
         #expect(search.results.allSatisfy { $0.snippet.match == "fresh" })
-        #expect(runtime.timelineMessageQueries.count == state.activeChats.count)
+        #expect(runtime.timelineMessageQueries.count == 1)
+        #expect(runtime.timelineMessageQueries.first?.search == "fresh")
         #expect(runtime.syncCallThreadRecord("timelineMessages").allSatisfy { !$0 })
         search.dismiss()
     }
@@ -1815,7 +1827,7 @@ struct ChatListTests: WorkspaceTestSupport {
             )
         }
 
-        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: hiddenId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageIds: [hiddenId])
         state.searchText = query
         state.scheduleSidebarMessageSearch(scopes: [.init(groupId: target.id, title: target.title)])
 
@@ -1825,7 +1837,7 @@ struct ChatListTests: WorkspaceTestSupport {
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
         #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)
-        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: visibleId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageIds: [visibleId])
         #expect(state.sidebarMessageSearchResult(for: target) == nil)
     }
 
@@ -1839,6 +1851,7 @@ struct ChatListTests: WorkspaceTestSupport {
         let calls = AtomicCounter()
         let account = try #require(state.activeAccount)
         let sender = account.accountIdHex
+        let searchedChatId = try #require(state.activeChats.first).id
         runtime.timelineMessagesHandler = { query in
             let call = calls.increment()
             if call == 1 {
@@ -1849,7 +1862,7 @@ struct ChatListTests: WorkspaceTestSupport {
                 messages: [
                     timelineMessage(
                         id: String(format: "%064x", call),
-                        groupIdHex: query.groupIdHex ?? "group",
+                        groupIdHex: query.groupIdHex ?? searchedChatId,
                         sender: sender,
                         plaintext: call == 1 ? "stale result" : "current result",
                         recordedAt: UInt64(call)
@@ -1925,7 +1938,7 @@ struct ChatListTests: WorkspaceTestSupport {
         let remainingChat = try #require(state.activeChats.first)
         let search = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in
+            resultsRunner: { _, _ in
                 state.activeChats.map { chat in
                     GlobalMessageSearchResult(
                         messageId: String(repeating: "a", count: 64),
@@ -1967,7 +1980,7 @@ struct ChatListTests: WorkspaceTestSupport {
             TimelinePageFfi(messages: [record], hasMoreBefore: true, hasMoreAfter: false)
         }
 
-        let results = try GlobalMessageSearchEngine.search(
+        let first = try GlobalMessageSearchEngine.searchPage(
             client: runtime,
             accountRef: "Desktop Account",
             localAccountId: sender,
@@ -1976,9 +1989,26 @@ struct ChatListTests: WorkspaceTestSupport {
             query: "matching",
             checkCancellation: {}
         )
+        #expect(first.results.map(\.messageId) == [record.messageIdHex])
+        let cursor = try #require(first.nextCursor)
+        #expect(cursor == MessageSearchCursor(record: record))
 
-        #expect(results.map(\.messageId) == [record.messageIdHex])
+        // MDK answering the same row below its own cursor ends paging instead of looping.
+        let second = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Desktop Account",
+            localAccountId: sender,
+            localDisplayName: "Desktop Account",
+            scopes: [GlobalMessageSearchScope(groupId: "group", title: "Test Group")],
+            query: "matching",
+            cursor: cursor,
+            checkCancellation: {}
+        )
+        #expect(second.nextCursor == nil)
         #expect(runtime.timelineMessageQueries.count == 2)
+        #expect(runtime.timelineMessageQueries.last?.before == record.timelineAt)
+        #expect(runtime.timelineMessageQueries.last?.beforeMessageId == record.messageIdHex)
+        #expect(runtime.timelineMessageQueries.last?.cursorGroupId == "group")
     }
 
     @Test func globalMessageSearchLargeHistoryKeepsWorkAndResultsBounded() throws {
@@ -2001,20 +2031,32 @@ struct ChatListTests: WorkspaceTestSupport {
             groupIdHex: "group"
         )
 
-        let results = try GlobalMessageSearchEngine.search(
-            client: runtime,
-            accountRef: "Desktop Account",
-            localAccountId: sender,
-            localDisplayName: "Desktop Account",
-            scopes: [GlobalMessageSearchScope(groupId: "group", title: "Large Group")],
-            query: "common searchable",
-            checkCancellation: {}
-        )
+        func page(after cursor: MessageSearchCursor?) throws -> GlobalMessageSearchPage {
+            try GlobalMessageSearchEngine.searchPage(
+                client: runtime,
+                accountRef: "Desktop Account",
+                localAccountId: sender,
+                localDisplayName: "Desktop Account",
+                scopes: [GlobalMessageSearchScope(groupId: "group", title: "Large Group")],
+                query: "common searchable",
+                cursor: cursor,
+                checkCancellation: {}
+            )
+        }
 
-        #expect(results.count == GlobalMessageSearchEngine.resultLimit)
-        #expect(results.first?.timelineAt == 10_000)
-        #expect(results.last?.timelineAt == 9_951)
+        let first = try page(after: nil)
+        #expect(first.results.count == Int(MessageSearchQuery.pageLimit))
+        #expect(first.results.first?.timelineAt == 10_000)
+        #expect(first.results.last?.timelineAt == 9_951)
         #expect(runtime.timelineMessageQueries.count == 1)
+
+        // The next page continues below the first with no gap and no repeat.
+        let second = try page(after: try #require(first.nextCursor))
+        #expect(second.results.first?.timelineAt == 9_950)
+        #expect(second.results.last?.timelineAt == 9_901)
+        #expect(Set(first.results.map(\.id)).isDisjoint(with: second.results.map(\.id)))
+        #expect(second.nextCursor != nil)
+        #expect(runtime.timelineMessageQueries.count == 2)
     }
 
     @MainActor
@@ -3617,11 +3659,11 @@ struct ChatListTests: WorkspaceTestSupport {
         // Prime the memo against a cold roster, so the next read is a memo hit.
         #expect(state.cachedMentionNames(groupIdHex: "group-1").isEmpty)
 
-        var changed = false
+        let changed = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
             _ = state.cachedMentionNames(groupIdHex: "group-1")
         } onChange: {
-            changed = true
+            changed.withLock { $0 = true }
         }
         state.storeGroupMembers(
             [
@@ -3639,7 +3681,7 @@ struct ChatListTests: WorkspaceTestSupport {
             for: "group-1"
         )
 
-        #expect(changed)
+        #expect(changed.withLock { $0 })
         #expect(state.cachedMentionNames(groupIdHex: "group-1") == ["npub1alyce": "Alice"])
     }
 
@@ -3734,6 +3776,67 @@ struct ChatListTests: WorkspaceTestSupport {
         live.presentation.title = .literal(text: "Alice Now")
         live.presentation.peerId = alice
         #expect(ChatItem.departedDirectPeer(of: live) { _ in remembered } == nil)
+    }
+
+    /// MDK hands a named two-member conversation its other member's id as `peerId`, but a name
+    /// makes it a group: a blocked member must not turn it into "You blocked this user". An
+    /// unnamed direct chat with the same blocked peer keeps the notice.
+    @MainActor
+    @Test func aNamedTwoMemberGroupIsNotABlockedDirectChat() async throws {
+        let blocked = String(repeating: "b7", count: 32)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.blockedUsers = [BlockedUserFfi(publicKey: blocked, isPrivate: true, createdAtMs: 1)]
+        let blockedUsers = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+
+        var namedRow = chatListRow(
+            groupIdHex: "named", title: "Book club", preview: "See you Thursday", sender: blocked, timelineAt: 2)
+        namedRow.groupName = "Book club"
+        namedRow.conversationKind = .group
+        var named = Self.presentedChatRow(namedRow)
+        named.presentation.peerId = blocked
+
+        var directRow = chatListRow(
+            groupIdHex: "direct", title: "Peer", preview: "hidden", sender: blocked, timelineAt: 1)
+        directRow.conversationKind = .direct
+        var direct = Self.presentedChatRow(directRow)
+        direct.presentation.peerId = blocked
+
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [named, direct],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        let model = ChatListViewModel(
+            account: AccountItem.samples[0],
+            runtime: runtime,
+            blockedUsersModel: blockedUsers
+        )
+        defer {
+            blockedUsers.stop()
+            model.stop()
+        }
+
+        blockedUsers.start()
+        model.start()
+        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.count < 2 {
+            await Task.yield()
+        }
+        try #require(blockedUsers.isLoaded)
+
+        let chats = model.chats(view: .chats, nicknames: .none)
+        let english = Locale(identifier: "en")
+        let namedChat = try #require(chats.first { $0.id == "named" })
+        #expect(namedChat.directPeerAccountIdHex == nil)
+        #expect(namedChat.isBlockedDirectPeer == false)
+        #expect(namedChat.preview == "See you Thursday")
+        #expect(namedChat.previewNotice(locale: english) == nil)
+
+        let directChat = try #require(chats.first { $0.id == "direct" })
+        #expect(directChat.directPeerAccountIdHex == blocked)
+        #expect(directChat.isBlockedDirectPeer)
+        #expect(directChat.previewNotice(locale: english) == "You blocked this user")
     }
 
     /// The reported bug: the open chat's header named the peer (enrichment reads the roster MDK
@@ -4052,11 +4155,11 @@ struct ChatListTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: accountItem, runtime: FakeMarmotRuntime(accounts: [account]))
         model.rememberedDirectPeer = { state.rememberedDirectPeer(groupIdHex: $0, accountId: accountItem.id) }
 
-        var rowInvalidated = false
+        let rowInvalidated = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
             _ = model.chatItems(for: [left], nicknames: .none)
         } onChange: {
-            rowInvalidated = true
+            rowInvalidated.withLock { $0 = true }
         }
         #expect(model.chatItems(for: [left], nicknames: .none).first?.title == L10n.string("Unnamed group"))
 
@@ -4073,7 +4176,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let recorded = state.rememberedDirectPeer(groupIdHex: "direct-group", accountId: accountItem.id)
         #expect(recorded?.accountIdHex == aliceId)
-        #expect(rowInvalidated)
+        #expect(rowInvalidated.withLock { $0 })
         let row = try #require(model.chatItems(for: [left], nicknames: .none).first)
         #expect(row.title == "Alice Actual")
         #expect(row.directPeerAccountIdHex == aliceId)

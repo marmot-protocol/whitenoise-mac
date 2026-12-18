@@ -61,6 +61,49 @@ struct ForwardingTests {
         #expect(MessageForwardViewModel.live(workspace: state) == nil)
     }
 
+    /// A named two-member conversation is a group, so a blocked member must not drop it from the
+    /// picker the way a direct chat with a blocked peer is dropped.
+    @Test func aNamedTwoMemberGroupWithABlockedMemberStaysAForwardTarget() {
+        let blocked = String(repeating: "b7", count: 32)
+        func presented(_ id: String, groupName: String, kind: ChatConversationKindFfi) -> PresentedChatRowFfi {
+            var row = chatListRow(groupIdHex: id, title: id, preview: "Hi", sender: blocked, timelineAt: 1)
+            row.groupName = groupName
+            row.conversationKind = kind
+            return PresentedChatRowFfi(
+                draftVersion: nil,
+                preview: .message,
+                actions: ChatListRowActionsFfi(
+                    canMarkRead: false, canMarkUnread: true, canPin: true, canUnpin: false, canMute: true,
+                    canUnmute: false, canArchive: true, canRestore: false, canStartLeave: true,
+                    canDeleteLocal: false
+                ),
+                row: row,
+                presentation: ConversationPresentationFfi(
+                    title: .literal(text: groupName.isEmpty ? "Peer" : groupName),
+                    avatar: .placeholder(stableSeed: id, source: .group),
+                    titleSource: .group,
+                    avatarSource: .group,
+                    peerId: blocked,
+                    resolution: .cached
+                ),
+                avatarAsset: nil
+            )
+        }
+        // The chat list passes the block-list answer for the row's peer id either way.
+        let named = ChatItem(
+            presented: presented("named", groupName: "Book club", kind: .group),
+            activeAccountIdHex: "me",
+            isBlockedDirectPeer: true
+        )
+        let direct = ChatItem(
+            presented: presented("direct", groupName: "", kind: .direct),
+            activeAccountIdHex: "me",
+            isBlockedDirectPeer: true
+        )
+
+        #expect(MessageForwardSheet.targets(in: [named, direct], matching: "").map(\.id) == ["named"])
+    }
+
     @Test func attachmentOnlyAndCaptionedMessagesCanBeForwarded() {
         let attachment = MessageMediaAttachment(
             id: "a#0",

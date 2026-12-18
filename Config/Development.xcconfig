@@ -11,6 +11,6 @@ WN_URL_SCHEME = marmot-dev
 
 PRODUCT_BUNDLE_IDENTIFIER = dev.ipf.whitenoise.mac.dev
 PRODUCT_NAME = White Noise Dev
-// Shares staging's icon: either one marks a build that is not the installed app.
-ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Staging
-EXCLUDED_SOURCE_FILE_NAMES = AppIcon.icon
+// Dedicated purple icon so development is distinct from both production and staging.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Dev
+EXCLUDED_SOURCE_FILE_NAMES = AppIcon.icon AppIcon-Staging.icon

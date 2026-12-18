@@ -144,8 +144,103 @@
                 disbanding: false,
                 disbandRequest: nil,
                 disbanded: false,
+                reinitialized: false,
+                successorGroupIdHex: nil,
+                successorStatus: nil,
                 welcomerAccountIdHex: welcomerAccountIdHex,
                 viaWelcomeMessageIdHex: viaWelcomeMessageIdHex
+            )
+        }
+    }
+
+    nonisolated extension AttachmentVerificationFfi {
+        static func fixtureDefault(
+            mediaType: String,
+            fileName: String
+        ) -> AttachmentVerificationFfi {
+            let lower = mediaType.lowercased()
+            let (kind, openClass): (AttachmentKindFfi, AttachmentOpenClassFfi) =
+                switch lower {
+                case "image/jpeg", "image/jpg": (.jpeg, .media)
+                case "image/png": (.png, .media)
+                case "image/gif": (.gif, .media)
+                case "image/webp": (.webp, .media)
+                case "image/heic": (.heic, .media)
+                case "image/avif": (.avif, .media)
+                case "video/mp4": (.mp4, .media)
+                case "audio/mp4", "audio/m4a", "audio/x-m4a": (.m4a, .media)
+                case "audio/mpeg": (.mp3, .media)
+                case "audio/ogg": (.ogg, .media)
+                case "audio/wav", "audio/x-wav": (.wave, .media)
+                case "application/pdf": (.pdf, .document)
+                case "text/plain": (.plainText, .document)
+                case "application/zip": (.zip, .archive)
+                default: (.unknown, .document)
+                }
+            return AttachmentVerificationFfi(
+                kind: kind,
+                declaredMediaType: mediaType,
+                declaredMatch: kind == .unknown ? .unrecognized : .matches,
+                openClass: openClass,
+                fileName: fileName
+            )
+        }
+    }
+
+    nonisolated extension AttachmentLocalAssetFfi {
+        init(reference: String?, byteCount: UInt64) {
+            self.init(reference: reference, byteCount: byteCount, verification: nil)
+        }
+    }
+
+    nonisolated extension AttachmentHandoffFfi {
+        init(lease: String, path: String, byteCount: UInt64, mediaType: String, fileName: String) {
+            self.init(
+                lease: lease,
+                path: path,
+                byteCount: byteCount,
+                mediaType: mediaType,
+                fileName: fileName,
+                verification: AttachmentVerificationFfi.fixtureDefault(mediaType: mediaType, fileName: fileName)
+            )
+        }
+    }
+
+    nonisolated extension MediaDownloadResultFfi {
+        init(plaintext: Data, fileName: String, mediaType: String, sizeBytes: UInt64) {
+            self.init(
+                plaintext: plaintext,
+                fileName: fileName,
+                mediaType: mediaType,
+                sizeBytes: sizeBytes,
+                verification: AttachmentVerificationFfi.fixtureDefault(mediaType: mediaType, fileName: fileName)
+            )
+        }
+    }
+
+    nonisolated extension UnrecognizedSignInFfi {
+        init(
+            slotIdHex: String,
+            client: String,
+            appearedAt: UInt64,
+            lastSeenAt: UInt64,
+            beforeThisDevice: Bool,
+            signedIn: Bool,
+            state: UnrecognizedSignInStateFfi,
+            linkedBySlotIdHex: String?,
+            previouslyLinkedHere: Bool
+        ) {
+            self.init(
+                slotIdHex: slotIdHex,
+                client: client,
+                appearedAt: appearedAt,
+                lastSeenAt: lastSeenAt,
+                beforeThisDevice: beforeThisDevice,
+                signedIn: signedIn,
+                state: state,
+                linkedBySlotIdHex: linkedBySlotIdHex,
+                previouslyLinkedHere: previouslyLinkedHere,
+                otherPqKey: false
             )
         }
     }
@@ -153,7 +248,9 @@
     nonisolated extension GroupDetailsFfi {
         init(group: AppGroupRecordFfi, members: [GroupMemberDetailsFfi]) {
             let lifecycleState: GroupLifecycleStateFfi =
-                if group.disbanded {
+                if group.reinitialized {
+                    .reinitialized
+                } else if group.disbanded {
                     .disbanded
                 } else if group.unrecoverable {
                     .unrecoverable

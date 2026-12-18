@@ -52,11 +52,11 @@ nonisolated enum AccountDisplayName {
     private static let bech32Characters = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
 }
 
-extension AccountItem {
+nonisolated extension AccountItem {
     /// What the Settings → Profile Name field starts from: the account's name, or nothing for an
     /// unnamed account. The shortened-npub placeholder is a label for the switcher, never a name to
     /// publish, so the field stays empty and asks for one instead.
-    nonisolated var nameForProfileForm: String {
+    var nameForProfileForm: String {
         displayName == AccountDisplayName.shortKey(accountIdHex: accountIdHex, npub: npub) ? "" : displayName
     }
 }

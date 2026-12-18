@@ -448,7 +448,12 @@ nonisolated enum MediaWaveformAnalyzer {
     }
 
     static func metadata(from data: Data, mediaType: String) -> Metadata {
-        TemporaryOutgoingMediaFile.withURL(
+        // A received voice note's bytes choose AudioToolbox's parser; only the containers the app
+        // plays reach it, and anything else keeps the flat waveform.
+        guard MediaContentSniffer.audioVisualFormat(of: data) != nil else {
+            return Metadata(durationSeconds: nil, samples: fallback())
+        }
+        return TemporaryOutgoingMediaFile.withURL(
             data: data,
             fileExtension: OutgoingMediaAttachmentPolicy.fileExtension(for: mediaType),
             fallback: Metadata(durationSeconds: nil, samples: fallback())

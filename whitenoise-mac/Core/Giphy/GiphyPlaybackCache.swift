@@ -12,7 +12,7 @@ import Foundation
 @MainActor
 final class GiphyPlaybackCache {
     static let shared = GiphyPlaybackCache()
-    static let defaultUnsupportedURLLimit = 256
+    nonisolated static let defaultUnsupportedURLLimit = 256
 
     /// Where an animation was: the frame ImageIO last delivered, and its image, so a rebuilt
     /// player can draw that frame before its first tick instead of an empty box.

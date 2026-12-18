@@ -14,12 +14,18 @@ struct MessageForwardSheet: View {
     @State private var query = ""
     @State private var showsSkipped = true
 
-    var body: some View {
-        let deadline = model.nextDeliveryDeadline
-        let targets = chats.filter { chat in
+    /// The chats a message can be forwarded to: ones whose composer is usable, minus direct chats
+    /// with a blocked peer, filtered by the search query.
+    static func targets(in chats: [ChatItem], matching query: String) -> [ChatItem] {
+        chats.filter { chat in
             let searchMatches = query.isEmpty || chat.title.localizedStandardContains(query)
             return chat.canUseComposer && !chat.isBlockedDirectPeer && searchMatches
         }
+    }
+
+    var body: some View {
+        let deadline = model.nextDeliveryDeadline
+        let targets = Self.targets(in: chats, matching: query)
 
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
@@ -161,6 +167,8 @@ private struct MessageForwardTargetRow: View {
                     size: 32,
                     isSelected: false
                 )
+                // Another chat, shown inside an open one (perhaps an invitation): held by its own state.
+                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                 Text(chat.title)
                     .font(.body)
                     .foregroundStyle(WNColor.textPrimary)

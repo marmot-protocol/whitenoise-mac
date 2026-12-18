@@ -23,6 +23,8 @@ final class WorkspaceState {
     enum AuthenticationMode: Equatable {
         case landing
         case login
+        /// Pairing an account through an NIP-46 remote signer (`bunker://` link).
+        case remoteSigner
         /// The profile the new identity is about to be created with. Nothing exists on disk or on
         /// a relay while this pane is up — see `SignUpDraft`.
         case signUp
@@ -44,6 +46,7 @@ final class WorkspaceState {
     /// "Create identity" both read as loading whenever either one ran.
     enum AuthenticationActivity: Equatable {
         case login
+        case remoteSigner
         case signUp
     }
 
@@ -317,6 +320,7 @@ final class WorkspaceState {
     var inFlightDeleteMessageIds = Set<String>()
     var authenticationMode: AuthenticationMode = .landing
     var loginIdentity = ""
+    let remoteSignerSignIn = RemoteSignerSignInModel()
     var authenticationActivity: AuthenticationActivity?
     /// Any authentication in flight, whichever path it is. Controls used by *both* paths
     /// (the nsec field, Cancel, the account rail) disable on this; a button that owns
@@ -529,7 +533,7 @@ final class WorkspaceState {
     /// Survives cache clearing so a late pre-teardown refresh cannot regain ownership when the
     /// same account and group recreate an identical per-chat generation token.
     @ObservationIgnored var conversationMetadataEpoch: UInt64 = 0
-    /// Message ids the local account hid via "Delete for me", stored in protected, backup-excluded
+    /// Message ids the local account hid via "Delete From This Device", stored in protected, backup-excluded
     /// per-chat files so a local hide survives reprojection and restart without exposing account /
     /// group associations in preferences or filenames.
     var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]
@@ -1610,7 +1614,8 @@ final class WorkspaceState {
 
     func groupDetailsSnapshot(
         from details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi
+        managementState: GroupManagementStateFfi,
+        mlsState: AppGroupMlsStateFfi? = nil
     ) -> GroupDetailsSnapshot {
         let actionByMemberId = Dictionary(
             managementState.memberActions.map { ($0.memberIdHex, $0) },
@@ -1681,7 +1686,12 @@ final class WorkspaceState {
             leaveBlocked: managementState.leaveBlocked,
             canCancelLeave: managementState.canCancelLeave,
             disappearingMessageSecs: details.group.disappearingMessageSecs,
-            disband: GroupDisbandState(managementState: managementState, group: details.group)
+            disband: GroupDisbandState(managementState: managementState, group: details.group),
+            reinitialized: details.group.reinitialized,
+            successorStatus: details.group.successorStatus,
+            mlsState: mlsState
+                ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex
+                    ? groupDetailsSnapshot?.mlsState : nil)
         )
     }
 
@@ -1935,7 +1945,7 @@ extension ProfileDraft {
     }
 }
 
-extension RelaySettingsSnapshot {
+nonisolated extension RelaySettingsSnapshot {
     init(lists: AccountRelayListsFfi) {
         self.init(
             nip65: lists.nip65.relays.isEmpty ? lists.defaultRelays : lists.nip65.relays,
@@ -1950,7 +1960,7 @@ extension RelaySettingsSnapshot {
     }
 }
 
-extension MissingRelayListKindFfi {
+nonisolated extension MissingRelayListKindFfi {
     /// User-facing name for a relay list the account hasn't published yet, in the same
     /// vocabulary the Relays page names the list's role in — `NIP-65` is the kind number, not
     /// something a reader of that page has been shown.

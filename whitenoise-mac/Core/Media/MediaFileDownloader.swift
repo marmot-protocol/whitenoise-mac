@@ -33,7 +33,10 @@ nonisolated enum MediaFileDownloader {
     static func sanitizedFileNameIfUsable(_ fileName: String) -> String? {
         // Keep the last path component only: a remote name of `../../evil.sh` must not escape the
         // destination folder.
-        var sanitized = fileName.split(separator: "/").last.map(String.init) ?? ""
+        // Bidi and control characters first: a right-to-left override disguises the extension
+        // (`Invoice\u{202E}fdp.terminal` reads as `Invoicelanimret.pdf` in Finder).
+        let visible = PeerDisplayText.sanitize(fileName) ?? ""
+        var sanitized = visible.split(separator: "/").last.map(String.init) ?? ""
         // `:` is the legacy HFS path separator and Finder still renders it as `/`.
         sanitized = sanitized.replacing(":", with: "-")
         sanitized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)

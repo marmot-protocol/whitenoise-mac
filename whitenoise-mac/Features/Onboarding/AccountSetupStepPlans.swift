@@ -6,12 +6,13 @@ import MarmotKit
 /// lookup that failed offers a retry; an optional step offers Not Now; a publication that was
 /// interrupted can only be finished.
 struct AccountSetupProfilePlan: Equatable {
-    enum Action: Equatable { case save, retry }
+    enum Action: Equatable { case save, retry, reconnectSigner }
 
     /// The profile a pending proposal would publish, to pre-fill the form with.
     let profile: UserProfileMetadataFfi?
     let canEdit: Bool
     let canRetry: Bool
+    let canReconnectSigner: Bool
     let canSkip: Bool
     let canCancelRepair: Bool
     let isInterrupted: Bool
@@ -25,6 +26,7 @@ struct AccountSetupProfilePlan: Equatable {
         isInterrupted = proposal != nil && !actions.contains(.approveRepair) && !actions.contains(.cancelRepair)
         canEdit = !isInterrupted && (actions.contains(.editProfile) || actions.contains(.approveRepair))
         canRetry = actions.contains(.retry)
+        canReconnectSigner = actions.contains(.reconnectSigner)
         canSkip = !isInterrupted && actions.contains(.continueWithout)
         canCancelRepair = actions.contains(.cancelRepair)
         lookupIssue = step?.findings.lazy.map(\.issue).first { [.timedOut, .unreachable, .malformed].contains($0) }
@@ -32,11 +34,12 @@ struct AccountSetupProfilePlan: Equatable {
 
     var primaryAction: Action? {
         if canEdit { return .save }
-        return canRetry ? .retry : nil
+        if canRetry { return .retry }
+        return canReconnectSigner ? .reconnectSigner : nil
     }
 
-    /// Whether the screen has no button to offer: no Save or Try Again, no Not Now, no Discard.
-    var offersNoAction: Bool { primaryAction == nil && !canSkip && !canCancelRepair }
+    /// Whether the screen has no button to offer: no Save, Try Again, Reconnect Signer, Not Now, or Discard.
+    var offersNoAction: Bool { primaryAction == nil && !canReconnectSigner && !canSkip && !canCancelRepair }
 
     var titleKey: String {
         if isInterrupted { return "Your Profile Update Didn’t Finish" }
@@ -103,7 +106,7 @@ struct AccountSetupProfilePlan: Equatable {
 /// are not offered here yet.
 struct AccountSetupRelayPlan: Equatable {
     enum Action: Hashable {
-        case approve, useDefaults, retry, discard, edit, discovery, searchDefaults
+        case approve, useDefaults, retry, reconnectSigner, discard, edit, discovery, searchDefaults
     }
 
     /// One address in a list the screen shows, with the uses the relays step gives it.
@@ -154,16 +157,19 @@ struct AccountSetupRelayPlan: Equatable {
     var canSearchDefaults: Bool { proposal == nil && canDiscover && !allows(.useRecommendedRelays) }
 
     var primaryAction: Action? {
-        if isInterrupted { return allows(.retry) ? .retry : nil }
+        if isInterrupted {
+            if allows(.retry) { return .retry }
+            return allows(.reconnectSigner) ? .reconnectSigner : nil
+        }
         if proposal != nil, allows(.approveRepair) { return .approve }
         if allows(.useRecommendedRelays) { return .useDefaults }
         if canSearchDefaults { return .searchDefaults }
         if allows(.retry) { return .retry }
+        if allows(.reconnectSigner) { return .reconnectSigner }
         return canEdit ? .edit : nil
     }
 
-    /// Whether the screen has no button to offer, as when MarmotKit only asks for a signer to be
-    /// reconnected.
+    /// Whether the screen has no button to offer.
     var offersNoAction: Bool { primaryAction == nil && secondaryActions.isEmpty }
 
     var secondaryActions: [Action] {
@@ -171,6 +177,7 @@ struct AccountSetupRelayPlan: Equatable {
         var result: [Action] = []
         // Searching only the defaults narrows the lookup, so a broader retry stays on offer.
         if primary == .searchDefaults, allows(.retry) { result.append(.retry) }
+        if allows(.reconnectSigner), primary != .reconnectSigner { result.append(.reconnectSigner) }
         if canEdit, primary != .edit { result.append(.edit) }
         if canDiscover, primary != .discovery { result.append(.discovery) }
         if proposal != nil, allows(.cancelRepair) { result.append(.discard) }
@@ -182,6 +189,7 @@ struct AccountSetupRelayPlan: Equatable {
         case .approve: isInbox ? "Use These Relays" : "Save Relay Changes"
         case .useDefaults: "Use Default Relays"
         case .retry: "Try Again"
+        case .reconnectSigner: "Reconnect Signer"
         case .discard: "Discard Changes"
         case .edit:
             isInbox ? (proposal == nil && !isPrimary ? "Choose Inbox Relays" : "Edit Inbox Relays") : "Edit Relays"

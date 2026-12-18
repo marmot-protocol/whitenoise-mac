@@ -30,10 +30,16 @@ final class AccountScope {
     let recoveryStatus: AccountRecoveryStatusViewModel
     /// Toasts for queued sends MDK dropped once their group settled (`QueuedIntentRefused`).
     let refusedIntents: RefusedIntentNoticesViewModel
+    /// Peer post-quantum key-change alerts (`Marmot.peerPqKeyAlerts`).
+    let peerPqKeyAlerts: PeerPqKeyAlertsViewModel
+    /// Background disappearing-message retention sweep scheduler driven by `nextRetentionSweepDue`.
+    @ObservationIgnored let retentionSweep: RetentionSweepScheduler
     /// Reports to the White Noise team and Block and Report, with their transient feedback.
     let moderationReporter: ModerationReporter
     /// The download toast: what attachment downloads saved, and which failed in which chat.
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
+    /// The pending invitations whose pictures the user chose to load (`InviteImageHold.swift`).
+    let inviteImageReveals = InviteImageReveals()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
@@ -44,12 +50,18 @@ final class AccountScope {
     let productAnalytics: ProductAnalyticsRecorder
     /// Answers and controls this account sends to AI agents, pending until an item settles them.
     let agentRequests: AgentRequestLedger
+    /// The language this account's messages are translated into, and whether translation exists.
+    let translationSettings: MessageTranslationSettingsViewModel
+    /// Dictations still settling into the draft of a chat this account has left.
+    let dictationSettlements = DictationSettlements()
     private(set) var selectedConversationModel: ConversationViewModel?
     /// Groups whose End Group run is in flight. Kept here, observed, rather than read off the
     /// per-group models: those are created lazily from view bodies, so a query over them would not
     /// re-render a surface that rendered before the model existed.
     private(set) var endingGroupIds: Set<String> = []
     @ObservationIgnored private var attachmentPolicyTask: Task<Void, Never>?
+    /// Requests for the pictures of invitations the user chose to load, by chat id.
+    @ObservationIgnored private var invitationPictureLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
     @ObservationIgnored private var conversations: [String: (model: ConversationViewModel, cancellation: UUID)] = [:]
     @ObservationIgnored private var attachments: [String: (model: AttachmentViewModel, cancellation: UUID)] = [:]
@@ -65,13 +77,16 @@ final class AccountScope {
         runtime: any MarmotRuntime,
         preferences: AppPreferencesStore? = nil,
         linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
+        translationSettingsStore: (any MessageTranslationSettingsStoring)? = nil,
+        translationCatalog: MessageTranslationLanguageCatalog? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
     ) {
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
         self.preferences = resolvedPreferences
@@ -84,6 +99,7 @@ final class AccountScope {
             runtime: runtime,
             blockedUsersModel: blockedUsers
         )
+        let avatarAssets = AvatarAssetStore(accountRef: account.accountRef, runtime: runtime)
         self.account = account
         self.runtime = runtime
         self.groupDisbandHooks = groupDisbandHooks
@@ -97,6 +113,10 @@ final class AccountScope {
             chatListModel: chatListModel,
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,
+            clearAvatarCache: { [avatarAssets, chatListModel] in
+                try await avatarAssets.clearCache()
+                chatListModel.clearAvatarCacheBytes()
+            },
             removeAccount: removeAccount
         )
         self.chatListModel = chatListModel
@@ -110,30 +130,44 @@ final class AccountScope {
         let accountRef = account.accountRef
         let localAccountId = account.accountIdHex
         let localDisplayName = account.displayName
-        self.globalMessageSearch = SidebarGlobalSearchViewModel { query, checkCancellation in
-            let scopes = globalMessageSearchScopes()
-            let nicknames = globalMessageSearchNicknames()
-            return try await FFIExecutor.runCancellable { ffiCheckCancellation in
-                try GlobalMessageSearchEngine.search(
-                    client: runtime,
-                    accountRef: accountRef,
-                    localAccountId: localAccountId,
-                    localDisplayName: localDisplayName,
-                    nicknames: nicknames,
-                    scopes: scopes,
-                    query: query,
-                    checkCancellation: {
-                        try checkCancellation()
-                        try ffiCheckCancellation()
-                    }
-                )
+        self.globalMessageSearch = SidebarGlobalSearchViewModel(
+            searchRunner: { [blockedUsers] query, cursor, checkCancellation in
+                let scopes = globalMessageSearchScopes()
+                let nicknames = globalMessageSearchNicknames()
+                // The engine drops senders blocked when the page is read; `isBlockedSender` below
+                // covers blocks that land later and the list before its first read.
+                let blockedSenders = blockedUsers.blockedAccountIDs
+                return try await FFIExecutor.runCancellable { ffiCheckCancellation in
+                    try GlobalMessageSearchEngine.searchPage(
+                        client: runtime,
+                        accountRef: accountRef,
+                        localAccountId: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        scopes: scopes,
+                        blockedSenders: blockedSenders,
+                        query: query,
+                        cursor: cursor,
+                        checkCancellation: {
+                            try checkCancellation()
+                            try ffiCheckCancellation()
+                        }
+                    )
+                }
+            },
+            isBlockedSender: { [blockedUsers] sender in
+                blockedUsers.hidesMessageText(from: sender, selfAccountID: localAccountId)
             }
-        }
+        )
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
         self.attachmentPolicy = attachmentPolicy
-        self.avatarAssets = AvatarAssetStore(accountRef: account.accountRef, runtime: runtime)
+        self.avatarAssets = avatarAssets
         self.blockedUsers = blockedUsers
-        self.onboarding = OnboardingCoordinator(accountRef: account.accountRef, runtime: runtime)
+        self.onboarding = OnboardingCoordinator(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            isExternalSigner: account.externalSigning
+        )
         self.historyNotices = HistoryNoticesViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
@@ -158,6 +192,17 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        self.peerPqKeyAlerts = PeerPqKeyAlertsViewModel(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime
+        )
+        self.retentionSweep = RetentionSweepScheduler(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime,
+            onSweep: sweepExpiredRetention
+        )
         self.productAnalytics = productAnalytics
         self.moderationReporter = ModerationReporter(
             accountRef: account.accountRef,
@@ -176,11 +221,47 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        self.translationSettings = MessageTranslationSettingsViewModel(
+            accountId: account.id,
+            store: translationSettingsStore
+                ?? MessageTranslationSettingsFileStore(storageRootPath: runtime.storageRootPath),
+            catalog: translationCatalog
+        )
+        translationSettings.targetDidChange = { [weak self] target in
+            guard let self else { return }
+            for owned in conversations.values {
+                owned.model.translation.setTarget(target)
+            }
+        }
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
         }
         deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
             await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
+        }
+        inviteImageReveals.loadPictures = { [weak self] chatID in
+            self?.loadInvitationPictures(chatID: chatID)
+        }
+    }
+
+    /// Asks MDK for the pictures of an invitation the user chose to load: its chat-list avatar
+    /// and, when the invitation is open, its header and everyone in its transcript. MDK fetches a
+    /// pending invitation's avatars only once asked; a blocked person's stay held (`AvatarDemand`).
+    func loadInvitationPictures(chatID: String) {
+        let blocked = blockedUsers.knownBlockedAccountIDs
+        var demand = AvatarDemand()
+        if let row = chatListModel.presentedRow(groupIdHex: chatID) {
+            demand.addChat(row.avatarAsset, presentation: row.presentation, blockedAccountIDs: blocked)
+        }
+        if let model = selectedConversationModel, model.groupIdHex == chatID, let snapshot = model.snapshot {
+            demand.append(.conversation(snapshot, isHeldInvitation: false, blockedAccountIDs: blocked))
+        }
+        guard !demand.assets.isEmpty else { return }
+        invitationPictureLoads[chatID]?.cancel()
+        invitationPictureLoads[chatID] = Task { [weak self, avatarAssets] in
+            await avatarAssets.load(demand)
+            guard !Task.isCancelled else { return }
+            self?.invitationPictureLoads[chatID] = nil
         }
     }
 
@@ -192,18 +273,27 @@ final class AccountScope {
         historyNotices.start()
         recoveryStatus.start()
         refusedIntents.start()
+        peerPqKeyAlerts.start()
+        retentionSweep.start()
         deviceLinking.start()
         agentRequests.start()
+        translationSettings.refreshAvailabilityIfNeeded()
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
         addCancellation {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
-                refusedIntents, productAnalytics, settingsModel, groupChangeAdvisory, moderationReporter, stickers,
-                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests
+                refusedIntents, peerPqKeyAlerts, retentionSweep, productAnalytics, settingsModel,
+                groupChangeAdvisory,
+                moderationReporter, stickers,
+                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
+                translationSettings
             ] in
+            translationSettings.stop()
             agentRequests.stop()
+            peerPqKeyAlerts.stop()
+            retentionSweep.stop()
             chatListModel.stop()
             chatListSelection.stop()
             chatListSearch.stop()
@@ -270,7 +360,9 @@ final class AccountScope {
             emojiSets: emojiSets,
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
-            agentRequests: agentRequests
+            agentRequests: agentRequests,
+            dictationSettlements: dictationSettlements,
+            translationSettings: translationSettings
         )
         let cancellation = addCancellation { [model] in model.stop() }
         conversations[groupIdHex] = (model, cancellation)
@@ -392,6 +484,10 @@ final class AccountScope {
     func cancelAll() async {
         attachmentPolicyTask?.cancel()
         attachmentPolicyTask = nil
+        for load in invitationPictureLoads.values {
+            load.cancel()
+        }
+        invitationPictureLoads.removeAll()
         let pending = Array(cancellations.values)
         cancellations.removeAll()
         selectedConversationModel = nil
@@ -403,6 +499,9 @@ final class AccountScope {
         for cancel in pending {
             cancel()
         }
+        // After the conversations stop: a dictation they handed off writes nothing once the
+        // account is gone.
+        dictationSettlements.retireAll()
         await attachmentPolicy.revoke()
     }
 }

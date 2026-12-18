@@ -148,6 +148,19 @@ struct whitenoise_macApp: App {
             settings.synchronize()
             addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
+            // Launch shows the chats as soon as they are read, but `bootstrap()` only returns once
+            // every profile's relay refresh has answered, which can take a long time. Waiting for
+            // it left the restored account without its scope: its chats were listed, but none
+            // would open until an account switch installed one. Activate it on `.ready` instead;
+            // the launch task's own synchronization then finds it in place.
+            guard workspace.phase == .ready, session.needsScope(forAccountId: workspace.activeAccount?.id) else {
+                return
+            }
+            accountUpdate?.cancel()
+            accountUpdate = Task {
+                guard !Task.isCancelled else { return }
+                await synchronizeAccountScope()
+            }
         }
         .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
         .onChange(of: workspace.isOffline, initial: true) {
@@ -160,6 +173,9 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
+        }
+        .onChange(of: workspace.activeAccount?.accountRef) { _, newAccountRef in
+            ProfileImageLoader.shared.install(runtime: workspace.client, accountRef: newAccountRef)
         }
         .onChange(of: workspace.activeAccountId) { previousAccountId, _ in
             settings.synchronize()
@@ -176,7 +192,10 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: runtimeIdentity, initial: true) {
             // Profile pictures are fetched only through the open runtime; none open, none fetched.
-            ProfileImageLoader.shared.install(runtime: workspace.client)
+            ProfileImageLoader.shared.install(
+                runtime: workspace.client,
+                accountRef: workspace.activeAccount?.accountRef
+            )
             unlinksObservation?.cancel()
             guard let client = workspace.client else { return }
             unlinksObservation = Task { [weak workspace, weak session] in
@@ -316,13 +335,24 @@ struct whitenoise_macApp: App {
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
                 else { return [] }
-                return workspace.activeChats.map { GlobalMessageSearchScope(groupId: $0.id, title: $0.title) }
+                // Messages deleted for me stay out of the results; MDK still holds them.
+                return workspace.activeChats.map { chat in
+                    GlobalMessageSearchScope(
+                        groupId: chat.id, title: chat.title,
+                        hiddenMessageIDs: workspace.hiddenMessageIds(accountId: accountID, groupIdHex: chat.id))
+                }
             },
             globalMessageSearchNicknames: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
                 else { return .none }
                 return workspace.activeContactNicknames
+            },
+            sweepExpiredRetention: { [weak workspace] in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return false }
+                return await workspace.sweepExpiredRetentionBestEffort()
             }
         )
         guard let scope = session.accountScope else { return }
@@ -385,13 +415,28 @@ final class ConversationProjectionCoordinator {
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
         let blockedUsers = scope.blockedUsers
+        let inviteImageReveals = scope.inviteImageReveals
         let presenter = ConversationSnapshotPresenter(
             account: account,
             groupIdHex: model.groupIdHex,
             runtime: runtime,
             workspace: workspace,
-            loadAvatarAssets: { [weak avatarAssets] assets in
-                await avatarAssets?.load(assets: assets)
+            loadAvatarAssets: {
+                [weak avatarAssets, weak inviteImageReveals, weak workspace, weak blockedUsers] snapshot in
+                // Asking MDK for a missing avatar fetches it, so an invitation whose pictures wait
+                // for a click (`InviteImageReveals`) and anyone blocked are only read from what MDK
+                // already holds (`AvatarDemand`). Decided at each snapshot, so accepting, loading
+                // the pictures or unblocking takes effect on the next one.
+                let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
+                let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
+                let isHeld =
+                    inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
+                await avatarAssets?.load(
+                    .conversation(
+                        snapshot,
+                        isHeldInvitation: isHeld,
+                        blockedAccountIDs: blockedUsers?.knownBlockedAccountIDs
+                    ))
             },
             avatarBytesByReference: { [weak avatarAssets] in
                 avatarAssets?.bytesByReference ?? [:]
@@ -401,6 +446,7 @@ final class ConversationProjectionCoordinator {
             }
         )
         activePresenter = presenter
+        let blockListAtFirstInstall = blockedUsers.knownBlockedAccountIDs
         await model.setSnapshotObserver { snapshot in
             await presenter.install(snapshot)
         }
@@ -416,6 +462,11 @@ final class ConversationProjectionCoordinator {
         }
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
+            await presenter.install(snapshot)
+        }
+        // A block list that loaded or changed before the observer above was attached reached no
+        // one: present again, so avatars held while it was unknown are requested now.
+        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall, let snapshot = model.snapshot {
             await presenter.install(snapshot)
         }
         guard !presenter.isInvalidated,
@@ -450,7 +501,7 @@ final class ConversationSnapshotPresenter {
     private let groupIdHex: String
     private let runtime: any MarmotRuntime
     private weak var workspace: WorkspaceState?
-    private let loadAvatarAssets: @MainActor ([AvatarAssetFfi]) async -> Void
+    private let loadAvatarAssets: @MainActor (ConversationWindowSnapshotFfi) async -> Void
     private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
     private let blockedAccountIDs: @MainActor () -> Set<String>
     private var latestInstallGeneration: UInt64 = 0
@@ -461,7 +512,7 @@ final class ConversationSnapshotPresenter {
         groupIdHex: String,
         runtime: any MarmotRuntime,
         workspace: WorkspaceState,
-        loadAvatarAssets: @escaping @MainActor ([AvatarAssetFfi]) async -> Void,
+        loadAvatarAssets: @escaping @MainActor (ConversationWindowSnapshotFfi) async -> Void,
         avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
         blockedAccountIDs: @escaping @MainActor () -> Set<String>
     ) {
@@ -490,11 +541,9 @@ final class ConversationSnapshotPresenter {
                 && workspace.selectedChat?.id == self.groupIdHex
         }
         guard let workspace, isCurrent() else { return }
-        // The header's avatar too: a chat opened from search or a notification may have no
-        // chat-list row whose retained asset the toolbar could draw.
-        let avatarAssetsInView =
-            snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
-        await loadAvatarAssets(avatarAssetsInView)
+        // The header's avatar too (`AvatarDemand.conversation`): a chat opened from search or a
+        // notification may have no chat-list row whose retained asset the toolbar could draw.
+        await loadAvatarAssets(snapshot)
         guard isCurrent() else { return }
         let timelineRecords = BlockedConversationPresentation.timelineRecords(
             snapshot: snapshot,

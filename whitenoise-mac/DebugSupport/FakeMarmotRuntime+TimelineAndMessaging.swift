@@ -86,7 +86,14 @@
             initialRows: UInt32?,
             timeoutMs: UInt32
         ) async throws -> ConversationWindowSubscription {
+            let callIndex = recordedStateLock.withLock {
+                _openConversationWindowCallCount += 1
+                return _openConversationWindowCallCount
+            }
             openedConversationWindowModes[groupIdHex, default: []].append(mode)
+            if let handler = openConversationWindowHandler {
+                return try await handler(callIndex, groupIdHex, mode, messageIdHex)
+            }
             guard let initial = conversationWindowInitialSnapshots[groupIdHex] else {
                 throw FakeMarmotRuntimeError.unused
             }
@@ -326,7 +333,11 @@
                 path: url.path,
                 byteCount: UInt64(attachment.plaintext.count),
                 mediaType: attachment.mediaType,
-                fileName: attachment.fileName
+                fileName: attachment.fileName,
+                verification: AttachmentVerificationFfi.fixtureDefault(
+                    mediaType: attachment.mediaType,
+                    fileName: attachment.fileName
+                )
             )
         }
         /// The group a current revision selects. A revision a later write replaced is stale, as in
@@ -429,6 +440,23 @@
             let tags: [[String]]
             let content: String
             let clientToken: String
+            let allowedMembers: [String]?
+
+            init(
+                groupIdHex: String,
+                kind: UInt64,
+                tags: [[String]],
+                content: String,
+                clientToken: String,
+                allowedMembers: [String]? = nil
+            ) {
+                self.groupIdHex = groupIdHex
+                self.kind = kind
+                self.tags = tags
+                self.content = content
+                self.clientToken = clientToken
+                self.allowedMembers = allowedMembers
+            }
         }
         func waitUntilCustomEventReached() async { await customEventGate.waitUntilReached() }
         func releaseCustomEventGate() { customEventGate.release() }
@@ -440,17 +468,68 @@
             content: String,
             clientToken: String
         ) async throws -> LocalSendAcceptanceFfi {
+            try await recordCustomEventSend(
+                groupIdHex: groupIdHex,
+                kind: kind,
+                tags: tags,
+                content: content,
+                allowedMembers: nil,
+                clientToken: clientToken
+            )
+        }
+        func sendCustomEventToMembersWithClientToken(
+            accountRef: String,
+            groupIdHex: String,
+            kind: UInt64,
+            tags: [[String]],
+            content: String,
+            members: [String],
+            clientToken: String
+        ) async throws -> LocalSendAcceptanceFfi {
+            guard !members.isEmpty else {
+                throw MarmotKitError.InvalidHex(details: "empty members")
+            }
+            return try await recordCustomEventSend(
+                groupIdHex: groupIdHex,
+                kind: kind,
+                tags: tags,
+                content: content,
+                allowedMembers: members,
+                clientToken: clientToken
+            )
+        }
+        private func recordCustomEventSend(
+            groupIdHex: String,
+            kind: UInt64,
+            tags: [[String]],
+            content: String,
+            allowedMembers: [String]?,
+            clientToken: String
+        ) async throws -> LocalSendAcceptanceFfi {
             await customEventGate.passIfArmed()
             if let sendCustomEventError {
                 throw sendCustomEventError
             }
-            let count = recordedStateLock.withLock {
-                _sentCustomEvents.append(
-                    SentCustomEvent(
-                        groupIdHex: groupIdHex, kind: kind, tags: tags, content: content, clientToken: clientToken))
-                return _sentCustomEvents.count
+            let messageIdHex = recordedStateLock.withLock { () -> String in
+                let event = SentCustomEvent(
+                    groupIdHex: groupIdHex,
+                    kind: kind,
+                    tags: tags,
+                    content: content,
+                    clientToken: clientToken,
+                    allowedMembers: allowedMembers
+                )
+                _sentCustomEvents.append(event)
+                switch _localSendStatuses[clientToken] {
+                case .queued(let existingId), .engineOwned(let existingId):
+                    return existingId
+                case .completed(let summary):
+                    return summary.messageIds.first ?? "custom-\(_sentCustomEvents.count)"
+                case .rejected, .refusedNewMembers, nil:
+                    return "custom-\(_sentCustomEvents.count)"
+                }
             }
-            return LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: "custom-\(count)")
+            return LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: messageIdHex)
         }
         func sendMessageDraftWithClientToken(
             accountRef: String,

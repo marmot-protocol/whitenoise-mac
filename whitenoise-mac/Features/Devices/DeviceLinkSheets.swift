@@ -183,12 +183,24 @@ struct DeviceLinkSuggestionSheet: View {
         ) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.earlierSignIns, id: \.slotIdHex) { signIn in
-                    Label(
-                        DeviceLinkPresentation.subtitle(for: signIn),
-                        systemImage: "iphone"
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(
+                            DeviceLinkPresentation.subtitle(for: signIn),
+                            systemImage: "iphone"
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        if signIn.otherPqKey {
+                            Text(
+                                L10n.string(
+                                    "This device holds a different quantum-safe key. Link it, or your contacts will see a security warning."
+                                )
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(WNColor.intentionWarningContent)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
         } footer: {
@@ -397,9 +409,9 @@ private struct DeviceLinkInitiatorConfirmationChoices: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Button(action: onConfirmWithMe) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     if isAuthenticating {
                         ProgressView().controlSize(.small)
                         Text(L10n.string("Verifying…"))
@@ -413,18 +425,25 @@ private struct DeviceLinkInitiatorConfirmationChoices: View {
             .disabled(isDisabled)
             .accessibilityIdentifier("deviceLinkPrompt.confirmWithMe")
 
-            Button(L10n.string("I didn’t start this"), role: .destructive, action: onDidNotStart)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 8) {
+                Button(role: .destructive, action: onDidNotStart) {
+                    Text(L10n.string("I didn’t start this"))
+                        .frame(maxWidth: .infinity)
+                }
                 .wnDestructiveButtonStyle()
                 .disabled(isDisabled)
                 .accessibilityIdentifier("deviceLinkPrompt.didNotStart")
 
-            Button(L10n.string("Someone asked me to do this"), role: .destructive, action: onSomeoneAsked)
-                .frame(maxWidth: .infinity)
+                Button(role: .destructive, action: onSomeoneAsked) {
+                    Text(L10n.string("Someone asked me to do this"))
+                        .frame(maxWidth: .infinity)
+                }
                 .wnDestructiveButtonStyle()
                 .disabled(isDisabled)
                 .accessibilityIdentifier("deviceLinkPrompt.someoneAsked")
+            }
         }
+        .controlSize(.large)
     }
 }
 
@@ -619,7 +638,7 @@ private struct DeviceLinkPromptFooter: View {
             .wnSecondaryButtonStyle()
             .keyboardShortcut(.cancelAction)
             .disabled(busyPreConfirm)
-        case .competingRequests, .rateLimited, .cannotLink, .tooManyDevices:
+        case .competingRequests, .rateLimited, .cannotLink, .updateNewDevice, .updateThisDevice, .tooManyDevices:
             Button(L10n.string("I didn’t start this"), role: .destructive) {
                 Task { await model.reportUnrecognizedLinkRequest(promptId: prompt.promptId) }
             }
@@ -789,7 +808,7 @@ private let previewCode: [DeviceLinkEmojiFfi] = [
             UnrecognizedSignInFfi(
                 slotIdHex: String(repeating: "a", count: 64), client: "whitenoise", appearedAt: 1_760_000_000,
                 lastSeenAt: 1_763_000_000, beforeThisDevice: true, signedIn: true, state: .prompt,
-                linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+                linkedBySlotIdHex: nil, previouslyLinkedHere: false, otherPqKey: false)
         ])
     )
 }

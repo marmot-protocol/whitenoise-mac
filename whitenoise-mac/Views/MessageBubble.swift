@@ -42,6 +42,9 @@ struct MessageBubble: View {
     @Environment(\.conversationHoverSelectionCoordinator) private var hoverSelectionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    /// Custom emoji are uploaded media too: a pending invitation's, or a blocked sender's, do not
+    /// download as the message renders.
+    @Environment(\.mediaAutoDownloadPolicy) private var mediaAutoDownloadPolicy
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
@@ -82,6 +85,10 @@ struct MessageBubble: View {
     /// Whether this conversation is a direct chat. Defaults to `true` so an unknown chat never
     /// exposes group reports or group sender chrome, and bubbles never observe `workspace.selectedChat`.
     var isDirect = true
+    /// Whether in-chat Find is currently open.
+    var isSearchActive = false
+    /// Whether this conversation is read-only (pending invitation, left/ended group, blocked peer).
+    let isReadOnly: Bool
     let showsDebugMetadata: Bool
     let timestampReferenceDate: Date
     let timestampLocale: Locale
@@ -136,9 +143,14 @@ struct MessageBubble: View {
             if let sticker = message.sticker, let stickers = conversationModel.stickers {
                 MessageStickerView(
                     library: stickers, loadingPreference: workspace.preferences.stickerLoading, sticker: sticker,
-                    isOutgoing: message.isOutgoing
+                    isOutgoing: message.isOutgoing,
+                    isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message)
                 )
                 .padding(.horizontal, 4)
+                .simultaneousGesture(
+                    TapGesture(count: 2).onEnded { handleDoubleClickReaction() },
+                    including: isDoubleClickReactionEnabled ? .all : .subviews
+                )
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
@@ -171,8 +183,11 @@ struct MessageBubble: View {
                     isReactionViewerPresented = true
                 }
                 .background(ComposerControlAnchorView(anchor: reactionChipAnchor))
-                .task(id: message.reactions) {
-                    customEmojiImages.loadReactions(message.reactions)
+                // Keyed on the policy too, so accepting the invitation or unblocking a reactor
+                // loads what it held back.
+                .task(id: ReactionArtworkLoadKey(reactions: message.reactions, policy: mediaAutoDownloadPolicy)) {
+                    guard !mediaAutoDownloadPolicy.isPendingInvitation else { return }
+                    customEmojiImages.loadReactions(message.reactions, policy: mediaAutoDownloadPolicy)
                 }
                 // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS
                 // (`MessageRowContentStack`, M-195).
@@ -217,6 +232,13 @@ struct MessageBubble: View {
                     .layoutValue(key: MessageRowFooterKey.self, value: true)
             }
         }
+        .modifier(
+            MessageDoubleClickReactionAccessibilityModifier(
+                isEnabled: isDoubleClickReactionEnabled,
+                title: doubleClickReactionActionTitle,
+                action: handleDoubleClickReaction
+            )
+        )
         .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
             measuresGutter ? proxy.size.width : 0
         } action: { width in
@@ -325,6 +347,7 @@ struct MessageBubble: View {
                     onReactionPick: pickReaction,
                     onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
+                    translation: conversationModel.translation,
                     discardFailedSend: discardFailedSend
                 )
             }
@@ -476,6 +499,29 @@ struct MessageBubble: View {
         handleReactionPick(MessageReactionPick.resolve(emoji: emoji, reactions: message.reactions), completeRead: nil)
     }
 
+    private var isDoubleClickReactionEnabled: Bool {
+        MessageDoubleClickReaction.isEligible(
+            message: message,
+            deliveryIndicator: deliveryIndicator,
+            isSelectionMode: workspace.isTimelineSelectionMode,
+            isSearchActive: isSearchActive,
+            isReadOnly: isReadOnly
+        )
+    }
+
+    private var doubleClickReactionActionTitle: String {
+        MessageDoubleClickReaction.accessibilityActionTitle(
+            emoji: workspace.preferences.doubleClickReaction.emoji,
+            reactions: message.reactions,
+            locale: timestampLocale
+        )
+    }
+
+    private func handleDoubleClickReaction() {
+        guard isDoubleClickReactionEnabled else { return }
+        pickReaction(workspace.preferences.doubleClickReaction.emoji)
+    }
+
     /// Sends a pick, or holds it for confirmation when retracting the picked emoji would retract
     /// the account's other reactions with it. `completeRead` is the details popover's model when
     /// the pick was resolved against its complete list.
@@ -616,7 +662,9 @@ struct MessageBubble: View {
         MessageReactionDetailsDependencies(
             reactor: { [workspace] in workspace.reactionReactorDisplay(accountIdHex: $0) },
             emojiImage: { [customEmojiImages] in customEmojiImages.reactionImage(for: $0) },
-            loadEmojiImages: { [customEmojiImages] in customEmojiImages.loadReactions($0) },
+            loadEmojiImages: { [customEmojiImages, mediaAutoDownloadPolicy] in
+                customEmojiImages.loadReactions($0, policy: mediaAutoDownloadPolicy)
+            },
             requestProfiles: { [workspace] in workspace.requestPeerProfileRefresh($0) },
             removeOwnReaction: { reaction in
                 handleReactionPick(.remove(reaction), completeRead: reactionDetailsModel)
@@ -705,6 +753,7 @@ struct MessageBubble: View {
                 message: message,
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
+                translation: conversationModel.translation,
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
@@ -793,9 +842,16 @@ struct MessageBubble: View {
                         \.customEmojiGlyphs, CustomEmojiGlyphs.value(for: message, store: customEmojiImages))
             }
         }
-        .task(id: message.customEmoji.values.map(\.id).sorted()) {
+        .task(
+            id: CustomEmojiLoadKey(
+                value: message.customEmoji.values.map(\.id).sorted(),
+                isAllowed: !mediaAutoDownloadPolicy.requiresManualDownload(for: message)
+            )
+        ) {
+            guard !mediaAutoDownloadPolicy.requiresManualDownload(for: message) else { return }
+            customEmojiImages.releaseHold(forMessageIdHex: message.id)
             for attachment in message.customEmoji.values {
-                customEmojiImages.load(attachment.reference)
+                customEmojiImages.load(attachment.reference, messageIdHex: message.id)
             }
         }
     }
@@ -803,6 +859,10 @@ struct MessageBubble: View {
     private func stickerContent(_ glyph: some View) -> some View {
         glyph
             .padding(.horizontal, 4)
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded { handleDoubleClickReaction() },
+                including: isDoubleClickReactionEnabled ? .all : .subviews
+            )
             .textSelectable(isSelectable)
             .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
                 inlineActions
@@ -818,8 +878,10 @@ struct MessageBubble: View {
             message: message,
             isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode
                 && !isUndeliveredSend,
+            isDoubleClickEnabled: isDoubleClickReactionEnabled,
             pickerLift: quickReactionLift,
-            onReactionPick: pickReaction
+            onReactionPick: pickReaction,
+            onDoubleClick: handleDoubleClickReaction
         )
     }
 
@@ -879,7 +941,9 @@ struct MessageBubble: View {
                         downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
                         message: message,
                         attachment: attachment,
-                        isOutgoing: message.isOutgoing
+                        isOutgoing: message.isOutgoing,
+                        audioTranscriptions: conversationModel.audioTranscriptions,
+                        isTextSelectable: isSelectable
                     )
                     // Under photos or a GIF the card spans the shell they set. A bubble of files
                     // alone hugs its widest part instead — the file name, the caption or the quote —
@@ -905,6 +969,7 @@ struct MessageBubble: View {
                         RemoteGiphyMediaView(
                             media: giphyMedia,
                             mayLoadAutomatically: message.isOutgoing,
+                            isHeld: mediaAutoDownloadPolicy.requiresManualDownload(for: message),
                             loadingPreference: workspace.preferences.remoteGIFLoading
                         )
                     } else if !message.trimmedBody.isEmpty {
@@ -920,32 +985,43 @@ struct MessageBubble: View {
                             .id(nostrEventReference)
                         }
 
-                        MarkdownMessageView(message: message, excerpt: collapsedBody)
-                            .font(MessageTypography.body)
-                            .foregroundStyle(bodyColor)
-                            // A mention is a link run without a color, so the tint is what it draws in: the
-                            // bubble's own content, as on iOS. Real links take the bubble's link role per run
-                            // (`MessageLinkStyle`).
-                            .tint(bodyColor)
-                            .multilineTextAlignment(.leading)
-                            // The text is most of what a bubble shows, so a hold on it opens the bar too.
-                            .modifier(
-                                MessageReactionHoldGesture(
-                                    presentation: $inlineActionPresentation,
-                                    messageID: message.id,
-                                    isEnabled: reactionHold.isEnabled
-                                )
-                            )
-                            // The hover-gated selection gate sits on the text alone (and on the quote
-                            // above): the switch between selectable and not rebuilds what it wraps, so
-                            // around the bubble it reloaded photos, link and event previews and GIFs on
-                            // every pass of the pointer and they blinked. Only the active bubble
-                            // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
-                            .textSelectable(isSelectable)
+                        // The text is most of what a bubble shows, so a hold on it opens the bar too.
+                        // The hover-gated selection gate sits on the text alone (and on the quote
+                        // above): the switch between selectable and not rebuilds what it wraps, so
+                        // around the bubble it reloaded photos, link and event previews and GIFs on
+                        // every pass of the pointer and they blinked. Only the active bubble
+                        // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
+                        // A translation's text gets the same, so it can be selected and copied too.
+                        let textInteraction = MessageBodyTextInteraction(
+                            presentation: $inlineActionPresentation,
+                            messageID: message.id,
+                            isHoldEnabled: reactionHold.isEnabled,
+                            isDoubleClickEnabled: isDoubleClickReactionEnabled,
+                            isSelectable: isSelectable,
+                            linkRegions: linkRegions,
+                            onDoubleClick: handleDoubleClickReaction
+                        )
+                        // A translation takes the body's place; Show Original puts it back.
+                        MessageTranslatedBody(
+                            translation: conversationModel.translation,
+                            messageId: message.id,
+                            polarity: bubblePolarity,
+                            textInteraction: textInteraction
+                        ) {
+                            MarkdownMessageView(message: message, excerpt: collapsedBody)
+                                .font(MessageTypography.body)
+                                .foregroundStyle(bodyColor)
+                                // A mention is a link run without a color, so the tint is what it draws in: the
+                                // bubble's own content, as on iOS. Real links take the bubble's link role per run
+                                // (`MessageLinkStyle`).
+                                .tint(bodyColor)
+                                .multilineTextAlignment(.leading)
+                                .modifier(textInteraction)
 
-                        if collapsedBody != nil {
-                            MessageReadMoreButton(polarity: bubblePolarity) {
-                                conversationModel.expandBody(messageIdHex: message.id)
+                            if collapsedBody != nil {
+                                MessageReadMoreButton(polarity: bubblePolarity) {
+                                    conversationModel.expandBody(messageIdHex: message.id)
+                                }
                             }
                         }
                     }
@@ -964,6 +1040,7 @@ struct MessageBubble: View {
         .textSelection(.disabled)
         .environment(\.messageTextSelectable, isSelectable)
         .environment(\.messageLinkRegions, linkRegions)
+        .environment(\.markdownDetailsExpansion, conversationModel.markdownDetailsExpansion)
         // Quotes, links and Markdown's quieter runs take the bubble's own foreground set.
         .environment(\.messageBubblePolarity, bubblePolarity)
         .padding(.horizontal, bubbleHorizontalInset)
@@ -1079,14 +1156,20 @@ struct MessageBubble: View {
 
     /// The first fetchable link in the message, while "Show Link Previews" is on.
     private var linkPreviewURL: URL? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return LinkPreviewMetadata.previewURL(in: message.contentMarkdown)
     }
 
     /// The first public Nostr event the message links, while "Show Link Previews" is on: loading
     /// it asks relays the sender chose, the same cost a web preview has.
     private var nostrEventReference: String? {
-        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
+        guard !message.isDeleted,
+            mediaAutoDownloadPolicy.showsPreviews(
+                for: message, whenEnabled: workspace.preferences.linkPreview.showsPreviews)
+        else { return nil }
         return NostrEventPreview.previewReference(in: message.contentMarkdown)
     }
 
@@ -1225,4 +1308,68 @@ private struct MessageEditedLabel: View {
     }
     .font(MessageTypography.footer)
     .padding()
+}
+
+/// What a bubble's custom-emoji load runs for: the emoji, and whether they may load on their own,
+/// so accepting an invitation or unblocking a sender loads what was held back.
+private struct CustomEmojiLoadKey<Value: Equatable>: Equatable {
+    let value: Value
+    let isAllowed: Bool
+}
+
+/// What a bubble's reaction-image load runs for: the reactions, and the policy that decides whose
+/// images may load on their own.
+private struct ReactionArtworkLoadKey: Equatable {
+    let reactions: [MessageReaction]
+    let policy: MediaAutoDownloadPolicy
+}
+
+/// What a bubble's body text answers to: a hold opens the reaction bar, a double-click toggles
+/// the user's default reaction (except on links/mentions), and the active bubble's text can be
+/// selected by dragging. Shared by the original body and its translation.
+///
+/// Double-click stays active after the 250 ms hover dwell enables `.textSelection(.enabled)` so
+/// double-clicking a text bubble works reliably on macOS; drag-selection and Copy Selection stay
+/// unaffected, and double-clicks inside recorded link/mention regions are ignored.
+struct MessageBodyTextInteraction: ViewModifier {
+    @Binding var presentation: MessageInlineActionPresentation
+    let messageID: String
+    let isHoldEnabled: Bool
+    var isDoubleClickEnabled: Bool = false
+    let isSelectable: Bool
+    var linkRegions: MessageLinkRegions? = nil
+    var onDoubleClick: (() -> Void)? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(
+                MessageReactionHoldGesture(
+                    presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)
+            )
+            .simultaneousGesture(
+                SpatialTapGesture(count: 2).onEnded { value in
+                    guard linkRegions?.isPointOverLink(value.location) != true else { return }
+                    onDoubleClick?()
+                },
+                including: isDoubleClickEnabled && onDoubleClick != nil ? .all : .subviews
+            )
+            .textSelectable(isSelectable)
+    }
+}
+
+/// Exposes the bubble's double-click reaction toggle as an equivalent VoiceOver action only when
+/// the message is eligible, without branching around `content` so flipping `isEnabled` never
+/// destroys child view identity or restarts media/preview tasks.
+struct MessageDoubleClickReactionAccessibilityModifier: ViewModifier {
+    let isEnabled: Bool
+    let title: String
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if isEnabled {
+                Button(title, action: action)
+            }
+        }
+    }
 }

@@ -28,6 +28,7 @@ private nonisolated struct MediaAttachmentDownloadTaskFailure: Error {
 private nonisolated struct PreparedMediaAttachmentOutcome: Sendable {
     let index: Int
     let source: AttachmentRejection.Source
+    let identity: AttachmentRejection.Identity?
     let attachment: PendingMediaAttachment?
     let rejection: AttachmentRejection.Reason?
 }
@@ -427,6 +428,7 @@ extension WorkspaceState {
                 accountId: accountId,
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
+                messageIdHex: message.id,
                 reference: reference,
                 client: client,
                 storeGuard: storeGuard
@@ -490,30 +492,33 @@ extension WorkspaceState {
     }
 
     /// Stages every file it can and returns the ones it could not, each with its own reason, in
-    /// the order the user picked them. The returned list is empty when the selection changed
-    /// while the batch was preparing: those files belonged to a conversation no longer on screen.
+    /// the order the user picked them, along with the files it did stage. The result is empty when
+    /// the selection changed while the batch was preparing: those files belonged to a conversation
+    /// no longer on screen.
     @discardableResult
-    func addMediaAttachments(from urls: [URL]) async -> [AttachmentRejection] {
-        guard let draftKey = selectedComposerDraftKey else { return [] }
+    func addMediaAttachments(from urls: [URL]) async -> AttachmentStagingResult {
+        guard let draftKey = selectedComposerDraftKey else { return .empty }
         let fileURLs = urls.filter(\.isFileURL)
         switch mediaAttachmentSelectionGate() {
-        case .closed: return []
-        case .full: return fileURLs.map { AttachmentRejection(fileURL: $0, reason: .perMessageLimitReached) }
+        case .closed: return .empty
+        case .full:
+            return AttachmentStagingResult(
+                rejections: fileURLs.map { AttachmentRejection(fileURL: $0, reason: .perMessageLimitReached) })
         case .open: break
         }
-        guard !fileURLs.isEmpty else { return [] }
+        guard !fileURLs.isEmpty else { return .empty }
 
         let (prepared, overflow) = await Self.preparedMediaAttachments(
             for: fileURLs,
             slots: remainingMediaAttachmentSlots,
-            source: { .file(name: $0.lastPathComponent) },
+            source: AttachmentRejection.subject(fileURL:),
             prepare: { url in try await Self.preparedMediaAttachment(fromFileURL: url) }
         )
         return stagePreparedMediaAttachments(prepared, overflow: overflow, for: draftKey)
     }
 
     @discardableResult
-    func addPastedMediaAttachments(from pasteboard: NSPasteboard = .general) async -> [AttachmentRejection] {
+    func addPastedMediaAttachments(from pasteboard: NSPasteboard = .general) async -> AttachmentStagingResult {
         let pasteboardAttachments = OutgoingMediaPasteboardReader.attachments(from: pasteboard)
         return await addPastedMediaAttachments(pasteboardAttachments)
     }
@@ -521,22 +526,23 @@ extension WorkspaceState {
     @discardableResult
     func addPastedMediaAttachments(
         _ pasteboardAttachments: [OutgoingMediaPasteboardAttachment]
-    ) async -> [AttachmentRejection] {
-        guard let draftKey = selectedComposerDraftKey else { return [] }
+    ) async -> AttachmentStagingResult {
+        guard let draftKey = selectedComposerDraftKey else { return .empty }
         switch mediaAttachmentSelectionGate() {
-        case .closed: return []
+        case .closed: return .empty
         case .full:
-            return pasteboardAttachments.map {
-                AttachmentRejection(source: .init(pasteboardItem: $0), reason: .perMessageLimitReached)
-            }
+            return AttachmentStagingResult(
+                rejections: pasteboardAttachments.map {
+                    AttachmentRejection(pasteboardItem: $0, reason: .perMessageLimitReached)
+                })
         case .open: break
         }
-        guard !pasteboardAttachments.isEmpty else { return [] }
+        guard !pasteboardAttachments.isEmpty else { return .empty }
 
         let (prepared, overflow) = await Self.preparedMediaAttachments(
             for: pasteboardAttachments,
             slots: remainingMediaAttachmentSlots,
-            source: AttachmentRejection.Source.init(pasteboardItem:)
+            source: AttachmentRejection.subject(pasteboardItem:)
         ) { item in
             switch item.payload {
             case .fileURL(let url):
@@ -561,7 +567,7 @@ extension WorkspaceState {
     private nonisolated static func preparedMediaAttachments<Item: Sendable>(
         for items: [Item],
         slots: Int,
-        source: (Item) -> AttachmentRejection.Source,
+        source: (Item) -> AttachmentRejection.Subject,
         prepare: @Sendable @escaping (Item) async throws -> PendingMediaAttachment
     ) async -> (outcomes: [PreparedMediaAttachmentOutcome], overflow: [AttachmentRejection]) {
         var outcomes: [PreparedMediaAttachmentOutcome] = []
@@ -577,7 +583,8 @@ extension WorkspaceState {
             next = wave.endIndex
         }
         let overflow = items[next...].map {
-            AttachmentRejection(source: source($0), reason: .perMessageLimitReached)
+            let (source, identity) = source($0)
+            return AttachmentRejection(source: source, identity: identity, reason: .perMessageLimitReached)
         }
         return (outcomes, overflow)
     }
@@ -591,27 +598,29 @@ extension WorkspaceState {
     /// aborting the batch, so one unsupported file no longer costs the user the rest of the drop.
     private nonisolated static func preparedMediaAttachments<Item: Sendable>(
         for items: [Item],
-        source: (Item) -> AttachmentRejection.Source,
+        source: (Item) -> AttachmentRejection.Subject,
         prepare: @Sendable @escaping (Item) async throws -> PendingMediaAttachment
     ) async -> [PreparedMediaAttachmentOutcome] {
         await withTaskGroup(of: PreparedMediaAttachmentOutcome.self) { group in
             for (index, item) in items.enumerated() {
-                let source = source(item)
+                let (source, identity) = source(item)
                 group.addTask {
                     do {
                         return PreparedMediaAttachmentOutcome(
                             index: index,
                             source: source,
+                            identity: identity,
                             attachment: try await prepare(item),
                             rejection: nil
                         )
                     } catch is CancellationError {
                         return PreparedMediaAttachmentOutcome(
-                            index: index, source: source, attachment: nil, rejection: nil)
+                            index: index, source: source, identity: identity, attachment: nil, rejection: nil)
                     } catch {
                         return PreparedMediaAttachmentOutcome(
                             index: index,
                             source: source,
+                            identity: identity,
                             attachment: nil,
                             rejection: AttachmentRejection.Reason(error)
                         )
@@ -638,9 +647,10 @@ extension WorkspaceState {
     }
 
     /// Stages a prepared batch in selection order and returns every file that did not make it, each
-    /// with its own reason. The successful ones stay staged, so the user only has to deal with the
-    /// failures. Preparation ran while the user could still switch chats, so a changed selection
-    /// ends the batch silently before anything is staged or named (#245).
+    /// with its own reason, and the identities of the ones that did. The successful ones stay
+    /// staged, so the user only has to deal with the failures. Preparation ran while the user could
+    /// still switch chats, so a changed selection ends the batch silently before anything is staged
+    /// or named (#245).
     ///
     /// `overflow` is the tail of the selection that never got a slot; it trails the prepared
     /// outcomes because it was the tail of what the user chose.
@@ -648,24 +658,26 @@ extension WorkspaceState {
         _ outcomes: [PreparedMediaAttachmentOutcome],
         overflow: [AttachmentRejection],
         for draftKey: ComposerDraftKey
-    ) -> [AttachmentRejection] {
+    ) -> AttachmentStagingResult {
         // Checked up front, not per append: a batch whose every item failed or overflowed never
         // appends, and its rejections would otherwise be named for a chat no longer on screen.
         // Staging below never suspends, so the selection cannot change again before it returns.
-        guard selectedComposerDraftKey == draftKey else { return [] }
+        guard selectedComposerDraftKey == draftKey else { return .empty }
         // Preparation ran while the composer was live, and a recording can only start from an
         // empty one — which this batch was, right up until it landed. Yield to the recording the
         // same way `finishVoiceRecording` yields to a meanwhile-staged file, or the batch would
         // append itself alongside a voice message that is meant to go out on its own.
         guard stagedVoiceMessage == nil else {
             presentVoiceMessageIsSentAloneWarning()
-            return []
+            return .empty
         }
         var rejections: [AttachmentRejection] = []
+        var stagedIdentities: Set<AttachmentRejection.Identity> = []
         for outcome in outcomes {
             guard let attachment = outcome.attachment else {
                 if let reason = outcome.rejection {
-                    rejections.append(AttachmentRejection(source: outcome.source, reason: reason))
+                    rejections.append(
+                        AttachmentRejection(source: outcome.source, identity: outcome.identity, reason: reason))
                 }
                 continue
             }
@@ -676,17 +688,22 @@ extension WorkspaceState {
                 adding: attachment
             )
             guard OutgoingMediaDraftProcessor.fitsInOneSend(attachment, alongside: kept) else {
-                rejections.append(AttachmentRejection(source: outcome.source, reason: .exceedsBatchLimit))
+                rejections.append(
+                    AttachmentRejection(source: outcome.source, identity: outcome.identity, reason: .exceedsBatchLimit))
                 continue
             }
             // Something else filled the composer while this batch was preparing, and the append
             // refused it at the cap. That file is as rejected as one that never got a slot, and
             // the notice is its only report: the global cap warning would say it a second time.
-            if !appendPendingMediaAttachment(attachment, for: draftKey, reportsCapacity: false) {
-                rejections.append(AttachmentRejection(source: outcome.source, reason: .perMessageLimitReached))
+            if appendPendingMediaAttachment(attachment, for: draftKey, reportsCapacity: false) {
+                if let identity = outcome.identity { stagedIdentities.insert(identity) }
+            } else {
+                rejections.append(
+                    AttachmentRejection(
+                        source: outcome.source, identity: outcome.identity, reason: .perMessageLimitReached))
             }
         }
-        return rejections + overflow
+        return AttachmentStagingResult(rejections: rejections + overflow, stagedIdentities: stagedIdentities)
     }
 
     func removePendingMediaAttachment(_ id: PendingMediaAttachment.ID) {
@@ -1176,6 +1193,7 @@ extension WorkspaceState {
         accountId: String,
         accountRef: String,
         groupIdHex: String,
+        messageIdHex: String,
         reference: MediaAttachmentReferenceFfi,
         client: any MarmotRuntime,
         storeGuard: MediaDiskStoreGuard
@@ -1187,6 +1205,7 @@ extension WorkspaceState {
             accountId: accountId,
             accountRef: accountRef,
             groupIdHex: groupIdHex,
+            messageIdHex: messageIdHex,
             reference: reference,
             client: client,
             storeGuard: storeGuard
@@ -1216,6 +1235,7 @@ extension WorkspaceState {
         accountId: String,
         accountRef: String,
         groupIdHex: String,
+        messageIdHex: String,
         reference: MediaAttachmentReferenceFfi,
         client: any MarmotRuntime,
         storeGuard: MediaDiskStoreGuard
@@ -1227,21 +1247,28 @@ extension WorkspaceState {
         nextMediaAttachmentDownloadTaskToken &+= 1
         let token = nextMediaAttachmentDownloadTaskToken
         let downloadTask = Task.detached(priority: .userInitiated) {
-            [client, accountRef, groupIdHex, reference, mediaDownloadKey] in
+            [client, accountRef, groupIdHex, messageIdHex, reference, mediaDownloadKey] in
             try await MediaAttachmentDownloadLimiter.shared.withPermit {
                 let download = try await client.downloadMedia(
                     accountRef: accountRef,
                     groupIdHex: groupIdHex,
+                    messageIdHex: messageIdHex,
                     reference: reference
                 )
+                let verifiedFileName = download.verification.fileName.nilIfBlank ?? download.fileName
+                let verifiedMediaType = AttachmentVerificationMediaType.mimeType(for: download.verification.kind)
                 return MessageMediaDownload(
                     payload: DownloadedMediaPayload(
                         id: "\(mediaDownloadKey)|\(UUID().uuidString)",
                         data: download.plaintext
                     ),
-                    fileName: download.fileName,
-                    mediaType: download.mediaType,
-                    sizeBytes: download.sizeBytes
+                    fileName: verifiedFileName,
+                    mediaType: verifiedMediaType,
+                    sizeBytes: download.sizeBytes,
+                    verifiedKind: download.verification.kind,
+                    verifiedOpenClass: download.verification.openClass,
+                    verifiedDeclaredMatch: download.verification.declaredMatch,
+                    declaredMediaType: download.verification.declaredMediaType
                 )
             }
         }

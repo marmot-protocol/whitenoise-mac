@@ -23,6 +23,7 @@ struct ContentView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @Environment(\.openSettings) private var openSettings
+    @State private var externalLinkConfirmation = ExternalLinkConfirmationController()
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
@@ -88,6 +89,10 @@ struct ContentView: View {
                     .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
+            // The account's blocked people, for every avatar in the window and its sheets: none of
+            // their pictures is fetched (`ProfileImageAvatarView`), nor anyone's before the list has
+            // loaded. A transcript cell is its own hosting view and gets the conversation's policy.
+            .environment(\.mediaAutoDownloadPolicy, currentAccountScope?.blockedUsers.mediaPolicy ?? .unrestricted)
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the
@@ -107,12 +112,15 @@ struct ContentView: View {
             // A bulk leave from the chat list publishes one commit per chat; the same surfaces wait
             // it out.
             .environment(\.isBulkLeavingChats, session.accountScope?.chatListSelection.isLeaving == true)
-            // Every download entry point in the window reports to the account's one toast.
+            // Every download entry point in the window reports to the account's one toast. Transcript
+            // rows live in their own hosting views and get it through `TranscriptRowCell`.
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
+            // Which invitations' pictures the user loaded, for every avatar in the window.
+            .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    workspace.handleMessageLinkOpen(url)
+                    workspace.handleMessageLinkOpen(url, confirmationController: externalLinkConfirmation)
                 }
             )
             // No blanket `.tint` or `.foregroundStyle` on the window root (F01–F07 / #1034 / #1035):
@@ -121,6 +129,26 @@ struct ContentView: View {
             // and switches apply dark-safe `.tint(WNColor.switchOnTint)`.
             .onOpenURL { url in
                 workspace.handleDeepLinkURL(url)
+            }
+            .alert(
+                L10n.string("Open External Link?"),
+                isPresented: Binding(
+                    get: { externalLinkConfirmation.pending != nil },
+                    set: { if !$0 { externalLinkConfirmation.cancel() } }
+                ),
+                presenting: externalLinkConfirmation.pending
+            ) { _ in
+                Button(L10n.string("Open Link")) {
+                    externalLinkConfirmation.confirmAndOpen()
+                }
+                Button(L10n.string("Copy Link")) {
+                    externalLinkConfirmation.copyLink()
+                }
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    externalLinkConfirmation.cancel()
+                }
+            } message: { confirmation in
+                Text(confirmation.message)
             }
             .onAppear {
                 settings.installPresentationActions(
@@ -144,6 +172,10 @@ struct ContentView: View {
             }
             .onChange(of: workspace.appearancePreference) { _, preference in
                 applyAppearance(preference)
+            }
+            // Covers both an in-app language switch and a system one under "System".
+            .onChange(of: workspace.preferredLocale) { _, _ in
+                session.accountScope?.translationSettings.appLanguageDidChange()
             }
             .onChange(of: workspace.languagePreference) { _, _ in
                 workspace.refreshTimelineDisplayItems(

@@ -143,6 +143,34 @@ struct DisappearingMessageHeaderSubtitle: View {
     }
 }
 
+/// The one caveat every place that sets or shows a disappearing timer carries (#1370): relays
+/// expire a message counted from when it was sent, so someone offline that whole time never gets
+/// it. Plain footnote text beside the control, read before a preset that applies at once is chosen;
+/// it wraps rather than truncates, so a narrow inspector still shows all of it. Tracked upstream
+/// as MDK #1688.
+struct DisappearingMessagesNotice: View {
+    static let key =
+        "If someone stays offline from the time a message is sent until its timer runs out, they may miss it."
+
+    @Environment(\.locale) private var locale
+    var alignment: TextAlignment = .leading
+
+    var body: some View {
+        Text(L10n.string(Self.key, locale: locale))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(alignment)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("disappearing.offlineNotice")
+    }
+
+    /// Chat Info shows it to whoever may change the timer, even while it is off, and to everyone
+    /// else while a timer is set; with the timer off and no way to set one it has nothing to explain.
+    static func isShown(canSetTimer: Bool, currentSeconds: UInt64) -> Bool {
+        canSetTimer || currentSeconds > 0
+    }
+}
+
 /// Short spellings of a disappearing-message duration, for places with no room for "1 week".
 nonisolated enum DisappearingMessageDuration {
     /// "1w", "1d", "8h", "1h 30m": weeks for exact multiples of seven days, otherwise at most two
@@ -321,4 +349,10 @@ nonisolated struct MessageRetentionSector: Shape {
     }
     .font(.caption)
     .padding()
+}
+
+#Preview("Offline notice") {
+    DisappearingMessagesNotice(alignment: .center)
+        .frame(width: 240)
+        .padding()
 }

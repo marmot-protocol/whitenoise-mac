@@ -101,7 +101,8 @@
         var attachmentTransferCancellationCount = 0
         var automaticAttachmentResult = AutomaticAttachmentRequestFfi(
             status: AttachmentTransferStatusFfi(
-                reference: nil, state: .notRequested, attempt: 0, received: 0, total: nil, retryAt: nil
+                reference: nil, state: .notRequested, policyBlockReason: nil, attempt: 0, received: 0, total: nil,
+                retryAt: nil
             ),
             newlyQueued: false
         )
@@ -140,10 +141,29 @@
             set { recordedStateLock.withLock { _openChatListWindowGate = newValue } }
         }
         private var _openChatListWindowGate = AsyncFfiGate()
+        var requestAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarAssetFfi])? {
+            get { recordedStateLock.withLock { _requestAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _requestAvatarAssetsHandler = newValue } }
+        }
+        private var _requestAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarAssetFfi])?
+        var clearAvatarCacheGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _clearAvatarCacheGate } }
+            set { recordedStateLock.withLock { _clearAvatarCacheGate = newValue } }
+        }
+        private var _clearAvatarCacheGate = AsyncFfiGate()
+        var clearAvatarCacheError: Error? {
+            get { recordedStateLock.withLock { _clearAvatarCacheError } }
+            set { recordedStateLock.withLock { _clearAvatarCacheError = newValue } }
+        }
+        private var _clearAvatarCacheError: Error?
         var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
+        /// Lowercased profile account ids for which `downloadProfileImage` throws `HeldForBlockedAccount`.
+        var blockedProfileImageAccountIds: Set<String> = []
         var downloadedProfileImageRequests: [String] = []
+        var downloadedProfileImageCalls:
+            [(accountRef: String, profileAccountIdHex: String, url: String, maxBytes: UInt64)] = []
         // Manage Storage. Pages are served once each, in order; cursors are opaque handles the fake
         // cannot mint, so every served page ends its listing.
         var attachmentStorageUsageResult = AttachmentStorageUsageFfi(
@@ -190,7 +210,16 @@
         var catchingUpGroupIds: [String] = []
         var inboxCatchingUp = false
         var accountRecoveryStatusError: Error?
-        var accountRecoveryStatusCallCount = 0
+        var accountRecoveryStatusCallCount: Int {
+            get { recordedStateLock.withLock { _accountRecoveryStatusCallCount } }
+            set { recordedStateLock.withLock { _accountRecoveryStatusCallCount = newValue } }
+        }
+        var _accountRecoveryStatusCallCount = 0
+        var accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)? {
+            get { recordedStateLock.withLock { _accountRecoveryStatusHandler } }
+            set { recordedStateLock.withLock { _accountRecoveryStatusHandler = newValue } }
+        }
+        var _accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)?
         /// `cancelLeave`: the groups it was called for, and an optional refusal.
         var cancelLeaveGroupIds: [String] = []
         var cancelLeaveError: Error?
@@ -329,6 +358,23 @@
         var acknowledgeSingleDeviceError: Error?
         /// Armed, parks `runOnboarding` until released — a check MarmotKit is still working on.
         let onboardingRunGate = AsyncFfiGate()
+        /// Next session returned by `nip46New(configJson:)`. When `nil`, a fresh `FakeNip46SessionHandle`
+        /// is created automatically.
+        var nextNip46Session: FakeNip46SessionHandle?
+        /// Factory override for tests that create multiple NIP-46 sessions in sequence.
+        var nip46SessionFactory: (@Sendable (String) throws -> any Nip46SessionHandle)?
+        var nip46NewConfigJSONs: [String] = []
+        var nip46NewError: Error?
+        var beginNip46OnboardingError: Error?
+        var nip46LoginError: Error?
+        var nip46RegisterError: Error?
+        var nip46ResumeError: Error?
+        var nip46RemoveError: Error?
+        var nip46SessionsByAccountRef: [String: any Nip46SessionHandle] = [:]
+        var nip46RegisteredAccountRefs: [String] = []
+        var nip46RemovedAccountRefs: [String] = []
+        var nip46BegunOnboardingCount = 0
+        var nip46LoginCallCount = 0
         var usageSettings = UsageDiagnosticsSettingsFfi(
             decision: .acceptanceRequired,
             policyRevision: "test-policy",
@@ -389,6 +435,23 @@
         var conversationWindowUpdateDelayNanoseconds: UInt64 = 0
         var openedConversationWindowModes: [String: [ConversationOpenModeFfi]] = [:]
         var openedConversationWindows: [String: FakeConversationWindowSubscription] = [:]
+        var openConversationWindowCallCount: Int {
+            get { recordedStateLock.withLock { _openConversationWindowCallCount } }
+            set { recordedStateLock.withLock { _openConversationWindowCallCount = newValue } }
+        }
+        var _openConversationWindowCallCount = 0
+        var openConversationWindowHandler:
+            (
+                @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
+            )?
+        {
+            get { recordedStateLock.withLock { _openConversationWindowHandler } }
+            set { recordedStateLock.withLock { _openConversationWindowHandler = newValue } }
+        }
+        var _openConversationWindowHandler:
+            (
+                @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
+            )?
         var messageEditHistoryPages: [String: [TimelineEditHistoryPageFfi]] = [:]
         var messageEditHistoryRequests:
             [(messageIdHex: String, beforeEditedAt: UInt64?, beforeMessageIdHex: String?, limit: UInt32)] = []
@@ -399,7 +462,11 @@
             set { recordedStateLock.withLock { _selectedDrafts = newValue } }
         }
         var _selectedDrafts: [String: SelectedMessageDraftFfi] = [:]
-        var localSendStatuses: [String: LocalSendStatusFfi] = [:]
+        var localSendStatuses: [String: LocalSendStatusFfi] {
+            get { recordedStateLock.withLock { _localSendStatuses } }
+            set { recordedStateLock.withLock { _localSendStatuses = newValue } }
+        }
+        var _localSendStatuses: [String: LocalSendStatusFfi] = [:]
         var localSendStatusFallback: LocalSendStatusFfi?
         var sentTextClientTokens: [String] = []
         var localSendAcceptance: LocalSendAcceptanceFfi?
@@ -641,6 +708,12 @@
             recordedStateLock.withLock { _downloadedMediaReferences }
         }
         var _downloadedMediaReferences: [MediaAttachmentReferenceFfi] = []
+        var downloadedMediaMessageIds: [String] {
+            recordedStateLock.withLock { _downloadedMediaMessageIds }
+        }
+        var _downloadedMediaMessageIds: [String] = []
+        /// Lowercased message ids for which `downloadMedia` throws `HeldForBlockedAccount`.
+        var blockedMediaMessageIds: Set<String> = []
         var updatedGroupAvatar: UpdatedGroupAvatar?
         var updateGroupAvatarUrlCallCount = 0
         var updatedEncryptedGroupImage: Data?
@@ -709,6 +782,15 @@
         /// Whether `disbandGroup` records the request on the group's details and management state
         /// before returning. `false` stands in for a core whose projections lag the durable acceptance.
         var disbandGroupUpdatesState = true
+        var peerPqKeyAlertsList: [PeerPqKeyAlertFfi] = []
+        var confirmedPeerPqKeys: [(peerAccountIdHex: String, observedPqKeyHashHex: String?)] = []
+        var dismissedPeerPqKeyAlerts: [(peerAccountIdHex: String, observedPqKeyHashHex: String?)] = []
+        var peerPqKeyActionError: Error?
+        var dismissedReinitSuccessorGroupIds: [String] = []
+        var dismissReinitSuccessorError: Error?
+        var nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
+        var nextRetentionSweepDueError: Error?
+        var nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
         var lastPackageFetchBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
@@ -736,6 +818,8 @@
         var localAccountKeyPackagesCallCount = 0
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0
+        var deviceSecurityStatusByAccountRef: [String: DeviceSecurityStatusFfi] = [:]
+        var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
         /// not duplicate the per-account profile fetch.
@@ -1165,11 +1249,19 @@
         }
         var setAuditLogSettingsError: Error?
         var userEmojiListSets: [EmojiSetFfi] = []
+        var nextEventHandler: (@Sendable (EventsSubscription) async throws -> MarmotEventFfi?)? {
+            get { recordedStateLock.withLock { _nextEventHandler } }
+            set { recordedStateLock.withLock { _nextEventHandler = newValue } }
+        }
+        var _nextEventHandler: (@Sendable (EventsSubscription) async throws -> MarmotEventFfi?)?
         func subscribeEvents() -> EventsSubscription {
             eventHub.subscribe()
         }
         func nextEvent(subscription: EventsSubscription) async throws -> MarmotEventFfi? {
-            await subscription.next()
+            if let nextEventHandler {
+                return try await nextEventHandler(subscription)
+            }
+            return await subscription.next()
         }
         func deleteAllLocalData() async throws {
             didDeleteAllLocalData = true
@@ -1233,6 +1325,8 @@
         /// Thrown, one per call and in order, by `openChatListQueryWindow` alone, before the shared
         /// `chatListQueryErrors`.
         var openChatListQueryWindowErrors: [Error] = []
+        var chatListQueryIdsHandler: (@Sendable (ChatListViewQueryFfi) async throws -> [String])?
+        var scriptedChatListQueryWindows: [FakeChatListWindowSubscription] = []
         var openPresentedChatListErrors: [Error] = []
         var openPresentedChatListGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _openPresentedChatListGate } }
@@ -1261,15 +1355,20 @@
         }
         var _sentCustomEvents: [SentCustomEvent] = []
         var sendCustomEventError: Error?
-        /// When armed, holds the first `sendCustomEventWithClientToken` in flight until
-        /// `releaseCustomEventGate()`, so a test can act while a kind-1202 send is on its way.
+        /// When armed, holds the first `sendCustomEventWithClientToken` or
+        /// `sendCustomEventToMembersWithClientToken` in flight until `releaseCustomEventGate()`,
+        /// so a test can act while a kind-1202 send is on its way.
         let customEventGate = AsyncFfiGate()
         var customEventGateEnabled: Bool {
             get { customEventGate.isEnabled }
             set { customEventGate.isEnabled = newValue }
         }
         /// Thrown by `localSendStatus`, for a status that can't be read.
-        var localSendStatusError: Error?
+        var localSendStatusError: Error? {
+            get { recordedStateLock.withLock { _localSendStatusError } }
+            set { recordedStateLock.withLock { _localSendStatusError = newValue } }
+        }
+        var _localSendStatusError: Error?
         var parseMarkdownCallCount = 0
         var signOutCallCount = 0
         var signedOutAccountRefs: [String] = []

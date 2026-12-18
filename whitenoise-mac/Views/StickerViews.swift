@@ -105,6 +105,8 @@ struct MessageStickerView: View {
     let loadingPreference: StickerLoadingPreference
     let sticker: StickerKey
     let isOutgoing: Bool
+    /// From a pending invitation or a blocked sender (`MediaAutoDownloadPolicy`).
+    var isHeld = false
 
     var body: some View {
         StickerImage(
@@ -113,7 +115,8 @@ struct MessageStickerView: View {
             loadsAutomatically: StickerLoadPolicy.loadsAutomatically(
                 isFromMe: isOutgoing,
                 packInstalled: library.isInstalled(sticker.packCoordinate),
-                loadsEverySticker: loadingPreference.automaticallyLoads
+                loadsEverySticker: loadingPreference.automaticallyLoads,
+                isHeld: isHeld
             ),
             placeholderLabel: L10n.string("Click to load sticker")
         )

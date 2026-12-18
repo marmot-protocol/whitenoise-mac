@@ -63,7 +63,7 @@
                 await hook()
             }
             if attachmentLocalAssetResults.isEmpty {
-                return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0) }
+                return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil) }
             }
             return attachmentLocalAssetResults
         }
@@ -136,6 +136,9 @@
                 throw MarmotKitError.InvalidMediaReference(details: "avatar batch exceeds 16 items")
             }
             requestedAvatarTargetBatches.append(targets)
+            if let requestAvatarAssetsHandler {
+                return try await requestAvatarAssetsHandler(targets)
+            }
             return avatarAssets.filter { targets.contains($0.target) }
         }
         func readAvatarAssets(accountRef: String, references: [String], maxBytes: UInt64) async throws
@@ -155,12 +158,27 @@
             return avatarBytes.filter { references.contains($0.reference) }
         }
         func clearAvatarCache(accountRef: String) async throws {
+            await clearAvatarCacheGate.passIfArmed()
+            if let clearAvatarCacheError {
+                throw clearAvatarCacheError
+            }
             didClearAvatarCache = true
             avatarAssets.removeAll()
             avatarBytes.removeAll()
         }
-        func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
+        func downloadProfileImage(
+            accountRef: String,
+            profileAccountIdHex: String,
+            url: String,
+            maxBytes: UInt64
+        ) async throws -> Data {
             downloadedProfileImageRequests.append(url)
+            downloadedProfileImageCalls.append(
+                (accountRef: accountRef, profileAccountIdHex: profileAccountIdHex, url: url, maxBytes: maxBytes)
+            )
+            if blockedProfileImageAccountIds.contains(profileAccountIdHex.lowercased()) {
+                throw MarmotKitError.HeldForBlockedAccount
+            }
             guard let data = profileImageBytesByURL[url] else {
                 throw MarmotKitError.MediaDownloadFailed(details: "no profile image at \(url)")
             }
@@ -453,17 +471,24 @@
         func releaseListMediaGate() {
             listMediaGate.release()
         }
-        func downloadMedia(accountRef: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) async throws
-            -> MediaDownloadResultFfi
-        {
+        func downloadMedia(
+            accountRef: String,
+            groupIdHex: String,
+            messageIdHex: String,
+            reference: MediaAttachmentReferenceFfi
+        ) async throws -> MediaDownloadResultFfi {
             recordedStateLock.withLock {
                 _downloadMediaCallCount += 1
                 _downloadedMediaReferences.append(reference)
+                _downloadedMediaMessageIds.append(messageIdHex)
+            }
+            await mediaDownloadGate.passIfArmed()
+            if blockedMediaMessageIds.contains(messageIdHex.lowercased()) {
+                throw MarmotKitError.HeldForBlockedAccount
             }
             guard let download = mediaDownloadsByPlaintextSha256[reference.plaintextSha256] else {
                 throw FakeMarmotRuntimeError.unused
             }
-            await mediaDownloadGate.passIfArmed()
             return download
         }
         func uploadMedia(accountRef: String, groupIdHex: String, request: MediaUploadRequestFfi) async throws

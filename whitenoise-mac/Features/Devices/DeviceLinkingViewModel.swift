@@ -62,6 +62,13 @@ final class DeviceLinkingViewModel {
         case moveSibling(slotIdHex: String)
     }
 
+    /// Outcome of the user's explicit "Reset Device Group" repair action.
+    enum ResetOutcome: Equatable {
+        case succeeded
+        case busy
+        case unclear(String)
+    }
+
     static let recentlyLinkedNoticeWindowSeconds: TimeInterval = 72 * 60 * 60
 
     let isAvailable: Bool
@@ -80,6 +87,8 @@ final class DeviceLinkingViewModel {
     private(set) var inFlight: Set<Action> = []
     /// The last failed action's message, shown by the surface that made it. Cleared by the next action.
     private(set) var actionError: String?
+    /// Result of the most recent explicit "Reset Device Group" attempt (busy, unclear, or success).
+    private(set) var resetOutcome: ResetOutcome?
     /// Which sheet the shell presents. Set by the user's actions and by a prompt that needs them.
     var presentedSheet: DeviceLinkSheet?
     /// Per-chat breakdown of chats on this device that cannot yet take linked devices.
@@ -115,6 +124,9 @@ final class DeviceLinkingViewModel {
     /// a finished prompt listed, so this keeps one from re-appearing on the Devices page or sidebar
     /// notice; it is never persisted, and a new request is a new prompt id.
     private var settledPromptIds: Set<String> = []
+    /// Per-link (`slotIdHex:linkedAt`) keys of recently linked sibling devices whose sidebar notice
+    /// the user dismissed. Keying by `linkedAt` ensures a later re-link of the same slot still alerts.
+    private var dismissedRecentlyLinkedKeys: Set<String> = []
     /// Observed revision bumped whenever `requestLedger` changes so sidebar notices re-evaluate.
     private var requestLedgerRevision = 0
     /// Outcome of declining/rejecting an unrecognized or repeated link request, used by the
@@ -198,6 +210,8 @@ final class DeviceLinkingViewModel {
         self.now = now
         self.linkApprovalDelay = linkApprovalDelay
         self.ignoredSignInSlotIds = noticeStore?.ignoredSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
+        self.dismissedRecentlyLinkedKeys =
+            noticeStore?.dismissedRecentlyLinkedKeys(accountIdHex: self.accountIdHex) ?? []
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -237,7 +251,7 @@ final class DeviceLinkingViewModel {
     }
 
     /// Active sibling devices (excluding this Mac and the founding device) linked within the last
-    /// 72 hours, sorted newest first.
+    /// 72 hours that have not been dismissed, sorted newest first.
     var recentlyLinkedDevices: [LinkedDeviceFfi] {
         guard isAvailable else { return [] }
         let currentTimestamp = now().timeIntervalSince1970
@@ -248,10 +262,25 @@ final class DeviceLinkingViewModel {
                     && device.linkedBySlotIdHex != nil
                     && device.status == .active
                     && !device.removalPending
+                    && !dismissedRecentlyLinkedKeys.contains(
+                        LinkedDevicesNoticeFileStore.recentlyLinkedKey(
+                            slotIdHex: device.slotIdHex,
+                            linkedAt: device.linkedAt
+                        )
+                    )
                     && device.linkedAt > 0
                     && currentTimestamp - TimeInterval(device.linkedAt) <= Self.recentlyLinkedNoticeWindowSeconds
             }
             .sorted { $0.linkedAt > $1.linkedAt }
+    }
+
+    func dismissRecentlyLinkedDevices() {
+        let keys = recentlyLinkedDevices.map {
+            LinkedDevicesNoticeFileStore.recentlyLinkedKey(slotIdHex: $0.slotIdHex, linkedAt: $0.linkedAt)
+        }
+        guard !keys.isEmpty else { return }
+        dismissedRecentlyLinkedKeys.formUnion(keys)
+        noticeStore?.dismissRecentlyLinkedNotices(accountIdHex: accountIdHex, keys: keys)
     }
 
     func approvalStage(for promptId: String) -> DeviceLinkPromptApprovalStage {
@@ -1103,13 +1132,51 @@ final class DeviceLinkingViewModel {
         return succeeded
     }
 
-    /// Discards this device's stalled copy of the device group and publishes a fresh KeyPackage, the
-    /// two steps MDK requires before a fresh link. The link itself is the user's next step.
+    /// Discards this device's local copy of the hidden device group and publishes a fresh
+    /// KeyPackage, the two steps MDK requires before a fresh link. The link itself is the user's
+    /// next step. Reports busy, unclear, and success outcomes explicitly.
     func resetForRepair() async {
-        await perform(.reset) { runtime, accountRef in
-            let snapshot = try await runtime.resetDeviceGroupForRepair(accountRef: accountRef)
+        guard let runtime else { return }
+        guard !inFlight.contains(.reset) else { return }
+        inFlight.insert(.reset)
+        actionError = nil
+        resetOutcome = nil
+        defer { inFlight.remove(.reset) }
+        var resetCompleted = false
+        do {
+            let newSnapshot = try await runtime.resetDeviceGroupForRepair(accountRef: accountRef)
+            resetCompleted = true
+            install(newSnapshot)
             _ = try await runtime.rotateKeyPackage(accountRef: accountRef)
-            return snapshot
+            resetOutcome = .succeeded
+        } catch is CancellationError {
+            if resetCompleted {
+                resetOutcome = .unclear(
+                    L10n.string(
+                        "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again."
+                    )
+                )
+            }
+        } catch let error as MarmotKitError {
+            if case .Runtime(let details) = error,
+                details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
+            {
+                resetOutcome = .busy
+            } else if resetCompleted {
+                resetOutcome = .unclear(
+                    L10n.string(
+                        "The device group was reset, but publishing a fresh key package didn’t finish. Check your connection and try linking again."
+                    )
+                )
+            } else {
+                let message = DeviceLinkPresentation.errorMessage(for: error)
+                resetOutcome = .unclear(message)
+                actionError = message
+            }
+        } catch {
+            let message = DeviceLinkPresentation.errorMessage(for: error)
+            resetOutcome = .unclear(message)
+            actionError = message
         }
         // The reset may have gone through even if the KeyPackage didn't: read what it left.
         await refresh(.link)

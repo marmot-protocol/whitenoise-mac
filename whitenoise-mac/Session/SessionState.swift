@@ -59,6 +59,15 @@ final class SessionState {
         pendingLinkPromptAction = .handleRepeatedRequests(accountIdHex: normalized)
     }
 
+    /// Whether the account with `accountId` is on screen without its scope. Launch puts the
+    /// workspace in `.ready`, chat list and all, before `bootstrap()` returns: it goes on to wait
+    /// for every profile's relay refresh. Until the shell activates the scope, a clicked chat has
+    /// no conversation model to open, so the account looks frozen.
+    func needsScope(forAccountId accountId: String?) -> Bool {
+        guard let accountId else { return false }
+        return accountScope?.account.id != accountId
+    }
+
     func activate(
         account: AccountItem?,
         runtime: (any MarmotRuntime)?,
@@ -70,7 +79,8 @@ final class SessionState {
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -95,7 +105,8 @@ final class SessionState {
             groupDisbandHooks: groupDisbandHooks,
             chatsDidChange: chatsDidChange,
             globalMessageSearchScopes: globalMessageSearchScopes,
-            globalMessageSearchNicknames: globalMessageSearchNicknames
+            globalMessageSearchNicknames: globalMessageSearchNicknames,
+            sweepExpiredRetention: sweepExpiredRetention
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction
@@ -118,6 +129,37 @@ final class SessionState {
 
     func signInForAddProfile(_ sheet: AddProfileSheetModel, in workspace: WorkspaceState, presentationID: UUID) async {
         await signIn(in: workspace) { sheet.didFinishSignIn(in: workspace, presentationID: presentationID) }
+    }
+
+    func completeNip46SignInFromWindow(
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await completeNip46SignIn(session: session, in: workspace) { true }
+    }
+
+    func completeNip46SignInForAddProfile(
+        _ sheet: AddProfileSheetModel,
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState,
+        presentationID: UUID
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await completeNip46SignIn(session: session, in: workspace) {
+            sheet.didFinishSignIn(in: workspace, presentationID: presentationID)
+        }
+    }
+
+    private func completeNip46SignIn(
+        session: any Nip46SessionHandle,
+        in workspace: WorkspaceState,
+        presentSetup: @escaping () -> Bool
+    ) async -> RemoteSignerSignInModel.AdoptionOutcome {
+        await workspace.completeNip46SignIn(session: session) { accountIdHex in
+            guard workspace.activeAccount?.accountIdHex == accountIdHex, presentSetup(),
+                let scope = self.accountScope, scope.account.accountIdHex == accountIdHex
+            else { return }
+            scope.onboarding.resumeAfterCancelledSignIn()
+        }
     }
 
     private func signIn(in workspace: WorkspaceState, presentSetup: @escaping () -> Bool) async {

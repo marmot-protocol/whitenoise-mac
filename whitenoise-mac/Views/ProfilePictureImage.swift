@@ -12,15 +12,24 @@ import SwiftUI
 /// The `DownsampledAsyncImage` shape — same task key, same gate against drawing the previous
 /// subject after a rebind, same synchronous warm-cache read on the first frame — over a different
 /// fetcher.
+private nonisolated struct ProfilePictureTaskKey: Equatable, Hashable, Sendable {
+    let url: URL
+    let profileAccountIdHex: String
+    let accountRef: String?
+    let size: CGFloat
+}
+
 struct ProfilePictureImage<Content: View, Placeholder: View>: View {
     let url: URL
+    let profileAccountIdHex: String
+    var accountRef: String?
     let maxPixelSize: CGFloat
     var loader: ProfileImageLoader = .shared
     @ViewBuilder var content: (Image) -> Content
     @ViewBuilder var placeholder: () -> Placeholder
 
     @State private var image: Image?
-    @State private var loadedKey: DownsampledImageTaskKey?
+    @State private var loadedKey: ProfilePictureTaskKey?
 
     var body: some View {
         ZStack {
@@ -35,27 +44,44 @@ struct ProfilePictureImage<Content: View, Placeholder: View>: View {
         }
     }
 
-    private var taskKey: DownsampledImageTaskKey {
-        DownsampledImageTaskKey(url: url, size: DownsampledImageSizing.requestedPixelSize(maxPixelSize))
+    private var taskKey: ProfilePictureTaskKey {
+        ProfilePictureTaskKey(
+            url: url,
+            profileAccountIdHex: profileAccountIdHex,
+            accountRef: accountRef,
+            size: DownsampledImageSizing.requestedPixelSize(maxPixelSize)
+        )
     }
 
     private var loadedImage: Image? {
-        DownsampledImageGate.value(image, loadedFor: loadedKey, showing: taskKey)
+        loadedKey == taskKey ? image : nil
     }
 
     private var alreadyDecodedImage: Image? {
-        guard let loaded = loader.decodedImage(for: url, maxPixelSize: taskKey.size) else { return nil }
+        guard
+            let loaded = loader.decodedImage(
+                for: url,
+                profileAccountIdHex: profileAccountIdHex,
+                accountRef: accountRef,
+                maxPixelSize: taskKey.size
+            )
+        else { return nil }
         return Image(nsImage: loaded.nsImage)
     }
 
     @MainActor
-    private func loadImage(for taskKey: DownsampledImageTaskKey) async {
+    private func loadImage(for taskKey: ProfilePictureTaskKey) async {
         if loadedKey != taskKey {
             loadedKey = nil
             image = nil
         }
-        guard let url = taskKey.url,
-            let loaded = await loader.image(for: url, maxPixelSize: taskKey.size)
+        guard
+            let loaded = await loader.image(
+                for: taskKey.url,
+                profileAccountIdHex: taskKey.profileAccountIdHex,
+                accountRef: taskKey.accountRef,
+                maxPixelSize: taskKey.size
+            )
         else { return }
         guard !Task.isCancelled else { return }
         loadedKey = taskKey
@@ -67,6 +93,7 @@ struct ProfilePictureImage<Content: View, Placeholder: View>: View {
     // A preview has no MDK runtime, so the picture never loads and the placeholder stays.
     ProfilePictureImage(
         url: URL(string: "https://example.com/avatar.png")!,
+        profileAccountIdHex: String(repeating: "a", count: 64),
         maxPixelSize: 96,
         loader: ProfileImageLoader(decoder: RemoteImageLoader())
     ) { image in

@@ -329,7 +329,7 @@ import Testing
 
     // MARK: - Fixtures
 
-    private static let coordinate = "30030:author:blobs"
+    nonisolated private static let coordinate = "30030:author:blobs"
     private static let eventId = String(repeating: "e", count: 64)
     private static let pageSize = CGSize(width: 420, height: 430)
     /// Tall enough for three browser sections and the disclosure under them.

@@ -2,7 +2,7 @@
 //  HiddenMessageFileStore.swift
 //  whitenoise-mac
 //
-//  Protected persistence for local "Delete for me" message ids.
+//  Protected persistence for local "Delete From This Device" message ids.
 //
 
 import Foundation

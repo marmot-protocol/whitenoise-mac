@@ -28,6 +28,8 @@ struct GroupDetailsSheet: View {
     @State private var addToGroupModel: AddToGroupViewModel?
     /// A returning profile reads the current memberships while the existing rows stay visible.
     @State private var refreshingGroupsInCommon: GroupsInCommonViewModel?
+    /// The developer section's Copy Member List, reset with the editors.
+    @State private var memberListModel = GroupMemberListViewModel()
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -166,6 +168,7 @@ struct GroupDetailsSheet: View {
         isAddMembersPresented = false
         infoEditModel?.cancel()
         infoEditModel = nil
+        memberListModel.reset()
     }
 
     var body: some View {
@@ -183,6 +186,15 @@ struct GroupDetailsSheet: View {
                         timerCapabilities: { [conversationModel] in conversationModel.snapshot?.header.capabilities },
                         onEditProfile: { presentInfoEditor(snapshot) },
                         directPeer: directPeerIdentity(in: snapshot)
+                    )
+
+                    // Post-quantum encryption status below the quick-action buttons, for both DMs and Groups.
+                    GroupEncryptionStatusSection(
+                        status: PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                            mlsState: snapshot.mlsState,
+                            reinitialized: snapshot.reinitialized,
+                            successorStatus: snapshot.successorStatus
+                        )
                     )
 
                     // Actionable status stays near identity, never buried below members.
@@ -299,7 +311,8 @@ struct GroupDetailsSheet: View {
                     GroupDetailsAdvancedSection(relays: snapshot.relays)
                     if workspace.developerMode {
                         GroupDeveloperSection(
-                            snapshot: snapshot, epoch: conversationModel.snapshot?.header.epoch)
+                            snapshot: snapshot, epoch: conversationModel.snapshot?.header.epoch,
+                            memberListModel: memberListModel)
                     }
 
                     // Block the person in a direct chat: the same control and confirmation as their
@@ -387,6 +400,9 @@ struct GroupDetailsSheet: View {
             if let person = addToGroupModel?.person, blocked.contains(person.accountIdHex.lowercased()) {
                 addToGroupModel = nil
             }
+        }
+        .onDisappear {
+            memberListModel.reset()
         }
         .onChange(of: chat.id) { _, _ in
             invalidateEditors()

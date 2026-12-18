@@ -65,6 +65,8 @@ struct OnboardingView: View {
                     OnboardingWelcomeView()
                 case .login:
                     OnboardingSignInView(addProfile: addProfile)
+                case .remoteSigner:
+                    OnboardingRemoteSignerView(addProfile: addProfile)
                 case .signUp:
                     OnboardingSignUpView()
                 }

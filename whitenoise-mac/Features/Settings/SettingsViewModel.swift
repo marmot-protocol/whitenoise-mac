@@ -7,6 +7,7 @@ final class SettingsViewModel {
     let blockedUsersModel: BlockedUsersViewModel?
     let keyPackageSettings: KeyPackageSettingsViewModel
     let profileKeys: ProfileKeysViewModel
+    let remoteSigner: RemoteSignerSettingsViewModel
     let relays: RelaySettingsViewModel
     let quarantinedGroups: QuarantinedGroupsViewModel
     let storage: StorageSettingsViewModel
@@ -24,12 +25,18 @@ final class SettingsViewModel {
         chatListModel: ChatListViewModel? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
+        clearAvatarCache: (@MainActor () async throws -> Void)? = nil,
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil
     ) {
         agentSettings = AgentSettingsViewModel(account: account)
         self.blockedUsersModel = blockedUsersModel
         keyPackageSettings = KeyPackageSettingsViewModel(accountRef: account.accountRef, runtime: runtime)
         profileKeys = ProfileKeysViewModel(accountRef: account.accountRef, runtime: runtime)
+        remoteSigner = RemoteSignerSettingsViewModel(
+            accountRef: account.accountRef,
+            isExternalSigner: account.externalSigning,
+            runtime: runtime
+        )
         relays = RelaySettingsViewModel(
             accountRef: account.accountRef,
             runtime: runtime,
@@ -46,7 +53,8 @@ final class SettingsViewModel {
             activeAccountIdHex: account.accountIdHex,
             runtime: runtime,
             chatList: chatListModel,
-            attachmentsDidChange: attachmentsDidChange
+            attachmentsDidChange: attachmentsDidChange,
+            clearAvatarCache: clearAvatarCache
         )
         diagnostics = DiagnosticsSettingsViewModel(
             runtime: runtime,
@@ -63,5 +71,6 @@ final class SettingsViewModel {
     func deactivate() {
         relays.deactivate()
         profileKeys.reset()
+        remoteSigner.reset()
     }
 }
