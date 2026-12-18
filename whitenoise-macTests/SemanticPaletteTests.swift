@@ -317,7 +317,41 @@ struct SemanticPaletteTests {
             #expect(
                 ratio >= 4.5,
                 "code block contrast \(ratio) in \(appearance.name.rawValue)")
+
+            let secondaryRatio = try Self.contrast(
+                MarkdownCodeBlockPalette.nsFill, MarkdownCodeBlockPalette.nsSecondaryContent, in: appearance)
+            #expect(
+                secondaryRatio >= 4.5,
+                "code block copy-icon contrast \(secondaryRatio) in \(appearance.name.rawValue)")
         }
+
+        // Light mode uses a light terminal fill with dark text; Dark mode flips to a dark fill
+        // with light text.
+        let lightAppearance = try #require(NSAppearance(named: .aqua))
+        let darkAppearance = try #require(NSAppearance(named: .darkAqua))
+        var lightFillLum = 0.0
+        var lightTextLum = 0.0
+        lightAppearance.performAsCurrentDrawingAppearance {
+            if let fill = MarkdownCodeBlockPalette.nsFill.usingColorSpace(.sRGB),
+                let text = MarkdownCodeBlockPalette.nsContent.usingColorSpace(.sRGB)
+            {
+                lightFillLum = Self.relativeLuminance(of: fill)
+                lightTextLum = Self.relativeLuminance(of: text)
+            }
+        }
+        #expect(lightFillLum > lightTextLum, "light mode code block should have light background and dark text")
+
+        var darkFillLum = 0.0
+        var darkTextLum = 0.0
+        darkAppearance.performAsCurrentDrawingAppearance {
+            if let fill = MarkdownCodeBlockPalette.nsFill.usingColorSpace(.sRGB),
+                let text = MarkdownCodeBlockPalette.nsContent.usingColorSpace(.sRGB)
+            {
+                darkFillLum = Self.relativeLuminance(of: fill)
+                darkTextLum = Self.relativeLuminance(of: text)
+            }
+        }
+        #expect(darkFillLum < darkTextLum, "dark mode code block should have dark background and light text")
     }
 
     // MARK: - QR codes

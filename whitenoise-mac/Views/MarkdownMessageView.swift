@@ -306,42 +306,70 @@ private struct MarkdownInlineText: View {
 /// The fenced-code and math-block pair, named so the contrast between the two can be asserted
 /// against the same values the view draws.
 nonisolated enum MarkdownCodeBlockPalette {
-    /// `backgroundContentSecondary` as a *fill* looks odd written down, but it is what the other
-    /// clients set behind code: the neutral `500`/`400` step is the one mid-gray that reads as a
-    /// distinct block against the sent bubble and the received bubble alike, in both appearances. A
-    /// wash keyed off `.primary` cannot, because it changes direction between them while the sent
-    /// bubble does too.
-    static let fill = WNColor.backgroundContentSecondary
+    /// Almost-white terminal in Light appearance, almost-black terminal in Dark appearance.
+    static let fill = WNColor.codeBlockFill
 
-    /// Named rather than inherited, for two reasons. A code block nested in a block quote inherits
-    /// the quote's `backgroundContentSecondary` — the block's own fill — so its text was drawn in
-    /// exactly the color behind it and disappeared. And the app-wide `backgroundContentPrimary` it
-    /// inherits everywhere else only clears 2.52:1 on this mid-gray in dark appearance, where
-    /// `fillContentPrimary` clears 7.85:1 (4.74:1 in light). One named token fixes both: the block
-    /// reads the same whatever it is nested in.
-    static let content = WNColor.fillContentPrimary
+    /// Named rather than inherited, so a code block nested in a block quote or drawn inside either
+    /// bubble polarity always keeps full contrast against `fill`.
+    static let content = WNColor.codeBlockContent
 
-    /// The AppKit twins of the two above, so the contrast between them can be asserted on the
+    /// Quiet chrome on `fill`, such as the copy icon at rest.
+    static let secondaryContent = WNColor.codeBlockSecondaryContent
+
+    /// Subtle hairline around the block so it separates cleanly from both sent and received bubbles.
+    static let border = WNColor.borderTertiary
+
+    /// The AppKit twins of the tokens above, so contrast and polarity can be asserted on the
     /// dynamic colors themselves rather than on a snapshot frozen by `NSColor(someSwiftUIColor)` —
     /// see the note on that conversion in `WNNSColor`.
-    static let nsFill = WNNSColor.backgroundContentSecondary
-    static let nsContent = WNNSColor.fillContentPrimary
+    static let nsFill = WNNSColor.codeBlockFill
+    static let nsContent = WNNSColor.codeBlockContent
+    static let nsSecondaryContent = WNNSColor.codeBlockSecondaryContent
 }
 
 private struct MarkdownCodeBlock: View {
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    @State private var isCopyHovered = false
     let content: String
 
     var body: some View {
         // No `.textSelection(.enabled)` — see the note in MarkdownMessageView.body.
-        Text(SearchMatchHighlightStyle.marking(content, with: searchHighlight))
-            .font(.system(.callout, design: .monospaced))
-            .foregroundStyle(MarkdownCodeBlockPalette.content)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(
-                MarkdownCodeBlockPalette.fill,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        HStack(alignment: .top, spacing: 8) {
+            Text(SearchMatchHighlightStyle.marking(content, with: searchHighlight))
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(MarkdownCodeBlockPalette.content)
+                .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+
+            if !content.isEmpty {
+                CopyToClipboardButton(
+                    value: content,
+                    actionDescription: L10n.string("Copy")
+                ) { isConfirming in
+                    Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
+                        .font(.caption)
+                        .foregroundStyle(
+                            isConfirming || isCopyHovered
+                                ? MarkdownCodeBlockPalette.content
+                                : MarkdownCodeBlockPalette.secondaryContent
+                        )
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { isCopyHovered = $0 }
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(
+            MarkdownCodeBlockPalette.fill,
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(MarkdownCodeBlockPalette.border, lineWidth: 1)
+        }
     }
 }
 
@@ -422,16 +450,22 @@ private struct MarkdownTableView: View {
                 .timestamp(unixSeconds: now + 5_400, style: .shortTime),
                 .text(content: ", "),
                 .timestamp(unixSeconds: now + 5_400, style: .relative),
-            ])
+            ]),
+            .codeBlock(
+                kind: .fenced,
+                info: "bash",
+                content: "cd ~/code/checkouts/marmot-agents && bash install/hermes.sh\n"
+            ),
         ],
         truncated: false,
-        blankLinesBefore: Data([0])
+        blankLinesBefore: Data([0, 0])
     )
     MarkdownMessageView(
         message: MessageItem(
             id: "preview", senderName: "Avery", body: "", contentMarkdown: document, sentAt: Date(),
             isOutgoing: false)
     )
+    .environment(WorkspaceState.preview())
     .padding()
     .frame(width: 360)
 }
