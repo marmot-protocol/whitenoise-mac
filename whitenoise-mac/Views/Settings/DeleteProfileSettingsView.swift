@@ -57,6 +57,7 @@ struct DeleteProfileSettingsView: View {
                     model: model,
                     account: account,
                     challenge: challenge,
+                    usesFallbackChallenge: AccountWipeConfirmation.usesFallback(for: account),
                     isAccountMutationInProgress: isAccountMutationInProgress,
                     onClose: { isConfirming = false }
                 )
@@ -150,6 +151,9 @@ struct DeleteProfileConfirmationCard: View {
     @Bindable var model: DeleteProfileViewModel
     let account: AccountItem
     let challenge: String
+    /// The challenge is the fallback word, not the account's name, so the field's prompt must not
+    /// ask for a profile name.
+    let usesFallbackChallenge: Bool
     let isAccountMutationInProgress: Bool
     let onClose: () -> Void
 
@@ -185,7 +189,9 @@ struct DeleteProfileConfirmationCard: View {
                         TextField(
                             DeleteProfileConfirmationHint.prompt(challenge: challenge),
                             text: $model.confirmation,
-                            prompt: Text(L10n.string("Profile name"))
+                            prompt: Text(
+                                L10n.string(
+                                    AccountWipeConfirmation.fieldPlaceholderKey(usesFallback: usesFallbackChallenge)))
                         )
                         .labelsHidden()
                         // The drawn pill at the red button's height, so the field and the button
@@ -261,6 +267,19 @@ enum DeleteProfileConfirmationHint {
         model: DeleteProfileViewModel.preview(),
         account: AccountItem.samples[0],
         challenge: "Mara Vale",
+        usesFallbackChallenge: false,
+        isAccountMutationInProgress: false,
+        onClose: {}
+    )
+    .environment(WorkspaceState.preview())
+}
+
+#Preview("Confirmation card, unnamed profile") {
+    DeleteProfileConfirmationCard(
+        model: DeleteProfileViewModel.preview(),
+        account: AccountItem.samples[0],
+        challenge: "WIPE",
+        usesFallbackChallenge: true,
         isAccountMutationInProgress: false,
         onClose: {}
     )

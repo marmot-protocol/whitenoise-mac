@@ -86,6 +86,33 @@ struct AccountWipeConfirmationTests {
         #expect(AccountWipeConfirmation.challenge(for: account, fallback: "WIPE") == "WIPE")
     }
 
+    /// The fields' placeholder asks for a profile name only when the name is the phrase, so the
+    /// views need to know which challenge they got without comparing it to the localized word.
+    @Test func theFallbackFlagSaysWhenTheWordIsAskedFor() {
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        #expect(AccountWipeConfirmation.usesFallback(for: unnamed))
+        #expect(AccountWipeConfirmation.challenge(for: unnamed, fallback: "WIPE") == "WIPE")
+
+        let named = AccountItem(id: hex, accountRef: hex, displayName: "Pepi", accountIdHex: hex, npub: npub)
+        #expect(!AccountWipeConfirmation.usesFallback(for: named))
+        #expect(AccountWipeConfirmation.challenge(for: named, fallback: "WIPE") == "Pepi")
+
+        // A label short enough to equal its own "shortened" form is still a name.
+        let labelled = AccountItem(id: hex, accountRef: "Pepi", displayName: "Pepi", accountIdHex: hex, npub: nil)
+        #expect(!AccountWipeConfirmation.usesFallback(for: labelled))
+    }
+
+    @Test func theFieldPlaceholderNamesAProfileOnlyWhenTheNameIsAskedFor() {
+        #expect(AccountWipeConfirmation.fieldPlaceholderKey(usesFallback: false) == "Profile name")
+        #expect(AccountWipeConfirmation.fieldPlaceholderKey(usesFallback: true) == "Confirmation phrase")
+    }
+
     @Test func theChallengeFallsBackWhenTheNameIsAFullKey() {
         for name in [hex, npub] {
             #expect(

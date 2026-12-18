@@ -30,11 +30,8 @@ struct DeleteProfileViewTests {
     /// typing, and the box spans the card's column rather than sitting in a trailing half.
     @Test func theCardHasOneTypeableBoxAcrossIt() throws {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
-        let host = NSHostingView(rootView: card(model).environment(WorkspaceState.preview()))
-        host.frame = NSRect(x: 0, y: 0, width: 380, height: 400)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
+        let (host, window) = Self.hosted(card(model))
+        defer { withExtendedLifetime(window) {} }
 
         let fields = Self.textFields(in: host).filter(\.isEditable)
         let field = try #require(fields.first)
@@ -43,6 +40,49 @@ struct DeleteProfileViewTests {
         #expect(field.placeholderString == L10n.string("Profile name"))
         // The box spans the form's column; a label-plus-field row leaves it in the trailing half.
         #expect(field.convert(field.bounds, to: nil).minX < host.bounds.width / 4)
+    }
+
+    /// An unnamed profile is asked for the fallback word, which is no profile name, so the
+    /// field's placeholder must not ask for one; it stays neutral rather than showing the word.
+    @Test func anUnnamedProfilesFieldDoesNotAskForAProfileName() throws {
+        let hex = "93f7d85ef9279a03e21b7a0f0716db579d45bbab0a664707d0af6c2e2d25aa11"
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: nil),
+            accountIdHex: hex,
+            npub: nil
+        )
+        let usesFallback = AccountWipeConfirmation.usesFallback(for: unnamed)
+        #expect(usesFallback)
+        let model = DeleteProfileViewModel(removeAccount: { _ in nil })
+        let (host, window) = Self.hosted(
+            DeleteProfileConfirmationCard(
+                model: model,
+                account: unnamed,
+                challenge: AccountWipeConfirmation.challenge(for: unnamed, fallback: L10n.string("WIPE")),
+                usesFallbackChallenge: usesFallback,
+                isAccountMutationInProgress: false,
+                onClose: {}
+            ))
+        defer { withExtendedLifetime(window) {} }
+
+        let fields = Self.textFields(in: host).filter(\.isEditable)
+        let field = try #require(fields.first)
+        #expect(field.placeholderString == L10n.string("Confirmation phrase"))
+        #expect(field.placeholderString != L10n.string("Profile name"))
+        #expect(field.placeholderString != L10n.string("WIPE"))
+    }
+
+    /// The view hosted in a borderless window, which the caller keeps alive while it reads the
+    /// hosting view.
+    private static func hosted(_ view: some View) -> (host: NSHostingView<AnyView>, window: NSWindow) {
+        let host = NSHostingView(rootView: AnyView(view.environment(WorkspaceState.preview())))
+        host.frame = NSRect(x: 0, y: 0, width: 380, height: 400)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        return (host, window)
     }
 
     private static func textFields(in view: NSView) -> [NSTextField] {
@@ -87,6 +127,7 @@ struct DeleteProfileViewTests {
             model: model,
             account: account,
             challenge: challenge,
+            usesFallbackChallenge: AccountWipeConfirmation.usesFallback(for: account),
             isAccountMutationInProgress: false,
             onClose: {}
         )
