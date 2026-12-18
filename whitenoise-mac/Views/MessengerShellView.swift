@@ -114,7 +114,7 @@ struct MessengerShellView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
-                            OfflineNoticeBand()
+                            OfflineNoticeBubble()
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }
                     }
@@ -126,11 +126,11 @@ struct MessengerShellView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the band out above its own header.
+                    // The fixed-size standalone card lays the bubble out above its own header.
                     if workspace.isOffline
                         && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
                     {
-                        OfflineNoticeBand()
+                        OfflineNoticeBubble()
                             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
                 }
