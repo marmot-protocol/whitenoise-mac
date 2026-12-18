@@ -27,6 +27,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
+    var mediaLibrary: MediaLibraryWindowCoordinator? = nil
     @State private var timestampReferenceDate = Date()
 
     /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
@@ -153,6 +154,10 @@ struct ContentView: View {
             .onAppear {
                 settings.installPresentationActions(
                     showSettings: { openSettings() },
+                    showMain: { openWindow(id: whitenoise_macApp.mainWindowID) }
+                )
+                mediaLibrary?.installPresentationActions(
+                    showLibrary: { openWindow(id: whitenoise_macApp.mediaLibraryWindowID) },
                     showMain: { openWindow(id: whitenoise_macApp.mainWindowID) }
                 )
                 applyAppearance(workspace.appearancePreference)

@@ -92,9 +92,25 @@
         var attachmentHistoryPageQueue: [AttachmentPageReadFfi] = []
         var attachmentHistoryPageReadCount = 0
         var attachmentHistoryPageHook: (@Sendable () async -> Void)?
+        var accountAttachmentHistoryPageResult: AccountAttachmentPageReadFfi = .restartRequired
+        var accountAttachmentHistoryPageQueue: [AccountAttachmentPageReadFfi] = []
+        var accountAttachmentHistoryPageError: Error?
+        var accountAttachmentHistoryPageCalls:
+            [(accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?)] =
+                []
+        var accountAttachmentHistoryPageHook: (@Sendable () async -> Void)?
+        var accountAttachmentHistoryVersionResult = AccountAttachmentVersion(noPointer: .init())
+        var accountAttachmentHistoryVersionQueue: [AccountAttachmentVersion] = []
+        var accountAttachmentHistoryVersionError: Error?
+        var accountAttachmentHistoryVersionCallCount = 0
         var attachmentLocalAssetResults: [AttachmentLocalAssetFfi] = []
+        var attachmentLocalAssetsByGroupIdHex: [String: [AttachmentLocalAssetFfi]] = [:]
+        var attachmentLocalAssetGroupCalls: [String] = []
         var attachmentLocalAssetsHook: (@Sendable () async -> Void)?
         var attachmentTransferSnapshots: [AttachmentTransferSnapshotFfi] = []
+        var attachmentTransferSnapshotsByGroupIdHex: [String: [AttachmentTransferSnapshotFfi]] = [:]
+        var attachmentTransferSubscriptionCalls:
+            [(accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi])] = []
         let attachmentReadyGate = AsyncFfiGate()
         var attachmentTransferDelayNanoseconds: UInt64 = 0
         var attachmentTransferSubscriptionCount = 0
