@@ -112,7 +112,7 @@ nonisolated enum PostQuantumPresentation {
             switch self {
             case .postQuantum: "lock.circle.fill"
             case .upgrading: "arrow.triangle.2.circlepath"
-            case .standard: "lock.shield"
+            case .standard: "lock.circle.dotted"
             }
         }
     }

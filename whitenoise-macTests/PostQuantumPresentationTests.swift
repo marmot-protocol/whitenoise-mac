@@ -137,6 +137,7 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: standardMls, reinitialized: false, successorStatus: nil)
                 == .standard)
+        #expect(PostQuantumPresentation.ChatEncryptionStatus.standard.symbolName == "lock.circle.dotted")
 
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
