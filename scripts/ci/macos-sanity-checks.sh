@@ -6,8 +6,11 @@ cd "$ROOT_DIR"
 
 PROJECT="whitenoise-mac.xcodeproj"
 APP_TARGET="whitenoise-mac"
+DIRECT_TARGET="whitenoise-mac-direct"
 INFO_PLIST="Config/Info.plist"
+DIRECT_INFO_PLIST="Config/Info-Direct.plist"
 ENTITLEMENTS="whitenoise-mac/whitenoise-mac.entitlements"
+DIRECT_ENTITLEMENTS="Config/whitenoise-mac-direct.entitlements"
 MARMOT_PACKAGE="Vendored/MarmotKit/Package.swift"
 MARMOT_VERSION_FILE="Vendored/MarmotKit/MARMOT_VERSION"
 MARMOT_SWIFT_SOURCE="Vendored/MarmotKit/Sources/MarmotKit/MarmotKit.swift"
@@ -50,7 +53,9 @@ assert_entitlement_true() {
 build_settings_file="$(mktemp)"
 staging_build_settings_file="$(mktemp)"
 debug_build_settings_file="$(mktemp)"
-trap 'rm -f "$build_settings_file" "$staging_build_settings_file" "$debug_build_settings_file"' EXIT
+direct_release_settings_file="$(mktemp)"
+direct_debug_settings_file="$(mktemp)"
+trap 'rm -f "$build_settings_file" "$staging_build_settings_file" "$debug_build_settings_file" "$direct_release_settings_file" "$direct_debug_settings_file"' EXIT
 
 xcodebuild \
   -project "$PROJECT" \
@@ -69,6 +74,18 @@ xcodebuild \
   -target "$APP_TARGET" \
   -configuration Debug \
   -showBuildSettings > "$debug_build_settings_file"
+
+xcodebuild \
+  -project "$PROJECT" \
+  -target "$DIRECT_TARGET" \
+  -configuration Release \
+  -showBuildSettings > "$direct_release_settings_file"
+
+xcodebuild \
+  -project "$PROJECT" \
+  -target "$DIRECT_TARGET" \
+  -configuration Debug \
+  -showBuildSettings > "$direct_debug_settings_file"
 
 build_setting() {
   local key="$1"
@@ -108,8 +125,26 @@ assert_debug_build_setting_equals() {
   [[ "$actual" == "$expected" ]] || fail "Debug build setting $key expected '$expected' but found '$actual'"
 }
 
+assert_direct_release_setting_equals() {
+  local key="$1"
+  local expected="$2"
+  local actual
+  actual="$(build_setting "$key" "$direct_release_settings_file")"
+  [[ "$actual" == "$expected" ]] || fail "Direct Release build setting $key expected '$expected' but found '$actual'"
+}
+
+assert_direct_debug_setting_equals() {
+  local key="$1"
+  local expected="$2"
+  local actual
+  actual="$(build_setting "$key" "$direct_debug_settings_file")"
+  [[ "$actual" == "$expected" ]] || fail "Direct Debug build setting $key expected '$expected' but found '$actual'"
+}
+
 plutil -lint "$INFO_PLIST" >/dev/null
+plutil -lint "$DIRECT_INFO_PLIST" >/dev/null
 plutil -lint "$ENTITLEMENTS" >/dev/null
+plutil -lint "$DIRECT_ENTITLEMENTS" >/dev/null
 
 # The display name, URL scheme and flavor come from the build flavor (Config/AppBuild.xcconfig for
 # production, Config/Staging.xcconfig for staging, Config/Development.xcconfig for Debug); their
@@ -175,6 +210,35 @@ assert_debug_build_setting_equals "ASSETCATALOG_COMPILER_APPICON_NAME" "AppIcon-
 assert_debug_build_setting_equals "EXCLUDED_SOURCE_FILE_NAMES" "AppIcon.icon AppIcon-Staging.icon"
 assert_debug_build_setting_equals "CODE_SIGN_ENTITLEMENTS" "whitenoise-mac/whitenoise-mac.entitlements"
 assert_debug_build_setting_equals "ENABLE_APP_SANDBOX" "YES"
+
+# Mac App Store / TestFlight Info.plist must never carry Sparkle keys.
+[[ -z "$(plist_value "$INFO_PLIST" "SUFeedURL")" ]] \
+  || fail "$INFO_PLIST must not declare SUFeedURL (App Store target must exclude Sparkle)"
+[[ -z "$(plist_value "$INFO_PLIST" "SUPublicEDKey")" ]] \
+  || fail "$INFO_PLIST must not declare SUPublicEDKey (App Store target must exclude Sparkle)"
+
+# Direct DMG target (whitenoise-mac-direct): shares production identity and container in Release,
+# uses Sparkle 2 with sandbox installer launcher service, and stays on dev flavor in Debug.
+assert_plist_equals "$DIRECT_INFO_PLIST" "SUFeedURL" "\$(WN_SPARKLE_FEED_URL)"
+assert_plist_equals "$DIRECT_INFO_PLIST" "SUPublicEDKey" "\$(WN_SPARKLE_PUBLIC_ED_KEY)"
+assert_plist_equals "$DIRECT_INFO_PLIST" "SUEnableInstallerLauncherService" "true"
+
+assert_direct_release_setting_equals "PRODUCT_BUNDLE_IDENTIFIER" "dev.ipf.whitenoise.mac"
+assert_direct_release_setting_equals "PRODUCT_NAME" "White Noise"
+assert_direct_release_setting_equals "INFOPLIST_FILE" "Config/Info-Direct.plist"
+assert_direct_release_setting_equals "CODE_SIGN_ENTITLEMENTS" "Config/whitenoise-mac-direct.entitlements"
+assert_direct_release_setting_equals "ENABLE_HARDENED_RUNTIME" "YES"
+assert_direct_release_setting_equals "ENABLE_APP_SANDBOX" "YES"
+assert_direct_release_setting_equals "WN_FLAVOR" "production"
+assert_direct_release_setting_equals "WN_SPARKLE_FEED_URL" "https://marmot-protocol.github.io/whitenoise-mac/appcast.xml"
+
+assert_direct_debug_setting_equals "PRODUCT_BUNDLE_IDENTIFIER" "dev.ipf.whitenoise.mac.dev"
+assert_direct_debug_setting_equals "PRODUCT_NAME" "White Noise Dev"
+assert_direct_debug_setting_equals "WN_FLAVOR" "development"
+
+# Production and Direct targets must always carry the exact same version and build number.
+python3 -B scripts/ci/read-app-version.py --target "$APP_TARGET" --target "$DIRECT_TARGET" --configuration Release >/dev/null
+python3 -B scripts/ci/test-update-appcast.py >/dev/null
 
 # MarmotKit is a pinned remote binary target, so there is no XCFramework in the
 # repo to inspect. What can drift instead is the pin itself: the three `let`s in

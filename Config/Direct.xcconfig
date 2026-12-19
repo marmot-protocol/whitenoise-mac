@@ -1,0 +1,7 @@
+// Direct DMG distribution (Sparkle 2 auto-updates, Developer ID signing + notarization).
+// Shares the production bundle ID, sandbox container, and data roots with the Mac App Store
+// build so users can switch between App Store and Direct DMG installs seamlessly.
+#include "AppBuild.xcconfig"
+
+WN_SPARKLE_FEED_URL = https:/$()/marmot-protocol.github.io/whitenoise-mac/appcast.xml
+WN_SPARKLE_PUBLIC_ED_KEY = $(SPARKLE_PUBLIC_ED_KEY)

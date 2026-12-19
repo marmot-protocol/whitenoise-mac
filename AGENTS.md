@@ -82,13 +82,16 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 ## Build flavors
 
 The app builds as **production** (scheme `whitenoise-mac (Production)`, configuration `Release`,
-`dev.ipf.whitenoise.mac`), **development** (scheme `whitenoise-mac (Production)`, configuration `Debug`,
+`dev.ipf.whitenoise.mac`), **direct** (scheme `whitenoise-mac (Direct)`, target
+`whitenoise-mac-direct`, configuration `Release`, `dev.ipf.whitenoise.mac` with Sparkle 2 for
+notarized DMG distribution — Debug uses `development` flavor so it never touches a real install),
+**development** (scheme `whitenoise-mac (Production)`, configuration `Debug`,
 `dev.ipf.whitenoise.mac.dev`, product `White Noise Dev`) or **staging** (scheme
 `whitenoise-mac (Staging)`, configurations `Debug-Staging`/`Release-Staging`,
 `dev.ipf.whitenoise.mac.staging`, product `White Noise Staging`). Flavor values live in
-`Config/AppBuild.xcconfig` (production defaults), `Config/Development.xcconfig` and
-`Config/Staging.xcconfig`; the app reads its flavor from the `WhiteNoiseBuildFlavor` Info.plist key
-through `Core/AppFlavor.swift`.
+`Config/AppBuild.xcconfig` (production defaults), `Config/Direct.xcconfig`, `Config/Direct-Dev.xcconfig`,
+`Config/Development.xcconfig` and `Config/Staging.xcconfig`; the app reads its flavor from the
+`WhiteNoiseBuildFlavor` Info.plist key through `Core/AppFlavor.swift`.
 
 - Production's bundle id, product name, Application Support directory (`White Noise`), keychain
   services and URL scheme (`marmot`) are what existing installs use. Never change them.
