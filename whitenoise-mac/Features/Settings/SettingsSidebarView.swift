@@ -372,11 +372,10 @@ private struct SettingsPostQuantumReadyBadge: View {
         Button {
             isPopoverPresented.toggle()
         } label: {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.caption.weight(.semibold))
+            Image(systemName: "lock.circle.fill")
+                .font(.body)
                 .foregroundStyle(WNColor.intentionSuccessContent)
-                .frame(width: 22, height: 22)
-                .background(WNColor.intentionSuccessBackground, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(tooltipText)
@@ -385,10 +384,12 @@ private struct SettingsPostQuantumReadyBadge: View {
         .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
             Text(tooltipText)
                 .font(.callout)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 230, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(width: 240, alignment: .leading)
         }
     }
 }
