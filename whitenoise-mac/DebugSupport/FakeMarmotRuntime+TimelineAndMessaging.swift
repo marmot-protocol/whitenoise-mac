@@ -94,7 +94,11 @@
             if let handler = openConversationWindowHandler {
                 return try await handler(callIndex, groupIdHex, mode, messageIdHex)
             }
-            guard let initial = conversationWindowInitialSnapshots[groupIdHex] else {
+            guard
+                let initial =
+                    conversationWindowInitialSnapshotsByAccountRef[accountRef]?[groupIdHex]
+                    ?? conversationWindowInitialSnapshots[groupIdHex]
+            else {
                 throw FakeMarmotRuntimeError.unused
             }
             let subscription = FakeConversationWindowSubscription(
@@ -122,6 +126,11 @@
         {
             recordSyncCall("markTimelineMessageRead")
             markedReadMessageIds.append(messageIdHex)
+            recordedStateLock.withLock {
+                _recordedMarkReadCalls.append(
+                    RecordedMarkReadCall(accountRef: accountRef, groupIdHex: groupIdHex, messageIdHex: messageIdHex)
+                )
+            }
             markTimelineMessageReadGate.passIfArmed()
             if let markTimelineMessageReadError {
                 throw markTimelineMessageReadError
@@ -428,6 +437,17 @@
         ) async throws -> LocalSendAcceptanceFfi {
             replyToMessageCallCount += 1
             repliedMessage = SentReply(groupIdHex: groupIdHex, targetMessageId: targetMessageId, text: text)
+            recordedStateLock.withLock {
+                _recordedReplySubmissions.append(
+                    RecordedReplySubmission(
+                        accountRef: accountRef,
+                        groupIdHex: groupIdHex,
+                        targetMessageId: targetMessageId,
+                        text: text,
+                        clientToken: clientToken
+                    )
+                )
+            }
             await messageActionGate.passIfArmed()
             if let replyToMessageError {
                 throw replyToMessageError
@@ -723,6 +743,18 @@
         let groupIdHex: String
         let targetMessageId: String
         let text: String
+    }
+    struct RecordedReplySubmission: Equatable, Sendable {
+        let accountRef: String
+        let groupIdHex: String
+        let targetMessageId: String
+        let text: String
+        let clientToken: String
+    }
+    struct RecordedMarkReadCall: Equatable, Sendable {
+        let accountRef: String
+        let groupIdHex: String
+        let messageIdHex: String
     }
     struct SentText: Equatable {
         let groupIdHex: String

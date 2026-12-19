@@ -80,8 +80,12 @@ struct whitenoise_macApp: App {
                 session?.accountScope?.onboarding
             }
         )
-        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
-            notificationResponses?.route(userInfo)
+        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] response, completion in
+            guard let notificationResponses else {
+                completion()
+                return
+            }
+            notificationResponses.route(response, completion: completion)
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)
