@@ -114,12 +114,18 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: pqMls, reinitialized: false, successorStatus: nil)
                 == .postQuantum(upgraded: false))
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.postQuantum(upgraded: false).symbolName
+                == "lock.circle.fill")
 
         let upgradedPqMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8010, 0x8011])
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: upgradedPqMls, reinitialized: false, successorStatus: nil)
                 == .postQuantum(upgraded: true))
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.postQuantum(upgraded: true).symbolName
+                == "lock.circle.fill")
 
         let standardMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8009])
         #expect(
@@ -131,6 +137,7 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: standardMls, reinitialized: false, successorStatus: nil)
                 == .standard)
+        #expect(PostQuantumPresentation.ChatEncryptionStatus.standard.symbolName == "lock.circle.dotted")
 
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
