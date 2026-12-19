@@ -20,6 +20,7 @@ PROJECT := "whitenoise-mac.xcodeproj"
 # Production's scheme also runs and tests the development app: its Debug is `White Noise Dev`.
 SCHEME := "whitenoise-mac (Production)"
 STAGING_SCHEME := "whitenoise-mac (Staging)"
+DIRECT_SCHEME := "whitenoise-mac (Direct)"
 DESTINATION := "platform=macOS"
 
 # How local builds that run (`just run`, `just run-staging`, `just test`) are signed. macOS keys
@@ -125,6 +126,17 @@ build-release:
     xcodebuild build \
         -project "{{PROJECT}}" \
         -scheme "{{SCHEME}}" \
+        -configuration Release \
+        -destination "{{DESTINATION}}" \
+        ARCHS=arm64 \
+        ONLY_ACTIVE_ARCH=NO \
+        CODE_SIGNING_ALLOWED=NO
+
+# Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned)
+build-direct:
+    xcodebuild build \
+        -project "{{PROJECT}}" \
+        -scheme "{{DIRECT_SCHEME}}" \
         -configuration Release \
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
