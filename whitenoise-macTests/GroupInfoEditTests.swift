@@ -362,6 +362,24 @@ struct GroupInfoEditTests {
         #expect(runtime.updateGroupProfileCallCount == 0)
     }
 
+    @Test func clearingANamedGroupsNameExplainsWhySaveIsDisabled() {
+        let (_, model, _, _) = Self.fixture()
+        #expect(model.nameValidationMessage == nil)
+
+        model.name = "  "
+
+        #expect(!model.canSave)
+        #expect(model.nameValidationMessage == L10n.string("Group name cannot be empty."))
+    }
+
+    @Test func anUnnamedGroupWithAnEmptyNameShowsNoValidationMessage() {
+        let (_, model, _, _) = Self.fixture(
+            published: .init(name: "", description: "", hasEncryptedImage: false, hasLegacyURLAvatar: false))
+        model.name = ""
+
+        #expect(model.nameValidationMessage == nil)
+    }
+
     @Test func anUnnamedGroupKeepsItsNameWhenOnlyTheDescriptionChanges() async throws {
         let (runtime, model, _, groupIdHex) = Self.fixture(
             published: .init(name: "", description: "", hasEncryptedImage: false, hasLegacyURLAvatar: false))
