@@ -462,6 +462,15 @@ final class DeviceLinkingViewModel {
         }
     }
 
+    /// Settings → Devices opened: refreshes everything, then retires the sidebar's "New device
+    /// linked" notice for the devices the page now lists. The notice only points the user at that
+    /// list, so once they have seen it there is nothing left for the notice to say. A device linked
+    /// after this still alerts, because each dismissal is keyed by its link time.
+    func refreshForDevicesPage() async {
+        await refreshAll()
+        dismissRecentlyLinkedDevices()
+    }
+
     /// Re-reads the device list and its un-evented `chatsClosedToLinkedDevices` count (e.g. when
     /// opening a link prompt after joining an older chat).
     func refreshDevices() async {
