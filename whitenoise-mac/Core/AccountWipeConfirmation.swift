@@ -39,8 +39,23 @@ nonisolated enum AccountWipeConfirmation {
         npub: String?,
         fallback: String
     ) -> String {
+        let usesFallback = usesFallback(
+            displayName: displayName, accountRef: accountRef, accountIdHex: accountIdHex, npub: npub)
+        return usesFallback ? fallback : displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether the challenge is the fallback word rather than the account's name: the display name
+    /// is blank, a key-shaped placeholder, or a full key. The checks `challenge` makes, answered
+    /// without a localized fallback, so a caller never has to compare the challenge against
+    /// `L10n.string("WIPE")` to tell which one it got.
+    static func usesFallback(
+        displayName: String,
+        accountRef: String,
+        accountIdHex: String,
+        npub: String?
+    ) -> Bool {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return fallback }
+        guard !trimmed.isEmpty else { return true }
 
         let shortenedRef = DisplayText.short(accountRef)
         let isRefPlaceholder = shortenedRef != accountRef && trimmed == shortenedRef
@@ -48,7 +63,25 @@ nonisolated enum AccountWipeConfirmation {
             trimmed == AccountDisplayName.shortKey(accountIdHex: accountIdHex, npub: npub)
             || (!accountIdHex.isEmpty && trimmed == AccountDisplayName.shortKey(accountIdHex: accountIdHex, npub: nil))
         let isKey = AccountDisplayName.isAccountKey(trimmed, accountIdHex: accountIdHex, npub: npub)
-        return isRefPlaceholder || isKeyPlaceholder || isKey ? fallback : trimmed
+        return isRefPlaceholder || isKeyPlaceholder || isKey
+    }
+
+    /// `usesFallback(displayName:accountRef:accountIdHex:npub:)` for one of this Mac's accounts.
+    static func usesFallback(for account: AccountItem) -> Bool {
+        usesFallback(
+            displayName: account.displayName,
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            npub: account.npub
+        )
+    }
+
+    /// The catalog key for the type-to-confirm field's placeholder. It stays neutral either way
+    /// (M-146): the phrase itself is named in the note by the field, never in the placeholder,
+    /// which would make an empty field look already typed. "Profile name" when the account's name
+    /// is asked for; "Confirmation phrase" when the fallback word is, since that is no name.
+    static func fieldPlaceholderKey(usesFallback: Bool) -> String {
+        usesFallback ? "Confirmation phrase" : "Profile name"
     }
 
     /// `challenge(displayName:accountRef:accountIdHex:npub:fallback:)` for one of this Mac's
