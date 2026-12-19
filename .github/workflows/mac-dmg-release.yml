@@ -154,9 +154,18 @@ jobs:
           fi
 
           DMG_FILE="$(python3 -c 'import json; print(json.load(open("build/dmg-release/dmg-metadata.json"))["filename"])')"
+          STABLE_DMG="White-Noise-macOS-arm64.dmg"
+          cp "build/dmg-release/${DMG_FILE}" "build/dmg-release/${STABLE_DMG}"
+          (
+            cd build/dmg-release
+            shasum -a 256 "${STABLE_DMG}" > "${STABLE_DMG}.sha256"
+          )
+
           gh release upload "$TAG" \
             "build/dmg-release/${DMG_FILE}" \
             "build/dmg-release/${DMG_FILE}.sha256" \
+            "build/dmg-release/${STABLE_DMG}" \
+            "build/dmg-release/${STABLE_DMG}.sha256" \
             --clobber
 
       - name: Generate updated Sparkle appcast.xml for GitHub Pages

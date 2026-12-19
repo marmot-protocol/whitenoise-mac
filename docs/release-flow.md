@@ -121,7 +121,10 @@ scheme `whitenoise-mac (Direct)`):
     `/Applications` symlink into `White-Noise-<version>-arm64.dmg`, signs and notarizes the DMG
     with `xcrun notarytool submit --wait`, staples & validates Gatekeeper (`stapler` + `spctl`),
     writes `.sha256`, and signs the DMG with Sparkle's `sign_update` (EdDSA key passed over stdin).
-  - Attaches `White-Noise-<version>-arm64.dmg` and `.sha256` to the GitHub Release for the tag.
+  - Attaches both the versioned `White-Noise-<version>-arm64.dmg` (for `appcast.xml` and archives)
+    and a stable-named `White-Noise-macOS-arm64.dmg` (plus `.sha256` checksums for both) to the
+    GitHub Release for the tag, so the website download button can permanently point to
+    `https://github.com/marmot-protocol/whitenoise-mac/releases/latest/download/White-Noise-macOS-arm64.dmg`.
   - Updates `appcast.xml` via `scripts/ci/update-appcast.py` and deploys it to GitHub Pages at
     `https://marmot-protocol.github.io/whitenoise-mac/appcast.xml`.
 
