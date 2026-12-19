@@ -177,7 +177,9 @@ struct GroupAddMembersSheet: View {
     /// nothing to resolve, so it never enables Invite on its own.
     private var pendingIdentifier: String? {
         let query = workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !query.isEmpty && workspace.looksLikeMemberRef(query) ? query : nil
+        // A bare domain is also a name search: its person is picked from the list, not folded in.
+        return !query.isEmpty && workspace.looksLikeMemberRef(query) && !workspace.isBareDomainQuery(query)
+            ? query : nil
     }
 
     private var isInviteDisabled: Bool {

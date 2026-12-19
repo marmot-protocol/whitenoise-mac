@@ -3919,6 +3919,16 @@ struct PureValueTests {
     /// parse comes back trimmed but otherwise untouched, so the field someone still has to fix
     /// shows them what they typed.
     @MainActor
+    @Test func aBareDomainIsSavedAsTheRootAddress() {
+        #expect(WorkspaceState.normalizedNostrAddress("example.com") == "_@example.com")
+        #expect(WorkspaceState.normalizedNostrAddress("  Example.COM.  ") == "_@example.com")
+        #expect(WorkspaceState.normalizedNostrAddress("_@Example.COM") == "_@example.com")
+        // Not a hostname: left as typed, so the field still has to be fixed.
+        #expect(WorkspaceState.normalizedNostrAddress("localhost") == "localhost")
+        #expect(WorkspaceState.normalizedNostrAddress("127.0.0.1") == "127.0.0.1")
+    }
+
+    @MainActor
     @Test func aNostrAddressIsNormalizedOnTheWayOutAndLeftAloneWhenItCannotParse() {
         #expect(
             WorkspaceState.normalizedNostrAddress("  MARMOTA@Example.COM  ") == "marmota@example.com")
