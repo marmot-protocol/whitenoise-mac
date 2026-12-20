@@ -7,9 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class LinkPreviewPreference {
-    static let shared = LinkPreviewPreference(onDisable: {
-        LinkPreviewLoader.shared.clearCacheAndPurgeDisk()
-    })
+    static let shared = LinkPreviewPreference()
     static let storageKey = "whitenoise.mac.showLinkPreviews"
 
     @ObservationIgnored private let defaults: UserDefaults

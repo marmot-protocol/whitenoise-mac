@@ -815,6 +815,104 @@ struct LinkPreviewTests {
         #expect(
             await diskCache.cachedPagePreview(for: url, accountIdHex: activeHex)
                 == .preview(title: "Bootstrap", imageData: nil))
+
+        // A second activation call with the same unlinked profile does not re-purge.
+        #expect(await loader.metadata(for: url, accountIdHex: unlinkedHex)?.title == "Bootstrap")
+        await AccountExit.clearNotificationsForUnlinkedAccounts(in: workspace, linkPreviewLoader: loader)
+        #expect(loader.cachedMetadata(for: url, accountIdHex: unlinkedHex) != nil)
+    }
+
+    @Test func expirationSweepRemovesExpiredEntriesWithoutLookingUpTheirURLs() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-expire-sweep-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let clock = OSAllocatedUnfairLock<TimeInterval>(initialState: 10_000)
+        let policy = LinkPreviewDiskCache.EvictionPolicy(
+            maxEntryCount: 64,
+            maxTotalBytes: 10 * 1024 * 1024,
+            positiveTTLSeconds: 100,
+            negativeTTLSeconds: 20
+        )
+        let firstSession = Self.makeDiskCache(
+            root: root,
+            now: { clock.withLock { $0 } },
+            evictionPolicy: policy
+        )
+
+        let unvisitedURL = URL(string: "https://unvisited.example.com/disappearing")!
+        let freshURL = URL(string: "https://fresh.example.com/active")!
+        await firstSession.storePagePreview(
+            for: unvisitedURL, accountIdHex: "acct", title: "Old", imageData: Data("img".utf8), hasPreview: true
+        )
+
+        // Advance 80s and store a second entry: unvisitedURL is 80s old (not yet expired).
+        clock.withLock { $0 = 10_080 }
+        await firstSession.storePagePreview(
+            for: freshURL, accountIdHex: "acct", title: "Fresh", imageData: nil, hasPreview: true
+        )
+        #expect(await firstSession.footprint().entryCount == 2)
+
+        // Advance to 10_120: unvisitedURL is 120s old (> 100s TTL), freshURL is 40s old.
+        // Simulate a fresh app launch checking footprint without ever looking up unvisitedURL.
+        clock.withLock { $0 = 10_120 }
+        let relaunched = Self.makeDiskCache(
+            root: root,
+            now: { clock.withLock { $0 } },
+            evictionPolicy: policy
+        )
+        #expect(await relaunched.footprint().entryCount == 1)
+        #expect(
+            await relaunched.cachedPagePreview(for: freshURL, accountIdHex: "acct")
+                == .preview(title: "Fresh", imageData: nil))
+
+        // Advance past freshURL's TTL too and trigger the periodic sweep in the same session.
+        clock.withLock { $0 = 10_250 }
+        #expect(await relaunched.footprint() == .zero)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+
+    @MainActor
+    @Test func refetchAfterDiskEvictionPersistsRefreshedTitleWithNewImage() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-refetch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let pageURL = URL(string: "https://changing.example.com/frontpage")!
+        let newImageURL = URL(string: "https://cdn.changing.example.com/v2.png")!
+        let pngBytes = try Self.makeTestPNGData(width: 32, height: 16)
+        let refreshedHTML = Data(
+            """
+            <html><head>
+            <meta property="og:title" content="Updated Title">
+            <meta property="og:image" content="\(newImageURL.absoluteString)">
+            </head></html>
+            """.utf8)
+        let diskCache = Self.makeDiskCache(root: root)
+
+        let loader = LinkPreviewLoader(
+            fetch: { request in (refreshedHTML, Self.htmlResponse(request.url!)) },
+            imageFetch: { _ in pngBytes },
+            diskCache: diskCache
+        )
+
+        // Simulate metadata restored from disk (`imageURL == nil`, `hasImage == true`) whose disk
+        // entry has since been evicted, forcing a fresh HTML + image fetch.
+        let staleMetadata = LinkPreviewMetadata(title: "Old Title", imageURL: nil, hasImage: true)
+        let loaded = try #require(
+            await loader.image(forPageURL: pageURL, metadata: staleMetadata, accountIdHex: "acct")
+        )
+        #expect(loaded.representations.first?.pixelsWide == 32)
+        #expect(loader.cachedMetadata(for: pageURL, accountIdHex: "acct")??.title == "Updated Title")
+
+        // Disk entry carries the updated title paired with the new image.
+        let diskHit = await diskCache.cachedPagePreview(for: pageURL, accountIdHex: "acct")
+        guard case .preview(let title, let bytes) = diskHit else {
+            Issue.record("expected persisted preview")
+            return
+        }
+        #expect(title == "Updated Title")
+        #expect(bytes != nil)
     }
 }
 

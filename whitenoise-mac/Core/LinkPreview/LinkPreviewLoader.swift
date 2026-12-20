@@ -64,6 +64,16 @@ final class LinkPreviewLoader {
         case network(FetchOutcome)
     }
 
+    private nonisolated struct ResolvedImageTarget: Sendable {
+        let imageURL: URL
+        let refreshedMetadata: LinkPreviewMetadata?
+    }
+
+    private nonisolated struct ImageLoadResult: Sendable {
+        let image: LoadedImage
+        let refreshedMetadata: LinkPreviewMetadata?
+    }
+
     static let shared = LinkPreviewLoader(diskCache: .shared)
 
     nonisolated static let htmlMIMETypes: Set<String> = ["text/html", "application/xhtml+xml"]
@@ -77,7 +87,10 @@ final class LinkPreviewLoader {
 
     private var cachesByAccount: [String: AccountMemoryCache] = [:]
     private var inFlightMetadata: [String: InFlight<MetadataResolution>] = [:]
-    private var inFlightImages: [String: InFlight<LoadedImage?>] = [:]
+    private var inFlightImages: [String: InFlight<ImageLoadResult?>] = [:]
+    /// Unlinked account hex IDs already purged during this launch, so repeated app activations do
+    /// not rescan the encrypted cache for an old unlinked profile.
+    private var purgedUnlinkedAccounts: Set<String> = []
 
     private let fetch: PageFetch
     private let imageFetch: ImageFetch
@@ -236,15 +249,17 @@ final class LinkPreviewLoader {
     ) async -> NSImage? {
         guard metadata.hasImage else { return nil }
         let scope = Self.normalizedAccountScope(accountIdHex)
+        let metaKey = Self.memoryKey(domain: "page", url: pageURL, accountScope: scope)
         let imageKey = Self.memoryKey(domain: "page-image", url: pageURL, accountScope: scope)
         let diskCache = self.diskCache
         let fetch = self.fetch
         let initialImageURL = metadata.imageURL
-        let title = metadata.title
+        let initialTitle = metadata.title
 
         return await loadImage(
             key: imageKey,
             accountScope: scope,
+            metadataKeyToUpdate: metaKey,
             diskRead: {
                 guard let diskCache,
                     case .preview(_, let bytes?) = await diskCache.cachedPagePreview(
@@ -254,20 +269,24 @@ final class LinkPreviewLoader {
                 else { return nil }
                 return bytes
             },
-            resolveImageURL: {
-                if let initialImageURL { return initialImageURL }
+            resolveTarget: {
+                if let initialImageURL {
+                    return ResolvedImageTarget(imageURL: initialImageURL, refreshedMetadata: nil)
+                }
                 // If metadata came from disk (no stored `imageURL`) and disk no longer holds the
-                // entry, re-fetch HTML once to recover the image URL.
-                if case .loaded(let refreshed?) = await Self.fetchMetadata(for: pageURL, fetch: fetch) {
-                    return refreshed.imageURL
+                // entry, re-fetch HTML once to recover the image URL and refreshed title together.
+                if case .loaded(let refreshed?) = await Self.fetchMetadata(for: pageURL, fetch: fetch),
+                    let refreshedURL = refreshed.imageURL
+                {
+                    return ResolvedImageTarget(imageURL: refreshedURL, refreshedMetadata: refreshed)
                 }
                 return nil
             },
-            diskWrite: { encodedBytes in
+            diskWrite: { encodedBytes, refreshedMetadata in
                 await diskCache?.storePagePreview(
                     for: pageURL,
                     accountIdHex: scope,
-                    title: title,
+                    title: refreshedMetadata?.title ?? initialTitle,
                     imageData: encodedBytes,
                     hasPreview: true
                 )
@@ -286,11 +305,12 @@ final class LinkPreviewLoader {
         return await loadImage(
             key: imageKey,
             accountScope: scope,
+            metadataKeyToUpdate: nil,
             diskRead: {
                 await diskCache?.cachedImageData(for: imageURL, accountIdHex: scope)
             },
-            resolveImageURL: { imageURL },
-            diskWrite: { encodedBytes in
+            resolveTarget: { ResolvedImageTarget(imageURL: imageURL, refreshedMetadata: nil) },
+            diskWrite: { encodedBytes, _ in
                 await diskCache?.storeImageData(encodedBytes, for: imageURL, accountIdHex: scope)
             }
         )
@@ -305,6 +325,7 @@ final class LinkPreviewLoader {
     /// Clears every in-memory preview entry and cancels in-flight fetches so none can repopulate L1.
     func clearCache() {
         cachesByAccount.removeAll()
+        purgedUnlinkedAccounts.removeAll()
         inFlightMetadata.values.forEach { $0.task.cancel() }
         inFlightMetadata.removeAll()
         inFlightImages.values.forEach { $0.task.cancel() }
@@ -342,6 +363,16 @@ final class LinkPreviewLoader {
         await diskCache?.purgeAccount(scope)
     }
 
+    /// Purges each currently unlinked account once per launch, pruning the tracking set whenever an
+    /// account is no longer unlinked so a later unlink in the same session still purges.
+    func purgeUnlinkedAccounts(_ accountIdHexes: Set<String>) async {
+        let normalized = Set(accountIdHexes.map(Self.normalizedAccountScope))
+        purgedUnlinkedAccounts.formIntersection(normalized)
+        for accountIdHex in normalized where purgedUnlinkedAccounts.insert(accountIdHex).inserted {
+            await purgeAccount(accountIdHex)
+        }
+    }
+
     // MARK: - Network Parsing & Shared Image Pipeline
 
     /// Fetches `url` and parses its `<head>`, off the main actor. Only HTML is parsed, against the
@@ -370,17 +401,18 @@ final class LinkPreviewLoader {
     private func loadImage(
         key: String,
         accountScope: String,
+        metadataKeyToUpdate: String?,
         diskRead: @escaping @Sendable () async -> Data?,
-        resolveImageURL: @escaping @Sendable () async -> URL?,
-        diskWrite: @escaping @Sendable (Data) async -> Void
+        resolveTarget: @escaping @Sendable () async -> ResolvedImageTarget?,
+        diskWrite: @escaping @Sendable (Data, LinkPreviewMetadata?) async -> Void
     ) async -> NSImage? {
         if let cached = cachesByAccount[accountScope]?.images.object(forKey: key as NSString) {
             return cached
         }
         if let existing = inFlightImages[key] {
-            let loaded = await existing.task.value
+            let result = await existing.task.value
             guard !existing.task.isCancelled else { return nil }
-            return loaded?.nsImage
+            return result?.image.nsImage
         }
 
         let owner = UUID()
@@ -389,7 +421,7 @@ final class LinkPreviewLoader {
         // The shared task owns disk persistence through completion so cancelling the initiating
         // view (e.g. switching chats before the image finishes) cannot abort persistence for
         // remaining waiters or future visits, while `clearCache()` / `purgeAccount()` cancels it.
-        let task = Task<LoadedImage?, Never> {
+        let task = Task<ImageLoadResult?, Never> {
             if let diskBytes = await diskRead(),
                 let decoded = await Self.decodeImageOffMain(
                     data: diskBytes,
@@ -397,12 +429,12 @@ final class LinkPreviewLoader {
                     encodeForDisk: false
                 )
             {
-                return decoded.image
+                return ImageLoadResult(image: decoded.image, refreshedMetadata: nil)
             }
 
-            guard let targetURL = await resolveImageURL(),
-                RemoteImageURLPolicy.isAllowed(targetURL),
-                let rawData = await imageFetch(targetURL),
+            guard let target = await resolveTarget(),
+                RemoteImageURLPolicy.isAllowed(target.imageURL),
+                let rawData = await imageFetch(target.imageURL),
                 let decoded = await Self.decodeImageOffMain(
                     data: rawData,
                     maxPixelSize: Self.maximumPreviewImagePixels,
@@ -412,20 +444,24 @@ final class LinkPreviewLoader {
                 return nil
             }
             if !Task.isCancelled, let encodedBytes = decoded.encodedData {
-                await diskWrite(encodedBytes)
+                await diskWrite(encodedBytes, target.refreshedMetadata)
             }
-            return decoded.image
+            return ImageLoadResult(image: decoded.image, refreshedMetadata: target.refreshedMetadata)
         }
 
         inFlightImages[key] = InFlight(owner: owner, accountScope: accountScope, task: task)
-        let loaded = await task.value
+        let result = await task.value
 
         guard inFlightImages[key]?.owner == owner else { return nil }
         inFlightImages[key] = nil
 
-        guard let loaded else { return nil }
-        storeImageInMemory(loaded.nsImage, forKey: key, in: memoryCache(forAccountScope: accountScope))
-        return loaded.nsImage
+        guard let result else { return nil }
+        let accountCache = memoryCache(forAccountScope: accountScope)
+        if let metadataKeyToUpdate, let refreshed = result.refreshedMetadata {
+            accountCache.metadata.setObject(CachedMetadata(refreshed), forKey: metadataKeyToUpdate as NSString)
+        }
+        storeImageInMemory(result.image.nsImage, forKey: key, in: accountCache)
+        return result.image.nsImage
     }
 
     private func memoryCache(forAccountScope scope: String) -> AccountMemoryCache {

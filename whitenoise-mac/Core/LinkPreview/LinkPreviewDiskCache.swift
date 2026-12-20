@@ -79,14 +79,19 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
     private static let directoryName = "WhiteNoiseLinkPreviewCache"
     private static let versionDirectoryName = "v1"
     private static let accessTouchIntervalSeconds: TimeInterval = 3_600
+    private static let maximumExpirationSweepIntervalSeconds: TimeInterval = 6 * 3_600
     private static let keychain = EncryptedDiskCacheKeychain(
         service: AppFlavor.current.linkPreviewCacheKeychainService,
         account: "link-preview-cache-v1"
     )
 
     private let engine: EncryptedDiskCacheEngine<StoredRecord>
+    private let timestampProvider: TimestampProvider
     private let positiveTTLSeconds: TimeInterval
     private let negativeTTLSeconds: TimeInterval
+    private let expirationSweepIntervalSeconds: TimeInterval
+    private let sweepLock = NSLock()
+    private var lastExpirationSweepUnixSeconds: TimeInterval?
 
     init(
         directoryResolver: @escaping DirectoryResolver = LinkPreviewDiskCache.defaultDirectoryURL,
@@ -96,8 +101,13 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
         evictionPolicy: EvictionPolicy = .standard,
         sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970
     ) {
+        self.timestampProvider = timestampProvider
         self.positiveTTLSeconds = evictionPolicy.positiveTTLSeconds
         self.negativeTTLSeconds = evictionPolicy.negativeTTLSeconds
+        self.expirationSweepIntervalSeconds = min(
+            Self.maximumExpirationSweepIntervalSeconds,
+            min(evictionPolicy.positiveTTLSeconds, evictionPolicy.negativeTTLSeconds)
+        )
         self.engine = EncryptedDiskCacheEngine(
             configuration: .init(
                 metadataFileName: "metadata.bin",
@@ -198,7 +208,32 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
     }
 
     func footprint() async -> LinkPreviewDiskCacheFootprint {
-        await engine.footprint()
+        await sweepExpiredIfNeeded()
+        return await engine.footprint()
+    }
+
+    /// Removes every entry whose original `cachedAtUnixSeconds` has exceeded its TTL without
+    /// requiring callers to look up each URL. Runs automatically on first cache access per launch
+    /// and periodically thereafter.
+    func sweepExpiredIfNeeded() async {
+        let now = timestampProvider()
+        let shouldSweep = sweepLock.withLock { () -> Bool in
+            if let last = lastExpirationSweepUnixSeconds,
+                now - last < expirationSweepIntervalSeconds
+            {
+                return false
+            }
+            lastExpirationSweepUnixSeconds = now
+            return true
+        }
+        guard shouldSweep else { return }
+
+        let positiveTTL = positiveTTLSeconds
+        let negativeTTL = negativeTTLSeconds
+        await engine.sweepEntries { record, sweepNow in
+            let ttl = record.hasPreview ? positiveTTL : negativeTTL
+            return sweepNow - record.cachedAtUnixSeconds > ttl
+        }
     }
 
     // MARK: - Digest & Shared Entry Helpers
@@ -233,6 +268,7 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
         url: URL,
         accountIdHex: String
     ) async -> (metadata: StoredRecord, payload: Data?)? {
+        await sweepExpiredIfNeeded()
         let accountScope = Self.accountScopeDigest(for: accountIdHex)
         let positiveTTL = positiveTTLSeconds
         let negativeTTL = negativeTTLSeconds
@@ -264,6 +300,7 @@ nonisolated final class LinkPreviewDiskCache: @unchecked Sendable {
         title: String?,
         imageData: Data?
     ) async {
+        await sweepExpiredIfNeeded()
         let accountScope = Self.accountScopeDigest(for: accountIdHex)
         let domain = kind.hmacDomain
         await engine.store(

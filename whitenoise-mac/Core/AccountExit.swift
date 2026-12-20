@@ -15,9 +15,6 @@ private let accountExitLogger = Logger(subsystem: "com.whitenoise.storage", cate
 
 @MainActor
 enum AccountExit {
-    /// Hex IDs whose missed-unlink preview cache purge has already run for the shared loader this
-    /// process, so repeated app activations don't rescan the cache for an old unlinked profile.
-    private static var purgedUnlinkedPreviewAccounts: Set<String> = []
     /// Moves the app off an account MDK signed out by itself, because another of its devices
     /// unlinked this Mac: drops its chats and drafts and, if it was the profile on screen, leaves
     /// it as Sign Out does.
@@ -89,18 +86,9 @@ enum AccountExit {
         linkPreviewLoader: LinkPreviewLoader? = nil
     ) async {
         let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
-        let trackOncePerLaunch = linkPreviewLoader == nil
-        if trackOncePerLaunch {
-            purgedUnlinkedPreviewAccounts.formIntersection(unlinked)
-        }
-        guard !unlinked.isEmpty else { return }
         let loader = linkPreviewLoader ?? .shared
-        for accountIdHex in unlinked {
-            if trackOncePerLaunch, !purgedUnlinkedPreviewAccounts.insert(accountIdHex).inserted {
-                continue
-            }
-            await loader.purgeAccount(accountIdHex)
-        }
+        await loader.purgeUnlinkedAccounts(unlinked)
+        guard !unlinked.isEmpty else { return }
         await workspace.localNotificationCenter.removeNotifications(
             forAccountIdHexes: unlinked, includingIdentifiers: [])
     }

@@ -437,6 +437,35 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         finishPurge(handle)
     }
 
+    /// Removes entries whose decrypted metadata satisfies `shouldRemove`, preserving entries that
+    /// cannot be read or belong to a newer metadata version. Invalidates `trackedFootprint` only
+    /// when at least one entry is removed.
+    func sweepEntries(matching shouldRemove: @escaping @Sendable (Metadata, TimeInterval) -> Bool) async {
+        await waitForActivePurge()
+
+        let root: URL
+        let symmetricKey: SymmetricKey
+        do {
+            root = try directoryResolver()
+            symmetricKey = try encryptionKey()
+        } catch {
+            return
+        }
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        let now = timestampProvider()
+
+        await Task.detached(priority: .utility) { [self] in
+            fileMutationLock.withLock {
+                let removedAny = removeEntries(root: root, symmetricKey: symmetricKey) { metadata in
+                    shouldRemove(metadata, now)
+                }
+                if removedAny {
+                    trackedFootprint = nil
+                }
+            }
+        }.value
+    }
+
     func footprint() async -> EncryptedDiskCacheFootprint {
         await waitForActivePurge()
 
@@ -892,19 +921,21 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         Self.removeEmptyDirectory(root)
     }
 
+    @discardableResult
     private func removeEntries(
         root: URL,
         symmetricKey: SymmetricKey,
         shouldRemove: (Metadata) -> Bool
-    ) {
+    ) -> Bool {
         guard
             let shardDirectories = try? FileManager.default.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )
-        else { return }
+        else { return false }
 
+        var removedAny = false
         for shardDirectory in shardDirectories where shardDirectory.lastPathComponent != "staging" {
             guard
                 let entryDirectories = try? FileManager.default.contentsOfDirectory(
@@ -920,6 +951,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                 if shouldRemove(metadata) {
                     do {
                         try FileManager.default.removeItem(at: entryDirectory)
+                        removedAny = true
                     } catch  where !StorageErrorDiagnostics.isNotFound(error) {
                         log.error(
                             "Failed to remove cache entry during purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
@@ -930,6 +962,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             }
         }
         Self.removeEmptyDirectory(root)
+        return removedAny
     }
 
     private func removeUnreadableEntries(root: URL, symmetricKey: SymmetricKey) {
