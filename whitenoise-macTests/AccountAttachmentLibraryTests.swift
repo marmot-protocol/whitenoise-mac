@@ -13,7 +13,7 @@ import Testing
 
 @testable import whitenoise_mac
 
-private final class FakeAccountAttachmentVersion: AccountAttachmentVersion, @unchecked Sendable {
+private nonisolated final class FakeAccountAttachmentVersion: AccountAttachmentVersion, @unchecked Sendable {
     let token: Int
     private let onChangeSince: @Sendable (AccountAttachmentVersion) -> AttachmentHistoryChangeFfi
 
@@ -1450,6 +1450,61 @@ struct AccountAttachmentLibraryTests {
         #expect(drewGerman != nil)
     }
 
+    @Test func showInChatDismissesExistingMainWindowMediaViewerForSameChat() async throws {
+        let group = messageGroup()
+        let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        runtime.installGroups([group])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let chat = try #require(workspace.activeChats.first { $0.id == group.groupIdHex })
+        workspace.selectChat(chat)
+        try #require(workspace.selectedChat?.id == group.groupIdHex)
+
+        let attachmentModel = AccountAttachmentLibraryViewModel(
+            accountRef: discoverySearcherAccount.label,
+            runtime: runtime,
+            historyPollInterval: nil
+        )
+        let item = RetainedAttachmentItem(
+            accountEntry: AccountAttachmentEntryFfi(
+                metadataLimited: false,
+                groupIdHex: group.groupIdHex,
+                entry: sharedEntry(messageId: "m-1", fileName: "hero.png", category: .image, timelineAt: 1_700_000_100)
+            )
+        )
+        let presentation = try #require(
+            SharedMediaViewerPresentation(items: [item], initial: item, origin: .library)
+        )
+        let mainViewerHost = SharedMediaViewerHost()
+        mainViewerHost.present(presentation, model: attachmentModel, senders: [:])
+        try #require(mainViewerHost.content != nil)
+
+        var events: [String] = []
+        let coordinator = MediaLibraryWindowCoordinator(workspace: workspace)
+        coordinator.installPresentationActions(
+            showLibrary: {},
+            showMain: { events.append("showMain") }
+        )
+        coordinator.installMainViewerDismisser {
+            events.append("dismissViewer")
+            mainViewerHost.dismiss()
+        }
+
+        // Jumping to an unavailable group must not dismiss an open viewer.
+        let missing = coordinator.openAttachmentSource(groupIdHex: "missing-group", messageIdHex: "m-1")
+        #expect(missing == nil)
+        #expect(mainViewerHost.content != nil)
+        #expect(events.isEmpty)
+
+        // Jumping to the already-selected chat must dismiss the main window's viewer before showing it.
+        let target = try #require(coordinator.openAttachmentSource(groupIdHex: group.groupIdHex, messageIdHex: "m-1"))
+        #expect(mainViewerHost.content == nil)
+        #expect(events == ["dismissViewer", "showMain"])
+        #expect(workspace.pendingMessageNavigation == target)
+        #expect(target.groupId == group.groupIdHex)
+        #expect(target.messageId == "m-1")
+    }
+
     private func sharedEntry(
         messageId: String,
         fileName: String,
@@ -1559,7 +1614,7 @@ struct AccountAttachmentLibraryTests {
     }
 }
 
-private final class LockedCounter: @unchecked Sendable {
+private nonisolated final class LockedCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
 

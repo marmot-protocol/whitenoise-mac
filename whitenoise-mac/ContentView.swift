@@ -61,7 +61,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        MessengerShellView(settings: settings, addProfile: addProfile)
+        MessengerShellView(settings: settings, addProfile: addProfile, mediaLibrary: mediaLibrary)
             .background { MainWindowRegistration() }
             // Attached here, not on the conversation pane: a chat-list delete is most likely with
             // no chat selected, and the sidebar row menu cannot host its own dialog.

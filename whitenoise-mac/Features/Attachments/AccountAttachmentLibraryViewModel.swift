@@ -11,7 +11,7 @@ import Foundation
 import MarmotKit
 import Observation
 
-struct RetainedAttachmentTargetKey: Hashable, Sendable {
+nonisolated struct RetainedAttachmentTargetKey: Hashable, Sendable {
     let groupIdHex: String
     let target: AttachmentLocalTargetFfi
 }

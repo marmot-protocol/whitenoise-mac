@@ -21,6 +21,7 @@ final class MediaLibraryWindowCoordinator {
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
+    @ObservationIgnored private var dismissMainMediaViewer: (() -> Void)?
     @ObservationIgnored private var cancelActiveDictation: (() -> Void)?
     @ObservationIgnored private var windowCloseObserver: AnyCancellable?
 
@@ -39,6 +40,10 @@ final class MediaLibraryWindowCoordinator {
 
     func installDictationCanceller(_ cancel: @escaping () -> Void) {
         cancelActiveDictation = cancel
+    }
+
+    func installMainViewerDismisser(_ dismiss: @escaping () -> Void) {
+        dismissMainMediaViewer = dismiss
     }
 
     /// Cancels active chat dictation when Media & Files (or a sheet attached to it) becomes key,
@@ -124,6 +129,9 @@ final class MediaLibraryWindowCoordinator {
             messageId: messageIdHex,
             searchQuery: nil
         )
+        // Dismiss any viewer covering the main window's transcript (including when jumping within
+        // the already-selected conversation) before revealing the source message.
+        dismissMainMediaViewer?()
         workspace.pendingMessageNavigation = target
         showMainWindow?()
         ConversationWindowIdentity.window?.makeKeyAndOrderFront(nil)

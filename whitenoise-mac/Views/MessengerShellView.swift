@@ -21,6 +21,7 @@ struct MessengerShellView: View {
 
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
+    var mediaLibrary: MediaLibraryWindowCoordinator? = nil
 
     /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
     private var isCoveredByAddProfile: Bool {
@@ -152,6 +153,16 @@ struct MessengerShellView: View {
         // Through the environment rather than each pane's initialiser, so every conversation in this
         // window opens the same viewer however it was built.
         .environment(mediaViewer)
+        .onChange(of: mediaLibrary.map(ObjectIdentifier.init), initial: true) { _, _ in
+            mediaLibrary?.installMainViewerDismisser {
+                mediaViewer.dismiss()
+            }
+        }
+        .onChange(of: workspace.pendingMessageNavigation?.requestId) { _, requestId in
+            if requestId != nil {
+                mediaViewer.dismiss()
+            }
+        }
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
@@ -1585,6 +1596,8 @@ private struct ConversationView: View {
                         let target = workspace.pendingMessageNavigation,
                         target.groupId == chat.id
                     else { return }
+                    mediaViewer?.dismiss()
+                    imageGallery = nil
                     let outcome = await revealMessage(target.messageId)
                     guard !Task.isCancelled, workspace.pendingMessageNavigation == target else { return }
                     if !hasLanded {
