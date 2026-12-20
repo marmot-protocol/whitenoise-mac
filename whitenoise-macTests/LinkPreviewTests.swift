@@ -655,6 +655,7 @@ struct LinkPreviewTests {
             .appendingPathComponent("engine-validate-race-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
+        let reachedCommitMove = OSAllocatedUnfairLock(initialState: false)
         let engine = EncryptedDiskCacheEngine<TestRecord>(
             configuration: .init(
                 metadataAADPrefix: "test-meta-v1",
@@ -665,7 +666,10 @@ struct LinkPreviewTests {
             directoryResolver: { root },
             keyProvider: { SymmetricKey(data: Data(repeating: 0x22, count: 32)) },
             keyDeleter: {},
-            evictionPolicy: .init(maxEntryCount: 16, maxTotalBytes: 1024 * 1024)
+            evictionPolicy: .init(maxEntryCount: 16, maxTotalBytes: 1024 * 1024),
+            hooks: .init(beforePreparedEntryMove: {
+                reachedCommitMove.withLock { $0 = true }
+            })
         )
 
         let enteredValidation = DispatchSemaphore(value: 0)
@@ -693,6 +697,8 @@ struct LinkPreviewTests {
         await storeTask.value
         await purgeTask.value
 
+        // Prove the invalidated store bailed before commit rather than committing and getting deleted later.
+        #expect(!reachedCommitMove.withLock { $0 })
         #expect(await engine.footprint() == .zero)
         let hit = await engine.read(
             accountDigest: "acct-digest",
