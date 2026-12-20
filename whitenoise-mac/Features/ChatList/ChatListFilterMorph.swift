@@ -15,6 +15,37 @@ import SwiftUI
 /// native pull-down.
 @MainActor
 final class ChatListFilterMorphPresenter {
+    struct CloseDriver {
+        var collapse:
+            @MainActor (
+                TimeInterval,
+                @escaping @MainActor () -> Void,
+                @escaping @MainActor () -> Void
+            ) -> Void
+        var fadeOut: @MainActor (NSPanel, TimeInterval, @escaping @MainActor @Sendable () -> Void) -> Void
+        var fallbackGrace: Duration
+
+        static let live = Self(
+            collapse: { duration, changes, completion in
+                withAnimation(.easeInOut(duration: duration), completionCriteria: .removed) {
+                    changes()
+                } completion: {
+                    completion()
+                }
+            },
+            fadeOut: { panel, duration, completion in
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = duration
+                    panel.animator().alphaValue = 0
+                } completionHandler: {
+                    Task { @MainActor in completion() }
+                }
+            },
+            fallbackGrace: .milliseconds(150)
+        )
+    }
+
+    private let closeDriver: CloseDriver
     private var panel: NSPanel?
     private var model: ChatListFilterMorphModel?
     private weak var host: SidebarToolbarMorphHost?
@@ -28,7 +59,14 @@ final class ChatListFilterMorphPresenter {
     private var parentAcceptedMouseMoves: Bool?
     private var escapeOverlayToken: UUID?
     private weak var escapeOverlayWindow: NSWindow?
+    private var closeFallbackTask: Task<Void, Never>?
+    private var teardownFallbackTask: Task<Void, Never>?
     private var isClosing = false
+    private var isTearingDown = false
+
+    init(closeDriver: CloseDriver = .live) {
+        self.closeDriver = closeDriver
+    }
 
     /// Starts the morph. Returns `false`, having changed nothing, when it cannot run here (before
     /// macOS 26, or the toolbar controls are not laid out in a window).
@@ -154,16 +192,32 @@ final class ChatListFilterMorphPresenter {
     private func animateClose(_ model: ChatListFilterMorphModel) {
         // A timed curve, not a spring: it ends exactly on the capsule, with no tail still moving
         // when the toolbar takes over.
-        let closing: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25)
-        withAnimation(closing, completionCriteria: .removed) {
-            model.isExpanded = false
-        } completion: { [weak self, weak model] in
-            guard let self, let model, self.model === model else { return }
+        let duration: TimeInterval = reduceMotion ? 0.15 : 0.25
+        closeDriver.collapse(
+            duration,
+            { model.isExpanded = false },
+            { [weak self, weak model] in
+                guard let self, let model, self.model === model else { return }
+                self.teardown()
+            }
+        )
+        // SwiftUI's `.removed` completion can stall when the window is occluded or WindowServer
+        // is not actively compositing (e.g. offscreen or sleeping-display runs).
+        guard self.model === model, !isTearingDown else { return }
+        closeFallbackTask?.cancel()
+        let fallbackDelay = Duration.seconds(duration) + closeDriver.fallbackGrace
+        closeFallbackTask = Task { @MainActor [weak self, weak model] in
+            try? await Task.sleep(for: fallbackDelay)
+            guard !Task.isCancelled, let self, let model, self.model === model else { return }
             self.teardown()
         }
     }
 
     func dismissImmediately() {
+        closeFallbackTask?.cancel()
+        closeFallbackTask = nil
+        teardownFallbackTask?.cancel()
+        teardownFallbackTask = nil
         removeMonitors()
         if let parentCloseObserver { NotificationCenter.default.removeObserver(parentCloseObserver) }
         parentCloseObserver = nil
@@ -176,20 +230,34 @@ final class ChatListFilterMorphPresenter {
         model = nil
         onSelect = nil
         isClosing = false
+        isTearingDown = false
     }
 
     private func teardown() {
-        guard let panel else { return }
+        guard let panel, !isTearingDown else { return }
+        isTearingDown = true
+        closeFallbackTask?.cancel()
+        closeFallbackTask = nil
         host?.isHandedOff = false
         panel.ignoresMouseEvents = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = ChatListFilterMorphMetrics.handBackDelay
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak self, weak panel] in
-            Task { @MainActor [weak self, weak panel] in
-                guard let self, let panel, self.panel === panel else { return }
-                self.dismissImmediately()
-            }
+        guard panel.isVisible else {
+            dismissImmediately()
+            return
+        }
+        let duration = ChatListFilterMorphMetrics.handBackDelay
+        closeDriver.fadeOut(panel, duration) { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel else { return }
+            self.dismissImmediately()
+        }
+        // `NSWindow.animator().alphaValue` completions can stall when WindowServer is not
+        // compositing the window; guarantee detachment once the fade window elapses.
+        guard self.panel === panel else { return }
+        teardownFallbackTask?.cancel()
+        let fallbackDelay = Duration.seconds(duration) + closeDriver.fallbackGrace
+        teardownFallbackTask = Task { @MainActor [weak self, weak panel] in
+            try? await Task.sleep(for: fallbackDelay)
+            guard !Task.isCancelled, let self, let panel, self.panel === panel else { return }
+            self.dismissImmediately()
         }
     }
 
