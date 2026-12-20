@@ -212,10 +212,19 @@ struct NewChatPanelView: View {
     }
 
     private func nameSearchRows(besideLookup: Bool) -> ComposeNameSearchRows<some View, some View> {
-        ComposeNameSearchRows(
-            query: trimmedQuery,
-            besideLookup: besideLookup,
-            isAllowed: { isAllowed(accountID: $0) },
+        let resolved = besideLookup ? workspace.resolvedNewChatRecipient : nil
+        let lookup =
+            besideLookup
+            ? UserDiscoveryPresentation.BareDomainLookup(
+                resolvedAccountIdHex: resolved?.accountIdHex,
+                shownAccountIdHex: resolved.flatMap { isAllowed(accountID: $0.accountIdHex) ? $0.accountIdHex : nil },
+                isResolving: workspace.isResolvingNewChat)
+            : nil
+        return ComposeNameSearchRows(
+            search: UserDiscoveryPresentation.nameSearch(
+                results: workspace.composeSearchResults(matching: trimmedQuery),
+                lookup: lookup,
+                isSearching: workspace.isSearchingPeople),
             onPaste: pasteIntoSearch,
             contactRows: { contactRows($0) },
             discoveredRows: { discoveredRows($0) }
@@ -542,10 +551,19 @@ struct MemberSearchResults: View {
     }
 
     private func nameSearchRows(besideLookup: Bool) -> ComposeNameSearchRows<some View, some View> {
-        ComposeNameSearchRows(
-            query: trimmedQuery,
-            besideLookup: besideLookup,
-            isAllowed: { isAllowed(accountID: $0) },
+        let resolved = besideLookup ? workspace.resolvedNewChatRecipient : nil
+        let lookup =
+            besideLookup
+            ? UserDiscoveryPresentation.BareDomainLookup(
+                resolvedAccountIdHex: resolved?.accountIdHex,
+                shownAccountIdHex: resolved.flatMap { isAllowed(accountID: $0.accountIdHex) ? $0.accountIdHex : nil },
+                isResolving: workspace.isResolvingNewChat)
+            : nil
+        return ComposeNameSearchRows(
+            search: UserDiscoveryPresentation.nameSearch(
+                results: workspace.composeSearchResults(matching: trimmedQuery),
+                lookup: lookup,
+                isSearching: workspace.isSearchingPeople),
             onPaste: nil,
             contactRows: { contactRows($0) },
             discoveredRows: { discoveredRows($0) }
@@ -1648,50 +1666,27 @@ private struct ComposeResolvingRow: View {
     }
 }
 
-/// The name search under a compose field: known contacts, then people found by search. Beside a bare
-/// domain's lookup the person it names is already listed above, so they are not listed a second
-/// time, and "No matches" waits until that lookup finds nobody the account may talk to.
+/// The name search under a compose field: known contacts, then people found by search. What it lists
+/// and whether it ends in "No matches" is decided by `UserDiscoveryPresentation.nameSearch`.
 private struct ComposeNameSearchRows<Contacts: View, People: View>: View {
-    @Environment(WorkspaceState.self) private var workspace
-
-    let query: String
-    /// A bare domain's lookup runs beside these rows.
-    let besideLookup: Bool
-    let isAllowed: (String) -> Bool
+    let search: UserDiscoveryPresentation.NameSearch
     let onPaste: (() -> Void)?
     @ViewBuilder let contactRows: ([ComposeContact]) -> Contacts
     @ViewBuilder let discoveredRows: ([DiscoveredPerson]) -> People
 
     var body: some View {
-        let resolved = besideLookup ? workspace.resolvedNewChatRecipient : nil
-        let results = workspace.composeSearchResults(matching: query)
-            .excluding(accountIdHex: resolved?.accountIdHex)
-        if !results.known.isEmpty {
+        if !search.results.known.isEmpty {
             ComposeSectionHeader(title: L10n.string("Contacts"))
-            contactRows(results.known)
+            contactRows(search.results.known)
         }
-        if !results.discovered.isEmpty {
+        if !search.results.discovered.isEmpty {
             ComposeSectionHeader(title: L10n.string("People"))
-            discoveredRows(results.discovered)
+            discoveredRows(search.results.discovered)
         }
-        if showsNoMatches(results: results, resolved: resolved) {
+        if search.showsNoMatches {
             ComposeNoMatchesView(onPaste: onPaste)
         }
         ComposeDiscoveryStatusRow()
-    }
-
-    private func showsNoMatches(results: MergedComposeResults, resolved: NewChatRecipient?) -> Bool {
-        guard besideLookup else {
-            return UserDiscoveryPresentation.showsNoMatches(
-                results: results, isSearching: workspace.isSearchingPeople)
-        }
-        let shown = resolved.flatMap { isAllowed($0.accountIdHex) ? $0.accountIdHex : nil }
-        return UserDiscoveryPresentation.showsNoMatchesBesideLookup(
-            results: results,
-            shownRecipientAccountIdHex: shown,
-            isResolving: workspace.isResolvingNewChat,
-            isSearching: workspace.isSearchingPeople
-        )
     }
 }
 
@@ -1816,6 +1811,47 @@ nonisolated private struct ChipFlowLayout: Layout {
         guard maxWidth.isFinite, natural.width > maxWidth else { return natural }
         return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
     }
+}
+
+#Preview("Name search beside a bare domain") {
+    let known = [
+        ComposeContact(
+            accountIdHex: String(repeating: "a", count: 64), npub: "", displayName: "Alice Example",
+            pictureURL: nil, lastActivity: nil)
+    ]
+    let found = DiscoveredPerson(
+        accountIdHex: String(repeating: "b", count: 64), npub: "", radius: 1, providerRank: nil,
+        matchQualityRank: 0, matchedFieldRank: 0, displayName: "Bob Example", pictureURL: nil)
+    VStack(alignment: .leading, spacing: 16) {
+        // The domain's person is shown above this block; the name matches follow.
+        ComposeNameSearchRows(
+            search: UserDiscoveryPresentation.nameSearch(
+                results: MergedComposeResults(known: known, discovered: [found]),
+                lookup: UserDiscoveryPresentation.BareDomainLookup(
+                    resolvedAccountIdHex: String(repeating: "c", count: 64),
+                    shownAccountIdHex: String(repeating: "c", count: 64),
+                    isResolving: false),
+                isSearching: false),
+            onPaste: nil,
+            contactRows: { people in ForEach(people) { Text($0.displayName ?? "") } },
+            discoveredRows: { people in ForEach(people) { Text($0.displayName ?? "") } }
+        )
+        Divider()
+        // The domain names nobody and nothing else matches.
+        ComposeNameSearchRows(
+            search: UserDiscoveryPresentation.nameSearch(
+                results: MergedComposeResults(known: [], discovered: []),
+                lookup: UserDiscoveryPresentation.BareDomainLookup(
+                    resolvedAccountIdHex: nil, shownAccountIdHex: nil, isResolving: false),
+                isSearching: false),
+            onPaste: nil,
+            contactRows: { people in ForEach(people) { Text($0.displayName ?? "") } },
+            discoveredRows: { people in ForEach(people) { Text($0.displayName ?? "") } }
+        )
+    }
+    .padding(16)
+    .frame(width: 320)
+    .environment(WorkspaceState.preview())
 }
 
 #Preview("New Chat") {

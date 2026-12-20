@@ -422,7 +422,8 @@ extension WorkspaceState {
     func memberRefCandidate(for query: String) async throws -> String {
         // A query carrying a nostr marker must never resolve as NIP-05 — an embedded `@domain`
         // would fire a request at that host before the authoritative FFI parse runs.
-        if MarkdownLinkPolicy.containsNostrReferenceMarker(query) {
+        // A bare domain has no `@`, so there is no embedded domain to guard against.
+        if MarkdownLinkPolicy.containsNostrReferenceMarker(query), !NIP05Identifier.isBareDomain(query) {
             return query
         }
         if NIP05Identifier(query) != nil {

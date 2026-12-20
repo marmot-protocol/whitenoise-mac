@@ -6137,6 +6137,31 @@ struct GroupsTests: WorkspaceTestSupport {
         }
     }
 
+    @Test func theBareDomainRuleAcceptsHostnameLookAlikesOnPurpose() {
+        // These are valid hostnames, so they do start a lookup; the lookup finds nobody and the name
+        // matches stay. The PR raises this as a product question rather than guessing a deny list.
+        for input in ["john.dev", "photo.png", "node.js", "readme.md", "mr.smith"] {
+            #expect(NIP05Identifier.isBareDomain(input), "\(input) is a valid hostname")
+        }
+        // A version number, a 64-character label and a single-letter top-level label are not.
+        for input in ["1.2.3", "v1.2", "e.g", String(repeating: "a", count: 64) + ".com", "example.c"] {
+            #expect(!NIP05Identifier.isBareDomain(input), "\(input) must not start a lookup")
+        }
+    }
+
+    @MainActor
+    @Test func aHostnameThatContainsANostrMarkerStillResolvesAsABareDomain() async throws {
+        let account = desktopAccount()
+        let id = "alice1234567890alice1234567890alice1234567890alice1234567890"
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(
+            nip05Resolver: StubNIP05Resolver(accountReferences: ["my-npub1.com": id]),
+            clientFactory: { runtime })
+        #expect(try await state.memberRefCandidate(for: "my-npub1.com") == id)
+        // A real reference never goes through the resolver.
+        #expect(try await state.memberRefCandidate(for: "npub1alyce") == "npub1alyce")
+    }
+
     @Test func aBareDomainAsksForTheRootNameOfItsWellKnownDocument() {
         #expect(
             NIP05Identifier("Example.COM.")?.wellKnownRequestURL()?.absoluteString
@@ -6997,35 +7022,53 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(results.excluding(accountIdHex: nil) == results)
     }
 
-    @Test func noMatchesBesideALookupWaitsForTheLookupAndForNobodyShown() {
+    @Test func theNameSearchBesideALookupWaitsForTheLookupAndForNobodyShown() {
+        let alice = String(repeating: "a1", count: 32)
         let empty = MergedComposeResults(known: [], discovered: [])
         let someone = MergedComposeResults(
             known: [Self.composeContact(String(repeating: "c3", count: 32))], discovered: [])
-        func shows(
+        func noMatches(
             _ results: MergedComposeResults, shown: String? = nil, resolving: Bool = false,
             searching: Bool = false
         ) -> Bool {
-            UserDiscoveryPresentation.showsNoMatchesBesideLookup(
-                results: results, shownRecipientAccountIdHex: shown, isResolving: resolving,
-                isSearching: searching)
+            UserDiscoveryPresentation.nameSearch(
+                results: results,
+                lookup: .init(resolvedAccountIdHex: shown, shownAccountIdHex: shown, isResolving: resolving),
+                isSearching: searching
+            ).showsNoMatches
         }
 
         // The domain names nobody and nothing else matches: say so.
-        #expect(shows(empty))
+        #expect(noMatches(empty))
         // The person it names is shown above, so the pane is not empty.
-        #expect(!shows(empty, shown: String(repeating: "a1", count: 32)))
+        #expect(!noMatches(empty, shown: alice))
         // Still looking, or name matches exist: no empty state yet.
-        #expect(!shows(empty, resolving: true))
-        #expect(!shows(empty, searching: true))
-        #expect(!shows(someone))
+        #expect(!noMatches(empty, resolving: true))
+        #expect(!noMatches(empty, searching: true))
+        #expect(!noMatches(someone))
     }
 
-    @Test func aBlockedPersonTheDomainNamesLeavesTheNoMatchesStateInsteadOfABlankPane() {
-        // The caller passes `nil` when the resolved person is blocked, so nothing is shown above.
-        #expect(
-            UserDiscoveryPresentation.showsNoMatchesBesideLookup(
-                results: MergedComposeResults(known: [], discovered: []),
-                shownRecipientAccountIdHex: nil, isResolving: false, isSearching: false))
+    @Test func aBlockedPersonTheDomainNamesLeavesNoMatchesInsteadOfABlankPane() {
+        // The domain resolved to a person who is blocked, so nobody is shown above (`shown` is nil),
+        // and the only name match is that same person: nothing is listed, and the pane says so.
+        let blocked = String(repeating: "d4", count: 32)
+        let search = UserDiscoveryPresentation.nameSearch(
+            results: MergedComposeResults(known: [Self.composeContact(blocked)], discovered: []),
+            lookup: .init(resolvedAccountIdHex: blocked, shownAccountIdHex: nil, isResolving: false),
+            isSearching: false)
+        #expect(search.results.isEmpty)
+        #expect(search.showsNoMatches)
+    }
+
+    @Test func aPlainNameSearchKeepsEveryMatchAndItsOwnNoMatchesRule() {
+        let alice = String(repeating: "a1", count: 32)
+        let results = MergedComposeResults(known: [Self.composeContact(alice)], discovered: [])
+        let plain = UserDiscoveryPresentation.nameSearch(results: results, lookup: nil, isSearching: false)
+        #expect(plain.results == results)
+        #expect(!plain.showsNoMatches)
+        let empty = MergedComposeResults(known: [], discovered: [])
+        #expect(UserDiscoveryPresentation.nameSearch(results: empty, lookup: nil, isSearching: false).showsNoMatches)
+        #expect(!UserDiscoveryPresentation.nameSearch(results: empty, lookup: nil, isSearching: true).showsNoMatches)
     }
 
     @Test func inviteFoldsInAnIdentifierButNeverANameSearchOrABareDomain() {

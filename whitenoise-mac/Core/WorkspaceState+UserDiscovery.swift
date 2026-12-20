@@ -246,18 +246,39 @@ nonisolated enum UserDiscoveryPresentation {
         results.isEmpty && !isSearching
     }
 
-    /// "No matches" beside a bare-domain lookup. The person it names is shown above, so it only
-    /// shows when nobody is: the lookup is over and found nobody the account may talk to
-    /// (`shownRecipientAccountIdHex` is `nil` for no person or a blocked one), and the name matches,
-    /// without that person, are empty.
-    static func showsNoMatchesBesideLookup(
+    /// A bare domain's lookup running beside the name search (`example.com`).
+    nonisolated struct BareDomainLookup: Equatable, Sendable {
+        /// The person the lookup resolved to, if it has.
+        let resolvedAccountIdHex: String?
+        /// That person when they are shown above the name matches, `nil` when they are not
+        /// resolved or are blocked.
+        let shownAccountIdHex: String?
+        let isResolving: Bool
+    }
+
+    /// What the name-search rows under a compose field list and whether they end in "No matches".
+    nonisolated struct NameSearch: Equatable, Sendable {
+        let results: MergedComposeResults
+        let showsNoMatches: Bool
+    }
+
+    /// Beside a bare domain's lookup the person it names is listed once, above, so the name matches
+    /// leave them out, and "No matches" waits until the lookup is over and nobody is shown above.
+    static func nameSearch(
         results: MergedComposeResults,
-        shownRecipientAccountIdHex: String?,
-        isResolving: Bool,
+        lookup: BareDomainLookup?,
         isSearching: Bool
-    ) -> Bool {
-        guard !isResolving, shownRecipientAccountIdHex == nil else { return false }
-        return showsNoMatches(results: results, isSearching: isSearching)
+    ) -> NameSearch {
+        guard let lookup else {
+            return NameSearch(
+                results: results,
+                showsNoMatches: showsNoMatches(results: results, isSearching: isSearching))
+        }
+        let remaining = results.excluding(accountIdHex: lookup.resolvedAccountIdHex)
+        let showsNoMatches =
+            !lookup.isResolving && lookup.shownAccountIdHex == nil
+            && Self.showsNoMatches(results: remaining, isSearching: isSearching)
+        return NameSearch(results: remaining, showsNoMatches: showsNoMatches)
     }
 }
 
