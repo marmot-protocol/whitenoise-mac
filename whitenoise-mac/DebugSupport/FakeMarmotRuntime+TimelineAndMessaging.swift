@@ -744,14 +744,14 @@
         let targetMessageId: String
         let text: String
     }
-    struct RecordedReplySubmission: Equatable, Sendable {
+    nonisolated struct RecordedReplySubmission: Equatable, Sendable {
         let accountRef: String
         let groupIdHex: String
         let targetMessageId: String
         let text: String
         let clientToken: String
     }
-    struct RecordedMarkReadCall: Equatable, Sendable {
+    nonisolated struct RecordedMarkReadCall: Equatable, Sendable {
         let accountRef: String
         let groupIdHex: String
         let messageIdHex: String

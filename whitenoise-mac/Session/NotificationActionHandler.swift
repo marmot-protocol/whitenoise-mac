@@ -10,7 +10,7 @@ import MarmotKit
 /// signed-out notifications never reach an unrelated chat or leak content.
 @MainActor
 final class NotificationActionHandler {
-    enum Outcome: Equatable, Sendable {
+    nonisolated enum Outcome: Equatable, Sendable {
         case succeeded
         case ignoredDuplicate
         case rejectedInvalidPayload
@@ -114,7 +114,7 @@ final class NotificationActionHandler {
             }
             blockedAccountIDs = Set(blockedUsers.map { $0.publicKey.lowercased() })
         } catch {
-            if isStillValid(account: account, runtimeId: runtimeId) {
+            if !(error is CancellationError), isStillValid(account: account, runtimeId: runtimeId) {
                 workspace.setBackgroundStatus(UserFacingError.message(for: error))
             }
             return .failed
@@ -147,7 +147,7 @@ final class NotificationActionHandler {
             if Self.isMissingTargetError(error) {
                 return .rejectedUnavailableMessage
             }
-            if isStillValid(account: account, runtimeId: runtimeId) {
+            if !(error is CancellationError), isStillValid(account: account, runtimeId: runtimeId) {
                 workspace.setBackgroundStatus(UserFacingError.message(for: error))
             }
             return .failed
@@ -335,7 +335,7 @@ final class NotificationActionHandler {
                 client: client
             )
             guard admitted else {
-                if isStillValid(account: account, runtimeId: runtimeId) {
+                if !(error is CancellationError), isStillValid(account: account, runtimeId: runtimeId) {
                     workspace.setBackgroundStatus(UserFacingError.message(for: error))
                 }
                 return .failed
@@ -390,7 +390,7 @@ final class NotificationActionHandler {
             }
             return true
         } catch {
-            if isStillValid(account: account, runtimeId: runtimeId) {
+            if !(error is CancellationError), isStillValid(account: account, runtimeId: runtimeId) {
                 workspace.setBackgroundStatus(UserFacingError.message(for: error))
             }
             return false

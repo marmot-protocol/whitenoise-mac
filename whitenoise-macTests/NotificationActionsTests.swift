@@ -959,4 +959,38 @@ struct NotificationActionsTests {
         #expect(runtime.recordedMarkReadCalls.count == 2)
         #expect(center.removedDeliveredIdentifiers.contains("n-read-retry"))
     }
+
+    @Test func cancelledLookupCancelsSubscriptionWithoutSurfacingError() async {
+        let (runtime, workspace, _, _) = await Self.makeWorkspace()
+        let snapshotGate = AsyncFfiGate()
+        snapshotGate.isEnabled = true
+        let snapshot = Self.makeSnapshot()
+        let subscription = FakeConversationWindowSubscription(initial: snapshot, updates: [])
+        runtime.openConversationWindowHandler = { _, _, _, _ in
+            await snapshotGate.passIfArmed()
+            return subscription
+        }
+
+        let handler = NotificationActionHandler(workspace: workspace)
+        let task = Task {
+            await handler.handle(
+                LocalNotificationResponse(
+                    notificationIdentifier: "n-cancel",
+                    action: .reply(text: "Cancelled reply"),
+                    userInfo: Self.makeUserInfo(notificationKey: "n-cancel")
+                )
+            )
+        }
+
+        await snapshotGate.waitUntilReached()
+        task.cancel()
+        snapshotGate.release()
+
+        let outcome = await task.value
+        #expect(outcome == .failed)
+        #expect(subscription.cancelled)
+        #expect(workspace.backgroundStatus == nil)
+        #expect(runtime.recordedReplySubmissions.isEmpty)
+        #expect(runtime.recordedMarkReadCalls.isEmpty)
+    }
 }
