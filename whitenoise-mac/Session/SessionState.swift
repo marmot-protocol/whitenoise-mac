@@ -80,7 +80,8 @@ final class SessionState {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -106,7 +107,8 @@ final class SessionState {
             chatsDidChange: chatsDidChange,
             globalMessageSearchScopes: globalMessageSearchScopes,
             globalMessageSearchNicknames: globalMessageSearchNicknames,
-            sweepExpiredRetention: sweepExpiredRetention
+            sweepExpiredRetention: sweepExpiredRetention,
+            isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction

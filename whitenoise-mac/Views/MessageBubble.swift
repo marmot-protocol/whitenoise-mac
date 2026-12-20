@@ -348,6 +348,7 @@ struct MessageBubble: View {
                     onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
                     translation: conversationModel.translation,
+                    readAloud: conversationModel.readAloud,
                     discardFailedSend: discardFailedSend
                 )
             }
@@ -754,6 +755,7 @@ struct MessageBubble: View {
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
                 translation: conversationModel.translation,
+                readAloud: conversationModel.readAloud,
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
@@ -1342,6 +1344,7 @@ struct MessageBodyTextInteraction: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .coordinateSpace(name: MessageLinkRegions.bodyCoordinateSpace)
             .modifier(
                 MessageReactionHoldGesture(
                     presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)

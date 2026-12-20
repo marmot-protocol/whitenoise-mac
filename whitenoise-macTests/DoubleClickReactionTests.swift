@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MarmotKit
 import SwiftUI
 import Testing
 
@@ -380,46 +381,155 @@ struct DoubleClickReactionTests {
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        func doubleClick(at point: CGPoint) {
-            let nsPoint = CGPoint(x: point.x, y: size.height - point.y)
-            for clickCount in 1...2 {
-                let timestamp = ProcessInfo.processInfo.systemUptime
-                if let down = NSEvent.mouseEvent(
-                    with: .leftMouseDown,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2 - 1,
-                    clickCount: clickCount,
-                    pressure: 1
-                ) {
-                    host.window.sendEvent(down)
-                }
-                if let up = NSEvent.mouseEvent(
-                    with: .leftMouseUp,
-                    location: nsPoint,
-                    modifierFlags: [],
-                    timestamp: timestamp,
-                    windowNumber: host.window.windowNumber,
-                    context: nil,
-                    eventNumber: clickCount * 2,
-                    clickCount: clickCount,
-                    pressure: 0
-                ) {
-                    host.window.sendEvent(up)
-                }
-            }
-        }
-
         // Double-click inside link rect: ignored.
-        doubleClick(at: CGPoint(x: 30, y: 20))
+        Self.sendDoubleClick(to: host, size: size, at: CGPoint(x: 30, y: 20))
         try? await Task.sleep(for: .milliseconds(50))
         #expect(reactionCount == 0)
 
         // Double-click on plain text outside link rect: triggers once.
-        doubleClick(at: CGPoint(x: 180, y: 20))
+        Self.sendDoubleClick(to: host, size: size, at: CGPoint(x: 180, y: 20))
         #expect(await host.settle { reactionCount == 1 })
+    }
+
+    @Test func doubleClickingCodeBlockCopyButtonDoesNotReactAndTruncatedBlocksHideCopy() async {
+        var copied: [(text: String, concealed: Bool)] = []
+        let workspace = WorkspaceState(copyTextHandler: { text, concealed in
+            copied.append((text: text, concealed: concealed))
+        })
+
+        struct CodeBlockFixture: View {
+            @State var presentation = MessageInlineActionPresentation()
+            let message: MessageItem
+            var excerpt: MessageBodyCollapse.Excerpt? = nil
+            let regions: MessageLinkRegions
+            let workspace: WorkspaceState
+            let onDoubleClick: () -> Void
+
+            var body: some View {
+                MarkdownMessageView(message: message, excerpt: excerpt)
+                    .frame(width: 320, height: 60, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .modifier(
+                        MessageBodyTextInteraction(
+                            presentation: $presentation,
+                            messageID: message.id,
+                            isHoldEnabled: true,
+                            isDoubleClickEnabled: true,
+                            isSelectable: false,
+                            linkRegions: regions,
+                            onDoubleClick: onDoubleClick
+                        )
+                    )
+                    .environment(\.messageLinkRegions, regions)
+                    .environment(workspace)
+            }
+        }
+
+        // 1. Full code block: Copy button registers its interactive region; double-clicking it
+        // copies without triggering a reaction, while double-clicking the code text still reacts.
+        let fullDoc = MarkdownDocumentFfi(
+            blocks: [.codeBlock(kind: .fenced, info: "bash", content: "echo hello\n")],
+            truncated: false
+        )
+        let fullMessage = MessageItem(
+            id: "code-full", senderName: "Hermes", body: "echo hello", contentMarkdown: fullDoc,
+            sentAt: Date(), isOutgoing: false)
+        let fullRegions = MessageLinkRegions()
+        var reactionCount = 0
+        let size = CGSize(width: 320, height: 60)
+        let fullHost = HostedViewWindow(
+            CodeBlockFixture(
+                message: fullMessage, regions: fullRegions, workspace: workspace,
+                onDoubleClick: { reactionCount += 1 }),
+            size: size
+        )
+        defer { fullHost.close() }
+        _ = await fullHost.steadyDrawing()
+
+        // The 20x20 copy button sits at trailing=8, top=8 inside the 320pt code block.
+        let copyButtonPoint = CGPoint(x: 302, y: 18)
+        #expect(fullRegions.isPointOverLink(copyButtonPoint))
+
+        Self.sendDoubleClick(to: fullHost, size: size, at: copyButtonPoint)
+        #expect(await fullHost.settle { !copied.isEmpty })
+        #expect(copied.allSatisfy { $0.text == "echo hello" && $0.concealed })
+        #expect(reactionCount == 0)
+
+        Self.sendDoubleClick(to: fullHost, size: size, at: CGPoint(x: 40, y: 18))
+        #expect(await fullHost.settle { reactionCount == 1 })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(reactionCount == 1)
+
+        // 2. Collapsed excerpt: Copy button is withheld so truncated text with "…" is not copied.
+        let longLines = (1...15).map { "echo line \($0)" }.joined(separator: "\n")
+        let longMessage = MessageItem(
+            id: "code-collapsed", senderName: "Hermes", body: longLines,
+            contentMarkdown: MarkdownDocumentFfi(
+                blocks: [.codeBlock(kind: .fenced, info: "bash", content: longLines + "\n")],
+                truncated: false),
+            sentAt: Date(), isOutgoing: false)
+        let excerpt = MessageBodyCollapse.excerpt(for: longMessage, isExpanded: false, isSearchMatch: false)
+        #expect(excerpt != nil)
+        let excerptRegions = MessageLinkRegions()
+        let excerptHost = HostedViewWindow(
+            CodeBlockFixture(
+                message: longMessage, excerpt: excerpt, regions: excerptRegions, workspace: workspace,
+                onDoubleClick: {}),
+            size: CGSize(width: 320, height: 260)
+        )
+        defer { excerptHost.close() }
+        _ = await excerptHost.steadyDrawing()
+        #expect(!excerptRegions.isPointOverLink(copyButtonPoint))
+
+        // 3. MarmotKit-truncated document: Copy button is also withheld.
+        let truncatedMessage = MessageItem(
+            id: "code-truncated", senderName: "Hermes", body: "echo cut",
+            contentMarkdown: MarkdownDocumentFfi(
+                blocks: [.codeBlock(kind: .fenced, info: "bash", content: "echo cut\n")],
+                truncated: true),
+            sentAt: Date(), isOutgoing: false)
+        let truncatedRegions = MessageLinkRegions()
+        let truncatedHost = HostedViewWindow(
+            CodeBlockFixture(
+                message: truncatedMessage, regions: truncatedRegions, workspace: workspace,
+                onDoubleClick: {}),
+            size: size
+        )
+        defer { truncatedHost.close() }
+        _ = await truncatedHost.steadyDrawing()
+        #expect(!truncatedRegions.isPointOverLink(copyButtonPoint))
+    }
+
+    private static func sendDoubleClick(to host: HostedViewWindow, size: CGSize, at point: CGPoint) {
+        let nsPoint = CGPoint(x: point.x, y: size.height - point.y)
+        for clickCount in 1...2 {
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            if let down = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: nsPoint,
+                modifierFlags: [],
+                timestamp: timestamp,
+                windowNumber: host.window.windowNumber,
+                context: nil,
+                eventNumber: clickCount * 2 - 1,
+                clickCount: clickCount,
+                pressure: 1
+            ) {
+                host.window.sendEvent(down)
+            }
+            if let up = NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: nsPoint,
+                modifierFlags: [],
+                timestamp: timestamp,
+                windowNumber: host.window.windowNumber,
+                context: nil,
+                eventNumber: clickCount * 2,
+                clickCount: clickCount,
+                pressure: 0
+            ) {
+                host.window.sendEvent(up)
+            }
+        }
     }
 }

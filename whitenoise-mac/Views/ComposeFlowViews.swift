@@ -742,6 +742,9 @@ struct NameGroupPanelView: View {
                     }
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("compose.disappearing")
+                } footer: {
+                    // Directly under the picker, read before a timer is chosen (#1370).
+                    DisappearingMessagesNotice()
                 }
 
                 GroupDraftMembersSection()

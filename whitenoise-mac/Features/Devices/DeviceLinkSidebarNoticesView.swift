@@ -71,7 +71,8 @@ struct DeviceLinkSidebarNoticesView: View {
                 if !recentlyLinked.isEmpty {
                     DeviceLinkRecentlyLinkedNoticeContent(
                         devices: recentlyLinked,
-                        onOpenDevicesSettings: onOpenDevicesSettings
+                        onOpenDevicesSettings: onOpenDevicesSettings,
+                        onDismiss: { model?.dismissRecentlyLinkedDevices() }
                     )
                 }
             }
@@ -183,6 +184,7 @@ struct DeviceLinkRecentlyLinkedNoticeContent: View {
     @Environment(\.locale) private var locale
     let devices: [LinkedDeviceFfi]
     let onOpenDevicesSettings: () -> Void
+    var onDismiss: (() -> Void)?
 
     var body: some View {
         WNSidebarCallout(
@@ -194,7 +196,14 @@ struct DeviceLinkRecentlyLinkedNoticeContent: View {
                 title: L10n.string("Open Devices", locale: locale),
                 accessibilityIdentifier: "sidebar.deviceLink.recentlyLinked.devices",
                 perform: onOpenDevicesSettings
-            )
+            ),
+            dismiss: onDismiss.map { dismiss in
+                WNCalloutAction(
+                    title: L10n.string("Dismiss", locale: locale),
+                    accessibilityIdentifier: "sidebar.deviceLink.recentlyLinked.dismiss",
+                    perform: dismiss
+                )
+            }
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebar.deviceLink.recentlyLinked")

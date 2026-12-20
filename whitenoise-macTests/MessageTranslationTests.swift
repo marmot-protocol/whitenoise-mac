@@ -575,12 +575,20 @@ struct MessageTranslationTests {
 
     // MARK: Bubble content
 
-    @Test func theBubbleShowsNothingExtraForAnOriginal() {
+    @Test func theBubbleShowsNothingExtraForAnUntranslatedMessage() {
         #expect(MessageTranslationContent(phase: nil, target: Self.english) == nil)
+        #expect(MessageTranslationContent(phase: .translating, target: Self.english) == .translating)
+    }
+
+    /// Show Original must not lose the translation: the original comes back with a link under it
+    /// that returns to the translation already made.
+    @Test func showOriginalKeepsAWayBackToTheTranslation() {
         #expect(
             MessageTranslationContent(
-                phase: .showingOriginal(text: "Hi", sourceLanguage: nil), target: Self.english) == nil)
-        #expect(MessageTranslationContent(phase: .translating, target: Self.english) == .translating)
+                phase: .showingOriginal(text: "Hi", sourceLanguage: Self.spanish), target: Self.english) == .original)
+        #expect(
+            MessageTranslationContent(
+                phase: .showingOriginal(text: "Hi", sourceLanguage: nil), target: Self.english) == .original)
     }
 
     @Test func failuresOfferTheirOneWayForward() {

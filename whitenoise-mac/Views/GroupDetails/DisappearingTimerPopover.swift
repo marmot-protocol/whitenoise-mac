@@ -114,7 +114,9 @@ struct DisappearingCustomDurationPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        // The panel is sized to fit, so the notice takes the controls' width and wraps under them
+        // instead of stretching the panel to one long line (#1370).
+        ControlWidthStack(spacing: 12) {
             // Time frame first, then the amount; both as wide as the wider needs (the time frame,
             // whose longest name outmeasures any count), so the pair keeps its width as values change.
             // Each keeps a real name for VoiceOver; the pop-ups show only their values.
@@ -145,8 +147,43 @@ struct DisappearingCustomDurationPanel: View {
                     .wnPrimaryButtonStyle()
                     .keyboardShortcut(.defaultAction)
             }
+
+            DisappearingMessagesNotice()
+                .layoutValue(key: FollowsControlWidth.self, value: true)
         }
         .padding(16)
+    }
+}
+
+/// Marks a `ControlWidthStack` subview that takes the stack's width instead of setting it.
+private struct FollowsControlWidth: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// A centred column as wide as its widest control, where text marked `FollowsControlWidth` wraps
+/// to that width rather than widening the column to its own one-line length.
+struct ControlWidthStack: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = controlWidth(subviews)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(subviews.count - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = controlWidth(subviews)
+        var y = bounds.minY
+        for subview in subviews {
+            let child = ProposedViewSize(width: width, height: nil)
+            subview.place(at: CGPoint(x: bounds.midX, y: y), anchor: .top, proposal: child)
+            y += subview.sizeThatFits(child).height + spacing
+        }
+    }
+
+    private func controlWidth(_ subviews: Subviews) -> CGFloat {
+        subviews.filter { !$0[FollowsControlWidth.self] }.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
     }
 }
 

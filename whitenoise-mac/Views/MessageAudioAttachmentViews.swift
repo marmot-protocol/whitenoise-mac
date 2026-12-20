@@ -199,6 +199,10 @@ struct MessageAudioAttachmentPlayer: View {
     let download: MessageMediaDownload
     let isOutgoing: Bool
     @Environment(\.locale) private var locale
+    /// The conversation's playback focus: playing this note pauses Read Aloud, and Read Aloud
+    /// starting stops this note.
+    @Environment(\.messagePlaybackFocus) private var playbackFocus
+    @State private var playbackFocusID: UUID?
     @State private var player: AVAudioPlayer?
     @State private var isPlaying = false
     @State private var playbackPreparationID: UUID?
@@ -339,6 +343,9 @@ struct MessageAudioAttachmentPlayer: View {
             player?.play()
             applyPlaybackSpeed()
             isPlaying = true
+            if !(playbackFocus?.holds(playbackFocusID) ?? true) {
+                playbackFocusID = playbackFocus?.claim { stopPlayback() }
+            }
             updatePlaybackProgress()
             monitorPlaybackProgress()
         } catch {
@@ -384,6 +391,8 @@ struct MessageAudioAttachmentPlayer: View {
     private func finishPlayback() {
         playbackMonitor?.cancel()
         playbackMonitor = nil
+        playbackFocus?.release(playbackFocusID)
+        playbackFocusID = nil
         isPlaying = false
         playbackProgress = 0
     }
