@@ -133,7 +133,7 @@ extension WorkspaceState {
         let resolution = await resolveNewChatQuery()
         // A bare domain is also text someone may search by name: a domain that names nobody is not
         // an error, and the name matches stay. Explicit Add actions keep their own message.
-        if case .invalid = resolution, isBareDomainQuery(query) { return .ignored }
+        if case .invalid = resolution, NIP05Identifier.isBareDomain(query) { return .ignored }
         return resolution
     }
 
@@ -403,16 +403,6 @@ extension WorkspaceState {
         } else {
             upsertChat(chat, forAccountId: activeAccountId)
         }
-    }
-
-    /// `example.com` names a person through its root NIP-05 address, but it is also text someone
-    /// may search by name (`john.dev`), so the name matches stay beside the person it resolves to.
-    func isBareDomainQuery(_ value: String) -> Bool {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.contains("@"), !MarkdownLinkPolicy.containsNostrReferenceMarker(trimmed) else {
-            return false
-        }
-        return NIP05Identifier(trimmed) != nil
     }
 
     func looksLikeMemberRef(_ value: String) -> Bool {

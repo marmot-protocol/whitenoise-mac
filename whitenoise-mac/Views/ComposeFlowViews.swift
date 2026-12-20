@@ -87,7 +87,7 @@ struct NewChatPanelView: View {
                         } else if workspace.looksLikeMemberRef(trimmedQuery) {
                             // A bare domain is also text someone may search by name, so its name
                             // matches stay beside the person it resolves to.
-                            let besideNameMatches = workspace.isBareDomainQuery(trimmedQuery)
+                            let besideNameMatches = NIP05Identifier.isBareDomain(trimmedQuery)
                             ComposeIdentifierResults(
                                 isBusy: { workspace.creatingDirectChatIdHex == $0.accountIdHex },
                                 isDisabled: workspace.isCreatingChat,
@@ -97,12 +97,10 @@ struct NewChatPanelView: View {
                                 Task { await directChatChooser.choose(recipient, from: chooserSource) }
                             }
                             if besideNameMatches {
-                                nameSearchRows(
-                                    showsNoMatches: !workspace.isResolvingNewChat
-                                        && workspace.resolvedNewChatRecipient == nil)
+                                nameSearchRows(besideLookup: true)
                             }
                         } else {
-                            nameSearchRows(showsNoMatches: true)
+                            nameSearchRows(besideLookup: false)
                         }
 
                         if let composeError = lookupError ?? workspace.lastError {
@@ -213,31 +211,15 @@ struct NewChatPanelView: View {
         }
     }
 
-    /// The name search: known contacts, then people found by search. Beside a resolved bare domain
-    /// the person it names is already shown above, so they are not listed a second time.
-    @ViewBuilder
-    private func nameSearchRows(showsNoMatches allowsNoMatches: Bool) -> some View {
-        let results = workspace.composeSearchResults(matching: trimmedQuery)
-        let resolvedID = workspace.resolvedNewChatRecipient?.accountIdHex
-        let known = results.known.filter { $0.accountIdHex != resolvedID }
-        let discovered = results.discovered.filter { $0.accountIdHex != resolvedID }
-        if !known.isEmpty {
-            ComposeSectionHeader(title: L10n.string("Contacts"))
-            contactRows(known)
-        }
-        if !discovered.isEmpty {
-            ComposeSectionHeader(title: L10n.string("People"))
-            discoveredRows(discovered)
-        }
-        if allowsNoMatches,
-            UserDiscoveryPresentation.showsNoMatches(
-                results: results,
-                isSearching: workspace.isSearchingPeople
-            )
-        {
-            ComposeNoMatchesView(onPaste: pasteIntoSearch)
-        }
-        ComposeDiscoveryStatusRow()
+    private func nameSearchRows(besideLookup: Bool) -> ComposeNameSearchRows<some View, some View> {
+        ComposeNameSearchRows(
+            query: trimmedQuery,
+            besideLookup: besideLookup,
+            isAllowed: { isAllowed(accountID: $0) },
+            onPaste: pasteIntoSearch,
+            contactRows: { contactRows($0) },
+            discoveredRows: { discoveredRows($0) }
+        )
     }
 
     private func pasteIntoSearch() {
@@ -269,7 +251,7 @@ struct NewChatPanelView: View {
             {
                 identifier = [chatEntry(id: recipient.accountIdHex, recipient: recipient)]
             }
-            return workspace.isBareDomainQuery(trimmedQuery) ? identifier + nameMatchEntries : identifier
+            return NIP05Identifier.isBareDomain(trimmedQuery) ? identifier + nameMatchEntries : identifier
         }
         return nameMatchEntries
     }
@@ -277,11 +259,10 @@ struct NewChatPanelView: View {
     /// Name matches as keyboard entries, without the person a resolved bare domain already lists.
     private var nameMatchEntries: [ComposeKeyboardEntry] {
         let results = workspace.composeSearchResults(matching: trimmedQuery)
-        let resolvedID = workspace.resolvedNewChatRecipient?.accountIdHex
-        let known = results.known.filter { isAllowed(accountID: $0.accountIdHex) && $0.accountIdHex != resolvedID }
+            .excluding(accountIdHex: workspace.resolvedNewChatRecipient?.accountIdHex)
+        let known = results.known.filter { isAllowed(accountID: $0.accountIdHex) }
             .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
-        let discovered = results.discovered
-            .filter { isAllowed(accountID: $0.accountIdHex) && $0.accountIdHex != resolvedID }
+        let discovered = results.discovered.filter { isAllowed(accountID: $0.accountIdHex) }
             .map { chatEntry(id: $0.accountIdHex, recipient: $0.recipient) }
         return known + discovered
     }
@@ -487,7 +468,7 @@ struct MemberSearchResults: View {
                             workspace.resolvedNewChatRecipient.map { isLocked($0.accountIdHex) } ?? false
                         // A bare domain is also text someone may search by name, so its name
                         // matches stay beside the person it resolves to.
-                        let besideNameMatches = workspace.isBareDomainQuery(trimmedQuery)
+                        let besideNameMatches = NIP05Identifier.isBareDomain(trimmedQuery)
                         ComposeIdentifierResults(
                             selection: { isLocked($0.accountIdHex) ? nil : isSelected($0.accountIdHex) },
                             isDisabled: resolvedIsLocked,
@@ -497,12 +478,10 @@ struct MemberSearchResults: View {
                             onSelect: toggle
                         )
                         if besideNameMatches {
-                            nameSearchRows(
-                                showsNoMatches: !workspace.isResolvingNewChat
-                                    && workspace.resolvedNewChatRecipient == nil)
+                            nameSearchRows(besideLookup: true)
                         }
                     } else {
-                        nameSearchRows(showsNoMatches: true)
+                        nameSearchRows(besideLookup: false)
                     }
                 }
                 .padding(.horizontal, listInset)
@@ -546,14 +525,12 @@ struct MemberSearchResults: View {
             if isReference, !workspace.isResolvingNewChat, let recipient = workspace.resolvedNewChatRecipient {
                 identifier = [recipient]
             }
-            if isReference && !workspace.isBareDomainQuery(trimmedQuery) {
+            if isReference && !NIP05Identifier.isBareDomain(trimmedQuery) {
                 recipients = identifier
             } else {
                 let results = workspace.composeSearchResults(matching: trimmedQuery)
-                let resolvedID = workspace.resolvedNewChatRecipient?.accountIdHex
-                let named = (results.known.map(\.recipient) + results.discovered.map(\.recipient))
-                    .filter { $0.accountIdHex != resolvedID }
-                recipients = identifier + named
+                    .excluding(accountIdHex: workspace.resolvedNewChatRecipient?.accountIdHex)
+                recipients = identifier + results.known.map(\.recipient) + results.discovered.map(\.recipient)
             }
         }
         return recipients.filter { isAllowed(accountID: $0.accountIdHex) && !isLocked($0.accountIdHex) }
@@ -564,31 +541,15 @@ struct MemberSearchResults: View {
         items.filter { !isLocked(id($0)) } + items.filter { isLocked(id($0)) }
     }
 
-    /// The name search: known contacts, then people found by search. Beside a resolved bare domain
-    /// the person it names is already shown above, so they are not listed a second time.
-    @ViewBuilder
-    private func nameSearchRows(showsNoMatches allowsNoMatches: Bool) -> some View {
-        let results = workspace.composeSearchResults(matching: trimmedQuery)
-        let resolvedID = workspace.resolvedNewChatRecipient?.accountIdHex
-        let known = results.known.filter { $0.accountIdHex != resolvedID }
-        let discovered = results.discovered.filter { $0.accountIdHex != resolvedID }
-        if !known.isEmpty {
-            ComposeSectionHeader(title: L10n.string("Contacts"))
-            contactRows(known)
-        }
-        if !discovered.isEmpty {
-            ComposeSectionHeader(title: L10n.string("People"))
-            discoveredRows(discovered)
-        }
-        if allowsNoMatches,
-            UserDiscoveryPresentation.showsNoMatches(
-                results: results,
-                isSearching: workspace.isSearchingPeople
-            )
-        {
-            ComposeNoMatchesView()
-        }
-        ComposeDiscoveryStatusRow()
+    private func nameSearchRows(besideLookup: Bool) -> ComposeNameSearchRows<some View, some View> {
+        ComposeNameSearchRows(
+            query: trimmedQuery,
+            besideLookup: besideLookup,
+            isAllowed: { isAllowed(accountID: $0) },
+            onPaste: nil,
+            contactRows: { contactRows($0) },
+            discoveredRows: { discoveredRows($0) }
+        )
     }
 
     @ViewBuilder
@@ -1054,8 +1015,9 @@ private extension View {
 
 /// Debounces the *identifier* branch (npub / nprofile / hex / NIP-05 resolution) only. The
 /// people-search branch has its own 300 ms debounce inside `scheduleUserDiscovery()`; the two are
-/// deliberately separate because they gate mutually exclusive query branches and never both fire
-/// for one query. Do not unify them — retuning one would silently retune the other.
+/// deliberately separate because they gate query branches that overlap only for a bare domain
+/// (`example.com`), which is both an identifier and a name search and fires both. Do not unify
+/// them — retuning one would silently retune the other.
 private struct NewChatQueryResolutionModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let query: String
@@ -1680,6 +1642,53 @@ private struct ComposeResolvingRow: View {
         }
         .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
         .padding(.vertical, 12)
+    }
+}
+
+/// The name search under a compose field: known contacts, then people found by search. Beside a bare
+/// domain's lookup the person it names is already listed above, so they are not listed a second
+/// time, and "No matches" waits until that lookup finds nobody the account may talk to.
+private struct ComposeNameSearchRows<Contacts: View, People: View>: View {
+    @Environment(WorkspaceState.self) private var workspace
+
+    let query: String
+    /// A bare domain's lookup runs beside these rows.
+    let besideLookup: Bool
+    let isAllowed: (String) -> Bool
+    let onPaste: (() -> Void)?
+    @ViewBuilder let contactRows: ([ComposeContact]) -> Contacts
+    @ViewBuilder let discoveredRows: ([DiscoveredPerson]) -> People
+
+    var body: some View {
+        let resolved = besideLookup ? workspace.resolvedNewChatRecipient : nil
+        let results = workspace.composeSearchResults(matching: query)
+            .excluding(accountIdHex: resolved?.accountIdHex)
+        if !results.known.isEmpty {
+            ComposeSectionHeader(title: L10n.string("Contacts"))
+            contactRows(results.known)
+        }
+        if !results.discovered.isEmpty {
+            ComposeSectionHeader(title: L10n.string("People"))
+            discoveredRows(results.discovered)
+        }
+        if showsNoMatches(results: results, resolved: resolved) {
+            ComposeNoMatchesView(onPaste: onPaste)
+        }
+        ComposeDiscoveryStatusRow()
+    }
+
+    private func showsNoMatches(results: MergedComposeResults, resolved: NewChatRecipient?) -> Bool {
+        guard besideLookup else {
+            return UserDiscoveryPresentation.showsNoMatches(
+                results: results, isSearching: workspace.isSearchingPeople)
+        }
+        let shown = resolved.flatMap { isAllowed($0.accountIdHex) ? $0.accountIdHex : nil }
+        return UserDiscoveryPresentation.showsNoMatchesBesideLookup(
+            results: results,
+            shownRecipientAccountIdHex: shown,
+            isResolving: workspace.isResolvingNewChat,
+            isSearching: workspace.isSearchingPeople
+        )
     }
 }
 

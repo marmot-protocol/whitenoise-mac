@@ -211,9 +211,11 @@ struct NostrAddressLabel: View {
 
     /// What the label shows for a stored address. A domain's root address (`_@example.com`) reads as
     /// the domain, as NIP-05 allows; any other address, and the stored profile value, are untouched.
-    static func displayText(for address: String) -> String {
+    nonisolated static func displayText(for address: String) -> String {
         let parts = address.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[0] == NIP05Identifier.rootName, !parts[1].isEmpty else {
+        guard parts.count == 2, parts[0] == NIP05Identifier.rootName,
+            !parts[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
             return address
         }
         return String(parts[1])

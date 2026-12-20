@@ -6154,18 +6154,71 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.looksLikeMemberRef("example.com:8443"))
     }
 
-    @MainActor
     @Test func onlyABareDomainKeepsNameMatchesBesideItsResolvedPerson() {
-        let state = WorkspaceState(nip05Resolver: StubNIP05Resolver(accountReferences: [:]))
-        #expect(state.isBareDomainQuery("example.com"))
-        #expect(state.isBareDomainQuery("  Example.COM. "))
+        #expect(NIP05Identifier.isBareDomain("example.com"))
+        #expect(NIP05Identifier.isBareDomain("  Example.COM. "))
         // An address with a name, a profile reference or a key already names one person.
-        #expect(!state.isBareDomainQuery("alice@example.com"))
-        #expect(!state.isBareDomainQuery("_@example.com"))
-        #expect(!state.isBareDomainQuery("npub1alyce"))
-        #expect(!state.isBareDomainQuery(String(repeating: "a", count: 64)))
-        #expect(!state.isBareDomainQuery("alice"))
-        #expect(!state.isBareDomainQuery(""))
+        #expect(!NIP05Identifier.isBareDomain("alice@example.com"))
+        #expect(!NIP05Identifier.isBareDomain("_@example.com"))
+        #expect(!NIP05Identifier.isBareDomain("npub1alyce"))
+        #expect(!NIP05Identifier.isBareDomain(String(repeating: "a", count: 64)))
+        #expect(!NIP05Identifier.isBareDomain("alice"))
+        #expect(!NIP05Identifier.isBareDomain(""))
+        // It is a member reference exactly when it is a bare domain, so the two never disagree,
+        // even for a hostname that happens to contain "npub1".
+        #expect(NIP05Identifier.isBareDomain("my-npub1.com"))
+    }
+
+    @Test func internationalizedDomainsAreBareDomainsToo() {
+        #expect(NIP05Identifier("münchen.de")?.domain == "xn--mnchen-3ya.de")
+        // An internationalized top-level domain arrives as punycode and still counts.
+        #expect(NIP05Identifier("example.рф")?.domain == "example.xn--p1ai")
+        #expect(NIP05Identifier("example.xn--p1ai")?.name == "_")
+        #expect(NIP05Identifier("_@example.рф")?.domain == "example.xn--p1ai")
+        // A label that claims to be punycode but is not one never starts a lookup.
+        #expect(NIP05Identifier("example.xn--") == nil)
+        #expect(NIP05Identifier("example.xn--zzzz-") == nil)
+    }
+
+    @MainActor
+    @Test func aBareDomainThatNamesNobodyIsIgnoredButAnAddressThatNamesNobodyIsInvalid() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(
+            nip05Resolver: StubNIP05Resolver(accountReferences: [:]), clientFactory: { runtime })
+        await state.bootstrap()
+
+        state.newChatQuery = "example.com"
+        let bare = await state.resolveNewChatQueryIfReady()
+        #expect(bare == .ignored)
+        #expect(state.resolvedNewChatRecipient == nil)
+
+        state.newChatQuery = "nobody@example.com"
+        let address = await state.resolveNewChatQueryIfReady()
+        #expect(
+            address == .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")))
+    }
+
+    @MainActor
+    @Test func theRootDocumentEntryNamedUnderscoreIsWhatABareDomainResolvesTo() async throws {
+        let hex = String(repeating: "b", count: 64)
+        NIP05URLProtocolStub.configure(body: Data("{\"names\":{\"_\":\"\(hex)\"}}".utf8), sendContentLength: true)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NIP05URLProtocolStub.self]
+        let resolver = NIP05Resolver(session: URLSession(configuration: config))
+        #expect(try await resolver.accountReference(for: "Example.COM.") == hex)
+
+        // A domain that publishes only named entries has no root person.
+        NIP05URLProtocolStub.configure(body: Data("{\"names\":{\"bob\":\"\(hex)\"}}".utf8), sendContentLength: true)
+        do {
+            _ = try await resolver.accountReference(for: "example.com")
+            Issue.record("a domain without a `_` entry must not resolve")
+        } catch let error as NIP05ResolutionError {
+            guard case .notFound = error else {
+                Issue.record("unexpected error: \(error)")
+                return
+            }
+        }
     }
 
     @MainActor
@@ -6914,6 +6967,103 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.lastError == nil)
     }
 
+    // MARK: - Results beside a bare domain's lookup (#1388)
+
+    private static func composeContact(_ hex: String) -> ComposeContact {
+        ComposeContact(
+            accountIdHex: hex, npub: "npub1" + hex.prefix(4), displayName: "Person \(hex.prefix(2))",
+            pictureURL: nil, lastActivity: nil)
+    }
+
+    private static func discoveredPerson(_ hex: String) -> DiscoveredPerson {
+        DiscoveredPerson(
+            accountIdHex: hex, npub: "npub1" + hex.prefix(4), radius: 1, providerRank: nil,
+            matchQualityRank: 0, matchedFieldRank: 0, displayName: "Person \(hex.prefix(2))", pictureURL: nil)
+    }
+
+    @Test func aResolvedPersonIsListedOnceWhateverTheCaseOfTheirId() {
+        let alice = String(repeating: "a1", count: 32)
+        let bob = String(repeating: "b2", count: 32)
+        let results = MergedComposeResults(
+            known: [Self.composeContact(alice), Self.composeContact(bob)],
+            discovered: [Self.discoveredPerson(alice.uppercased()), Self.discoveredPerson(bob)])
+
+        let beside = results.excluding(accountIdHex: alice)
+        #expect(beside.known.map(\.accountIdHex) == [bob])
+        #expect(beside.discovered.map(\.accountIdHex) == [bob])
+        // The same id in another case is the same person.
+        #expect(results.excluding(accountIdHex: alice.uppercased()).known.map(\.accountIdHex) == [bob])
+        // Nobody resolved: nothing is removed.
+        #expect(results.excluding(accountIdHex: nil) == results)
+    }
+
+    @Test func noMatchesBesideALookupWaitsForTheLookupAndForNobodyShown() {
+        let empty = MergedComposeResults(known: [], discovered: [])
+        let someone = MergedComposeResults(
+            known: [Self.composeContact(String(repeating: "c3", count: 32))], discovered: [])
+        func shows(
+            _ results: MergedComposeResults, shown: String? = nil, resolving: Bool = false,
+            searching: Bool = false
+        ) -> Bool {
+            UserDiscoveryPresentation.showsNoMatchesBesideLookup(
+                results: results, shownRecipientAccountIdHex: shown, isResolving: resolving,
+                isSearching: searching)
+        }
+
+        // The domain names nobody and nothing else matches: say so.
+        #expect(shows(empty))
+        // The person it names is shown above, so the pane is not empty.
+        #expect(!shows(empty, shown: String(repeating: "a1", count: 32)))
+        // Still looking, or name matches exist: no empty state yet.
+        #expect(!shows(empty, resolving: true))
+        #expect(!shows(empty, searching: true))
+        #expect(!shows(someone))
+    }
+
+    @Test func aBlockedPersonTheDomainNamesLeavesTheNoMatchesStateInsteadOfABlankPane() {
+        // The caller passes `nil` when the resolved person is blocked, so nothing is shown above.
+        #expect(
+            UserDiscoveryPresentation.showsNoMatchesBesideLookup(
+                results: MergedComposeResults(known: [], discovered: []),
+                shownRecipientAccountIdHex: nil, isResolving: false, isSearching: false))
+    }
+
+    @Test func inviteFoldsInAnIdentifierButNeverANameSearchOrABareDomain() {
+        #expect(
+            GroupInviteStaging.pendingIdentifier(query: "npub1alyce", isIdentifier: true, isBareDomain: false)
+                == "npub1alyce")
+        #expect(
+            GroupInviteStaging.pendingIdentifier(query: "example.com", isIdentifier: true, isBareDomain: true)
+                == nil)
+        #expect(GroupInviteStaging.pendingIdentifier(query: "ali", isIdentifier: false, isBareDomain: false) == nil)
+        #expect(GroupInviteStaging.pendingIdentifier(query: "", isIdentifier: false, isBareDomain: false) == nil)
+    }
+
+    @Test func inviteOnlyWaitsForALookupItWouldFoldIn() {
+        func disabled(staged: Bool, pending: String?, resolving: Bool) -> Bool {
+            GroupInviteStaging.isInviteDisabled(
+                hasReachableStaged: staged, pendingIdentifier: pending, isGroupCommitInFlight: false,
+                isResolvingQuery: resolving, isInviteInFlight: false)
+        }
+        // A name search, or a bare domain, with people already staged: Invite stays available while
+        // the lookup runs (it used to be held up for as long as 15 seconds).
+        #expect(!disabled(staged: true, pending: nil, resolving: true))
+        // A pasted identifier is waited for.
+        #expect(disabled(staged: true, pending: "npub1alyce", resolving: true))
+        #expect(!disabled(staged: true, pending: "npub1alyce", resolving: false))
+        // Nothing staged and nothing to fold in.
+        #expect(disabled(staged: false, pending: nil, resolving: false))
+        // Other in-flight work still blocks it.
+        #expect(
+            GroupInviteStaging.isInviteDisabled(
+                hasReachableStaged: true, pendingIdentifier: nil, isGroupCommitInFlight: true,
+                isResolvingQuery: false, isInviteInFlight: false))
+        #expect(
+            GroupInviteStaging.isInviteDisabled(
+                hasReachableStaged: true, pendingIdentifier: nil, isGroupCommitInFlight: false,
+                isResolvingQuery: false, isInviteInFlight: true))
+    }
+
     // MARK: - User discovery (web-of-trust people search)
 
     @MainActor
@@ -6948,6 +7098,26 @@ struct GroupsTests: WorkspaceTestSupport {
                 )
             ]
         )
+    }
+
+    @MainActor
+    @Test func aBareDomainStartsAPeopleSearchButAnAddressDoesNot() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        runtime.userSearchUpdates = [userSearchUpdate(.searchCompleted, [])]
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+
+        // An address already names one person, so a graph search for it is waste.
+        state.newChatQuery = "_@example.com"
+        state.scheduleUserDiscovery()
+        #expect(!state.isSearchingPeople)
+        #expect(runtime.userSearchCalls.isEmpty)
+
+        // A bare domain is also text someone may search by name.
+        state.newChatQuery = "example.com"
+        state.scheduleUserDiscovery()
+        #expect(await pollUserDiscovery(until: { !runtime.userSearchCalls.isEmpty }))
+        #expect(runtime.userSearchCalls.first?.query == "example.com")
     }
 
     @MainActor

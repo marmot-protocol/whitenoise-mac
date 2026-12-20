@@ -105,6 +105,16 @@ nonisolated struct MergedComposeResults: Equatable, Sendable {
     let discovered: [DiscoveredPerson]
 
     var isEmpty: Bool { known.isEmpty && discovered.isEmpty }
+
+    /// The same results without `accountIdHex`, compared the way account ids are everywhere else:
+    /// case-insensitively. Beside a resolved bare domain the person it names is listed once, above.
+    func excluding(accountIdHex: String?) -> MergedComposeResults {
+        guard let hex = accountIdHex?.lowercased() else { return self }
+        return MergedComposeResults(
+            known: known.filter { $0.accountIdHex.lowercased() != hex },
+            discovered: discovered.filter { $0.accountIdHex.lowercased() != hex }
+        )
+    }
 }
 
 nonisolated enum UserDiscoveryRanking {
@@ -235,6 +245,20 @@ nonisolated enum UserDiscoveryPresentation {
     static func showsNoMatches(results: MergedComposeResults, isSearching: Bool) -> Bool {
         results.isEmpty && !isSearching
     }
+
+    /// "No matches" beside a bare-domain lookup. The person it names is shown above, so it only
+    /// shows when nobody is: the lookup is over and found nobody the account may talk to
+    /// (`shownRecipientAccountIdHex` is `nil` for no person or a blocked one), and the name matches,
+    /// without that person, are empty.
+    static func showsNoMatchesBesideLookup(
+        results: MergedComposeResults,
+        shownRecipientAccountIdHex: String?,
+        isResolving: Bool,
+        isSearching: Bool
+    ) -> Bool {
+        guard !isResolving, shownRecipientAccountIdHex == nil else { return false }
+        return showsNoMatches(results: results, isSearching: isSearching)
+    }
 }
 
 nonisolated enum UserDiscoveryStatus: Equatable, Sendable {
@@ -247,8 +271,9 @@ nonisolated enum UserDiscoveryStatus: Equatable, Sendable {
 @MainActor
 extension WorkspaceState {
     /// Matches iOS. The identifier path has its own separate 250 ms debounce
-    /// (`NewChatQueryResolutionModifier`); the two gate mutually exclusive query branches and
-    /// never both fire for one query, so they are deliberately not unified.
+    /// (`NewChatQueryResolutionModifier`); the two gate mutually exclusive query branches, except
+    /// for a bare domain (`example.com`), which is both an identifier and a name search and runs
+    /// both. They are deliberately not unified.
     static let userDiscoveryDebounce = Duration.milliseconds(300)
     /// iOS's window. Radius 0 is the searcher — excluded, not searched.
     static let userDiscoveryRadiusStart: UInt8 = 1
@@ -297,7 +322,7 @@ extension WorkspaceState {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         // A pasted npub/NIP-05 already names one person, so a graph traversal for it is pure
         // waste — the identifier resolver owns that branch (mirrors iOS's `shouldSearch` gate).
-        guard !query.isEmpty, !looksLikeMemberRef(query) || isBareDomainQuery(query) else {
+        guard !query.isEmpty, !looksLikeMemberRef(query) || NIP05Identifier.isBareDomain(query) else {
             isSearchingPeople = false
             return
         }

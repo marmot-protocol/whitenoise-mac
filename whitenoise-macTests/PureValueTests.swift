@@ -3914,10 +3914,6 @@ struct PureValueTests {
         #expect(restored.banner == "https://example.com/banner.jpg")
     }
 
-    /// What gets published is `NIP05Identifier`'s canonical spelling — lowercased local part,
-    /// canonical domain — not what the cursor happened to leave behind. A value that does not
-    /// parse comes back trimmed but otherwise untouched, so the field someone still has to fix
-    /// shows them what they typed.
     @MainActor
     @Test func aBareDomainIsSavedAsTheRootAddress() {
         #expect(WorkspaceState.normalizedNostrAddress("example.com") == "_@example.com")
@@ -3928,6 +3924,10 @@ struct PureValueTests {
         #expect(WorkspaceState.normalizedNostrAddress("127.0.0.1") == "127.0.0.1")
     }
 
+    /// What gets published is `NIP05Identifier`'s canonical spelling — lowercased local part,
+    /// canonical domain — not what the cursor happened to leave behind. A value that does not
+    /// parse comes back trimmed but otherwise untouched, so the field someone still has to fix
+    /// shows them what they typed.
     @MainActor
     @Test func aNostrAddressIsNormalizedOnTheWayOutAndLeftAloneWhenItCannotParse() {
         #expect(

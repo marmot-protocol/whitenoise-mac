@@ -181,11 +181,22 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
         self.domain = domain
     }
 
+    /// Whether `value` is a bare hostname such as `example.com`: no `@`, and it parses as the root
+    /// address. It names a person through that address, but it is also text someone may search by
+    /// name (`john.dev`), so callers keep the name matches beside the person it resolves to.
+    static func isBareDomain(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.contains("@") && NIP05Identifier(trimmed) != nil
+    }
+
     /// A bare input only counts as a hostname when it ends in a real-looking top-level label, which
     /// keeps `127.0.0.1`, `8.8.8.8` and `example.123` from starting a lookup. `canonicalDomain`
-    /// already requires two labels and rejects schemes, paths, ports and IP literals.
+    /// already requires two labels and rejects schemes, paths, ports and a label that claims to be
+    /// punycode but does not decode. It does not reject an IP literal, this check does. An
+    /// internationalized top-level domain (`example.рф`) arrives here as `xn--p1ai` and counts.
     private static func hasAlphabeticTopLevelLabel(_ domain: String) -> Bool {
         guard let label = domain.split(separator: ".").last, label.count >= 2 else { return false }
+        if label.hasPrefix("xn--") { return label.count > "xn--".count }
         return label.unicodeScalars.allSatisfy { (97...122).contains($0.value) }
     }
 

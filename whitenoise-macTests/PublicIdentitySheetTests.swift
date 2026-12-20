@@ -25,6 +25,7 @@ struct PublicIdentitySheetTests {
         #expect(NostrAddressLabel.displayText(for: "_x@example.com") == "_x@example.com")
         #expect(NostrAddressLabel.displayText(for: "__@example.com") == "__@example.com")
         #expect(NostrAddressLabel.displayText(for: "_@") == "_@")
+        #expect(NostrAddressLabel.displayText(for: "_@ ") == "_@ ")
         #expect(NostrAddressLabel.displayText(for: "_@a@example.com") == "_@a@example.com")
         #expect(NostrAddressLabel.displayText(for: "example.com") == "example.com")
         #expect(NostrAddressLabel.displayText(for: "") == "")
