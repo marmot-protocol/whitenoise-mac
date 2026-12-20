@@ -1,0 +1,240 @@
+name: Mac Direct DMG & Sparkle Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing annotated release tag on master to build & publish DMG for (e.g. v2026.12.18)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-dmg-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs without credentials: validates tag ancestry on origin/master, Stable
+  # MarmotKit pin, and matching version/build across Production and Direct targets.
+  verify-tag:
+    name: Verify release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      marketing_version: ${{ steps.check.outputs.marketing_version }}
+      build_number: ${{ steps.check.outputs.build_number }}
+      marmotkit_tag: ${{ steps.check.outputs.marmotkit_tag }}
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify tag ancestry, channel, and version
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${REF_NAME}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "error: tag '${TAG}' does not exist." >&2
+            exit 1
+          fi
+
+          OBJ_TYPE="$(git cat-file -t "refs/tags/${TAG}")"
+          if [ "$OBJ_TYPE" != "tag" ]; then
+            echo "error: '${TAG}' must be an annotated tag (found ${OBJ_TYPE}). Use \`just tag-release\`." >&2
+            exit 1
+          fi
+
+          TAG_COMMIT="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+          git rev-parse -q --verify origin/master >/dev/null || git fetch origin master
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" origin/master; then
+            echo "error: tagged commit ${TAG_COMMIT} is not an ancestor of origin/master." >&2
+            exit 1
+          fi
+
+          git checkout --detach "$TAG_COMMIT"
+          scripts/ci/check-marmotkit-channel.sh master
+
+          eval "$(python3 scripts/ci/read-app-version.py --target whitenoise-mac --target whitenoise-mac-direct --configuration Release --format shell)"
+          python3 scripts/ci/asc-promote.py \
+            --bundle-id dev.ipf.whitenoise.mac \
+            --platform MAC_OS \
+            --version "$MARKETING_VERSION" \
+            --build-number "$CURRENT_PROJECT_VERSION" \
+            --tag "$TAG" \
+            --validate-tag-only
+
+          MARMOTKIT_TAG="$(sed -nE 's/^mdk-tag: (.*)$/\1/p' Vendored/MarmotKit/MARMOT_VERSION)"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "marketing_version=${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${CURRENT_PROJECT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "marmotkit_tag=${MARMOTKIT_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Verified ${TAG} -> ${MARKETING_VERSION} (build ${CURRENT_PROJECT_VERSION}, ${MARMOTKIT_TAG})"
+
+  # Builds, Developer-ID signs, notarizes, staples, and Sparkle-signs the Direct DMG,
+  # attaches it to the GitHub Release, and stages the updated appcast.xml for GitHub Pages.
+  build-notarize-dmg:
+    name: Build, notarize & publish Direct DMG
+    needs: verify-tag
+    runs-on: macos-26
+    environment: apple-production-signing
+    timeout-minutes: 65
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+          persist-credentials: false
+
+      - name: Cache MarmotKit binary artifact
+        uses: ./.github/actions/marmotkit-cache
+
+      - name: Build, sign, notarize, and Sparkle-sign DMG
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
+          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+          OTLP_TOKEN_WN_MAC: ${{ secrets.OTLP_TOKEN_WN_MAC }}
+          AUDIT_LOG_TOKEN_WN_MAC: ${{ secrets.AUDIT_LOG_TOKEN_WN_MAC }}
+          GIPHY_API_KEY_WN_MAC: ${{ secrets.GIPHY_API_KEY_WN_MAC }}
+        run: scripts/ci/build-dmg.sh build/dmg-release
+
+      - name: Attach DMG and checksum to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-tag.outputs.tag }}
+          VERSION: ${{ needs.verify-tag.outputs.marketing_version }}
+          BUILD_NUMBER: ${{ needs.verify-tag.outputs.build_number }}
+          MARMOTKIT_TAG: ${{ needs.verify-tag.outputs.marmotkit_tag }}
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          python3 scripts/ci/asc-promote.py \
+            --bundle-id dev.ipf.whitenoise.mac \
+            --platform MAC_OS \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --changelog CHANGELOG.md \
+            --extract-notes-only > "$NOTES_FILE"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            FULL_NOTES="$RUNNER_TEMP/full-release-notes.md"
+            {
+              cat "$NOTES_FILE"
+              printf '\n---\n- **App version:** %s (build %s)\n- **MarmotKit:** `%s`\n' \
+                "$VERSION" "$BUILD_NUMBER" "$MARMOTKIT_TAG"
+            } > "$FULL_NOTES"
+            gh release create "$TAG" \
+              --title "White Noise macOS ${VERSION}" \
+              --notes-file "$FULL_NOTES" \
+              --verify-tag
+          fi
+
+          DMG_FILE="$(python3 -c 'import json; print(json.load(open("build/dmg-release/dmg-metadata.json"))["filename"])')"
+          STABLE_DMG="White-Noise-macOS-arm64.dmg"
+          cp "build/dmg-release/${DMG_FILE}" "build/dmg-release/${STABLE_DMG}"
+          (
+            cd build/dmg-release
+            shasum -a 256 "${STABLE_DMG}" > "${STABLE_DMG}.sha256"
+          )
+
+          gh release upload "$TAG" \
+            "build/dmg-release/${DMG_FILE}" \
+            "build/dmg-release/${DMG_FILE}.sha256" \
+            "build/dmg-release/${STABLE_DMG}" \
+            "build/dmg-release/${STABLE_DMG}.sha256" \
+            --clobber
+
+      - name: Generate updated Sparkle appcast.xml for GitHub Pages
+        env:
+          TAG: ${{ needs.verify-tag.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          PAGES_DIR="$RUNNER_TEMP/pages"
+          mkdir -p "$PAGES_DIR"
+
+          EXISTING_APPCAST="$RUNNER_TEMP/existing-appcast.xml"
+          APPCAST_URL="https://marmot-protocol.github.io/whitenoise-mac/appcast.xml"
+          if curl -fsSL "$APPCAST_URL" -o "$EXISTING_APPCAST" 2>/dev/null; then
+            echo "Fetched existing appcast.xml from ${APPCAST_URL}"
+          else
+            echo "No existing appcast.xml at ${APPCAST_URL}; starting fresh feed"
+            rm -f "$EXISTING_APPCAST"
+          fi
+
+          eval "$(python3 - <<'PY'
+          import json, shlex
+          meta = json.load(open("build/dmg-release/dmg-metadata.json"))
+          for k in ("version", "build_number", "filename", "length", "ed_signature", "min_macos"):
+              print(f"META_{k.upper()}={shlex.quote(str(meta[k]))}")
+          PY
+          )"
+
+          DMG_URL="https://github.com/${REPO}/releases/download/${TAG}/${META_FILENAME}"
+          python3 scripts/ci/update-appcast.py \
+            --input "$EXISTING_APPCAST" \
+            --output "$PAGES_DIR/appcast.xml" \
+            --version "$META_VERSION" \
+            --build-number "$META_BUILD_NUMBER" \
+            --dmg-url "$DMG_URL" \
+            --ed-signature "$META_ED_SIGNATURE" \
+            --length "$META_LENGTH" \
+            --min-macos "$META_MIN_MACOS" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+          cat > "$PAGES_DIR/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <meta http-equiv="refresh" content="0; url=https://github.com/marmot-protocol/whitenoise-mac/releases" />
+              <title>White Noise macOS Releases</title>
+            </head>
+            <body>
+              <p>Redirecting to <a href="https://github.com/marmot-protocol/whitenoise-mac/releases">White Noise macOS Releases</a>…</p>
+            </body>
+          </html>
+          HTML
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: ${{ runner.temp }}/pages
+
+  deploy-appcast:
+    name: Deploy appcast.xml to GitHub Pages
+    needs: build-notarize-dmg
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

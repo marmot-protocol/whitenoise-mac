@@ -964,6 +964,71 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(model.recentlyLinkedDevices.isEmpty)
     }
 
+    @Test func dismissingRecentlyLinkedDevicesPersistsAcrossRelaunchAndShowsLaterLinkedDevices() async {
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let founderSlot = String(repeating: "a", count: 64)
+        let firstSlot = String(repeating: "b", count: 64)
+        let secondSlot = String(repeating: "d", count: 64)
+        let runtime = makeRuntime()
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: founderSlot, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 1_759_999_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: firstSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_000, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false),
+        ]
+        let model = DeviceLinkingViewModel(
+            accountRef: "alice",
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore,
+            now: { clock.now }
+        )
+        await model.refreshAll()
+        #expect(model.recentlyLinkedDevices.map(\.slotIdHex) == [firstSlot])
+
+        model.dismissRecentlyLinkedDevices()
+        #expect(model.recentlyLinkedDevices.isEmpty)
+
+        // Survives relaunch with a fresh store reading from the same storage root.
+        let reloadedStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let relaunched = DeviceLinkingViewModel(
+            accountRef: "alice",
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: reloadedStore,
+            now: { clock.now }
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.isEmpty)
+
+        // Re-linking the same slot with a newer `linkedAt` surfaces the notice again.
+        runtime.deviceLinking.devices[1] = LinkedDeviceFfi(
+            slotIdHex: firstSlot, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+            linkedAt: 1_760_000_060, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+            bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+            removalPending: false)
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [firstSlot])
+
+        // A newly linked device with a different slot still surfaces.
+        runtime.deviceLinking.devices.append(
+            LinkedDeviceFfi(
+                slotIdHex: secondSlot, isThisDevice: false, label: "iPad", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_000_120, linkedBySlotIdHex: founderSlot, status: .active, addToAllChats: true,
+                bringHistory: true, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false)
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.recentlyLinkedDevices.map(\.slotIdHex) == [secondSlot, firstSlot])
+    }
+
     // MARK: This device asks to be linked
 
     @Test func startingALinkOpensTheNewDeviceSheetAndWaitsForAnAnswer() async {
@@ -3129,6 +3194,81 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         await Self.waitUntil { monitor.pending.isEmpty }
 
         #expect(monitor.pending.isEmpty)
+    }
+
+    @Test func externalSignerProfileUsesPassiveDeviceLinkActivityWithoutReadingSnapshot() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let remoteAccount = AccountItem(
+            id: "remote-1",
+            accountRef: "remote-1",
+            displayName: "Remote",
+            accountIdHex: String(repeating: "d", count: 64),
+            localSigning: false,
+            externalSigning: true
+        )
+        runtime.deviceLinking.activity = [
+            DeviceLinkAttemptFfi(attemptId: "a1", receivedAt: 1_760_000_000, state: .pending)
+        ]
+
+        let ledger = DeviceLinkRequestLedger(defaults: EphemeralUserDefaults())
+        let clock = MutableTestClock(Date(timeIntervalSince1970: 1_760_000_000))
+        let monitor = ProfileLinkRequestsMonitor()
+        let accounts = [Self.active, remoteAccount]
+        let observing = Task {
+            await monitor.observe(runtime, accounts: { accounts }, requestLedger: ledger, now: { clock.now })
+        }
+        defer { observing.cancel() }
+
+        await Self.waitUntil { monitor.pending[remoteAccount.accountIdHex] == ["a1"] }
+        #expect(runtime.deviceLinking.activityReadCount == 1)
+        // Snapshot is only read for the local-signing active account, never for the external-signer account.
+        #expect(runtime.deviceLinking.snapshotReadCount == 1)
+
+        // Emitting `.deviceLinkChanged` for an external-signer account must not trigger a snapshot read.
+        runtime.deviceLinking.activity = [
+            DeviceLinkAttemptFfi(attemptId: "a2", receivedAt: 1_760_000_005, state: .cannotLink)
+        ]
+        runtime.eventHub.emit(
+            .deviceLinkChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil { monitor.pending[remoteAccount.accountIdHex] == ["a2"] }
+        #expect(runtime.deviceLinking.activityReadCount == 2)
+        #expect(runtime.deviceLinking.snapshotReadCount == 1)
+
+        // A transient read error preserves the last known pending notice.
+        runtime.deviceLinking.error = MarmotKitError.Runtime(details: "transient")
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil { runtime.deviceLinking.activityReadCount == 3 }
+        #expect(monitor.pending[remoteAccount.accountIdHex] == ["a2"])
+        runtime.deviceLinking.error = nil
+
+        // When activity becomes unavailable (`nil`, e.g., during reconnect backoff), pending clears.
+        runtime.deviceLinking.activity = nil
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil { monitor.pending[remoteAccount.accountIdHex] == nil }
+        #expect(runtime.deviceLinking.snapshotReadCount == 1)
+
+        // Repeated ended attempts surface the repeated-request notice via passive activity.
+        runtime.deviceLinking.activity = [
+            DeviceLinkAttemptFfi(attemptId: "e1", receivedAt: 1_760_000_010, state: .ended(reason: .timedOut)),
+            DeviceLinkAttemptFfi(attemptId: "e2", receivedAt: 1_760_000_020, state: .ended(reason: .rejected)),
+        ]
+        runtime.eventHub.emit(
+            .deviceLinkActivityChanged(accountIdHex: remoteAccount.accountIdHex, accountLabel: remoteAccount.accountRef)
+        )
+        await Self.waitUntil {
+            monitor.requests(excluding: Self.active.accountIdHex, accounts: accounts)
+                .first?.hasRepeatedRequests == true
+        }
+        #expect(runtime.deviceLinking.snapshotReadCount == 1)
     }
 
     /// A profile signed in while the app runs may have had its only `DeviceLinkChanged` before it

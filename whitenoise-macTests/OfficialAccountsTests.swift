@@ -70,6 +70,9 @@ struct OfficialAccountsTests {
         #expect(OfficialAccounts.canonicalHex(tampered) == nil)
         #expect(OfficialAccounts.canonicalHex(String(Self.supportHex.dropLast())) == nil)
         #expect(OfficialAccounts.canonicalHex("npub1support") == nil)
+        #expect(
+            OfficialAccounts.canonicalHex("nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5") == nil
+        )
         #expect(OfficialAccounts.canonicalHex("") == nil)
         #expect(OfficialAccounts.canonicalHex(nil) == nil)
     }

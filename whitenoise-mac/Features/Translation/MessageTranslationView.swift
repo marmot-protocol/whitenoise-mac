@@ -4,6 +4,9 @@ import SwiftUI
 enum MessageTranslationContent: Equatable {
     case translating
     case translated(text: String, sourceName: String?)
+    /// The reader went back to the original (Show Original): it shows untouched, with a link back
+    /// to the translation already made under it.
+    case original
     case failure(message: String, recovery: MessageTranslationRecovery?)
 }
 
@@ -16,7 +19,8 @@ enum MessageTranslationRecovery: Equatable {
 }
 
 /// The translation part of a received bubble: progress while it is on its way, the translated
-/// text with where it came from, or one line saying why it failed with one way forward.
+/// text with where it came from, a link back to it after Show Original, or one line saying why it
+/// failed with one way forward.
 ///
 /// The translation is plain text: links, mentions, Markdown and custom emoji in it are not drawn
 /// or clickable. The original, with all of them, is one click away (Show Original).
@@ -32,6 +36,7 @@ struct MessageTranslationView<TextInteraction: ViewModifier>: View {
     /// text to answer to the same.
     let textInteraction: TextInteraction
     var onShowOriginal: () -> Void = {}
+    var onShowTranslation: () -> Void = {}
     var onRecovery: (Recovery) -> Void = { _ in }
 
     var body: some View {
@@ -55,6 +60,12 @@ struct MessageTranslationView<TextInteraction: ViewModifier>: View {
                     .modifier(textInteraction)
                 MessageTranslationFootnote(sourceName: sourceName, polarity: polarity, onShowOriginal: onShowOriginal)
             }
+        case .original:
+            Button(L10n.string("Show Translation", locale: locale), action: onShowTranslation)
+                .buttonStyle(.plain)
+                .font(MessageTypography.footer.weight(.semibold))
+                .foregroundStyle(polarity.secondaryContent)
+                .pointerStyle(.link)
         case .failure(let message, let recovery):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: message)
@@ -78,6 +89,7 @@ extension MessageTranslationView where TextInteraction == EmptyModifier {
         content: Content,
         polarity: MessageBubblePolarity,
         onShowOriginal: @escaping () -> Void = {},
+        onShowTranslation: @escaping () -> Void = {},
         onRecovery: @escaping (Recovery) -> Void = { _ in }
     ) {
         self.init(
@@ -85,6 +97,7 @@ extension MessageTranslationView where TextInteraction == EmptyModifier {
             polarity: polarity,
             textInteraction: EmptyModifier(),
             onShowOriginal: onShowOriginal,
+            onShowTranslation: onShowTranslation,
             onRecovery: onRecovery
         )
     }
@@ -123,8 +136,8 @@ private struct MessageTranslationFootnote: View {
     }
 }
 
-/// Puts a message's translation in place of its body, or under it while it is on its way or after
-/// it failed. Reads the translation model itself, so a phase change re-renders this view rather
+/// Puts a message's translation in place of its body, or a line under it while it is on its way,
+/// after it failed, or after Show Original (the link back to the translation). Reads the translation model itself, so a phase change re-renders this view rather
 /// than the whole bubble. Every visible bubble's copy reads the model's `entries`, so each of them
 /// re-renders on any message's phase change; that is cheap, and only one of them changes.
 struct MessageTranslatedBody<Original: View, TextInteraction: ViewModifier>: View {
@@ -157,6 +170,7 @@ struct MessageTranslatedBody<Original: View, TextInteraction: ViewModifier>: Vie
             polarity: polarity,
             textInteraction: textInteraction,
             onShowOriginal: { [translation, messageId] in translation.showOriginal(messageId: messageId) },
+            onShowTranslation: { [translation, messageId] in translation.showTranslation(messageId: messageId) },
             onRecovery: { [translation, messageId, settings] recovery in
                 switch recovery {
                 case .tryAgain:
@@ -178,13 +192,15 @@ extension MessageTranslationContent? {
 }
 
 extension MessageTranslationContent {
-    /// What a phase shows, or nil when the row shows its original alone (no entry, or Show
-    /// Original).
+    /// What a phase shows, or nil when the row shows its original alone (no entry). After Show
+    /// Original the original shows with a link back to the translation under it.
     init?(phase: MessageTranslationPhase?, target: Locale.Language, locale: Locale = AppLanguage.currentLocale) {
         let targetName = MessageTranslationSettingsViewModel.displayName(for: target, locale: locale)
         switch phase {
-        case nil, .showingOriginal:
+        case nil:
             return nil
+        case .showingOriginal:
+            self = .original
         case .queued, .translating:
             self = .translating
         case .translated(let text, let sourceLanguage):
@@ -229,6 +245,7 @@ extension MessageTranslationContent {
         MessageTranslationView(
             content: .translated(text: "See you tomorrow at the station.", sourceName: "Spanish"),
             polarity: .received)
+        MessageTranslationView(content: .original, polarity: .received)
         MessageTranslationView(
             content: .failure(message: "Language not downloaded", recovery: .tryAgain), polarity: .received)
         MessageTranslationView(

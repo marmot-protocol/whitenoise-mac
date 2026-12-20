@@ -5,16 +5,20 @@ import Observation
 /// the query the sidebar's search field holds, listed under the matching chats.
 ///
 /// Owned by `AccountScope` so switching or signing out of an account tears down search tasks and
-/// state automatically without a manual reset checklist. Runs `GlobalMessageSearchEngine.search`
-/// off the main actor with task cancellation as the staleness guard, keeps a truthful 50-match cap
-/// indicator, and leaves the chat list's filter, bulk selection and any in-progress New Chat / New
-/// Group draft as they are.
+/// state automatically without a manual reset checklist. Runs `GlobalMessageSearchEngine.searchPage`
+/// off the main actor with task cancellation as the staleness guard, loads older pages from MDK's
+/// cursor as the list reaches its end, and leaves the chat list's filter, bulk selection and any
+/// in-progress New Chat / New Group draft as they are.
 @MainActor
 @Observable
 final class SidebarGlobalSearchViewModel {
+    /// One page of matches for `query` below `cursor` (the newest page when `nil`).
     typealias SearchRunner =
-        @MainActor (_ query: String, _ checkCancellation: @escaping @Sendable () throws -> Void) async throws ->
-        [GlobalMessageSearchResult]
+        @MainActor (
+            _ query: String,
+            _ cursor: MessageSearchCursor?,
+            _ checkCancellation: @escaping @Sendable () throws -> Void
+        ) async throws -> GlobalMessageSearchPage
 
     var isFieldFocused = false
     private(set) var isActive = false
@@ -27,6 +31,15 @@ final class SidebarGlobalSearchViewModel {
     /// opened then is highlighted for the words that found it, not the words still searching.
     private(set) var resultsQuery = ""
     private(set) var isSearching = false
+    /// Where the next older page of `results` starts; `nil` once MDK holds no older match.
+    private(set) var nextCursor: MessageSearchCursor?
+    private(set) var isLoadingMore = false
+    /// Why the next older page did not load. The listed matches stand and `nextCursor` is kept, so
+    /// the end of the list says it is incomplete instead of reading as "no older matches".
+    private(set) var loadMoreError: String?
+    /// Older pages that failed in a row from the same cursor; a second failure offers a fresh search
+    /// from the newest matches instead of the same retry.
+    private(set) var loadMoreFailureCount = 0
     private(set) var error: String?
     /// Each new value asks the sidebar to put focus in its search field (`⇧⌘F`, `⌥⌘F`). `nil`
     /// until one is asked for, so a new account's model never takes focus on its own.
@@ -44,37 +57,57 @@ final class SidebarGlobalSearchViewModel {
     }
 
     var hasQuery: Bool {
-        !GlobalMessageSearchText.tokens(in: query).isEmpty
+        MessageSearchQuery.needle(from: query) != nil
     }
 
-    /// Truthful limit notice: `GlobalMessageSearchEngine.search` caps output at 50 newest matches.
-    var isTruncated: Bool {
-        !isSearching && error == nil && results.count >= GlobalMessageSearchEngine.resultLimit
+    /// Older matches remain to be loaded for the listed results.
+    var hasMoreResults: Bool {
+        !isSearching && error == nil && nextCursor != nil && loadMoreError == nil
+    }
+
+    /// The older page failed more than once: retrying the cursor again is unlikely to help, so the
+    /// row offers a new search from the newest matches.
+    var offersSearchAgain: Bool {
+        loadMoreFailureCount > 1
+    }
+
+    /// `results` without senders blocked now: a block made after a page loaded (or while it was
+    /// loading) drops their rows at once, and lifting it brings them back, without a new search.
+    /// The section, selection and keyboard navigation all read this, never `results`.
+    var visibleResults: [GlobalMessageSearchResult] {
+        results.filter { !isBlockedSender($0.senderId) }
     }
 
     var showsResults: Bool {
-        hasQuery && error == nil && !results.isEmpty
+        hasQuery && error == nil && !visibleResults.isEmpty
     }
 
     /// Whether the Messages section has anything to show: progress, a failure or matches.
     var hasSectionContent: Bool {
-        hasQuery && (isSearching || error != nil || !results.isEmpty)
+        hasQuery && (isSearching || error != nil || !visibleResults.isEmpty || hasMoreResults || loadMoreError != nil)
     }
 
     @ObservationIgnored private let searchRunner: SearchRunner?
+    @ObservationIgnored private let isBlockedSender: @MainActor (String) -> Bool
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    /// Readable so a test can await a page load rather than guess with yields.
+    @ObservationIgnored private(set) var loadMoreTask: Task<Void, Never>?
     /// Readable so a test can wait for an open to finish rather than guess with yields.
     @ObservationIgnored private(set) var openResultTask: Task<Void, Never>?
     @ObservationIgnored private var searchSessionID = UUID()
     @ObservationIgnored private var lastVisibleGroupIds: Set<String>?
 
+    /// `isBlockedSender` is read on every render, so it should read observable state (the account's
+    /// block list) for a block to drop rows as it lands.
     init(
         debounce: Duration = .milliseconds(250),
-        searchRunner: SearchRunner? = nil
+        searchRunner: SearchRunner? = nil,
+        isBlockedSender: @escaping @MainActor (String) -> Bool = { _ in false }
     ) {
         self.debounce = debounce
         self.searchRunner = searchRunner
+        self.isBlockedSender = isBlockedSender
     }
 
     /// Puts focus in the sidebar search (`⇧⌘F`, `⌥⌘F`) without tearing down an active New Chat / New Group
@@ -128,6 +161,7 @@ final class SidebarGlobalSearchViewModel {
     func dismiss() {
         searchTask?.cancel()
         searchTask = nil
+        cancelLoadMore()
         openResultTask?.cancel()
         openResultTask = nil
         searchSessionID = UUID()
@@ -149,6 +183,7 @@ final class SidebarGlobalSearchViewModel {
     func invalidate(clearQuery: Bool, restartIfActive: Bool = false) {
         searchTask?.cancel()
         searchTask = nil
+        cancelLoadMore()
         results = []
         selectedResultID = nil
         error = nil
@@ -214,7 +249,7 @@ final class SidebarGlobalSearchViewModel {
     @discardableResult
     func moveSelection(down: Bool) -> Bool {
         guard showsResults else { return false }
-        let ids = results.map(\.id)
+        let ids = visibleResults.map(\.id)
         let target =
             down
             ? GlobalMessageSearchSelection.next(after: selectedResultID, in: ids)
@@ -226,16 +261,86 @@ final class SidebarGlobalSearchViewModel {
 
     func selectedResult() -> GlobalMessageSearchResult? {
         guard showsResults, let selectedResultID else { return nil }
-        return results.first { $0.id == selectedResultID }
+        return visibleResults.first { $0.id == selectedResultID }
+    }
+
+    /// Loads the next older page of matches for the listed query (the list reached its end). A page
+    /// lands only while the query, the search session and the cursor it started from are current;
+    /// any change cancels it.
+    func loadMore() {
+        guard isActive, !isSearching, error == nil, loadMoreError == nil, loadMoreTask == nil,
+            let cursor = nextCursor, let searchRunner
+        else { return }
+        let currentQuery = query
+        let sessionID = searchSessionID
+        isLoadingMore = true
+        loadMoreTask = Task { [weak self] in
+            do {
+                let page = try await searchRunner(currentQuery, cursor) {
+                    try Task.checkCancellation()
+                }
+                guard let self, !Task.isCancelled,
+                    self.isCurrent(query: currentQuery, session: sessionID, cursor: cursor)
+                else { return }
+                let listed = Set(self.results.map(\.id))
+                let fresh = page.results.filter { !listed.contains($0.id) }
+                // An empty append still runs `results`' `didSet`, which would clear `resultsQuery`
+                // while matches are still to come; a page with nothing new leaves `results` alone.
+                if !fresh.isEmpty {
+                    self.results.append(contentsOf: fresh)
+                    // `isCurrent` guarantees this is the listed query, so restating it also mends
+                    // a clear from an earlier empty first page.
+                    self.resultsQuery = currentQuery
+                }
+                self.nextCursor = page.nextCursor
+                self.loadMoreFailureCount = 0
+                self.isLoadingMore = false
+                self.loadMoreTask = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, !Task.isCancelled,
+                    self.isCurrent(query: currentQuery, session: sessionID, cursor: cursor)
+                else { return }
+                // The listed matches stand and the cursor is kept for a retry. A transient failure
+                // (storage closed, I/O) loads on the next try; one that repeats (MDK no longer
+                // holds the cursor row) is offered a fresh search instead (`offersSearchAgain`).
+                self.loadMoreError = UserFacingError.message(for: error)
+                self.loadMoreFailureCount += 1
+                self.isLoadingMore = false
+                self.loadMoreTask = nil
+            }
+        }
+    }
+
+    /// Tries the older page that failed again, from the same cursor.
+    func retryLoadMore() {
+        guard loadMoreError != nil else { return }
+        loadMoreError = nil
+        loadMore()
+    }
+
+    private func isCurrent(query currentQuery: String, session: UUID, cursor: MessageSearchCursor) -> Bool {
+        isActive && query == currentQuery && searchSessionID == session && nextCursor == cursor
+    }
+
+    private func cancelLoadMore() {
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        isLoadingMore = false
+        nextCursor = nil
+        loadMoreError = nil
+        loadMoreFailureCount = 0
     }
 
     private func scheduleSearch(debounceOverride: Duration? = nil) {
         searchTask?.cancel()
         searchTask = nil
+        cancelLoadMore()
         error = nil
 
         let currentQuery = query
-        guard !GlobalMessageSearchText.tokens(in: currentQuery).isEmpty else {
+        guard MessageSearchQuery.needle(from: currentQuery) != nil else {
             results = []
             selectedResultID = nil
             isSearching = false
@@ -260,11 +365,13 @@ final class SidebarGlobalSearchViewModel {
                     try await Task.sleep(for: waitDuration)
                 }
                 guard let self, !Task.isCancelled else { return }
-                let found = try await searchRunner(currentQuery) {
+                let page = try await searchRunner(currentQuery, nil) {
                     try Task.checkCancellation()
                 }
                 guard !Task.isCancelled, self.isActive, self.query == currentQuery else { return }
+                let found = page.results
                 self.results = found
+                self.nextCursor = page.nextCursor
                 self.resultsQuery = currentQuery
                 self.isSearching = false
                 self.error = nil

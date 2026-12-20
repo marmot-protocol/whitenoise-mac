@@ -117,21 +117,39 @@
         return TimelinePageFfi(messages: timelineMessages, hasMoreBefore: false, hasMoreAfter: false)
     }
 
+    /// Pages `messages` the way `timelineMessages` does: `search` as MDK's `text_contains` (trim, lowercase
+    /// the needle and the text by Unicode rules, then a code-unit literal substring, so an NFD-stored
+    /// message is not found by an NFC needle), an exact `sender`, `since` inclusive and `until` exclusive (seconds), then the
+    /// cursor. A `cursorGroupId` makes the group the final tie-breaker of the order and the cursor,
+    /// as an account-wide `searchWallClock` query does.
     nonisolated func pagedTimeline(
         from messages: [TimelineMessageRecordFfi],
         query: TimelineMessageQueryFfi
     ) -> TimelinePageFfi {
-        let sortedMessages = messages.sorted { lhs, rhs in
-            if lhs.timelineAt != rhs.timelineAt { return lhs.timelineAt < rhs.timelineAt }
-            return lhs.messageIdHex < rhs.messageIdHex
+        let needle = query.search?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let usesGroupTieBreak = query.groupIdHex == nil && query.searchWallClock
+        func key(_ message: TimelineMessageRecordFfi) -> (UInt64, String, String) {
+            (message.timelineAt, message.messageIdHex, usesGroupTieBreak ? message.groupIdHex : "")
         }
+        let sortedMessages =
+            messages
+            .filter { message in
+                if let needle, !needle.isEmpty,
+                    message.plaintext.lowercased().range(of: needle, options: .literal) == nil
+                {
+                    return false
+                }
+                if let sender = query.sender, message.sender.lowercased() != sender.lowercased() { return false }
+                if let since = query.since, message.timelineAt < since { return false }
+                if let until = query.until, message.timelineAt >= until { return false }
+                return true
+            }
+            .sorted { key($0) < key($1) }
         let limit = Int(query.limit ?? 50)
 
         if let before = query.before, let beforeMessageId = query.beforeMessageId {
-            let olderMessages = sortedMessages.filter { message in
-                message.timelineAt < before
-                    || (message.timelineAt == before && message.messageIdHex < beforeMessageId)
-            }
+            let cursor = (before, beforeMessageId, usesGroupTieBreak ? (query.cursorGroupId ?? "") : "")
+            let olderMessages = sortedMessages.filter { key($0) < cursor }
             let pageMessages = Array(olderMessages.suffix(limit))
             return TimelinePageFfi(
                 messages: pageMessages,
@@ -141,10 +159,8 @@
         }
 
         if let after = query.after, let afterMessageId = query.afterMessageId {
-            let newerMessages = sortedMessages.filter { message in
-                message.timelineAt > after
-                    || (message.timelineAt == after && message.messageIdHex > afterMessageId)
-            }
+            let cursor = (after, afterMessageId, usesGroupTieBreak ? (query.cursorGroupId ?? "") : "")
+            let newerMessages = sortedMessages.filter { key($0) > cursor }
             let pageMessages = Array(newerMessages.prefix(limit))
             return TimelinePageFfi(
                 messages: pageMessages,

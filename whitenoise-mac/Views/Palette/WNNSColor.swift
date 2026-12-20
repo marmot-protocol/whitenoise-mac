@@ -90,6 +90,19 @@ nonisolated enum WNNSColor {
         "wn.reactionChipOwnFill", light: WNColorRamp.neutral300, dark: WNColorRamp.neutral700)
     static let reactionChipBorder = NSColor.separatorColor
 
+    // MARK: - Markdown code blocks
+
+    /// Fenced code and math block surface: an almost-white terminal in Light appearance and an
+    /// almost-black terminal in Dark appearance, distinct from both received and sent bubbles.
+    static let codeBlockFill = NSColor.wnDynamic(
+        "wn.codeBlockFill", light: WNColorRamp.neutral50, dark: WNColorRamp.neutral950)
+    /// Primary monospaced text on `codeBlockFill`: near-black in Light, near-white in Dark.
+    static let codeBlockContent = NSColor.wnDynamic(
+        "wn.codeBlockContent", light: WNColorRamp.neutral950, dark: WNColorRamp.neutral50)
+    /// Secondary chrome on `codeBlockFill` (such as the copy button glyph at rest).
+    static let codeBlockSecondaryContent = NSColor.wnDynamic(
+        "wn.codeBlockSecondaryContent", light: WNColorRamp.neutral500, dark: WNColorRamp.neutral400)
+
     // MARK: - Legacy shared-palette backgrounds (retained for unmigrated callers)
 
     /// The app's base surface: the transcript, the chat list, a settings pane.

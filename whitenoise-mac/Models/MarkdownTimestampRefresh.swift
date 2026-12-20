@@ -140,6 +140,8 @@ nonisolated extension MarkdownDisplayBlock {
                 guard visit(cell.text) else { return false }
             }
             return true
+        case .details(let summary, _, let nodes):
+            return visit(summary) && Self.visitInlineText(in: nodes, visit)
         case .thematicBreak, .codeBlock, .mathBlock:
             return true
         }
@@ -175,6 +177,12 @@ nonisolated extension MarkdownDisplayBlock {
                         id: row.id,
                         cells: row.cells.map { MarkdownDisplayTableCell(id: $0.id, text: transform($0.text)) })
                 }
+            )
+        case .details(let summary, let isInitiallyOpen, let nodes):
+            return .details(
+                summary: transform(summary),
+                isInitiallyOpen: isInitiallyOpen,
+                blocks: Self.mappingInlineText(in: nodes, transform)
             )
         case .thematicBreak, .codeBlock, .mathBlock:
             return self

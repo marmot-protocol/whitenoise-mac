@@ -628,7 +628,7 @@ struct ChatListDrawerView: View {
             if reachedMessage, let results {
                 // From the first message match, up goes back to the last matching chat, or to the
                 // field with nothing reached when no chat matched.
-                if results.results.first?.id == results.selectedResultID {
+                if results.visibleResults.first?.id == results.selectedResultID {
                     if let last = chats.last {
                         reach(chat: last.id)
                     } else {

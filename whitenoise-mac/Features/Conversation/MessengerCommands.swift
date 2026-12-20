@@ -383,6 +383,10 @@ struct ConversationMenuItems: View {
         }
         .disabled(workspace.isTimelineSelectionMode)
 
+        if let readAloud = conversation?.readAloud {
+            ReadAloudMenuItems(model: readAloud, locale: locale)
+        }
+
         if let destructive = ChatDestructiveActions.action(for: chat) {
             Divider()
             let item: ChatRowMenuAction = destructive == .leave ? .leave : .deleteLocally

@@ -86,6 +86,14 @@ final class ConversationViewModel {
     /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
     /// still on its way when the chat closes or the account switches is never applied.
     let translation: MessageTranslationViewModel
+    /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
+    /// the conversation goes away, so no transcript outlives its chat or its account.
+    let audioTranscriptions: AudioTranscriptionsViewModel
+    /// The one thing in this chat that may be making sound: Read Aloud or a voice message.
+    let playbackFocus: MessagePlaybackFocus
+    /// Read Aloud for this chat's messages. Goes with the conversation, so switching chats or
+    /// accounts stops the passage instead of reading on about a chat no longer shown.
+    let readAloud: ReadAloudViewModel
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -137,6 +145,10 @@ final class ConversationViewModel {
     /// Long messages the reader opened with "Read more". Kept here rather than in the bubble, whose
     /// state goes with its table cell when the row scrolls away.
     private(set) var expandedBodies = ExpandedMessageBodies()
+    /// User-toggled Markdown `<details>` disclosure states, kept per message id so they survive
+    /// hover-driven `.textSelectable` rebuilds and transcript cell recycling without widening
+    /// observation across unrelated bubbles.
+    @ObservationIgnored let markdownDetailsExpansion = MarkdownDetailsExpansionStore()
     /// A blocked leave's cancel in flight (MarmotKit 0.15 `cancelLeave`), and why the last one failed.
     private(set) var isCancellingLeave = false
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
@@ -180,7 +192,11 @@ final class ConversationViewModel {
         agentRequests: AgentRequestLedger? = nil,
         dictationEngine: DictationEngine = .live,
         dictationSettlements: DictationSettlements? = nil,
-        translationSettings: MessageTranslationSettingsViewModel? = nil
+        translationSettings: MessageTranslationSettingsViewModel? = nil,
+        audioTranscriptionEngine: AudioTranscriptionEngine = .live,
+        makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
+        readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() },
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -208,7 +224,9 @@ final class ConversationViewModel {
             accountRef: account.accountRef,
             groupIdHex: groupIdHex
         )
-        self.dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        let dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        self.dictation = dictation
+        self.audioTranscriptions = AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
         // The translation model reads each message's current revision from this model's window;
         // the reference is filled in once `self` exists.
@@ -217,6 +235,16 @@ final class ConversationViewModel {
             target: translationSettings?.targetLanguage ?? MessageTranslationSettingsViewModel.appLanguage(),
             isAvailable: { [weak translationSettings] in translationSettings?.isAvailable ?? true },
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
+        )
+        let playbackFocus = MessagePlaybackFocus()
+        self.playbackFocus = playbackFocus
+        self.readAloud = ReadAloudViewModel(
+            source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
+            playbackFocus: playbackFocus,
+            voices: readAloudVoices,
+            makeSpeaker: makeReadAloudSpeaker,
+            // The microphone would take the spoken passage into the take or the transcript.
+            isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
         )
         windowReference.model = self
     }
@@ -294,8 +322,8 @@ final class ConversationViewModel {
         }
     }
 
-    /// The conversation is going away: its window, and the custom emoji images and event previews
-    /// still loading.
+    /// The conversation is going away: its window, the custom emoji images and event previews
+    /// still loading, and any recording still being transcribed.
     func stop() {
         stopWindow()
         reactionDetails?.cancel()
@@ -307,6 +335,8 @@ final class ConversationViewModel {
         // Words the person already stopped dictating keep settling into this chat's draft.
         dictation.leave()
         translation.stop()
+        audioTranscriptions.cancelAll()
+        readAloud.end()
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
@@ -823,6 +853,7 @@ final class ConversationViewModel {
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()
         translation.reconcile()
+        readAloud.reconcile()
         error = nil
         isLoading = false
         if presents, let snapshotObserver {

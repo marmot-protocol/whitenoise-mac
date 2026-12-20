@@ -2,7 +2,7 @@
 //  WorkspaceState+GlobalMessageSearch.swift
 //  whitenoise-mac
 //
-//  Cancellable, account-wide search over MDK's materialized timeline projection.
+//  Sidebar message search state and result navigation; the search itself runs on MDK (`GlobalMessageSearchEngine`).
 //
 
 import Foundation
@@ -102,22 +102,45 @@ nonisolated enum GlobalMessageSearchText {
         return true
     }
 
+    /// The snippet around the first token, found loosely (case, diacritics and width ignored), for
+    /// the token searches that match that way.
     static func snippet(from text: String, tokens: [String]) -> GlobalMessageSearchSnippet {
-        let flat = PeerDisplayText.strippingBidiControls(text)
-            .replacingOccurrences(of: "[\\r\\n\\t]+", with: " ", options: .regularExpression)
+        let flat = flattened(text)
         guard let first = tokens.first,
             let matchRange = flat.range(
                 of: first,
                 options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
             )
         else {
-            return GlobalMessageSearchSnippet(
-                leading: boundedPrefix(flat, length: snippetTailLength),
-                match: "",
-                trailing: ""
-            )
+            return unmatchedSnippet(flat)
         }
+        return snippet(in: flat, around: matchRange)
+    }
 
+    /// The snippet around a match MDK found as one literal string (case folded, nothing else). The
+    /// needle is flattened like the text, so a tab or bidi control inside it still finds the match,
+    /// and it is found ignoring case only, so an accented or full-width look-alike earlier in the
+    /// message is never the one highlighted.
+    static func snippet(from text: String, literal needle: String) -> GlobalMessageSearchSnippet {
+        let flat = flattened(text)
+        let flatNeedle = flattened(needle)
+        guard !flatNeedle.isEmpty, let matchRange = flat.range(of: flatNeedle, options: .caseInsensitive) else {
+            return unmatchedSnippet(flat)
+        }
+        return snippet(in: flat, around: matchRange)
+    }
+
+    /// One line of text: bidi controls stripped and line breaks and tabs collapsed to a space.
+    private static func flattened(_ text: String) -> String {
+        PeerDisplayText.strippingBidiControls(text)
+            .replacingOccurrences(of: "[\\r\\n\\t]+", with: " ", options: .regularExpression)
+    }
+
+    private static func unmatchedSnippet(_ flat: String) -> GlobalMessageSearchSnippet {
+        GlobalMessageSearchSnippet(leading: boundedPrefix(flat, length: snippetTailLength), match: "", trailing: "")
+    }
+
+    private static func snippet(in flat: String, around matchRange: Range<String.Index>) -> GlobalMessageSearchSnippet {
         let leadStart =
             flat.index(
                 matchRange.lowerBound,
@@ -159,247 +182,6 @@ nonisolated enum GlobalMessageSearchText {
     }
 }
 
-nonisolated enum GlobalMessageSearchEngine {
-    static let resultLimit = 50
-    static let pageLimit: UInt32 = 200
-
-    private struct Hit {
-        let record: TimelineMessageRecordFfi
-        let chatTitle: String
-    }
-
-    static func search(
-        client: any MarmotRuntime,
-        accountRef: String,
-        localAccountId: String,
-        localDisplayName: String,
-        nicknames: ContactNicknames = .none,
-        scopes: [GlobalMessageSearchScope],
-        query: String,
-        checkCancellation: @escaping @Sendable () throws -> Void
-    ) throws -> [GlobalMessageSearchResult] {
-        let tokens = GlobalMessageSearchText.tokens(in: query)
-        guard !tokens.isEmpty else { return [] }
-
-        var newestHits: [Hit] = []
-        newestHits.reserveCapacity(resultLimit)
-
-        for scope in scopes {
-            try checkCancellation()
-            var before: UInt64?
-            var beforeMessageId: String?
-
-            while true {
-                try checkCancellation()
-                let page = try client.timelineMessages(
-                    accountRef: accountRef,
-                    query: TimelineMessageQueryFfi(
-                        groupIdHex: scope.groupId,
-                        search: nil,
-                        sender: nil,
-                        since: nil,
-                        until: nil,
-                        cursorGroupId: nil,
-                        before: before,
-                        beforeMessageId: beforeMessageId,
-                        after: nil,
-                        afterMessageId: nil,
-                        limit: pageLimit
-                    )
-                )
-
-                for record in page.messages.reversed() {
-                    try checkCancellation()
-                    guard MessageItem.isTextMessage(record),
-                        !record.deleted,
-                        record.invalidationStatus == nil,
-                        GlobalMessageSearchText.matches(record.plaintext, tokens: tokens)
-                    else { continue }
-                    retainNewest(Hit(record: record, chatTitle: scope.title), in: &newestHits)
-                }
-
-                guard page.hasMoreBefore, let oldest = page.messages.first else { break }
-                if newestHits.count == resultLimit,
-                    let cutoff = newestHits.last,
-                    !isNewer(oldest, than: cutoff.record)
-                {
-                    break
-                }
-                let nextBefore = oldest.timelineAt
-                let nextBeforeMessageId = oldest.messageIdHex
-                guard nextBefore != before || nextBeforeMessageId != beforeMessageId else { break }
-                before = nextBefore
-                beforeMessageId = nextBeforeMessageId
-            }
-        }
-
-        return try resolvedResults(
-            from: newestHits,
-            client: client,
-            localAccountId: localAccountId,
-            localDisplayName: localDisplayName,
-            nicknames: nicknames,
-            tokens: tokens,
-            checkCancellation: checkCancellation
-        )
-    }
-
-    static func searchLatestByChat(
-        hiddenIdsByChat: [String: Set<String>] = [:],
-        blockedSenders: Set<String> = [],
-        client: any MarmotRuntime,
-        accountRef: String,
-        localAccountId: String,
-        localDisplayName: String,
-        nicknames: ContactNicknames = .none,
-        scopes: [GlobalMessageSearchScope],
-        query: String,
-        checkCancellation: @escaping @Sendable () throws -> Void
-    ) throws -> [GlobalMessageSearchResult] {
-        let tokens = GlobalMessageSearchText.tokens(in: query)
-        guard !tokens.isEmpty else { return [] }
-
-        var newestHits: [Hit] = []
-        newestHits.reserveCapacity(scopes.count)
-
-        for scope in scopes {
-            try checkCancellation()
-            var before: UInt64?
-            var beforeMessageId: String?
-
-            searchScope: while true {
-                try checkCancellation()
-                let page = try client.timelineMessages(
-                    accountRef: accountRef,
-                    query: TimelineMessageQueryFfi(
-                        groupIdHex: scope.groupId,
-                        search: nil,
-                        sender: nil,
-                        since: nil,
-                        until: nil,
-                        cursorGroupId: nil,
-                        before: before,
-                        beforeMessageId: beforeMessageId,
-                        after: nil,
-                        afterMessageId: nil,
-                        limit: pageLimit
-                    )
-                )
-
-                for record in page.messages.reversed() {
-                    try checkCancellation()
-                    guard MessageItem.isTextMessage(record),
-                        !record.deleted,
-                        record.invalidationStatus == nil,
-                        GlobalMessageSearchText.matches(record.plaintext, tokens: tokens)
-                    else { continue }
-                    guard hiddenIdsByChat[scope.groupId]?.contains(record.messageIdHex) != true,
-                        !blockedSenders.contains(record.sender.lowercased())
-                    else { continue }
-                    newestHits.append(Hit(record: record, chatTitle: scope.title))
-                    break searchScope
-                }
-
-                guard page.hasMoreBefore, let oldest = page.messages.first else { break }
-                let nextBefore = oldest.timelineAt
-                let nextBeforeMessageId = oldest.messageIdHex
-                guard nextBefore != before || nextBeforeMessageId != beforeMessageId else { break }
-                before = nextBefore
-                beforeMessageId = nextBeforeMessageId
-            }
-        }
-
-        newestHits.sort { isNewer($0.record, than: $1.record) }
-        return try resolvedResults(
-            from: newestHits,
-            client: client,
-            localAccountId: localAccountId,
-            localDisplayName: localDisplayName,
-            nicknames: nicknames,
-            tokens: tokens,
-            checkCancellation: checkCancellation
-        )
-    }
-
-    private static func resolvedResults(
-        from hits: [Hit],
-        client: any MarmotRuntime,
-        localAccountId: String,
-        localDisplayName: String,
-        nicknames: ContactNicknames = .none,
-        tokens: [String],
-        checkCancellation: @escaping @Sendable () throws -> Void
-    ) throws -> [GlobalMessageSearchResult] {
-        try checkCancellation()
-        let senderIds = Set(hits.map(\.record.sender))
-        var senderNames: [String: String] = [
-            localAccountId: PeerDisplayText.sanitize(localDisplayName) ?? abbreviated(localAccountId)
-        ]
-        for senderId in senderIds where senderId != localAccountId {
-            try checkCancellation()
-            // The viewer's private nickname outranks the published sources, exactly as it does in
-            // the timeline projection. `chatTitle` needs no equivalent: the scopes it comes from
-            // are the already-nicknamed chat rows.
-            if let nickname = nicknames.nickname(forContactAccountIdHex: senderId) {
-                senderNames[senderId] = nickname
-                continue
-            }
-            let profile = try? client.userProfile(accountIdHex: senderId)
-            senderNames[senderId] =
-                firstNonBlank([
-                    PeerDisplayText.sanitize(profile?.displayName),
-                    PeerDisplayText.sanitize(profile?.name),
-                    PeerDisplayText.sanitize(client.displayName(accountIdHex: senderId)),
-                ]) ?? abbreviated(senderId)
-        }
-
-        return hits.map { hit in
-            let record = hit.record
-            return GlobalMessageSearchResult(
-                messageId: record.messageIdHex,
-                groupId: record.groupIdHex,
-                chatTitle: hit.chatTitle,
-                senderName: senderNames[record.sender] ?? abbreviated(record.sender),
-                isOutgoing: record.sender == localAccountId,
-                timelineAt: record.timelineAt,
-                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens),
-                senderId: record.sender
-            )
-        }
-    }
-
-    private static func retainNewest(_ hit: Hit, in hits: inout [Hit]) {
-        guard
-            !hits.contains(where: {
-                $0.record.groupIdHex == hit.record.groupIdHex
-                    && $0.record.messageIdHex == hit.record.messageIdHex
-            })
-        else { return }
-        hits.append(hit)
-        hits.sort { isNewer($0.record, than: $1.record) }
-        if hits.count > resultLimit {
-            hits.removeLast(hits.count - resultLimit)
-        }
-    }
-
-    private static func isNewer(_ lhs: TimelineMessageRecordFfi, than rhs: TimelineMessageRecordFfi) -> Bool {
-        if lhs.timelineAt != rhs.timelineAt { return lhs.timelineAt > rhs.timelineAt }
-        return lhs.messageIdHex > rhs.messageIdHex
-    }
-
-    private static func firstNonBlank(_ values: [String?]) -> String? {
-        values.lazy.compactMap { value in
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed?.isEmpty == false ? trimmed : nil
-        }.first
-    }
-
-    private static func abbreviated(_ value: String) -> String {
-        guard value.count > 12 else { return value }
-        return "\(value.prefix(8))…\(value.suffix(4))"
-    }
-}
-
 @MainActor
 extension WorkspaceState {
     func scheduleSidebarMessageSearch(
@@ -411,7 +193,7 @@ extension WorkspaceState {
         sidebarMessageSearchResultQuery = ""
 
         let query = searchText
-        guard !GlobalMessageSearchText.tokens(in: query).isEmpty else {
+        guard MessageSearchQuery.needle(from: query) != nil else {
             isSearchingSidebarMessages = false
             return
         }
@@ -474,7 +256,7 @@ extension WorkspaceState {
         isSearchingSidebarMessages = false
         if clearQuery {
             searchText = ""
-        } else if restart, !GlobalMessageSearchText.tokens(in: searchText).isEmpty {
+        } else if restart, MessageSearchQuery.needle(from: searchText) != nil {
             scheduleSidebarMessageSearch()
         }
     }

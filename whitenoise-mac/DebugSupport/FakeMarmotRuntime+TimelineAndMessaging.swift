@@ -460,6 +460,23 @@
             let tags: [[String]]
             let content: String
             let clientToken: String
+            let allowedMembers: [String]?
+
+            init(
+                groupIdHex: String,
+                kind: UInt64,
+                tags: [[String]],
+                content: String,
+                clientToken: String,
+                allowedMembers: [String]? = nil
+            ) {
+                self.groupIdHex = groupIdHex
+                self.kind = kind
+                self.tags = tags
+                self.content = content
+                self.clientToken = clientToken
+                self.allowedMembers = allowedMembers
+            }
         }
         func waitUntilCustomEventReached() async { await customEventGate.waitUntilReached() }
         func releaseCustomEventGate() { customEventGate.release() }
@@ -471,17 +488,68 @@
             content: String,
             clientToken: String
         ) async throws -> LocalSendAcceptanceFfi {
+            try await recordCustomEventSend(
+                groupIdHex: groupIdHex,
+                kind: kind,
+                tags: tags,
+                content: content,
+                allowedMembers: nil,
+                clientToken: clientToken
+            )
+        }
+        func sendCustomEventToMembersWithClientToken(
+            accountRef: String,
+            groupIdHex: String,
+            kind: UInt64,
+            tags: [[String]],
+            content: String,
+            members: [String],
+            clientToken: String
+        ) async throws -> LocalSendAcceptanceFfi {
+            guard !members.isEmpty else {
+                throw MarmotKitError.InvalidHex(details: "empty members")
+            }
+            return try await recordCustomEventSend(
+                groupIdHex: groupIdHex,
+                kind: kind,
+                tags: tags,
+                content: content,
+                allowedMembers: members,
+                clientToken: clientToken
+            )
+        }
+        private func recordCustomEventSend(
+            groupIdHex: String,
+            kind: UInt64,
+            tags: [[String]],
+            content: String,
+            allowedMembers: [String]?,
+            clientToken: String
+        ) async throws -> LocalSendAcceptanceFfi {
             await customEventGate.passIfArmed()
             if let sendCustomEventError {
                 throw sendCustomEventError
             }
-            let count = recordedStateLock.withLock {
-                _sentCustomEvents.append(
-                    SentCustomEvent(
-                        groupIdHex: groupIdHex, kind: kind, tags: tags, content: content, clientToken: clientToken))
-                return _sentCustomEvents.count
+            let messageIdHex = recordedStateLock.withLock { () -> String in
+                let event = SentCustomEvent(
+                    groupIdHex: groupIdHex,
+                    kind: kind,
+                    tags: tags,
+                    content: content,
+                    clientToken: clientToken,
+                    allowedMembers: allowedMembers
+                )
+                _sentCustomEvents.append(event)
+                switch _localSendStatuses[clientToken] {
+                case .queued(let existingId), .engineOwned(let existingId):
+                    return existingId
+                case .completed(let summary):
+                    return summary.messageIds.first ?? "custom-\(_sentCustomEvents.count)"
+                case .rejected, .refusedNewMembers, nil:
+                    return "custom-\(_sentCustomEvents.count)"
+                }
             }
-            return LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: "custom-\(count)")
+            return LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: messageIdHex)
         }
         func sendMessageDraftWithClientToken(
             accountRef: String,
