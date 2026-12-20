@@ -6177,6 +6177,8 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.looksLikeMemberRef("localhost"))
         #expect(!state.looksLikeMemberRef("127.0.0.1"))
         #expect(!state.looksLikeMemberRef("example.com:8443"))
+        // A hostname that merely contains "npub1" is a bare domain, and a member reference too.
+        #expect(state.looksLikeMemberRef("my-npub1.com"))
     }
 
     @Test func onlyABareDomainKeepsNameMatchesBesideItsResolvedPerson() {

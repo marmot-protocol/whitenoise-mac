@@ -189,6 +189,19 @@ nonisolated struct NIP05Identifier: Equatable, Sendable {
         return !trimmed.contains("@") && NIP05Identifier(trimmed) != nil
     }
 
+    /// Whether two typed addresses are the same address: equal text ignoring case, or both parse to
+    /// the same name and domain (`example.com` and `_@example.com`). Text that does not parse is only
+    /// compared as text.
+    static func isSameAddress(_ lhs: String, _ rhs: String) -> Bool {
+        let left = lhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let right = rhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if left.caseInsensitiveCompare(right) == .orderedSame { return true }
+        guard let leftAddress = NIP05Identifier(left), let rightAddress = NIP05Identifier(right) else {
+            return false
+        }
+        return leftAddress == rightAddress
+    }
+
     /// A bare input only counts as a hostname when it ends in a real-looking top-level label, which
     /// keeps `127.0.0.1`, `8.8.8.8` and `example.123` from starting a lookup. `canonicalDomain`
     /// already requires two labels and rejects schemes, paths, ports and a label that claims to be

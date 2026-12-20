@@ -406,7 +406,8 @@ extension WorkspaceState {
     ///
     /// `publishedNostrAddressVerification` is a statement about the address that was published.
     /// Typing a different one into the field does not inherit it — the seal drops the moment the
-    /// draft diverges, and comes back if the stored value is typed again, which is
+    /// draft becomes a different address (`example.com` and `_@example.com` are one address), and
+    /// comes back if the stored value is typed again, which is
     /// `wn-ios-prototype`'s rule verbatim. Nothing here touches the network: a keystroke must not
     /// fire a request at a half-typed domain.
     var profileNostrAddressSeal: NostrAddressVerification {
@@ -414,11 +415,7 @@ extension WorkspaceState {
         guard !draft.isEmpty else { return .none }
         guard let publishedProfile else { return publishedNostrAddressVerification }
         let stored = publishedProfile.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The same address spelled two ways keeps the seal: `example.com` is `_@example.com`.
-        let isStoredAddress =
-            draft.caseInsensitiveCompare(stored) == .orderedSame
-            || NIP05Identifier(draft).map { $0 == NIP05Identifier(stored) } == true
-        guard isStoredAddress else { return .unverified }
+        guard NIP05Identifier.isSameAddress(draft, stored) else { return .unverified }
         return publishedNostrAddressVerification
     }
 

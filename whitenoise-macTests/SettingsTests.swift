@@ -3454,6 +3454,18 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.profileNostrAddressSeal == .none)
     }
 
+    @Test func aBareDomainAndItsRootAddressAreOneAddressAndNothingElseIs() {
+        #expect(NIP05Identifier.isSameAddress("example.com", "_@example.com"))
+        #expect(NIP05Identifier.isSameAddress("  Example.COM. ", "_@example.com"))
+        #expect(NIP05Identifier.isSameAddress("Alice@Example.com", "alice@example.com"))
+        // Text that does not parse is compared as text, ignoring case.
+        #expect(NIP05Identifier.isSameAddress("Not An Address", "not an address"))
+        #expect(!NIP05Identifier.isSameAddress("example.co", "_@example.com"))
+        #expect(!NIP05Identifier.isSameAddress("alice@example.com", "_@example.com"))
+        #expect(!NIP05Identifier.isSameAddress("example.com", "not an address"))
+        #expect(!NIP05Identifier.isSameAddress("", "_@example.com"))
+    }
+
     @MainActor
     @Test func aBareDomainKeepsTheSealOfTheRootAddressItSpellsAndNothingElse() async throws {
         let accountIdHex = String(repeating: "7c", count: 32)
