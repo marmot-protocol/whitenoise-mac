@@ -3464,6 +3464,9 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!NIP05Identifier.isSameAddress("alice@example.com", "_@example.com"))
         #expect(!NIP05Identifier.isSameAddress("example.com", "not an address"))
         #expect(!NIP05Identifier.isSameAddress("", "_@example.com"))
+        // Two domains can fold to the same text without being the same host: ß is not ss.
+        #expect(!NIP05Identifier.isSameAddress("straße.de", "strasse.de"))
+        #expect(NIP05Identifier.isSameAddress("Straße.DE", "straße.de"))
     }
 
     @MainActor
