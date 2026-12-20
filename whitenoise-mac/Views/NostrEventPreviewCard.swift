@@ -15,7 +15,7 @@ import SwiftUI
 struct NostrEventPreviewCard: View {
     let reference: String
     let store: NostrEventPreviewStore
-    var accountId: String = ""
+    var accountIdHex: String = ""
     var linkPreviewLoader: LinkPreviewLoader = .shared
 
     @Environment(\.openURL) private var openURL
@@ -32,7 +32,7 @@ struct NostrEventPreviewCard: View {
                 let imageURL = articleImageURL(of: preview)
                 let resolvedImage =
                     cover(for: preview)?.image
-                    ?? imageURL.flatMap { linkPreviewLoader.cachedStandaloneImage(for: $0, accountId: accountId) }
+                    ?? imageURL.flatMap { linkPreviewLoader.cachedStandaloneImage(for: $0, accountIdHex: accountIdHex) }
                 // Through the environment's `openURL`, so the card opens exactly the way a web
                 // link in the text does — after the app-side external-link gate.
                 Button {
@@ -48,7 +48,7 @@ struct NostrEventPreviewCard: View {
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .help(viewerURL.absoluteString)
-                .task(id: CoverTaskID(url: imageURL, accountId: accountId, isVisible: isVisible)) {
+                .task(id: CoverTaskID(url: imageURL, accountIdHex: accountIdHex, isVisible: isVisible)) {
                     guard isVisible else { return }
                     await loadImage(imageURL)
                 }
@@ -82,11 +82,11 @@ struct NostrEventPreviewCard: View {
 
     private func loadImage(_ url: URL?) async {
         guard let url, cover?.url != url else { return }
-        if let warmImage = linkPreviewLoader.cachedStandaloneImage(for: url, accountId: accountId) {
+        if let warmImage = linkPreviewLoader.cachedStandaloneImage(for: url, accountIdHex: accountIdHex) {
             cover = Cover(url: url, image: warmImage, failed: false)
             return
         }
-        if let loaded = await linkPreviewLoader.standaloneImage(for: url, accountId: accountId) {
+        if let loaded = await linkPreviewLoader.standaloneImage(for: url, accountIdHex: accountIdHex) {
             // A cached image comes back even to a cancelled task; one whose URL was replaced must not
             // overwrite the current cover.
             guard !Task.isCancelled else { return }
@@ -105,7 +105,7 @@ struct NostrEventPreviewCard: View {
 
 private struct CoverTaskID: Equatable {
     let url: URL?
-    let accountId: String
+    let accountIdHex: String
     let isVisible: Bool
 }
 

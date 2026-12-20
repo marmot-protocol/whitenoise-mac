@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
+import MarmotKit
 import Testing
 import UniformTypeIdentifiers
 import os
@@ -268,18 +269,18 @@ struct LinkPreviewTests {
             diskCache: diskCache
         )
 
-        let metadata = try #require(await firstLoader.metadata(for: pageURL, accountId: "acct-1"))
+        let metadata = try #require(await firstLoader.metadata(for: pageURL, accountIdHex: "acct-1"))
         #expect(metadata.title == secretTitle)
         #expect(metadata.imageURL == imageURL)
         #expect(metadata.hasImage)
 
         let image = try #require(
-            await firstLoader.image(forPageURL: pageURL, metadata: metadata, accountId: "acct-1")
+            await firstLoader.image(forPageURL: pageURL, metadata: metadata, accountIdHex: "acct-1")
         )
         #expect(image.representations.first?.pixelsWide == 64)
         // Synchronous L1 hit avoids placeholder flash when re-entering the chat.
-        #expect(firstLoader.cachedMetadata(for: pageURL, accountId: "acct-1") == .some(metadata))
-        #expect(firstLoader.cachedImage(forPageURL: pageURL, accountId: "acct-1") != nil)
+        #expect(firstLoader.cachedMetadata(for: pageURL, accountIdHex: "acct-1") == .some(metadata))
+        #expect(firstLoader.cachedImage(forPageURL: pageURL, accountIdHex: "acct-1") != nil)
         #expect(await pageFetches.value == 1)
         #expect(await imageFetches.value == 1)
 
@@ -315,12 +316,12 @@ struct LinkPreviewTests {
             diskCache: diskCache
         )
 
-        let restored = try #require(await relaunchedLoader.metadata(for: pageURL, accountId: "acct-1"))
+        let restored = try #require(await relaunchedLoader.metadata(for: pageURL, accountIdHex: "acct-1"))
         #expect(restored.title == secretTitle)
         #expect(restored.hasImage)
         #expect(restored.imageURL == nil)
         // Disk hit hydrates the decoded L1 image before returning metadata.
-        #expect(relaunchedLoader.cachedImage(forPageURL: pageURL, accountId: "acct-1") != nil)
+        #expect(relaunchedLoader.cachedImage(forPageURL: pageURL, accountIdHex: "acct-1") != nil)
     }
 
     @MainActor
@@ -342,16 +343,16 @@ struct LinkPreviewTests {
             diskCache: diskCache
         )
 
-        #expect(await loader.metadata(for: url, accountId: "account-a")?.title == "Shared Post")
+        #expect(await loader.metadata(for: url, accountIdHex: "account-a")?.title == "Shared Post")
         // account-b must not reuse account-a's cached entry.
-        #expect(loader.cachedMetadata(for: url, accountId: "account-b") == nil)
-        #expect(await loader.metadata(for: url, accountId: "account-b")?.title == "Shared Post")
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "account-b") == nil)
+        #expect(await loader.metadata(for: url, accountIdHex: "account-b")?.title == "Shared Post")
         #expect(await fetches.value == 2)
 
         await loader.purgeAccount("account-a")
-        #expect(await diskCache.cachedPagePreview(for: url, accountId: "account-a") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: "account-a") == .miss)
         #expect(
-            await diskCache.cachedPagePreview(for: url, accountId: "account-b")
+            await diskCache.cachedPagePreview(for: url, accountIdHex: "account-b")
                 == .preview(title: "Shared Post", imageData: nil))
     }
 
@@ -378,36 +379,42 @@ struct LinkPreviewTests {
         let url2 = URL(string: "https://ttl.example.com/2")!
         let url3 = URL(string: "https://ttl.example.com/3")!
 
-        await diskCache.storePagePreview(for: url1, accountId: "acct", title: "One", imageData: nil, hasPreview: true)
+        await diskCache.storePagePreview(
+            for: url1, accountIdHex: "acct", title: "One", imageData: nil, hasPreview: true)
         clock.withLock { $0 = 1_005 }
-        await diskCache.storePagePreview(for: url2, accountId: "acct", title: nil, imageData: nil, hasPreview: false)
+        await diskCache.storePagePreview(for: url2, accountIdHex: "acct", title: nil, imageData: nil, hasPreview: false)
 
         // Within negative TTL -> `.noPreview` hit.
         clock.withLock { $0 = 1_015 }
-        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .noPreview)
+        #expect(await diskCache.cachedPagePreview(for: url2, accountIdHex: "acct") == .noPreview)
 
         // Past negative TTL (20s), still within positive TTL (100s).
         clock.withLock { $0 = 1_030 }
-        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url2, accountIdHex: "acct") == .miss)
         #expect(
-            await diskCache.cachedPagePreview(for: url1, accountId: "acct") == .preview(title: "One", imageData: nil))
+            await diskCache.cachedPagePreview(for: url1, accountIdHex: "acct") == .preview(title: "One", imageData: nil)
+        )
 
         // Add two more entries past maxEntryCount (2) -> oldest (url1) is evicted.
         clock.withLock { $0 = 1_040 }
-        await diskCache.storePagePreview(for: url2, accountId: "acct", title: "Two", imageData: nil, hasPreview: true)
+        await diskCache.storePagePreview(
+            for: url2, accountIdHex: "acct", title: "Two", imageData: nil, hasPreview: true)
         clock.withLock { $0 = 1_050 }
-        await diskCache.storePagePreview(for: url3, accountId: "acct", title: "Three", imageData: nil, hasPreview: true)
+        await diskCache.storePagePreview(
+            for: url3, accountIdHex: "acct", title: "Three", imageData: nil, hasPreview: true)
 
-        #expect(await diskCache.cachedPagePreview(for: url1, accountId: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url1, accountIdHex: "acct") == .miss)
         #expect(
-            await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .preview(title: "Two", imageData: nil))
+            await diskCache.cachedPagePreview(for: url2, accountIdHex: "acct") == .preview(title: "Two", imageData: nil)
+        )
         #expect(
-            await diskCache.cachedPagePreview(for: url3, accountId: "acct") == .preview(title: "Three", imageData: nil))
+            await diskCache.cachedPagePreview(for: url3, accountIdHex: "acct")
+                == .preview(title: "Three", imageData: nil))
 
         // Advance past positive TTL -> remaining entries expire.
         clock.withLock { $0 = 1_200 }
-        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .miss)
-        #expect(await diskCache.cachedPagePreview(for: url3, accountId: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url2, accountIdHex: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url3, accountIdHex: "acct") == .miss)
     }
 
     @MainActor
@@ -429,9 +436,9 @@ struct LinkPreviewTests {
             diskCache: diskCache
         )
 
-        let loaded = try #require(await first.standaloneImage(for: coverURL, accountId: "acct-1"))
+        let loaded = try #require(await first.standaloneImage(for: coverURL, accountIdHex: "acct-1"))
         #expect(loaded.representations.first?.pixelsWide == 48)
-        #expect(first.cachedStandaloneImage(for: coverURL, accountId: "acct-1") != nil)
+        #expect(first.cachedStandaloneImage(for: coverURL, accountIdHex: "acct-1") != nil)
         #expect(await fetches.value == 1)
 
         // Fresh loader reads from encrypted disk with zero network fetches.
@@ -442,9 +449,9 @@ struct LinkPreviewTests {
             },
             diskCache: diskCache
         )
-        let restored = try #require(await second.standaloneImage(for: coverURL, accountId: "acct-1"))
+        let restored = try #require(await second.standaloneImage(for: coverURL, accountIdHex: "acct-1"))
         #expect(restored.representations.first?.pixelsWide == 48)
-        #expect(second.cachedStandaloneImage(for: coverURL, accountId: "acct-1") != nil)
+        #expect(second.cachedStandaloneImage(for: coverURL, accountIdHex: "acct-1") != nil)
     }
 
     @MainActor
@@ -470,19 +477,19 @@ struct LinkPreviewTests {
             })
 
         preference.setShowsPreviews(true)
-        #expect(await loader.metadata(for: url, accountId: "acct")?.title == "Preview")
-        #expect(loader.cachedMetadata(for: url, accountId: "acct") != nil)
+        #expect(await loader.metadata(for: url, accountIdHex: "acct")?.title == "Preview")
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "acct") != nil)
         #expect(await diskCache.footprint().entryCount == 1)
 
         preference.setShowsPreviews(false)
-        #expect(loader.cachedMetadata(for: url, accountId: "acct") == nil)
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "acct") == nil)
         await purgeTask?.value
         #expect(await diskCache.footprint() == .zero)
-        #expect(await diskCache.cachedPagePreview(for: url, accountId: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: "acct") == .miss)
     }
 
     @MainActor
-    @Test func clearMediaCacheAlsoPurgesLinkPreviewCacheAndEraseRemovesKey() async throws {
+    @Test func settingsFootprintIncludesPreviewOnlyCacheAndAttachmentRemovalPreservesPreviews() async throws {
         let mediaRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("media-cache-\(UUID().uuidString)", isDirectory: true)
         let previewRoot = FileManager.default.temporaryDirectory
@@ -508,21 +515,109 @@ struct LinkPreviewTests {
             keyProvider: { SymmetricKey(data: Data(repeating: 0x33, count: 32)) },
             keyDeleter: {}
         )
-        let state = WorkspaceState(mediaDiskCache: mediaCache, linkPreviewLoader: previewLoader)
+        let state = WorkspaceState(mediaDiskCache: mediaCache)
         let url = URL(string: "https://clear.example.com/article")!
 
-        #expect(await previewLoader.metadata(for: url, accountId: "acct")?.title == "Cleared")
-        #expect(await previewDiskCache.footprint().entryCount == 1)
+        #expect(await previewLoader.metadata(for: url, accountIdHex: "acct")?.title == "Cleared")
+        let previewBytes = await previewDiskCache.footprint().byteCount
+        #expect(previewBytes > 0)
 
-        await state.clearMediaCache()
+        // Preview-only case: Data Usage footprint reflects preview bytes so Clear Cache is enabled.
+        await state.refreshMediaCacheFootprint(linkPreviewLoader: previewLoader)
+        #expect(state.mediaCacheFootprint.byteCount == previewBytes)
 
-        #expect(previewLoader.cachedMetadata(for: url, accountId: "acct") == nil)
+        // Attachment-removal invalidation (`includeLinkPreviews: false`) preserves link previews.
+        await state.clearMediaCache(includeLinkPreviews: false, linkPreviewLoader: previewLoader)
+        #expect(previewLoader.cachedMetadata(for: url, accountIdHex: "acct") != nil)
+        #expect(await previewDiskCache.footprint().byteCount == previewBytes)
+        #expect(state.mediaCacheFootprint.byteCount == previewBytes)
+        #expect(state.mediaCacheReclaimedByteCount == 0)
+
+        // Explicit Settings Clear Cache (`includeLinkPreviews: true`) clears link previews too.
+        await state.clearMediaCache(includeLinkPreviews: true, linkPreviewLoader: previewLoader)
+        #expect(previewLoader.cachedMetadata(for: url, accountIdHex: "acct") == nil)
         #expect(await previewDiskCache.footprint() == .zero)
+        #expect(state.mediaCacheFootprint == .zero)
+        #expect(state.mediaCacheReclaimedByteCount == previewBytes)
         #expect(!deletedKey.withLock { $0 })
 
         // Full erase removes the encryption key too.
         await previewLoader.purgeAll(removeEncryptionKey: true)
         #expect(deletedKey.withLock { $0 })
+    }
+
+    @MainActor
+    @Test func signingOutLabeledActiveAndBackgroundAccountsPurgesEachAccountsEncryptedPreviews() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-signout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let personalHex = String(repeating: "a", count: 64)
+        let workHex = String(repeating: "b", count: 64)
+        let personalSummary = AccountSummaryFfi(
+            label: "Personal",
+            accountIdHex: personalHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let workSummary = AccountSummaryFfi(
+            label: "Work",
+            accountIdHex: workHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [personalSummary, workSummary])
+        let personalAccount = AccountItem(summary: personalSummary)
+        let workAccount = AccountItem(summary: workSummary)
+        // Regression guard: labels differ from hex IDs (`account.id != account.accountIdHex`).
+        #expect(personalAccount.id == "Personal")
+        #expect(workAccount.id == "Work")
+
+        let workspace = WorkspaceState(accounts: [personalAccount, workAccount])
+        workspace.client = runtime
+        workspace.activeAccountId = personalAccount.id
+
+        let diskCache = Self.makeDiskCache(root: root)
+        let loader = LinkPreviewLoader(
+            fetch: { request in
+                (Data(#"<head><title>Signed Out</title></head>"#.utf8), Self.htmlResponse(request.url!))
+            },
+            diskCache: diskCache
+        )
+        let url = URL(string: "https://signout.example.com/item")!
+
+        #expect(await loader.metadata(for: url, accountIdHex: personalAccount.accountIdHex)?.title == "Signed Out")
+        #expect(await loader.metadata(for: url, accountIdHex: workAccount.accountIdHex)?.title == "Signed Out")
+
+        // Background account sign-out purges only Work's disk entries (by hex, despite label ID).
+        try await AccountExit.finishSigningOut(
+            accountId: workAccount.id,
+            in: workspace,
+            client: runtime,
+            postSettingsHandoff: false,
+            linkPreviewLoader: loader
+        )
+        #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: workAccount.accountIdHex) == .miss)
+        #expect(
+            await diskCache.cachedPagePreview(for: url, accountIdHex: personalAccount.accountIdHex)
+                == .preview(title: "Signed Out", imageData: nil))
+
+        // Active account sign-out purges Personal's disk entries too.
+        try await AccountExit.finishSigningOut(
+            accountId: personalAccount.id,
+            in: workspace,
+            client: runtime,
+            postSettingsHandoff: false,
+            linkPreviewLoader: loader
+        )
+        #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: personalAccount.accountIdHex) == .miss)
+        #expect(await diskCache.footprint() == .zero)
     }
 }
 

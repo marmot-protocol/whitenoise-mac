@@ -27,11 +27,17 @@ enum AccountExit {
     /// A change already in flight may have read the account list before MDK signed this account
     /// out. `AccountRoster` installs reads in order, so this one's read lands after that one, and
     /// every recovery decides from the installed list rather than from its own read.
-    static func leaveSignedOutAccount(accountIdHex: String, in workspace: WorkspaceState) async {
+    static func leaveSignedOutAccount(
+        accountIdHex: String,
+        in workspace: WorkspaceState,
+        linkPreviewLoader: LinkPreviewLoader? = nil
+    ) async {
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
         let normalizedAccountIdHex = accountIdHex.lowercased()
         guard let client = workspace.client,
             let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == normalizedAccountIdHex })
         else {
+            await linkPreviewLoader.purgeAccount(normalizedAccountIdHex)
             await workspace.localNotificationCenter.removeNotifications(
                 forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
             return
@@ -54,7 +60,12 @@ enum AccountExit {
         do {
             await workspace.flushComposerDraftPersistence(forAccountId: account.id)
             try await finishSigningOut(
-                accountId: account.id, in: workspace, client: client, postSettingsHandoff: false)
+                accountId: account.id,
+                in: workspace,
+                client: client,
+                postSettingsHandoff: false,
+                linkPreviewLoader: linkPreviewLoader
+            )
         } catch {
             if wasActive, workspace.activeAccountId == account.id {
                 await workspace.restoreReadySessionAfterInterruptedMutation(selectedGroupId: selectedGroupId)
@@ -136,10 +147,15 @@ enum AccountExit {
         accountId: String,
         in workspace: WorkspaceState,
         client: any MarmotRuntime,
-        postSettingsHandoff: Bool = true
+        postSettingsHandoff: Bool = true,
+        linkPreviewLoader: LinkPreviewLoader? = nil
     ) async throws {
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
+        let departingAccountIdHex =
+            workspace.accounts.first(where: { $0.id == accountId })?.accountIdHex ?? accountId
         workspace.clearComposerDrafts(forAccountId: accountId)
         workspace.clearMediaReferenceResolutionCache(forAccountId: accountId)
+        await linkPreviewLoader.purgeAccount(departingAccountIdHex)
         do {
             try await workspace.accountRoster.reload(from: client)
         } catch  where !(error is CancellationError) {

@@ -133,22 +133,18 @@ final class AppPreferencesStore {
     }
 
     /// An in-memory throwaway store for `-uiFixture` launches, previews, and isolated tests.
-    static func makeEphemeral(
-        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
-    ) -> AppPreferencesStore {
-        AppPreferencesStore(defaults: EphemeralUserDefaults(), onLinkPreviewsDisabled: onLinkPreviewsDisabled)
+    static func makeEphemeral() -> AppPreferencesStore {
+        AppPreferencesStore(defaults: EphemeralUserDefaults())
     }
 
     /// Under a unit-test host, a workspace that does not inject preferences gets a throwaway
     /// in-memory store rather than `UserDefaults.standard`, matching `MessageMediaDiskCache.shared`
     /// so tests cannot pollute the developer's dev app or race with each other.
-    static func makeDefaultForCurrentProcess(
-        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
-    ) -> AppPreferencesStore {
+    static func makeDefaultForCurrentProcess() -> AppPreferencesStore {
         if AppLaunchConfiguration.isRunningUnderTest {
-            return makeEphemeral(onLinkPreviewsDisabled: onLinkPreviewsDisabled)
+            return makeEphemeral()
         }
-        return AppPreferencesStore(defaults: .standard, onLinkPreviewsDisabled: onLinkPreviewsDisabled)
+        return AppPreferencesStore(defaults: .standard)
     }
 
     var preferredColorScheme: ColorScheme? {

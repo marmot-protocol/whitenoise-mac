@@ -978,20 +978,19 @@ struct MessageBubble: View {
                         if let linkPreviewURL {
                             LinkPreviewCard(
                                 url: linkPreviewURL,
-                                accountId: conversationModel.account.id,
-                                loader: workspace.linkPreviewLoader
+                                accountIdHex: conversationModel.account.accountIdHex,
+                                loader: .shared
                             )
-                            .id(linkPreviewURL)
+                            .id("\(conversationModel.account.accountIdHex)|\(linkPreviewURL.absoluteString)")
                         }
 
                         if let nostrEventReference {
                             NostrEventPreviewCard(
                                 reference: nostrEventReference,
                                 store: conversationModel.nostrEventPreviews,
-                                accountId: conversationModel.account.id,
-                                linkPreviewLoader: workspace.linkPreviewLoader
+                                accountIdHex: conversationModel.account.accountIdHex
                             )
-                            .id(nostrEventReference)
+                            .id("\(conversationModel.account.accountIdHex)|\(nostrEventReference)")
                         }
 
                         // The text is most of what a bubble shows, so a hold on it opens the bar too.

@@ -828,7 +828,7 @@ extension WorkspaceState {
             MessageTranslationSettingsFileStore.purge(
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
-            await linkPreviewLoader.purgeAccount(removedAccountId)
+            await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
             clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
             // Nothing is reported: the app carries on from the installed list, and the user's
@@ -977,7 +977,6 @@ extension WorkspaceState {
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
         RemoteImageCaches.clearAll()
-        linkPreviewLoader.clearCache()
         timelinePagingByChat.removeAll()
         clearConversationMetadata()
         // Read markers are keyed by groupIdHex; leaving them behind both retains a
@@ -1128,7 +1127,7 @@ extension WorkspaceState {
                 case .runtimeInvalidated = deletionError
             {
                 await mediaDiskCache.purgeAll(removeEncryptionKey: true)
-                await linkPreviewLoader.purgeAll(removeEncryptionKey: true)
+                await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
                 transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
                 if let recreationError = await recreateClientForOnboarding() {
                     setBackgroundStatus(recreationError.localizedDescription)
@@ -1142,7 +1141,7 @@ extension WorkspaceState {
         }
 
         await mediaDiskCache.purgeAll(removeEncryptionKey: true)
-        await linkPreviewLoader.purgeAll(removeEncryptionKey: true)
+        await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
         transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
         if let recreationError = await recreateClientForOnboarding() {
             lastError = recreationError.localizedDescription
@@ -1310,7 +1309,6 @@ extension WorkspaceState {
         RemoteImageCaches.clearAll()
         GiphyPlaybackCache.shared.removeAll()
         preferences.resetFeaturePreferences()
-        linkPreviewLoader.clearCache()
         LinkPreviewLoader.shared.clearCache()
         settingsLoadTask?.cancel()
         settingsLoadTask = nil

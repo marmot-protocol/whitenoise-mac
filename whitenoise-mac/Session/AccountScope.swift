@@ -117,10 +117,9 @@ final class AccountScope {
             chatListModel: chatListModel,
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,
-            clearAvatarCache: { [avatarAssets, chatListModel, accountId = account.accountIdHex] in
+            clearAvatarCache: { [avatarAssets, chatListModel] in
                 try await avatarAssets.clearCache()
                 chatListModel.clearAvatarCacheBytes()
-                await LinkPreviewLoader.shared.purgeAccount(accountId)
             },
             removeAccount: removeAccount
         )

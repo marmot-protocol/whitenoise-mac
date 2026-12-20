@@ -16,7 +16,7 @@ struct LinkPreviewCard: View {
     static let maximumWidth: CGFloat = 516
 
     let url: URL
-    let accountId: String
+    let accountIdHex: String
     let loader: LinkPreviewLoader
 
     @Environment(\.openURL) private var openURL
@@ -25,29 +25,27 @@ struct LinkPreviewCard: View {
     @State private var imageFailed = false
     @State private var isVisible = false
 
-    init(url: URL, accountId: String = "", loader: LinkPreviewLoader) {
+    init(url: URL, accountIdHex: String = "", loader: LinkPreviewLoader) {
         self.url = url
-        self.accountId = accountId
+        self.accountIdHex = accountIdHex
         self.loader = loader
-        _metadata = State(initialValue: loader.cachedMetadata(for: url, accountId: accountId) ?? nil)
-        _image = State(initialValue: loader.cachedImage(forPageURL: url, accountId: accountId))
+        _metadata = State(initialValue: loader.cachedMetadata(for: url, accountIdHex: accountIdHex) ?? nil)
+        _image = State(initialValue: loader.cachedImage(forPageURL: url, accountIdHex: accountIdHex))
     }
 
     var body: some View {
-        let resolvedMetadata = metadata ?? (loader.cachedMetadata(for: url, accountId: accountId) ?? nil)
-        let resolvedImage = image ?? loader.cachedImage(forPageURL: url, accountId: accountId)
         Group {
-            if let resolvedMetadata {
+            if let metadata {
                 // Through the environment's `openURL`, so the preview opens exactly the way the
                 // link in the text does — after the app-side external-link gate.
                 Button {
                     openURL(url)
                 } label: {
                     LinkPreviewCardContent(
-                        title: resolvedMetadata.title,
+                        title: metadata.title,
                         host: LinkPreviewCardContent.host(for: url),
-                        image: resolvedImage,
-                        showsImageSlot: resolvedMetadata.hasImage && !imageFailed
+                        image: image,
+                        showsImageSlot: metadata.hasImage && !imageFailed
                     )
                 }
                 .buttonStyle(.plain)
@@ -58,36 +56,32 @@ struct LinkPreviewCard: View {
             }
         }
         .onTranscriptVisibilityChange { isVisible = $0 }
-        .task(id: LinkPreviewTaskID(url: url, accountId: accountId, isVisible: isVisible)) {
+        .task(id: LinkPreviewTaskID(url: url, accountIdHex: accountIdHex, isVisible: isVisible)) {
             guard isVisible else { return }
             await load()
         }
     }
 
     private func load() async {
-        var currentMetadata = metadata ?? (loader.cachedMetadata(for: url, accountId: accountId) ?? nil)
-        if currentMetadata == nil {
-            guard let loaded = await loader.metadata(for: url, accountId: accountId), !Task.isCancelled else {
+        if metadata == nil {
+            guard let loaded = await loader.metadata(for: url, accountIdHex: accountIdHex), !Task.isCancelled else {
                 return
             }
-            currentMetadata = loaded
             metadata = loaded
             // A disk cache hit populates the in-memory image cache before returning metadata, so
             // grab it in the same turn to render title and image together with no blank slot.
-            if let warmImage = loader.cachedImage(forPageURL: url, accountId: accountId) {
+            if let warmImage = loader.cachedImage(forPageURL: url, accountIdHex: accountIdHex) {
                 image = warmImage
                 return
             }
-        } else if metadata == nil {
-            metadata = currentMetadata
         }
 
-        guard let currentMetadata, currentMetadata.hasImage, !imageFailed else { return }
-        if let warmImage = image ?? loader.cachedImage(forPageURL: url, accountId: accountId) {
-            if image == nil { image = warmImage }
+        guard let metadata, metadata.hasImage, image == nil, !imageFailed else { return }
+        if let warmImage = loader.cachedImage(forPageURL: url, accountIdHex: accountIdHex) {
+            image = warmImage
             return
         }
-        if let loaded = await loader.image(forPageURL: url, metadata: currentMetadata, accountId: accountId) {
+        if let loaded = await loader.image(forPageURL: url, metadata: metadata, accountIdHex: accountIdHex) {
             guard !Task.isCancelled else { return }
             image = loaded
         } else if !Task.isCancelled {
@@ -98,7 +92,7 @@ struct LinkPreviewCard: View {
 
 private struct LinkPreviewTaskID: Equatable {
     let url: URL
-    let accountId: String
+    let accountIdHex: String
     let isVisible: Bool
 }
 
