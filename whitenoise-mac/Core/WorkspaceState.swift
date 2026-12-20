@@ -118,6 +118,7 @@ final class WorkspaceState {
     }
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
+    @ObservationIgnored let linkPreviewLoader: LinkPreviewLoader
     /// Single injectable owner of `UserDefaults`-backed app preferences.
     let preferences: AppPreferencesStore
     @ObservationIgnored var hiddenMessageStore: (any HiddenMessageStoring)?
@@ -1062,6 +1063,7 @@ final class WorkspaceState {
             await WorkspaceState.requestSystemMicrophoneAccess()
         },
         mediaDiskCache: MessageMediaDiskCache = .shared,
+        linkPreviewLoader: LinkPreviewLoader = .shared,
         preferences: AppPreferencesStore? = nil,
         hiddenMessageStore: (any HiddenMessageStoring)? = nil,
         pinnedChatStore: (any PinnedChatStoring)? = nil,
@@ -1097,7 +1099,14 @@ final class WorkspaceState {
         self.nowProvider = nowProvider
         self.microphoneAccessProvider = microphoneAccessProvider
         self.mediaDiskCache = mediaDiskCache
-        let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
+        self.linkPreviewLoader = linkPreviewLoader
+        let resolvedPreferences =
+            preferences
+            ?? AppPreferencesStore.makeDefaultForCurrentProcess(
+                onLinkPreviewsDisabled: { [linkPreviewLoader] in
+                    linkPreviewLoader.clearCacheAndPurgeDisk()
+                }
+            )
         self.preferences = resolvedPreferences
         self.hiddenMessageStore = hiddenMessageStore
         self.pinnedChatStore = pinnedChatStore

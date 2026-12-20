@@ -91,6 +91,7 @@ extension WorkspaceState {
 
         let before = await mediaDiskCache.footprint()
         await mediaDiskCache.purgeAll()
+        await linkPreviewLoader.purgeAll()
         let after = await mediaDiskCache.footprint()
 
         mediaCacheFootprint = after

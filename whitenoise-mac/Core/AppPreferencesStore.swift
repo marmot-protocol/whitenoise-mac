@@ -111,12 +111,15 @@ final class AppPreferencesStore {
     var observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
     var systemLocaleRefreshRevision = 0
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
+    ) {
         self.defaults = defaults
         self.remoteGIFLoading = RemoteGIFLoadingPreference(defaults: defaults)
         self.stickerLoading = StickerLoadingPreference(defaults: defaults)
         self.dictation = DictationPreference(defaults: defaults)
-        self.linkPreview = LinkPreviewPreference(defaults: defaults)
+        self.linkPreview = LinkPreviewPreference(defaults: defaults, onDisable: onLinkPreviewsDisabled)
         self.doubleClickReaction = DoubleClickReactionPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
@@ -130,18 +133,22 @@ final class AppPreferencesStore {
     }
 
     /// An in-memory throwaway store for `-uiFixture` launches, previews, and isolated tests.
-    static func makeEphemeral() -> AppPreferencesStore {
-        AppPreferencesStore(defaults: EphemeralUserDefaults())
+    static func makeEphemeral(
+        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
+    ) -> AppPreferencesStore {
+        AppPreferencesStore(defaults: EphemeralUserDefaults(), onLinkPreviewsDisabled: onLinkPreviewsDisabled)
     }
 
     /// Under a unit-test host, a workspace that does not inject preferences gets a throwaway
     /// in-memory store rather than `UserDefaults.standard`, matching `MessageMediaDiskCache.shared`
     /// so tests cannot pollute the developer's dev app or race with each other.
-    static func makeDefaultForCurrentProcess() -> AppPreferencesStore {
+    static func makeDefaultForCurrentProcess(
+        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
+    ) -> AppPreferencesStore {
         if AppLaunchConfiguration.isRunningUnderTest {
-            return makeEphemeral()
+            return makeEphemeral(onLinkPreviewsDisabled: onLinkPreviewsDisabled)
         }
-        return AppPreferencesStore(defaults: .standard)
+        return AppPreferencesStore(defaults: .standard, onLinkPreviewsDisabled: onLinkPreviewsDisabled)
     }
 
     var preferredColorScheme: ColorScheme? {

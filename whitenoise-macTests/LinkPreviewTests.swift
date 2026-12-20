@@ -1,5 +1,10 @@
+import AppKit
+import CryptoKit
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -185,6 +190,339 @@ struct LinkPreviewTests {
 
         initial.reset()
         #expect(!LinkPreviewPreference(defaults: defaults).showsPreviews)
+    }
+
+    // MARK: - Encrypted Hashed Disk Cache & Synchronous Warm Lookups
+
+    private static func makeTestPNGData(width: Int = 32, height: Int = 20) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+        context.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1.0)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let cgImage = try #require(context.makeImage())
+        let buffer = NSMutableData()
+        let destination = try #require(
+            CGImageDestinationCreateWithData(buffer, UTType.png.identifier as CFString, 1, nil)
+        )
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return buffer as Data
+    }
+
+    private static func makeDiskCache(
+        root: URL,
+        keyByte: UInt8 = 0x42,
+        now: @escaping @Sendable () -> TimeInterval = { 1_750_000_000 },
+        evictionPolicy: LinkPreviewDiskCache.EvictionPolicy = .standard,
+        keyDeleter: @escaping @Sendable () -> Void = {}
+    ) -> LinkPreviewDiskCache {
+        LinkPreviewDiskCache(
+            directoryResolver: { root },
+            keyProvider: { SymmetricKey(data: Data(repeating: keyByte, count: 32)) },
+            keyDeleter: keyDeleter,
+            timestampProvider: now,
+            evictionPolicy: evictionPolicy
+        )
+    }
+
+    @MainActor
+    @Test func diskCachePersistsMetadataAndImageAcrossRestartsWithoutStoringRawURLs() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-disk-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let pageURL = URL(string: "https://secret-host.example.com/private/story?token=abc123")!
+        let imageURL = URL(string: "https://cdn.secret-host.example.com/banners/cover-999.png")!
+        let secretTitle = "Top Secret Link Title 42"
+        let pngBytes = try Self.makeTestPNGData(width: 64, height: 32)
+        let html = Data(
+            """
+            <html><head>
+            <meta property="og:title" content="\(secretTitle)">
+            <meta property="og:image" content="\(imageURL.absoluteString)">
+            </head></html>
+            """.utf8)
+
+        let diskCache = Self.makeDiskCache(root: root)
+        let pageFetches = FetchCounter()
+        let imageFetches = FetchCounter()
+
+        let firstLoader = LinkPreviewLoader(
+            fetch: { request in
+                await pageFetches.increment()
+                return (html, Self.htmlResponse(request.url!))
+            },
+            imageFetch: { _ in
+                await imageFetches.increment()
+                return pngBytes
+            },
+            diskCache: diskCache
+        )
+
+        let metadata = try #require(await firstLoader.metadata(for: pageURL, accountId: "acct-1"))
+        #expect(metadata.title == secretTitle)
+        #expect(metadata.imageURL == imageURL)
+        #expect(metadata.hasImage)
+
+        let image = try #require(
+            await firstLoader.image(forPageURL: pageURL, metadata: metadata, accountId: "acct-1")
+        )
+        #expect(image.representations.first?.pixelsWide == 64)
+        // Synchronous L1 hit avoids placeholder flash when re-entering the chat.
+        #expect(firstLoader.cachedMetadata(for: pageURL, accountId: "acct-1") == .some(metadata))
+        #expect(firstLoader.cachedImage(forPageURL: pageURL, accountId: "acct-1") != nil)
+        #expect(await pageFetches.value == 1)
+        #expect(await imageFetches.value == 1)
+
+        // Verify neither URLs nor plaintext title appear anywhere in filenames or file bytes on disk.
+        let enumerator = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        let diskURLs = enumerator.allObjects.compactMap { $0 as? URL }
+        var regularFileCount = 0
+        for fileURL in diskURLs {
+            let path = fileURL.path(percentEncoded: false)
+            #expect(!path.contains("secret-host"))
+            #expect(!path.contains("abc123"))
+            #expect(!path.contains("cover-999"))
+            if (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                regularFileCount += 1
+                let raw = try Data(contentsOf: fileURL)
+                for sensitive in ["secret-host", "private/story", "abc123", "cover-999", secretTitle] {
+                    #expect(raw.range(of: Data(sensitive.utf8)) == nil)
+                }
+            }
+        }
+        #expect(regularFileCount == 2)  // metadata.bin + image.bin
+
+        // Simulate app relaunch with a fresh loader over the same disk cache: zero network calls.
+        let relaunchedLoader = LinkPreviewLoader(
+            fetch: { _ in
+                Issue.record("unexpected network HTML fetch on warm disk cache")
+                return nil
+            },
+            imageFetch: { _ in
+                Issue.record("unexpected network image fetch on warm disk cache")
+                return nil
+            },
+            diskCache: diskCache
+        )
+
+        let restored = try #require(await relaunchedLoader.metadata(for: pageURL, accountId: "acct-1"))
+        #expect(restored.title == secretTitle)
+        #expect(restored.hasImage)
+        #expect(restored.imageURL == nil)
+        // Disk hit hydrates the decoded L1 image before returning metadata.
+        #expect(relaunchedLoader.cachedImage(forPageURL: pageURL, accountId: "acct-1") != nil)
+    }
+
+    @MainActor
+    @Test func diskCacheIsolatesAccountsAndPurgesOneAccountWithoutAffectingAnother() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-accounts-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let url = URL(string: "https://shared.example.com/post")!
+        let html = Data(#"<head><title>Shared Post</title></head>"#.utf8)
+        let diskCache = Self.makeDiskCache(root: root)
+        let fetches = FetchCounter()
+
+        let loader = LinkPreviewLoader(
+            fetch: { request in
+                await fetches.increment()
+                return (html, Self.htmlResponse(request.url!))
+            },
+            diskCache: diskCache
+        )
+
+        #expect(await loader.metadata(for: url, accountId: "account-a")?.title == "Shared Post")
+        // account-b must not reuse account-a's cached entry.
+        #expect(loader.cachedMetadata(for: url, accountId: "account-b") == nil)
+        #expect(await loader.metadata(for: url, accountId: "account-b")?.title == "Shared Post")
+        #expect(await fetches.value == 2)
+
+        await loader.purgeAccount("account-a")
+        #expect(await diskCache.cachedPagePreview(for: url, accountId: "account-a") == .miss)
+        #expect(
+            await diskCache.cachedPagePreview(for: url, accountId: "account-b")
+                == .preview(title: "Shared Post", imageData: nil))
+    }
+
+    @MainActor
+    @Test func diskCacheHonorsPositiveAndNegativeTTLsAndEvictsOldestEntries() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-ttl-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let clock = OSAllocatedUnfairLock<TimeInterval>(initialState: 1_000)
+        let policy = LinkPreviewDiskCache.EvictionPolicy(
+            maxEntryCount: 2,
+            maxTotalBytes: 10 * 1024 * 1024,
+            positiveTTLSeconds: 100,
+            negativeTTLSeconds: 20
+        )
+        let diskCache = Self.makeDiskCache(
+            root: root,
+            now: { clock.withLock { $0 } },
+            evictionPolicy: policy
+        )
+
+        let url1 = URL(string: "https://ttl.example.com/1")!
+        let url2 = URL(string: "https://ttl.example.com/2")!
+        let url3 = URL(string: "https://ttl.example.com/3")!
+
+        await diskCache.storePagePreview(for: url1, accountId: "acct", title: "One", imageData: nil, hasPreview: true)
+        clock.withLock { $0 = 1_005 }
+        await diskCache.storePagePreview(for: url2, accountId: "acct", title: nil, imageData: nil, hasPreview: false)
+
+        // Within negative TTL -> `.noPreview` hit.
+        clock.withLock { $0 = 1_015 }
+        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .noPreview)
+
+        // Past negative TTL (20s), still within positive TTL (100s).
+        clock.withLock { $0 = 1_030 }
+        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .miss)
+        #expect(
+            await diskCache.cachedPagePreview(for: url1, accountId: "acct") == .preview(title: "One", imageData: nil))
+
+        // Add two more entries past maxEntryCount (2) -> oldest (url1) is evicted.
+        clock.withLock { $0 = 1_040 }
+        await diskCache.storePagePreview(for: url2, accountId: "acct", title: "Two", imageData: nil, hasPreview: true)
+        clock.withLock { $0 = 1_050 }
+        await diskCache.storePagePreview(for: url3, accountId: "acct", title: "Three", imageData: nil, hasPreview: true)
+
+        #expect(await diskCache.cachedPagePreview(for: url1, accountId: "acct") == .miss)
+        #expect(
+            await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .preview(title: "Two", imageData: nil))
+        #expect(
+            await diskCache.cachedPagePreview(for: url3, accountId: "acct") == .preview(title: "Three", imageData: nil))
+
+        // Advance past positive TTL -> remaining entries expire.
+        clock.withLock { $0 = 1_200 }
+        #expect(await diskCache.cachedPagePreview(for: url2, accountId: "acct") == .miss)
+        #expect(await diskCache.cachedPagePreview(for: url3, accountId: "acct") == .miss)
+    }
+
+    @MainActor
+    @Test func standaloneImagesCacheInMemoryAndOnEncryptedDisk() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-standalone-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let coverURL = URL(string: "https://articles.example.com/covers/hero.png")!
+        let pngBytes = try Self.makeTestPNGData(width: 48, height: 24)
+        let diskCache = Self.makeDiskCache(root: root)
+        let fetches = FetchCounter()
+
+        let first = LinkPreviewLoader(
+            imageFetch: { _ in
+                await fetches.increment()
+                return pngBytes
+            },
+            diskCache: diskCache
+        )
+
+        let loaded = try #require(await first.standaloneImage(for: coverURL, accountId: "acct-1"))
+        #expect(loaded.representations.first?.pixelsWide == 48)
+        #expect(first.cachedStandaloneImage(for: coverURL, accountId: "acct-1") != nil)
+        #expect(await fetches.value == 1)
+
+        // Fresh loader reads from encrypted disk with zero network fetches.
+        let second = LinkPreviewLoader(
+            imageFetch: { _ in
+                Issue.record("unexpected network fetch for cached standalone cover")
+                return nil
+            },
+            diskCache: diskCache
+        )
+        let restored = try #require(await second.standaloneImage(for: coverURL, accountId: "acct-1"))
+        #expect(restored.representations.first?.pixelsWide == 48)
+        #expect(second.cachedStandaloneImage(for: coverURL, accountId: "acct-1") != nil)
+    }
+
+    @MainActor
+    @Test func disablingLinkPreviewsPreferencePurgesMemoryAndDiskCache() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-disable-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let diskCache = Self.makeDiskCache(root: root)
+        let loader = LinkPreviewLoader(
+            fetch: { request in
+                (Data(#"<head><title>Preview</title></head>"#.utf8), Self.htmlResponse(request.url!))
+            },
+            diskCache: diskCache
+        )
+        let url = URL(string: "https://disable.example.com/page")!
+        let defaults = EphemeralUserDefaults()
+        var purgeTask: Task<Void, Never>?
+        let preference = LinkPreviewPreference(
+            defaults: defaults,
+            onDisable: {
+                purgeTask = loader.clearCacheAndPurgeDisk()
+            })
+
+        preference.setShowsPreviews(true)
+        #expect(await loader.metadata(for: url, accountId: "acct")?.title == "Preview")
+        #expect(loader.cachedMetadata(for: url, accountId: "acct") != nil)
+        #expect(await diskCache.footprint().entryCount == 1)
+
+        preference.setShowsPreviews(false)
+        #expect(loader.cachedMetadata(for: url, accountId: "acct") == nil)
+        await purgeTask?.value
+        #expect(await diskCache.footprint() == .zero)
+        #expect(await diskCache.cachedPagePreview(for: url, accountId: "acct") == .miss)
+    }
+
+    @MainActor
+    @Test func clearMediaCacheAlsoPurgesLinkPreviewCacheAndEraseRemovesKey() async throws {
+        let mediaRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("media-cache-\(UUID().uuidString)", isDirectory: true)
+        let previewRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("preview-cache-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: mediaRoot)
+            try? FileManager.default.removeItem(at: previewRoot)
+        }
+
+        let deletedKey = OSAllocatedUnfairLock(initialState: false)
+        let previewDiskCache = Self.makeDiskCache(
+            root: previewRoot,
+            keyDeleter: { deletedKey.withLock { $0 = true } }
+        )
+        let previewLoader = LinkPreviewLoader(
+            fetch: { request in
+                (Data(#"<head><title>Cleared</title></head>"#.utf8), Self.htmlResponse(request.url!))
+            },
+            diskCache: previewDiskCache
+        )
+        let mediaCache = MessageMediaDiskCache(
+            directoryResolver: { mediaRoot },
+            keyProvider: { SymmetricKey(data: Data(repeating: 0x33, count: 32)) },
+            keyDeleter: {}
+        )
+        let state = WorkspaceState(mediaDiskCache: mediaCache, linkPreviewLoader: previewLoader)
+        let url = URL(string: "https://clear.example.com/article")!
+
+        #expect(await previewLoader.metadata(for: url, accountId: "acct")?.title == "Cleared")
+        #expect(await previewDiskCache.footprint().entryCount == 1)
+
+        await state.clearMediaCache()
+
+        #expect(previewLoader.cachedMetadata(for: url, accountId: "acct") == nil)
+        #expect(await previewDiskCache.footprint() == .zero)
+        #expect(!deletedKey.withLock { $0 })
+
+        // Full erase removes the encryption key too.
+        await previewLoader.purgeAll(removeEncryptionKey: true)
+        #expect(deletedKey.withLock { $0 })
     }
 }
 

@@ -976,13 +976,20 @@ struct MessageBubble: View {
                         )
                     } else if !message.trimmedBody.isEmpty {
                         if let linkPreviewURL {
-                            LinkPreviewCard(url: linkPreviewURL, loader: .shared)
-                                .id(linkPreviewURL)
+                            LinkPreviewCard(
+                                url: linkPreviewURL,
+                                accountId: conversationModel.account.id,
+                                loader: workspace.linkPreviewLoader
+                            )
+                            .id(linkPreviewURL)
                         }
 
                         if let nostrEventReference {
                             NostrEventPreviewCard(
-                                reference: nostrEventReference, store: conversationModel.nostrEventPreviews
+                                reference: nostrEventReference,
+                                store: conversationModel.nostrEventPreviews,
+                                accountId: conversationModel.account.id,
+                                linkPreviewLoader: workspace.linkPreviewLoader
                             )
                             .id(nostrEventReference)
                         }
