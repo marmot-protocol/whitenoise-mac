@@ -414,7 +414,11 @@ extension WorkspaceState {
         guard !draft.isEmpty else { return .none }
         guard let publishedProfile else { return publishedNostrAddressVerification }
         let stored = publishedProfile.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard draft.caseInsensitiveCompare(stored) == .orderedSame else { return .unverified }
+        // The same address spelled two ways keeps the seal: `example.com` is `_@example.com`.
+        let isStoredAddress =
+            draft.caseInsensitiveCompare(stored) == .orderedSame
+            || NIP05Identifier(draft).map { $0 == NIP05Identifier(stored) } == true
+        guard isStoredAddress else { return .unverified }
         return publishedNostrAddressVerification
     }
 

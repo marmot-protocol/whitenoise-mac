@@ -6189,8 +6189,8 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!NIP05Identifier.isBareDomain(String(repeating: "a", count: 64)))
         #expect(!NIP05Identifier.isBareDomain("alice"))
         #expect(!NIP05Identifier.isBareDomain(""))
-        // It is a member reference exactly when it is a bare domain, so the two never disagree,
-        // even for a hostname that happens to contain "npub1".
+        // A hostname that merely contains "npub1" is still a bare domain, as `looksLikeMemberRef`
+        // (tested above) also sees it, so the two never disagree.
         #expect(NIP05Identifier.isBareDomain("my-npub1.com"))
     }
 
