@@ -275,7 +275,7 @@ struct ConversationObservationIsolationTests {
         var runnerCalls = 0
         let search = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in
+            resultsRunner: { _, _ in
                 runnerCalls += 1
                 return [hit]
             }

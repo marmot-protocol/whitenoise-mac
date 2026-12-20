@@ -1,0 +1,6 @@
+// Local Debug build of the Direct target: stays on the development flavor so local debugging
+// never reads or writes a real White Noise install.
+#include "Development.xcconfig"
+
+WN_SPARKLE_FEED_URL = https:/$()/marmot-protocol.github.io/whitenoise-mac/appcast.xml
+WN_SPARKLE_PUBLIC_ED_KEY = $(SPARKLE_PUBLIC_ED_KEY)

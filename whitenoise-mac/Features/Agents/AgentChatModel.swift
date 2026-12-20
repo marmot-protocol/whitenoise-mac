@@ -72,7 +72,7 @@ final class AgentChatModel {
             canInterrupt: canInterrupt,
             send: { request in
                 guard let ledger else { return }
-                Task { await ledger.send(request, groupIdHex: groupIdHex) }
+                ledger.submit(request, groupIdHex: groupIdHex)
             },
             isSending: { request in ledger?.isInFlight(groupIdHex: groupIdHex, request: request) ?? false },
             openThread: { [weak self] id in self?.openThread(id) },

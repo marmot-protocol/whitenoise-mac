@@ -274,7 +274,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 query == "release" ? [hit] : []
             }
         )
@@ -289,7 +289,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         }
 
         #expect(model.results == [hit])
-        #expect(!model.isTruncated)
+        #expect(!model.hasMoreResults)
         #expect(model.selectedResultID == nil)
         #expect(model.error == nil)
 
@@ -307,7 +307,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var runnerCalls = 0
         let reorderModel = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 runnerCalls += 1
                 return query == "release" ? [hit] : []
             }
@@ -393,7 +393,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var runnerCalls = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { query, _ in
+            resultsRunner: { query, _ in
                 runnerCalls += 1
                 return query == "release" ? [releaseHit] : [deployHit]
             }
@@ -1007,7 +1007,9 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(longSnippet.leading == String(repeating: "a", count: 160) + "…")
     }
 
-    @Test func globalMessageSearchEnginePaginatesOlderPagesUntilItFindsNewestMatch() throws {
+    /// MDK narrows the chat to its matches, so a match under 205 newer rows takes one query, not a
+    /// read of the chat's history.
+    @Test func globalMessageSearchEngineAsksMDKForTheChatsNewestMatch() throws {
         let account = desktopAccount()
         let unknownSender = String(repeating: "e", count: 64)
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -1051,7 +1053,10 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         )
         #expect(results.count == 1)
         #expect(results.first?.messageId == "m-match")
-        #expect(runtime.timelineMessageQueries.count == 2)
+        #expect(runtime.timelineMessageQueries.count == 1)
+        let sent = try #require(runtime.timelineMessageQueries.first)
+        #expect(sent.groupIdHex == "paged-group")
+        #expect(sent.search == "needle")
     }
 
     @Test func completePendingMessageNavigationClearsOnlyMatchingTarget() {
@@ -1088,7 +1093,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var searchRuns = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in
+            resultsRunner: { _, _ in
                 searchRuns += 1
                 if shouldFail.withLock({ $0 }) { throw FakeMarmotRuntimeError.unused }
                 return [hit]

@@ -372,6 +372,8 @@ struct ConversationMessageRow: View {
             )
             // The agent's remark made while it works: quieter than its answer, and never alerts.
             .opacity(message.agent?.isCommentary == true ? 0.62 : 1)
+            // A voice message played here pauses Read Aloud, and Read Aloud stops it.
+            .environment(\.messagePlaybackFocus, conversationModel.playbackFocus)
         } else if message.presentation == .poll, let poll = message.poll {
             // Pass MDK's confirmed `poll` directly so bars, vote counts, and "Poll closed" never
             // claim an unconfirmed optimistic tally; `pendingSelection` only marks in-flight changes

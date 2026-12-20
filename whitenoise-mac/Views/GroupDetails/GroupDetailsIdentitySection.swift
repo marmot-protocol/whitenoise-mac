@@ -69,6 +69,14 @@ struct GroupDetailsIdentitySection: View {
                 onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
                 followAccountIdHex: directPeer?.followAccountIdHex
             )
+            // Under the row rather than in the Disappearing menu, so it is read before a preset that
+            // applies at once is chosen, timer off included (#1370).
+            if DisappearingMessagesNotice.isShown(
+                canSetTimer: permissions.canEditGroup, currentSeconds: snapshot.disappearingMessageSecs)
+            {
+                DisappearingMessagesNotice(alignment: .center)
+                    .padding(.horizontal, 8)
+            }
         }
     }
 

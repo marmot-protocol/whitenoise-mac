@@ -145,6 +145,7 @@ nonisolated enum MarkdownDisplayBlock: Sendable {
     case list(items: [MarkdownDisplayListItem])
     case table(header: [MarkdownDisplayTableCell], rows: [MarkdownDisplayTableRow])
     case mathBlock(String)
+    case details(summary: AttributedString, isInitiallyOpen: Bool, blocks: [MarkdownDisplayBlockNode])
 
     fileprivate init(
         _ block: MarkdownBlockFfi,
@@ -176,7 +177,7 @@ nonisolated enum MarkdownDisplayBlock: Sendable {
         case .thematicBreak:
             self = .thematicBreak
         case .codeBlock(_, _, let content):
-            self = .codeBlock(PeerDisplayText.strippingBidiControls(content))
+            self = .codeBlock(Self.trimmingTrailingNewlines(PeerDisplayText.strippingBidiControls(content)))
         case .blockQuote(let blocks, _):
             self = .blockQuote(
                 MarkdownDisplayDocument.makeBlocks(
@@ -221,10 +222,37 @@ nonisolated enum MarkdownDisplayBlock: Sendable {
             }
             self = .table(header: displayHeader, rows: displayRows)
         case .mathBlock(let content):
-            self = .mathBlock(PeerDisplayText.strippingBidiControls(content))
+            self = .mathBlock(Self.trimmingTrailingNewlines(PeerDisplayText.strippingBidiControls(content)))
+        case .details(let summary, let open, let body, _):
+            let summaryText = MarkdownDisplayInlineBuilder.attributedString(
+                from: summary,
+                remainingDepth: remainingDepth,
+                mentionNames: mentionNames,
+                truncated: &truncated
+            )
+            let bodyBlocks = MarkdownDisplayDocument.makeBlocks(
+                from: body,
+                remainingDepth: remainingDepth - 1,
+                mentionNames: mentionNames,
+                budget: &budget,
+                truncated: &truncated
+            )
+            self = .details(summary: summaryText, isInitiallyOpen: open, blocks: bodyBlocks)
         @unknown default:
             self = .paragraph(AttributedString())
         }
+    }
+
+    /// CommonMark fenced code blocks include a trailing newline from the line before the closing
+    /// fence, which renders as an extra blank line at the bottom of the block (and would execute
+    /// immediately if pasted into a terminal). Strip trailing newlines while keeping leading
+    /// indentation and internal blank lines intact.
+    private static func trimmingTrailingNewlines(_ text: String) -> String {
+        var trimmed = text
+        while trimmed.last?.isNewline == true {
+            trimmed.removeLast()
+        }
+        return trimmed
     }
 
     private static func listItems(

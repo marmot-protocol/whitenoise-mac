@@ -32,6 +32,12 @@ nonisolated enum WNColor {
     static let reactionChipOwnFill = Color(nsColor: WNNSColor.reactionChipOwnFill)
     static let reactionChipBorder = Color(nsColor: WNNSColor.reactionChipBorder)
 
+    // MARK: - Markdown code blocks
+
+    static let codeBlockFill = Color(nsColor: WNNSColor.codeBlockFill)
+    static let codeBlockContent = Color(nsColor: WNNSColor.codeBlockContent)
+    static let codeBlockSecondaryContent = Color(nsColor: WNNSColor.codeBlockSecondaryContent)
+
     // MARK: - Legacy shared-palette backgrounds (retained for unmigrated callers)
 
     static let backgroundPrimary = Color(nsColor: WNNSColor.backgroundPrimary)

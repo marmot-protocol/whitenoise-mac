@@ -575,12 +575,20 @@ struct MessageTranslationTests {
 
     // MARK: Bubble content
 
-    @Test func theBubbleShowsNothingExtraForAnOriginal() {
+    @Test func theBubbleShowsNothingExtraForAnUntranslatedMessage() {
         #expect(MessageTranslationContent(phase: nil, target: Self.english) == nil)
+        #expect(MessageTranslationContent(phase: .translating, target: Self.english) == .translating)
+    }
+
+    /// Show Original must not lose the translation: the original comes back with a link under it
+    /// that returns to the translation already made.
+    @Test func showOriginalKeepsAWayBackToTheTranslation() {
         #expect(
             MessageTranslationContent(
-                phase: .showingOriginal(text: "Hi", sourceLanguage: nil), target: Self.english) == nil)
-        #expect(MessageTranslationContent(phase: .translating, target: Self.english) == .translating)
+                phase: .showingOriginal(text: "Hi", sourceLanguage: Self.spanish), target: Self.english) == .original)
+        #expect(
+            MessageTranslationContent(
+                phase: .showingOriginal(text: "Hi", sourceLanguage: nil), target: Self.english) == .original)
     }
 
     @Test func failuresOfferTheirOneWayForward() {
@@ -854,5 +862,34 @@ struct MessageTranslationTests {
 
         #expect(conversation.translation.target.minimalIdentifier == "fr")
         await scope.cancelAll()
+    }
+
+    @Test func translatableTextCollectsDetailsSummaryAndNestedBlocks() {
+        let message = MessageItem(
+            id: "details-1",
+            groupIdHex: "group",
+            senderAccountIdHex: "alice",
+            senderName: "Alice",
+            body: "<details><summary>Resumen</summary>\n\nHola mundo\n</details>",
+            contentMarkdown: MarkdownDocumentFfi(
+                blocks: [
+                    .details(
+                        summary: [.text(content: "Resumen")],
+                        open: false,
+                        body: [
+                            .paragraph(inlines: [.text(content: "Hola mundo")]),
+                            .codeBlock(kind: .fenced, info: "", content: "let x = 1"),
+                        ],
+                        blankLinesBefore: Data([0])
+                    )
+                ],
+                truncated: false
+            ),
+            sentAt: Date(timeIntervalSince1970: 1_800_000_000),
+            isDeleted: false,
+            isOutgoing: false
+        )
+
+        #expect(MessageTranslationText.translatable(message) == "Resumen\n\nHola mundo")
     }
 }

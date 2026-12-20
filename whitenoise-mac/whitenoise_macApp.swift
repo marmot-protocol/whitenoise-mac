@@ -53,6 +53,7 @@ struct whitenoise_macApp: App {
     /// only knows the messenger; see `NotificationResponseRouter`.
     private let notificationResponses: NotificationResponseRouter
     private let lifecycleObserver: AppLifecycleObserver
+    @State private var softwareUpdater: SoftwareUpdateController
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
 
@@ -92,6 +93,8 @@ struct whitenoise_macApp: App {
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)
+        let shouldStartUpdater = !configuration.isUnitTestHost && !configuration.isUIFixture
+        _softwareUpdater = State(initialValue: SoftwareUpdateController(shouldStartUpdater: shouldStartUpdater))
         isUIFixture = configuration.isUIFixture
         isUnitTestHost = configuration.isUnitTestHost
     }
@@ -247,6 +250,14 @@ struct whitenoise_macApp: App {
             session.deviceUnlinks.remind(about: workspace.accounts)
         }
         .commands {
+            if softwareUpdater.isSupported {
+                CommandGroup(after: .appInfo) {
+                    CheckForUpdatesCommandButton(
+                        updater: softwareUpdater,
+                        locale: workspace.preferredLocale
+                    )
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 SettingsCommandButton(
                     isEnabled: workspace.showsMessengerChrome,
@@ -367,7 +378,12 @@ struct whitenoise_macApp: App {
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
                 else { return [] }
-                return workspace.activeChats.map { GlobalMessageSearchScope(groupId: $0.id, title: $0.title) }
+                // Messages deleted for me stay out of the results; MDK still holds them.
+                return workspace.activeChats.map { chat in
+                    GlobalMessageSearchScope(
+                        groupId: chat.id, title: chat.title,
+                        hiddenMessageIDs: workspace.hiddenMessageIds(accountId: accountID, groupIdHex: chat.id))
+                }
             },
             globalMessageSearchNicknames: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID,
@@ -386,6 +402,11 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return }
                 _ = mediaLibrary?.openAttachmentSource(groupIdHex: groupIdHex, messageIdHex: messageIdHex)
+            },
+            // Read Aloud stays silent while the composer records: the recorder is the workspace's.
+            isRecordingVoiceMessage: { [weak workspace] in
+                guard let workspace else { return false }
+                return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
             }
         )
         guard let scope = session.accountScope else { return }

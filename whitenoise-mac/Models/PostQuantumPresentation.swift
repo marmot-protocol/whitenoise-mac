@@ -110,9 +110,9 @@ nonisolated enum PostQuantumPresentation {
 
         var symbolName: String {
             switch self {
-            case .postQuantum: "checkmark.shield.fill"
+            case .postQuantum: "lock.circle.fill"
             case .upgrading: "arrow.triangle.2.circlepath"
-            case .standard: "lock.shield"
+            case .standard: "lock.circle.dotted"
             }
         }
     }
