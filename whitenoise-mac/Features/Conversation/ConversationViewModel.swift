@@ -241,7 +241,7 @@ final class ConversationViewModel {
         )
         let playbackFocus = MessagePlaybackFocus()
         self.playbackFocus = playbackFocus
-        self.voicePlayback = ConversationVoicePlaybackCoordinator()
+        self.voicePlayback = ConversationVoicePlaybackCoordinator(playbackFocus: playbackFocus)
         self.readAloud = ReadAloudViewModel(
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
             playbackFocus: playbackFocus,

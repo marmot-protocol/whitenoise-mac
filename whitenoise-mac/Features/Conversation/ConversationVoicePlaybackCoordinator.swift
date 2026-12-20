@@ -61,6 +61,43 @@ final class AVAudioPlayerController: NSObject, AudioPlaybackControlling, AVAudio
     }
 }
 
+/// Resolves the audio payload for the next voice note in a consecutive playback run.
+///
+/// Joins an in-flight download when the row is already `.loading`. If that row scrolls offscreen
+/// and its viewport-owned task cancels the download back to `.idle`, this helper starts an
+/// autoplay-owned download when automatic download policy allows it, rather than treating viewport
+/// cancellation as an unavailable note.
+@MainActor
+enum VoiceNoteAutoplayPayloadLoader {
+    static func resolve(
+        stateStore: MediaDownloadStateStore,
+        allowsAutomaticDownload: Bool,
+        isStillValid: () -> Bool,
+        startDownload: () async -> Void
+    ) async -> VoicePlaybackPayload? {
+        var startedOwnDownload = false
+        for _ in 0..<4 {
+            guard !Task.isCancelled, isStillValid() else { return nil }
+            switch stateStore.state {
+            case .loaded(let download):
+                return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+            case .failed:
+                return nil
+            case .loading:
+                await stateStore.waitUntilSettled()
+            case .idle:
+                guard !startedOwnDownload, allowsAutomaticDownload else { return nil }
+                startedOwnDownload = true
+                await startDownload()
+            }
+        }
+        guard !Task.isCancelled, isStillValid(), case .loaded(let download) = stateStore.state else {
+            return nil
+        }
+        return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+    }
+}
+
 /// Single active voice-note playback owner for one conversation (`ConversationViewModel`).
 ///
 /// Advances chronologically to the next eligible voice note only after natural playback completion,
@@ -85,17 +122,21 @@ final class ConversationVoicePlaybackCoordinator {
     @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var isStopped = false
+    @ObservationIgnored private let playbackFocus: MessagePlaybackFocus?
+    @ObservationIgnored private var playbackFocusID: UUID?
 
     @ObservationIgnored private var entriesProvider: @MainActor () -> [VoiceNoteTimelineEntry]
     @ObservationIgnored private var payloadLoader: @MainActor (VoicePlaybackItemID) async -> VoicePlaybackPayload?
     @ObservationIgnored private let preparePlayer: @Sendable (Data) async throws -> any AudioPlaybackControlling
 
     init(
+        playbackFocus: MessagePlaybackFocus? = nil,
         entriesProvider: @escaping @MainActor () -> [VoiceNoteTimelineEntry] = { [] },
         payloadLoader: @escaping @MainActor (VoicePlaybackItemID) async -> VoicePlaybackPayload? = { _ in nil },
         preparePlayer: @escaping @Sendable (Data) async throws -> any AudioPlaybackControlling =
             ConversationVoicePlaybackCoordinator.defaultPreparePlayer
     ) {
+        self.playbackFocus = playbackFocus
         self.entriesProvider = entriesProvider
         self.payloadLoader = payloadLoader
         self.preparePlayer = preparePlayer
@@ -177,6 +218,9 @@ final class ConversationVoicePlaybackCoordinator {
         isPreparing = true
         isPlaying = false
         playbackProgress = 0
+        playbackFocusID = playbackFocus?.claim { [weak self] in
+            self?.stop()
+        }
 
         let loadPayload = payloadLoader
         let prepare = preparePlayer
@@ -262,6 +306,8 @@ final class ConversationVoicePlaybackCoordinator {
         activePlayer?.onDidFinishPlaying = nil
         activePlayer?.stop()
         activePlayer = nil
+        playbackFocus?.release(playbackFocusID)
+        playbackFocusID = nil
         activeItemID = nil
         activePayloadID = nil
         isPreparing = false

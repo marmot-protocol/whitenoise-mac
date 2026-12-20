@@ -2007,27 +2007,20 @@ private struct ConversationView: View {
                 else { return nil }
 
                 let stateStore = workspace.mediaDownloadStateStore(for: message, attachment: attachment)
-                switch stateStore.state {
-                case .loaded(let download):
-                    return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
-                case .failed:
-                    return nil
-                case .loading:
-                    await stateStore.waitUntilSettled()
-                case .idle:
-                    guard !policy.requiresManualDownload(for: attachment, in: message) else { return nil }
-                    await workspace.loadMediaAttachment(attachment, for: message)
-                    if case .loading = stateStore.state {
-                        await stateStore.waitUntilSettled()
+                return await VoiceNoteAutoplayPayloadLoader.resolve(
+                    stateStore: stateStore,
+                    allowsAutomaticDownload: !policy.requiresManualDownload(for: attachment, in: message),
+                    isStillValid: { [weak workspace] in
+                        guard let workspace else { return false }
+                        return workspace.activeAccountId == accountId
+                            && workspace.selectedChat?.id == groupIdHex
+                            && !isDeletedInSnapshot()
+                    },
+                    startDownload: { [weak workspace] in
+                        guard let workspace else { return }
+                        await workspace.loadMediaAttachment(attachment, for: message)
                     }
-                }
-                guard !Task.isCancelled,
-                    workspace.activeAccountId == accountId,
-                    workspace.selectedChat?.id == groupIdHex,
-                    !isDeletedInSnapshot(),
-                    case .loaded(let download) = stateStore.state
-                else { return nil }
-                return VoicePlaybackPayload(payloadID: download.payload.id, data: download.payload.data)
+                )
             }
         )
     }

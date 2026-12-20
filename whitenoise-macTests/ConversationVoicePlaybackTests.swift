@@ -98,9 +98,10 @@ struct ConversationVoicePlaybackTests {
         body: String = "",
         attachments: [MessageMediaAttachment] = [],
         isDeleted: Bool = false,
-        presentation: MessagePresentation = .chat
+        presentation: MessagePresentation = .chat,
+        agent: MessageAgentContext? = nil
     ) -> MessageItem {
-        MessageItem(
+        var item = MessageItem(
             id: id,
             groupIdHex: "group-1",
             senderAccountIdHex: "alice",
@@ -111,6 +112,18 @@ struct ConversationVoicePlaybackTests {
             isOutgoing: false,
             mediaAttachments: attachments,
             presentation: presentation
+        )
+        item.agent = agent
+        return item
+    }
+
+    private static func loadedDownload(id: String, bytes: Data = Data("audio".utf8)) -> MessageMediaDownload {
+        MessageMediaDownload(
+            data: bytes,
+            fileName: "\(id).m4a",
+            mediaType: "audio/mp4",
+            sizeBytes: UInt64(bytes.count),
+            payloadId: "payload-\(id)"
         )
     }
 
@@ -491,5 +504,261 @@ struct ConversationVoicePlaybackTests {
         try? await Task.sleep(for: .milliseconds(30))
         #expect(!coordinator.isPlaying)
         #expect(createdPlayers.count == 1)
+    }
+
+    @Test func policyPreservesAutoplayForOrdinaryNIP22VoiceRepliesAndExcludesAgentContent() {
+        let threadRef = AgentThreadRef(root: "root-1", parent: "parent-1")
+        // Verify MessageAgentContext.make(record:) produces a non-nil thread-only context for kind-1111
+        // NIP-22 replies and that VoiceNoteAutoplayPolicy still treats them as eligible voice notes.
+        let nip22Record = TimelineMessageRecordFfi(
+            messageIdHex: "m-nip22-1",
+            sourceMessageIdHex: "m-nip22-1",
+            direction: "inbound",
+            groupIdHex: "group-1",
+            sender: "alice",
+            plaintext: "",
+            contentTokens: MarkdownDocumentFfi(blocks: [], truncated: false),
+            kind: 1111,
+            tags: [],
+            timelineAt: 1_800_000_000,
+            receivedAt: 1_800_000_000,
+            replyToMessageIdHex: "parent-1",
+            replyPreview: nil,
+            mediaJson: nil,
+            media: [],
+            thread: TimelineThreadRefFfi(rootMessageIdHex: "root-1", parentMessageIdHex: "parent-1"),
+            groupSystem: nil,
+            reactions: TimelineReactionSummaryFfi(byEmoji: [], userReactions: []),
+            deleted: false,
+            deletedByMessageIdHex: nil,
+            invalidationStatus: nil
+        )
+        let threadOnlyContext = MessageAgentContext.make(record: nip22Record)
+        #expect(threadOnlyContext != nil)
+        #expect(threadOnlyContext?.thread == threadRef)
+
+        let nip22Voice1 = Self.message(
+            id: "m-nip22-1",
+            attachments: [Self.audioAttachment(id: "a1")],
+            agent: threadOnlyContext
+        )
+        let nip22Voice2 = Self.message(
+            id: "m-nip22-2",
+            attachments: [Self.audioAttachment(id: "a2")],
+            agent: MessageAgentContext(thread: threadRef)
+        )
+        let agentWordsVoice = Self.message(
+            id: "m-agent-words",
+            attachments: [Self.audioAttachment(id: "a3")],
+            agent: MessageAgentContext(wordsTurn: "turn-1", thread: threadRef)
+        )
+        let agentCommentaryVoice = Self.message(
+            id: "m-agent-commentary",
+            attachments: [Self.audioAttachment(id: "a4")],
+            agent: MessageAgentContext(isCommentary: true)
+        )
+        let unreadableAgentVoice = Self.message(
+            id: "m-agent-unreadable",
+            attachments: [Self.audioAttachment(id: "a5")],
+            agent: MessageAgentContext(isUnreadableItem: true)
+        )
+
+        let entries = VoiceNoteAutoplayPolicy.entries(from: [
+            nip22Voice1, nip22Voice2, agentWordsVoice, agentCommentaryVoice, unreadableAgentVoice,
+        ])
+        #expect(
+            VoiceNoteAutoplayPolicy.nextItem(
+                after: VoicePlaybackItemID(messageId: "m-nip22-1", attachmentId: "a1"),
+                in: entries
+            ) == VoicePlaybackItemID(messageId: "m-nip22-2", attachmentId: "a2")
+        )
+        #expect(
+            VoiceNoteAutoplayPolicy.nextItem(
+                after: VoicePlaybackItemID(messageId: "m-nip22-2", attachmentId: "a2"),
+                in: entries
+            ) == nil
+        )
+        #expect(VoiceNoteAutoplayPolicy.entry(for: agentWordsVoice) == .otherContent(messageId: "m-agent-words"))
+        #expect(
+            VoiceNoteAutoplayPolicy.entry(for: agentCommentaryVoice) == .otherContent(messageId: "m-agent-commentary")
+        )
+        #expect(
+            VoiceNoteAutoplayPolicy.entry(for: unreadableAgentVoice) == .otherContent(messageId: "m-agent-unreadable")
+        )
+    }
+
+    @Test func viewportCancellationOfInFlightDownloadRecoversWhenAutomaticDownloadIsAllowed() async throws {
+        let item1 = VoicePlaybackItemID(messageId: "m1", attachmentId: "a1")
+        let item2 = VoicePlaybackItemID(messageId: "m2", attachmentId: "a2")
+        let entries: [VoiceNoteTimelineEntry] = [
+            .voiceNotes(messageId: "m1", attachmentIDs: ["a1"]),
+            .voiceNotes(messageId: "m2", attachmentIDs: ["a2"]),
+        ]
+        let stateStore = MediaDownloadStateStore()
+        // Simulate a visible row already downloading note 2 before autoplay reaches it.
+        stateStore.update(.loading)
+
+        var retryDownloadsStarted = 0
+        var createdPlayers: [FakeAudioPlayerController] = []
+        let retryGate = AsyncFfiGate()
+
+        let coordinator = ConversationVoicePlaybackCoordinator(
+            entriesProvider: { entries },
+            payloadLoader: { _ in
+                await VoiceNoteAutoplayPayloadLoader.resolve(
+                    stateStore: stateStore,
+                    allowsAutomaticDownload: true,
+                    isStillValid: { true },
+                    startDownload: {
+                        retryDownloadsStarted += 1
+                        stateStore.update(.loading)
+                        await retryGate.passIfArmed()
+                        guard !Task.isCancelled else {
+                            stateStore.update(.idle)
+                            return
+                        }
+                        stateStore.update(.loaded(Self.loadedDownload(id: "a2", bytes: Data("a2".utf8))))
+                    }
+                )
+            },
+            preparePlayer: { data in
+                await MainActor.run {
+                    let player = FakeAudioPlayerController(payload: data)
+                    createdPlayers.append(player)
+                    return player
+                }
+            }
+        )
+
+        coordinator.play(itemID: item1, payload: VoicePlaybackPayload(payloadID: "p-a1", data: Data("a1".utf8)))
+        try #require(await waitUntil { coordinator.isPlaying(item1) && createdPlayers.count == 1 })
+
+        // Finish note 1 so autoplay joins note 2's in-flight viewport download.
+        createdPlayers[0].finish(successfully: true)
+        try #require(await waitUntil { coordinator.isPreparing(item2) })
+        #expect(retryDownloadsStarted == 0)
+
+        // Scrolling note 2 offscreen cancels the row's automatic download and resets the store to `.idle`.
+        stateStore.update(.idle)
+        try #require(await waitUntil { coordinator.isPlaying(item2) && createdPlayers.count == 2 })
+        #expect(retryDownloadsStarted == 1)
+
+        // When automatic download is disallowed (e.g. blocked sender / manual-only policy), a
+        // cancelled in-flight load must not trigger a new automatic download.
+        let manualStore = MediaDownloadStateStore()
+        manualStore.update(.loading)
+        var manualDownloadsStarted = 0
+        let manualTask = Task { @MainActor in
+            await VoiceNoteAutoplayPayloadLoader.resolve(
+                stateStore: manualStore,
+                allowsAutomaticDownload: false,
+                isStillValid: { true },
+                startDownload: { manualDownloadsStarted += 1 }
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(15))
+        manualStore.update(.idle)
+        let manualResult = await manualTask.value
+        #expect(manualResult == nil)
+        #expect(manualDownloadsStarted == 0)
+
+        // Switching conversations / deleting the message after viewport cancellation stops without retrying.
+        let invalidatedStore = MediaDownloadStateStore()
+        invalidatedStore.update(.loading)
+        var stillValid = true
+        var invalidatedDownloadsStarted = 0
+        let invalidatedTask = Task { @MainActor in
+            await VoiceNoteAutoplayPayloadLoader.resolve(
+                stateStore: invalidatedStore,
+                allowsAutomaticDownload: true,
+                isStillValid: { stillValid },
+                startDownload: { invalidatedDownloadsStarted += 1 }
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(15))
+        stillValid = false
+        invalidatedStore.update(.idle)
+        let invalidatedResult = await invalidatedTask.value
+        #expect(invalidatedResult == nil)
+        #expect(invalidatedDownloadsStarted == 0)
+
+        // Cancelling autoplay while its recovered download is in flight must stop playback cleanly.
+        let cancellableStore = MediaDownloadStateStore()
+        cancellableStore.update(.loading)
+        retryGate.isEnabled = true
+        let cancellableCoordinator = ConversationVoicePlaybackCoordinator(
+            entriesProvider: { entries },
+            payloadLoader: { _ in
+                await VoiceNoteAutoplayPayloadLoader.resolve(
+                    stateStore: cancellableStore,
+                    allowsAutomaticDownload: true,
+                    isStillValid: { true },
+                    startDownload: {
+                        cancellableStore.update(.loading)
+                        await retryGate.passIfArmed()
+                        guard !Task.isCancelled else {
+                            cancellableStore.update(.idle)
+                            return
+                        }
+                        cancellableStore.update(.loaded(Self.loadedDownload(id: "a2", bytes: Data("a2".utf8))))
+                    }
+                )
+            },
+            preparePlayer: { data in
+                await MainActor.run {
+                    let player = FakeAudioPlayerController(payload: data)
+                    createdPlayers.append(player)
+                    return player
+                }
+            }
+        )
+        cancellableCoordinator.play(
+            itemID: item1,
+            payload: VoicePlaybackPayload(payloadID: "p-a1", data: Data("a1".utf8))
+        )
+        try #require(await waitUntil { cancellableCoordinator.isPlaying(item1) && createdPlayers.count == 3 })
+        createdPlayers[2].finish(successfully: true)
+        try #require(await waitUntil { cancellableCoordinator.isPreparing(item2) })
+        cancellableStore.update(.idle)
+        await retryGate.waitUntilReached()
+        cancellableCoordinator.stop()
+        retryGate.release()
+        try #require(await waitUntil { !cancellableCoordinator.isPreparing && cancellableStore.state == .idle })
+        #expect(!cancellableCoordinator.isPlaying)
+        #expect(createdPlayers.count == 3)
+    }
+
+    @Test func coordinatorSharesPlaybackFocusWithReadAloud() async throws {
+        let focus = MessagePlaybackFocus()
+        var readAloudYieldCount = 0
+        let readAloudToken = focus.claim { readAloudYieldCount += 1 }
+        #expect(focus.holds(readAloudToken))
+
+        let item1 = VoicePlaybackItemID(messageId: "m1", attachmentId: "a1")
+        var createdPlayers: [FakeAudioPlayerController] = []
+        let coordinator = ConversationVoicePlaybackCoordinator(
+            playbackFocus: focus,
+            entriesProvider: { [.voiceNotes(messageId: "m1", attachmentIDs: ["a1"])] },
+            preparePlayer: { data in
+                await MainActor.run {
+                    let player = FakeAudioPlayerController(payload: data)
+                    createdPlayers.append(player)
+                    return player
+                }
+            }
+        )
+
+        // Starting voice playback takes focus and pauses Read Aloud.
+        coordinator.play(itemID: item1, payload: VoicePlaybackPayload(payloadID: "p-a1", data: Data("a1".utf8)))
+        try #require(await waitUntil { coordinator.isPlaying(item1) && createdPlayers.count == 1 })
+        #expect(readAloudYieldCount == 1)
+        #expect(!focus.holds(readAloudToken))
+
+        // Another audio source (e.g. Read Aloud resuming) claiming focus stops active voice playback.
+        let replacementToken = focus.claim {}
+        #expect(focus.holds(replacementToken))
+        #expect(!coordinator.isPlaying)
+        #expect(coordinator.activeItemID == nil)
+        #expect(createdPlayers[0].stopCallCount == 1)
     }
 }

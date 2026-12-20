@@ -41,7 +41,7 @@ nonisolated enum VoiceNoteAutoplayPolicy {
             message.remoteGiphyMedia == nil,
             message.sticker == nil,
             message.poll == nil,
-            message.agent == nil,
+            !hasAgentContent(message.agent),
             message.unsupportedEvent == nil,
             !message.contentMediaAttachments.isEmpty
         else {
@@ -53,6 +53,11 @@ nonisolated enum VoiceNoteAutoplayPolicy {
             return .otherContent(messageId: message.id)
         }
         return .voiceNotes(messageId: message.id, attachmentIDs: attachments.map(\.id))
+    }
+
+    private static func hasAgentContent(_ agent: MessageAgentContext?) -> Bool {
+        guard let agent else { return false }
+        return agent.item != nil || agent.isUnreadableItem || agent.isAgentWords
     }
 
     /// Returns the next eligible voice note immediately following `current` in chronological order,
