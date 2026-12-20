@@ -183,6 +183,7 @@ nonisolated protocol MarmotRuntime: Sendable {
 
     // Device linking.
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]?
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi
     func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi
     func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi
@@ -562,6 +563,19 @@ nonisolated protocol MarmotRuntime: Sendable {
         content: String,
         clientToken: String
     ) async throws -> LocalSendAcceptanceFfi
+    /// Durably admits an app-defined event that only `members` (64-char hex account pubkeys,
+    /// including the sender) may receive. Right before encrypting, MDK checks the member accounts
+    /// present in the selected encryption epoch; if an unlisted account is present, the event is
+    /// not sent and `localSendStatus` settles to `.refusedNewMembers`.
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi
     func sendMessageDraftWithClientToken(
         accountRef: String,
         revision: MessageDraftRevisionFfi,
@@ -781,13 +795,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         session: any Nip46SessionHandle,
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi {
-        guard session is LiveNip46SessionHandle else {
+        guard let liveSession = session as? LiveNip46SessionHandle else {
             throw MarmotKitError.ExternalSignerMismatch
         }
-        // TODO(marmotkit-rc): Swap to `try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)`
-        // once `just sync-rc` lands the RC containing marmot-protocol/mdk#4358.
-        _ = options
-        throw MarmotKitError.OnboardingActionUnavailable
+        return try await marmot.beginNip46Onboarding(session: liveSession.rawSession, options: options)
     }
 
     func nip46Login(
@@ -1170,6 +1181,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
         try await marmot.deviceLinkSnapshot(accountRef: accountRef)
+    }
+
+    func deviceLinkActivity(accountRef: String) async throws -> [DeviceLinkAttemptFfi]? {
+        try await marmot.deviceLinkActivity(accountRef: accountRef)
     }
 
     func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
@@ -2149,6 +2164,26 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             kind: kind,
             tags: tags,
             content: content,
+            clientToken: clientToken
+        )
+    }
+
+    func sendCustomEventToMembersWithClientToken(
+        accountRef: String,
+        groupIdHex: String,
+        kind: UInt64,
+        tags: [[String]],
+        content: String,
+        members: [String],
+        clientToken: String
+    ) async throws -> LocalSendAcceptanceFfi {
+        try await marmot.sendCustomEventToMembersWithClientToken(
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            kind: kind,
+            tags: tags,
+            content: content,
+            members: members,
             clientToken: clientToken
         )
     }

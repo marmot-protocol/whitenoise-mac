@@ -50,6 +50,8 @@ nonisolated enum MessageMentionPill {
 ///
 /// Written from the renderer, which SwiftUI may run off the main thread, hence the lock.
 nonisolated final class MessageLinkRegions: Sendable {
+    static let bodyCoordinateSpace = "wn.messageBodyText"
+
     struct Region: Equatable, Sendable {
         let rect: CGRect
         var disclosedURL: URL? = nil
@@ -57,6 +59,7 @@ nonisolated final class MessageLinkRegions: Sendable {
 
     private let regions = Mutex<[String: [Region]]>([:])
     private let hoveredLinkLayouts = Mutex<Set<String>>([])
+    private let interactiveControlRects = Mutex<[String: CGRect]>([:])
 
     func record(_ rects: [CGRect], layoutID: String) {
         record(regions: rects.map { Region(rect: $0) }, layoutID: layoutID)
@@ -64,6 +67,16 @@ nonisolated final class MessageLinkRegions: Sendable {
 
     func record(regions recorded: [Region], layoutID: String) {
         regions.withLock { $0[layoutID] = recorded }
+    }
+
+    /// Records an interactive subview's frame (such as a code block's Copy button) in
+    /// `bodyCoordinateSpace` so double-clicking it never triggers a message reaction.
+    func recordInteractiveControl(_ rect: CGRect, layoutID: String) {
+        interactiveControlRects.withLock { $0[layoutID] = rect }
+    }
+
+    func removeInteractiveControl(layoutID: String) {
+        interactiveControlRects.withLock { _ = $0.removeValue(forKey: layoutID) }
     }
 
     func setHovered(isOverLink: Bool, layoutID: String) {
@@ -80,12 +93,15 @@ nonisolated final class MessageLinkRegions: Sendable {
         hoveredLinkLayouts.withLock { !$0.isEmpty }
     }
 
-    /// Whether a tap at `point` in the message body's local coordinate space landed on a link or
-    /// mention: honors live per-block hover tracking across multi-block Markdown, and falls back
-    /// to direct hit-testing when the message has a single recorded link layout (e.g. synthetic
-    /// clicks without a prior hover event).
+    /// Whether a tap at `point` in the message body's local coordinate space landed on a link,
+    /// mention, or interactive control: honors live per-block hover tracking across multi-block
+    /// Markdown, checks recorded interactive control frames in `bodyCoordinateSpace`, and falls
+    /// back to direct hit-testing when the message has a single recorded link layout (e.g.
+    /// synthetic clicks without a prior hover event).
     func isPointOverLink(_ point: CGPoint) -> Bool {
         if isPointerOverLink { return true }
+        let overControl = interactiveControlRects.withLock { $0.values.contains { $0.contains(point) } }
+        if overControl { return true }
         return regions.withLock { byLayout in
             guard byLayout.count == 1, let onlyRegions = byLayout.values.first else { return false }
             return onlyRegions.contains { $0.rect.contains(point) }

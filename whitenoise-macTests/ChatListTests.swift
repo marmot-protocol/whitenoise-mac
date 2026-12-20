@@ -1677,21 +1677,31 @@ struct ChatListTests: WorkspaceTestSupport {
             groupIdHex: "hidden-group"
         )
 
-        let results = try GlobalMessageSearchEngine.search(
+        let page = try GlobalMessageSearchEngine.searchPage(
             client: runtime,
             accountRef: "Desktop Account",
             localAccountId: desktopAccount().accountIdHex,
             localDisplayName: "Desktop Account",
             scopes: [GlobalMessageSearchScope(groupId: "group", title: "Test Group")],
-            query: "cafe\u{0301} shipped",
+            query: " cafe\u{0301} ",
             checkCancellation: {}
         )
+        let results = page.results
 
         #expect(
             results.map(\.messageId) == [comment.messageIdHex, resolvedEdit.messageIdHex, olderRows[3].messageIdHex])
         #expect(results.allSatisfy { $0.groupId == "group" && $0.chatTitle == "Test Group" })
         #expect(results.first?.snippet.match.lowercased() == "café")
-        #expect(runtime.timelineMessageQueries.count == 3)
+        #expect(page.nextCursor == nil)
+        // One account-wide MDK query, with the text trimmed and composed; MDK matches, the host
+        // drops deleted, invalidated, non-text and out-of-scope rows.
+        #expect(runtime.timelineMessageQueries.count == 1)
+        let sent = try #require(runtime.timelineMessageQueries.first)
+        #expect(sent.groupIdHex == nil)
+        // Scalars, not `String ==`, which treats the decomposed form as equal.
+        #expect(sent.search.map { Array($0.unicodeScalars) } == Array("caf\u{00E9}".unicodeScalars))
+        #expect(sent.searchWallClock)
+        #expect(sent.limit == MessageSearchQuery.pageLimit)
     }
 
     @MainActor
@@ -1732,7 +1742,8 @@ struct ChatListTests: WorkspaceTestSupport {
 
         #expect(await waitFor { !search.isSearching && !search.results.isEmpty })
         #expect(search.results.allSatisfy { $0.snippet.match == "fresh" })
-        #expect(runtime.timelineMessageQueries.count == state.activeChats.count)
+        #expect(runtime.timelineMessageQueries.count == 1)
+        #expect(runtime.timelineMessageQueries.first?.search == "fresh")
         #expect(runtime.syncCallThreadRecord("timelineMessages").allSatisfy { !$0 })
         search.dismiss()
     }
@@ -1840,6 +1851,7 @@ struct ChatListTests: WorkspaceTestSupport {
         let calls = AtomicCounter()
         let account = try #require(state.activeAccount)
         let sender = account.accountIdHex
+        let searchedChatId = try #require(state.activeChats.first).id
         runtime.timelineMessagesHandler = { query in
             let call = calls.increment()
             if call == 1 {
@@ -1850,7 +1862,7 @@ struct ChatListTests: WorkspaceTestSupport {
                 messages: [
                     timelineMessage(
                         id: String(format: "%064x", call),
-                        groupIdHex: query.groupIdHex ?? "group",
+                        groupIdHex: query.groupIdHex ?? searchedChatId,
                         sender: sender,
                         plaintext: call == 1 ? "stale result" : "current result",
                         recordedAt: UInt64(call)
@@ -1926,7 +1938,7 @@ struct ChatListTests: WorkspaceTestSupport {
         let remainingChat = try #require(state.activeChats.first)
         let search = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in
+            resultsRunner: { _, _ in
                 state.activeChats.map { chat in
                     GlobalMessageSearchResult(
                         messageId: String(repeating: "a", count: 64),
@@ -1968,7 +1980,7 @@ struct ChatListTests: WorkspaceTestSupport {
             TimelinePageFfi(messages: [record], hasMoreBefore: true, hasMoreAfter: false)
         }
 
-        let results = try GlobalMessageSearchEngine.search(
+        let first = try GlobalMessageSearchEngine.searchPage(
             client: runtime,
             accountRef: "Desktop Account",
             localAccountId: sender,
@@ -1977,9 +1989,26 @@ struct ChatListTests: WorkspaceTestSupport {
             query: "matching",
             checkCancellation: {}
         )
+        #expect(first.results.map(\.messageId) == [record.messageIdHex])
+        let cursor = try #require(first.nextCursor)
+        #expect(cursor == MessageSearchCursor(record: record))
 
-        #expect(results.map(\.messageId) == [record.messageIdHex])
+        // MDK answering the same row below its own cursor ends paging instead of looping.
+        let second = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Desktop Account",
+            localAccountId: sender,
+            localDisplayName: "Desktop Account",
+            scopes: [GlobalMessageSearchScope(groupId: "group", title: "Test Group")],
+            query: "matching",
+            cursor: cursor,
+            checkCancellation: {}
+        )
+        #expect(second.nextCursor == nil)
         #expect(runtime.timelineMessageQueries.count == 2)
+        #expect(runtime.timelineMessageQueries.last?.before == record.timelineAt)
+        #expect(runtime.timelineMessageQueries.last?.beforeMessageId == record.messageIdHex)
+        #expect(runtime.timelineMessageQueries.last?.cursorGroupId == "group")
     }
 
     @Test func globalMessageSearchLargeHistoryKeepsWorkAndResultsBounded() throws {
@@ -2002,20 +2031,32 @@ struct ChatListTests: WorkspaceTestSupport {
             groupIdHex: "group"
         )
 
-        let results = try GlobalMessageSearchEngine.search(
-            client: runtime,
-            accountRef: "Desktop Account",
-            localAccountId: sender,
-            localDisplayName: "Desktop Account",
-            scopes: [GlobalMessageSearchScope(groupId: "group", title: "Large Group")],
-            query: "common searchable",
-            checkCancellation: {}
-        )
+        func page(after cursor: MessageSearchCursor?) throws -> GlobalMessageSearchPage {
+            try GlobalMessageSearchEngine.searchPage(
+                client: runtime,
+                accountRef: "Desktop Account",
+                localAccountId: sender,
+                localDisplayName: "Desktop Account",
+                scopes: [GlobalMessageSearchScope(groupId: "group", title: "Large Group")],
+                query: "common searchable",
+                cursor: cursor,
+                checkCancellation: {}
+            )
+        }
 
-        #expect(results.count == GlobalMessageSearchEngine.resultLimit)
-        #expect(results.first?.timelineAt == 10_000)
-        #expect(results.last?.timelineAt == 9_951)
+        let first = try page(after: nil)
+        #expect(first.results.count == Int(MessageSearchQuery.pageLimit))
+        #expect(first.results.first?.timelineAt == 10_000)
+        #expect(first.results.last?.timelineAt == 9_951)
         #expect(runtime.timelineMessageQueries.count == 1)
+
+        // The next page continues below the first with no gap and no repeat.
+        let second = try page(after: try #require(first.nextCursor))
+        #expect(second.results.first?.timelineAt == 9_950)
+        #expect(second.results.last?.timelineAt == 9_901)
+        #expect(Set(first.results.map(\.id)).isDisjoint(with: second.results.map(\.id)))
+        #expect(second.nextCursor != nil)
+        #expect(runtime.timelineMessageQueries.count == 2)
     }
 
     @MainActor

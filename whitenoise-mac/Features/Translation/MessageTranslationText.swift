@@ -39,6 +39,9 @@ nonisolated enum MessageTranslationText {
                     append(text)
                 case .blockQuote(let blocks):
                     collect(blocks)
+                case .details(let summary, _, let blocks):
+                    append(summary)
+                    collect(blocks)
                 case .list(let items):
                     for item in items { collect(item.blocks) }
                 case .table(let header, let rows):

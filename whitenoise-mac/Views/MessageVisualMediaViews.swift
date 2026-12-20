@@ -155,7 +155,6 @@ struct MessageVisualMediaTile: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
-    var voicePlayback: ConversationVoicePlaybackCoordinator? = nil
     let size: CGSize
     let hiddenCount: Int
     /// On the "+N" tile, the first photo it hides: where the album opens when this tile is a video.
@@ -472,6 +471,11 @@ struct MessageMediaAttachmentView: View {
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
     var voicePlayback: ConversationVoicePlaybackCoordinator? = nil
+    /// The conversation's transcripts, which offer Transcribe under a received recording; nil where
+    /// no conversation owns the row.
+    var audioTranscriptions: AudioTranscriptionsViewModel?
+    /// Whether the bubble is the transcript's active, selectable one (whitenoise-mac#205).
+    var isTextSelectable = false
 
     var body: some View {
         if let rejectionMessage = attachment.rejectionMessage {
@@ -593,12 +597,24 @@ struct MessageMediaAttachmentView: View {
                 )
             }
         case .audio:
-            MessageAudioAttachmentPlayer(
-                download: download,
-                isOutgoing: isOutgoing,
-                coordinator: voicePlayback,
-                itemID: VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                MessageAudioAttachmentPlayer(
+                    download: download,
+                    isOutgoing: isOutgoing,
+                    coordinator: voicePlayback,
+                    itemID: VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
+                )
+                // Received recordings only: the sender of an own one already knows what it says.
+                if let audioTranscriptions, audioTranscriptions.isAvailable, !isOutgoing, !message.isDeleted {
+                    MessageAudioTranscriptionView(
+                        model: audioTranscriptions,
+                        key: AudioTranscriptionKey(messageID: message.id, attachment: attachment),
+                        audio: download.payload,
+                        isOutgoing: isOutgoing,
+                        isTextSelectable: isTextSelectable
+                    )
+                }
+            }
         case .video:
             MessageVideoAttachmentPlayer(
                 download: download,

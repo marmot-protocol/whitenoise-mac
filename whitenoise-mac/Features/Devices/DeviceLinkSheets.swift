@@ -409,9 +409,9 @@ private struct DeviceLinkInitiatorConfirmationChoices: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Button(action: onConfirmWithMe) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     if isAuthenticating {
                         ProgressView().controlSize(.small)
                         Text(L10n.string("Verifying…"))
@@ -425,18 +425,25 @@ private struct DeviceLinkInitiatorConfirmationChoices: View {
             .disabled(isDisabled)
             .accessibilityIdentifier("deviceLinkPrompt.confirmWithMe")
 
-            Button(L10n.string("I didn’t start this"), role: .destructive, action: onDidNotStart)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 8) {
+                Button(role: .destructive, action: onDidNotStart) {
+                    Text(L10n.string("I didn’t start this"))
+                        .frame(maxWidth: .infinity)
+                }
                 .wnDestructiveButtonStyle()
                 .disabled(isDisabled)
                 .accessibilityIdentifier("deviceLinkPrompt.didNotStart")
 
-            Button(L10n.string("Someone asked me to do this"), role: .destructive, action: onSomeoneAsked)
-                .frame(maxWidth: .infinity)
+                Button(role: .destructive, action: onSomeoneAsked) {
+                    Text(L10n.string("Someone asked me to do this"))
+                        .frame(maxWidth: .infinity)
+                }
                 .wnDestructiveButtonStyle()
                 .disabled(isDisabled)
                 .accessibilityIdentifier("deviceLinkPrompt.someoneAsked")
+            }
         }
+        .controlSize(.large)
     }
 }
 

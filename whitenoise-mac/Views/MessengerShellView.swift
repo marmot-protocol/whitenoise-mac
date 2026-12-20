@@ -285,6 +285,56 @@ private struct GlobalSearchActiveChatsSync: View {
     }
 }
 
+/// Drops the transcripts of recordings that left the conversation's window, in a zero-size observer
+/// leaf so `ConversationView` neither reads the window's messages nor builds their set: that happens
+/// here, and only while some recording has a transcript or one under way.
+private struct AudioTranscriptionWindowObserver: View {
+    let workspace: WorkspaceState
+    let transcriptions: AudioTranscriptionsViewModel
+
+    var body: some View {
+        if transcriptions.hasWork {
+            AudioTranscriptionWindowSync(workspace: workspace, transcriptions: transcriptions)
+        }
+    }
+}
+
+private struct AudioTranscriptionWindowSync: View {
+    let workspace: WorkspaceState
+    let transcriptions: AudioTranscriptionsViewModel
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: AudioTranscriptionSources.liveMessageIDs(in: workspace.selectedMessages), initial: true) {
+                _, liveMessageIDs in
+                transcriptions.retain(liveMessageIDs: liveMessageIDs)
+            }
+    }
+}
+
+#Preview("Audio transcription window observer") {
+    let workspace = WorkspaceState.preview()
+    let transcriptions = AudioTranscriptionsViewModel(
+        engine: AudioTranscriptionEngine(isAvailable: true) { _, _ in
+            try await Task.sleep(for: .seconds(3_600))
+            return ""
+        },
+        localeIdentifiers: { [] },
+        requestModelDownload: { _ in .unknown }
+    )
+    // A recording in the window, mid-transcription: the observer mounts the sync, which keeps it.
+    let key = AudioTranscriptionKey(
+        messageID: workspace.selectedMessages.first?.id ?? "preview", attachmentID: "audio", contentID: "sha")
+    transcriptions.transcribe(key, audio: Data())
+    return Text(verbatim: "Transcript window")
+        .padding()
+        .background {
+            AudioTranscriptionWindowObserver(workspace: workspace, transcriptions: transcriptions)
+        }
+}
+
 /// Records the active screen for product analytics in a zero-size observer leaf so reading
 /// `workspace.selectedChat` (which bumps on any chat-list mutation) never invalidates
 /// `MessengerShellView`.
@@ -1421,6 +1471,12 @@ private struct ConversationView: View {
                                 )
                                 // Before macOS 26 the same, by identity: a fresh table per thread.
                                 .id(nativeScrollEdges ? nil : openThreadId ?? "")
+                                // A recording deleted, hidden from this device or moved out of the
+                                // window stops being transcribed, and its transcript goes with it.
+                                .background {
+                                    AudioTranscriptionWindowObserver(
+                                        workspace: workspace, transcriptions: model.audioTranscriptions)
+                                }
                                 .background {
                                     if nativeScrollEdges {
                                         WindowToolbarOverlapReader(overlap: $transcriptToolbarOverlap)
@@ -3331,12 +3387,16 @@ struct ConversationComposerControls: View {
                                     }
                                 },
                                 onVoiceMessage: {
+                                    // The microphone would take the spoken passage into the take.
+                                    if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
                                     Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
                                 },
                                 onDictate: {
                                     if model.dictation.isActive {
                                         model.dictation.stop()
                                     } else {
+                                        // Dictation would transcribe the spoken passage.
+                                        model.readAloud.pause()
                                         panels.startDictation(in: workspace, model: model)
                                     }
                                 },
@@ -3750,12 +3810,20 @@ private struct ConversationFooter<Composer: View>: View {
                 .padding(.horizontal, ConversationFooterLayout.horizontalInset)
 
             if isSelectionMode, let selectionBar {
+                // Selecting hides the composer, not the voice: the passage stays reachable to
+                // pause or stop it.
+                ReadAloudFooterItems(model: model.readAloud)
+                    .padding(.horizontal, ConversationFooterLayout.horizontalInset)
                 selectionBar
                     .padding(.horizontal, 16)
                     // Align the bar with the composer's bottom inset.
                     .padding(.bottom, 16)
             } else if !isSelectionMode {
                 VStack(spacing: 8) {
+                    // Above the composer and above whatever notice replaces it: a message in a
+                    // chat that can no longer be written to can still be read aloud, and the
+                    // passage has to stay reachable to pause or stop it.
+                    ReadAloudFooterItems(model: model.readAloud)
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.

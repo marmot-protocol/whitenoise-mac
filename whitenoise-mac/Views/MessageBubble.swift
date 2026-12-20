@@ -348,6 +348,7 @@ struct MessageBubble: View {
                     onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
                     translation: conversationModel.translation,
+                    readAloud: conversationModel.readAloud,
                     discardFailedSend: discardFailedSend
                 )
             }
@@ -754,6 +755,7 @@ struct MessageBubble: View {
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
                 translation: conversationModel.translation,
+                readAloud: conversationModel.readAloud,
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
@@ -942,7 +944,9 @@ struct MessageBubble: View {
                         message: message,
                         attachment: attachment,
                         isOutgoing: message.isOutgoing,
-                        voicePlayback: conversationModel.voicePlayback
+                        voicePlayback: conversationModel.voicePlayback,
+                        audioTranscriptions: conversationModel.audioTranscriptions,
+                        isTextSelectable: isSelectable
                     )
                     // Under photos or a GIF the card spans the shell they set. A bubble of files
                     // alone hugs its widest part instead — the file name, the caption or the quote —
@@ -1039,6 +1043,7 @@ struct MessageBubble: View {
         .textSelection(.disabled)
         .environment(\.messageTextSelectable, isSelectable)
         .environment(\.messageLinkRegions, linkRegions)
+        .environment(\.markdownDetailsExpansion, conversationModel.markdownDetailsExpansion)
         // Quotes, links and Markdown's quieter runs take the bubble's own foreground set.
         .environment(\.messageBubblePolarity, bubblePolarity)
         .padding(.horizontal, bubbleHorizontalInset)
@@ -1340,6 +1345,7 @@ struct MessageBodyTextInteraction: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .coordinateSpace(name: MessageLinkRegions.bodyCoordinateSpace)
             .modifier(
                 MessageReactionHoldGesture(
                     presentation: $presentation, messageID: messageID, isEnabled: isHoldEnabled)

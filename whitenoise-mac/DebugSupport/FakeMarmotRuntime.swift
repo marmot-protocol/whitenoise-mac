@@ -462,7 +462,11 @@
             set { recordedStateLock.withLock { _selectedDrafts = newValue } }
         }
         var _selectedDrafts: [String: SelectedMessageDraftFfi] = [:]
-        var localSendStatuses: [String: LocalSendStatusFfi] = [:]
+        var localSendStatuses: [String: LocalSendStatusFfi] {
+            get { recordedStateLock.withLock { _localSendStatuses } }
+            set { recordedStateLock.withLock { _localSendStatuses = newValue } }
+        }
+        var _localSendStatuses: [String: LocalSendStatusFfi] = [:]
         var localSendStatusFallback: LocalSendStatusFfi?
         var sentTextClientTokens: [String] = []
         var localSendAcceptance: LocalSendAcceptanceFfi?
@@ -1351,15 +1355,20 @@
         }
         var _sentCustomEvents: [SentCustomEvent] = []
         var sendCustomEventError: Error?
-        /// When armed, holds the first `sendCustomEventWithClientToken` in flight until
-        /// `releaseCustomEventGate()`, so a test can act while a kind-1202 send is on its way.
+        /// When armed, holds the first `sendCustomEventWithClientToken` or
+        /// `sendCustomEventToMembersWithClientToken` in flight until `releaseCustomEventGate()`,
+        /// so a test can act while a kind-1202 send is on its way.
         let customEventGate = AsyncFfiGate()
         var customEventGateEnabled: Bool {
             get { customEventGate.isEnabled }
             set { customEventGate.isEnabled = newValue }
         }
         /// Thrown by `localSendStatus`, for a status that can't be read.
-        var localSendStatusError: Error?
+        var localSendStatusError: Error? {
+            get { recordedStateLock.withLock { _localSendStatusError } }
+            set { recordedStateLock.withLock { _localSendStatusError = newValue } }
+        }
+        var _localSendStatusError: Error?
         var parseMarkdownCallCount = 0
         var signOutCallCount = 0
         var signedOutAccountRefs: [String] = []

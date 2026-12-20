@@ -82,13 +82,16 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 ## Build flavors
 
 The app builds as **production** (scheme `whitenoise-mac (Production)`, configuration `Release`,
-`dev.ipf.whitenoise.mac`), **development** (scheme `whitenoise-mac (Production)`, configuration `Debug`,
+`dev.ipf.whitenoise.mac`), **direct** (scheme `whitenoise-mac (Direct)`, target
+`whitenoise-mac-direct`, configuration `Release`, `dev.ipf.whitenoise.mac` with Sparkle 2 for
+notarized DMG distribution — Debug uses `development` flavor so it never touches a real install),
+**development** (scheme `whitenoise-mac (Production)`, configuration `Debug`,
 `dev.ipf.whitenoise.mac.dev`, product `White Noise Dev`) or **staging** (scheme
 `whitenoise-mac (Staging)`, configurations `Debug-Staging`/`Release-Staging`,
 `dev.ipf.whitenoise.mac.staging`, product `White Noise Staging`). Flavor values live in
-`Config/AppBuild.xcconfig` (production defaults), `Config/Development.xcconfig` and
-`Config/Staging.xcconfig`; the app reads its flavor from the `WhiteNoiseBuildFlavor` Info.plist key
-through `Core/AppFlavor.swift`.
+`Config/AppBuild.xcconfig` (production defaults), `Config/Direct.xcconfig`, `Config/Direct-Dev.xcconfig`,
+`Config/Development.xcconfig` and `Config/Staging.xcconfig`; the app reads its flavor from the
+`WhiteNoiseBuildFlavor` Info.plist key through `Core/AppFlavor.swift`.
 
 - Production's bundle id, product name, Application Support directory (`White Noise`), keychain
   services and URL scheme (`marmot`) are what existing installs use. Never change them.
@@ -534,6 +537,10 @@ build.
   an old-shape item: show its plain content as a simple row. Answers and controls are kind 1202
   sent through `sendCustomEventWithClientToken` (`AgentRequest`, `AgentRequestLedger` on
   `AccountScope`): a press stays pending until some item version lists its event id in `settles`.
+  Secret answers (`containsSecret == true`) instead go through
+  `sendCustomEventToMembersWithClientToken` restricted to the local account and asking agent, and
+  `AgentRequestLedger` reconciles post-admission `.refusedNewMembers` by retracting the pending
+  entry and surfacing the terminal-fallback copy.
   `AgentTranscript` (`Features/Agents/`) moves a subagent's items and comments into its `task`
   row's thread when that row is loaded, and leaves them in the main chat otherwise. MDK decides
   every agent alert (`alerts`, `["phase","commentary"]`, kind 1202); the app adds none. The agent's

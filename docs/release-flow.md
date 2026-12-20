@@ -61,8 +61,9 @@ promote-without-rebuild**:
      refuses any Stable release whose source is not the RC's source or the single release commit
      on top of it, and prints how many generated Swift lines changed (expect version strings at
      most).
-   - Bump `MARKETING_VERSION` (`YYYY.MM.DD`) and `CURRENT_PROJECT_VERSION` on the
-     `whitenoise-mac` target (verify with `python3 scripts/ci/read-app-version.py`).
+   - Bump `MARKETING_VERSION` (`YYYY.MM.DD`) and `CURRENT_PROJECT_VERSION` on both the
+     `whitenoise-mac` and `whitenoise-mac-direct` targets (verify with
+     `python3 scripts/ci/read-app-version.py --target whitenoise-mac --target whitenoise-mac-direct`).
    - Update release notes (`CHANGELOG.md` when present).
    - Run `just precommit` and open a PR into `master`.
 4. CI (`MarmotKit release channel`) fails any PR into `master` that pins anything but Stable.
@@ -95,6 +96,38 @@ A production hotfix branches from the `v*` tag on `master`, keeps the Stable pin
 merge commit, soaks in Production TestFlight, tags with `just tag-release`, and merges `master`
 back into `develop`.
 
+## Direct DMG distribution & Sparkle 2 auto-updates
+
+In addition to the Mac App Store (`whitenoise-mac`), the project ships a Developer ID–signed,
+notarized `.dmg` with Sparkle 2 auto-updates from a separate target (`whitenoise-mac-direct`,
+scheme `whitenoise-mac (Direct)`):
+
+- **Strict App Store isolation:** `whitenoise-mac` (Mac App Store, TestFlight, Staging, and Dev)
+  does **not** link or embed `Sparkle.framework`, does **not** set `SUFeedURL` / `SUPublicEDKey`,
+  and omits the `"Check for Updates…"` menu item. Only `whitenoise-mac-direct` links Sparkle 2 and
+  compiles with `DIRECT_DISTRIBUTION`.
+- **Shared sandbox container:** `whitenoise-mac-direct` (`Release`) uses the same bundle ID
+  (`dev.ipf.whitenoise.mac`), Team ID (`V8U75D7Q49`), and App Sandbox (`ENABLE_APP_SANDBOX = YES`)
+  with Sparkle's sandbox XPC installer (`SUEnableInstallerLauncherService = true` +
+  `Config/whitenoise-mac-direct.entitlements`), so users can switch between App Store and Direct
+  DMG builds without losing data. Local `Debug` builds of `whitenoise-mac (Direct)` use
+  `Config/Direct-Dev.xcconfig` (`development` flavor) so local debugging never touches a real
+  install.
+- **Automated release workflow (`.github/workflows/mac-dmg-release.yml`):**
+  - Triggers on `v*` tags on `master` (and `workflow_dispatch` with a `tag` input).
+  - Runs `scripts/ci/build-dmg.sh` on `macos-26` (`apple-production-signing` environment):
+    archives `whitenoise-mac (Direct)` (`Release`), exports with `method=developer-id`, verifies
+    `codesign --verify --deep --strict` and entitlements, packages `White Noise.app` +
+    `/Applications` symlink into `White-Noise-<version>-arm64.dmg`, signs and notarizes the DMG
+    with `xcrun notarytool submit --wait`, staples & validates Gatekeeper (`stapler` + `spctl`),
+    writes `.sha256`, and signs the DMG with Sparkle's `sign_update` (EdDSA key passed over stdin).
+  - Attaches both the versioned `White-Noise-<version>-arm64.dmg` (for `appcast.xml` and archives)
+    and a stable-named `White-Noise-macOS-arm64.dmg` (plus `.sha256` checksums for both) to the
+    GitHub Release for the tag, so the website download button can permanently point to
+    `https://github.com/marmot-protocol/whitenoise-mac/releases/latest/download/White-Noise-macOS-arm64.dmg`.
+  - Updates `appcast.xml` via `scripts/ci/update-appcast.py` and deploys it to GitHub Pages at
+    `https://marmot-protocol.github.io/whitenoise-mac/appcast.xml`.
+
 ## Data isolation
 
 The flavors keep separate data. The development app (`dev.ipf.whitenoise.mac.dev`) and the
@@ -126,6 +159,7 @@ upload the verified `.pkg` with `xcrun altool`.
 | --- | --- | --- |
 | `apple-staging-signing` | `develop` branch only | None |
 | `apple-production-signing` | `master` branch + `v*` tags | Required reviewer (`@erskingardner`) |
+| `github-pages` | `v*` tags (GitHub Pages deployment) | Configured by GitHub Pages (source: **GitHub Actions**) |
 
 ### Secrets and variables
 
@@ -138,6 +172,9 @@ upload the verified `.pkg` with `xcrun altool`.
 | Org secret (`marmot-protocol`) | `ASC_API_ISSUER_ID` | App Store Connect API Issuer UUID |
 | Repo secret | `MARMOTKIT_BUMP_TOKEN` | Fine-grained PAT (contents + pull-requests write) for `.github/workflows/marmotkit-rc-bump.yml` — a PR opened with `GITHUB_TOKEN` starts no CI workflows |
 | Both environments | `OTLP_TOKEN_WN_MAC`, `AUDIT_LOG_TOKEN_WN_MAC`, `GIPHY_API_KEY_WN_MAC` | Written to `Config/AppSecrets.xcconfig` in CI |
+| Environment secret (`apple-production-signing`) | `DEVELOPER_ID_CERT_P12_BASE64`, `DEVELOPER_ID_CERT_PASSWORD` | Base64-encoded `Developer ID Application` `.p12` (team `V8U75D7Q49`) and export password for Direct DMG signing |
+| Environment variable (`apple-production-signing`) | `SPARKLE_PUBLIC_ED_KEY` | Sparkle EdDSA public key (base64), embedded in Direct builds as `SUPublicEDKey` |
+| Environment secret (`apple-production-signing`) | `SPARKLE_PRIVATE_ED_KEY` | Sparkle EdDSA private key (base64), passed to `sign_update --ed-key-file -` to sign Direct DMGs for `appcast.xml` |
 
 ### Rulesets
 

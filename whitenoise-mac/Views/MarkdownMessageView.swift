@@ -8,7 +8,54 @@
 //
 
 import MarmotKit
+import Observation
 import SwiftUI
+
+/// Per-message expansion overrides for Markdown `<details>` blocks, keyed by block `layoutID`.
+/// Kept outside `MessageBubble`'s hover-gated `.textSelectable(isSelectable)` wrapper (and owned
+/// by `ConversationViewModel` via `MarkdownDetailsExpansionStore`) so moving the pointer off a
+/// bubble or recycling its table cell does not reset user-toggled disclosures back to
+/// `isInitiallyOpen`.
+@MainActor
+@Observable
+final class MessageMarkdownDetailsState {
+    private var expandedByLayoutID: [String: Bool] = [:]
+
+    func isExpanded(layoutID: String, default initialValue: Bool) -> Bool {
+        expandedByLayoutID[layoutID] ?? initialValue
+    }
+
+    func setExpanded(_ expanded: Bool, layoutID: String) {
+        expandedByLayoutID[layoutID] = expanded
+    }
+}
+
+/// Lazily hands out one `MessageMarkdownDetailsState` per message id so messages without `<details>`
+/// blocks allocate nothing and toggling a disclosure only invalidates that message's views.
+@MainActor
+final class MarkdownDetailsExpansionStore {
+    private var statesByMessageID: [String: MessageMarkdownDetailsState] = [:]
+
+    func state(for messageID: String) -> MessageMarkdownDetailsState {
+        if let existing = statesByMessageID[messageID] {
+            return existing
+        }
+        let created = MessageMarkdownDetailsState()
+        statesByMessageID[messageID] = created
+        return created
+    }
+}
+
+extension EnvironmentValues {
+    /// Set by `MessageBubble` outside its hover-gated selection wrapper so `<details>` disclosure
+    /// state survives hover enter/exit and transcript cell recycling.
+    @Entry var markdownDetailsExpansion: MarkdownDetailsExpansionStore? = nil
+
+    /// True while `MarkdownMessageView` is rendering a collapsed `MessageBodyCollapse.Excerpt`
+    /// or a document truncated by MarmotKit's Markdown safety cap, so code blocks do not offer to
+    /// copy incomplete text.
+    @Entry var isMarkdownTruncated = false
+}
 
 struct MarkdownMessageView: View {
     let message: MessageItem
@@ -33,15 +80,18 @@ struct MarkdownMessageView: View {
         let plainBody: String? =
             if case .plain(let text) = excerpt { text } else { nil }
         // Only documents with a `<t:…>` timestamp pay for re-formatting at draw time.
-        if let document, document.timestamps != .none {
-            MarkdownTimestampRefresher(document: document) { refreshed in
+        Group {
+            if let document, document.timestamps != .none {
+                MarkdownTimestampRefresher(document: document) { refreshed in
+                    MarkdownMessageContent(
+                        message: message, document: refreshed, plainBody: plainBody, trailingMetadata: trailingMetadata)
+                }
+            } else {
                 MarkdownMessageContent(
-                    message: message, document: refreshed, plainBody: plainBody, trailingMetadata: trailingMetadata)
+                    message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
             }
-        } else {
-            MarkdownMessageContent(
-                message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
         }
+        .environment(\.isMarkdownTruncated, excerpt != nil || document?.truncated == true)
     }
 }
 
@@ -68,7 +118,7 @@ private struct MarkdownMessageContent: View {
         } else if let document {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(document.blocks) { block in
-                    MarkdownBlockView(block: block.block, layoutID: "\(block.id)")
+                    MarkdownBlockView(block: block.block, messageID: message.id, layoutID: "\(block.id)")
                 }
                 if document.truncated {
                     Text(L10n.string("… (message truncated)"))
@@ -134,6 +184,7 @@ nonisolated enum MarkdownSecondaryContent {
 private struct MarkdownBlockView: View {
     @Environment(\.messageBubblePolarity) private var bubblePolarity
     let block: MarkdownDisplayBlock
+    let messageID: String
     /// This block's path from the top of the message, e.g. `2.l0.1` — see `MessageLinkText`.
     let layoutID: String
 
@@ -150,7 +201,7 @@ private struct MarkdownBlockView: View {
             Divider().padding(.vertical, 2)
 
         case .codeBlock(let content):
-            MarkdownCodeBlock(content: content)
+            MarkdownCodeBlock(content: content, layoutID: layoutID)
 
         case .blockQuote(let blocks):
             HStack(spacing: 8) {
@@ -159,23 +210,88 @@ private struct MarkdownBlockView: View {
                     .frame(width: 3)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(blocks) { inner in
-                        MarkdownBlockView(block: inner.block, layoutID: "\(layoutID).q\(inner.id)")
+                        MarkdownBlockView(
+                            block: inner.block, messageID: messageID, layoutID: "\(layoutID).q\(inner.id)")
                     }
                 }
                 .foregroundStyle(MarkdownSecondaryContent.color(on: bubblePolarity))
             }
 
         case .list(let items):
-            MarkdownListView(items: items, layoutID: layoutID)
+            MarkdownListView(items: items, messageID: messageID, layoutID: layoutID)
 
         case .table(let header, let rows):
             MarkdownTableView(header: header, rows: rows, layoutID: layoutID)
 
         case .mathBlock(let content):
-            MarkdownCodeBlock(content: content)
+            MarkdownCodeBlock(content: content, layoutID: layoutID)
+
+        case .details(let summary, let isInitiallyOpen, let blocks):
+            MarkdownDetailsView(
+                summary: summary,
+                isInitiallyOpen: isInitiallyOpen,
+                blocks: blocks,
+                messageID: messageID,
+                layoutID: layoutID
+            )
         }
     }
 
+}
+
+private struct MarkdownDetailsView: View {
+    @Environment(\.markdownDetailsExpansion) private var detailsExpansion
+    private let summary: AttributedString
+    private let isInitiallyOpen: Bool
+    private let blocks: [MarkdownDisplayBlockNode]
+    private let messageID: String
+    private let layoutID: String
+    @State private var fallbackExpanded: Bool
+
+    init(
+        summary: AttributedString,
+        isInitiallyOpen: Bool,
+        blocks: [MarkdownDisplayBlockNode],
+        messageID: String,
+        layoutID: String
+    ) {
+        self.summary = summary
+        self.isInitiallyOpen = isInitiallyOpen
+        self.blocks = blocks
+        self.messageID = messageID
+        self.layoutID = layoutID
+        self._fallbackExpanded = State(initialValue: isInitiallyOpen)
+    }
+
+    private var isExpandedBinding: Binding<Bool> {
+        if let state = detailsExpansion?.state(for: messageID) {
+            return Binding(
+                get: { state.isExpanded(layoutID: layoutID, default: isInitiallyOpen) },
+                set: { state.setExpanded($0, layoutID: layoutID) }
+            )
+        }
+        return $fallbackExpanded
+    }
+
+    var body: some View {
+        // Keep the bubble's inherited `.tint(bodyColor)` rather than dimming to secondary, so Nostr
+        // `@mention` links in both the summary and body retain primary contrast alongside the rest
+        // of the bubble.
+        DisclosureGroup(isExpanded: isExpandedBinding) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(blocks) { inner in
+                    MarkdownBlockView(block: inner.block, messageID: messageID, layoutID: "\(layoutID).d\(inner.id)")
+                }
+            }
+            .padding(.top, 4)
+        } label: {
+            if summary.characters.isEmpty {
+                Text(L10n.string("Details"))
+            } else {
+                MarkdownInlineText(text: summary, layoutID: "\(layoutID).ds")
+            }
+        }
+    }
 }
 
 /// Renders a run of inline nodes as a single wrapping `Text`.
@@ -198,48 +314,95 @@ private struct MarkdownInlineText: View {
 /// The fenced-code and math-block pair, named so the contrast between the two can be asserted
 /// against the same values the view draws.
 nonisolated enum MarkdownCodeBlockPalette {
-    /// `backgroundContentSecondary` as a *fill* looks odd written down, but it is what the other
-    /// clients set behind code: the neutral `500`/`400` step is the one mid-gray that reads as a
-    /// distinct block against the sent bubble and the received bubble alike, in both appearances. A
-    /// wash keyed off `.primary` cannot, because it changes direction between them while the sent
-    /// bubble does too.
-    static let fill = WNColor.backgroundContentSecondary
+    /// Almost-white terminal in Light appearance, almost-black terminal in Dark appearance.
+    static let fill = WNColor.codeBlockFill
 
-    /// Named rather than inherited, for two reasons. A code block nested in a block quote inherits
-    /// the quote's `backgroundContentSecondary` — the block's own fill — so its text was drawn in
-    /// exactly the color behind it and disappeared. And the app-wide `backgroundContentPrimary` it
-    /// inherits everywhere else only clears 2.52:1 on this mid-gray in dark appearance, where
-    /// `fillContentPrimary` clears 7.85:1 (4.74:1 in light). One named token fixes both: the block
-    /// reads the same whatever it is nested in.
-    static let content = WNColor.fillContentPrimary
+    /// Named rather than inherited, so a code block nested in a block quote or drawn inside either
+    /// bubble polarity always keeps full contrast against `fill`.
+    static let content = WNColor.codeBlockContent
 
-    /// The AppKit twins of the two above, so the contrast between them can be asserted on the
+    /// Quiet chrome on `fill`, such as the copy icon at rest.
+    static let secondaryContent = WNColor.codeBlockSecondaryContent
+
+    /// Subtle hairline around the block so it separates cleanly from both sent and received bubbles.
+    static let border = WNColor.borderTertiary
+
+    /// The AppKit twins of the tokens above, so contrast and polarity can be asserted on the
     /// dynamic colors themselves rather than on a snapshot frozen by `NSColor(someSwiftUIColor)` —
     /// see the note on that conversion in `WNNSColor`.
-    static let nsFill = WNNSColor.backgroundContentSecondary
-    static let nsContent = WNNSColor.fillContentPrimary
+    static let nsFill = WNNSColor.codeBlockFill
+    static let nsContent = WNNSColor.codeBlockContent
+    static let nsSecondaryContent = WNNSColor.codeBlockSecondaryContent
 }
 
 private struct MarkdownCodeBlock: View {
     @Environment(\.messageSearchHighlight) private var searchHighlight
+    @Environment(\.isMarkdownTruncated) private var isTruncated
+    @Environment(\.messageLinkRegions) private var linkRegions
+    @State private var isCopyHovered = false
     let content: String
+    let layoutID: String
+
+    private var copyLayoutID: String { "\(layoutID).copy" }
 
     var body: some View {
         // No `.textSelection(.enabled)` — see the note in MarkdownMessageView.body.
-        Text(SearchMatchHighlightStyle.marking(content, with: searchHighlight))
-            .font(.system(.callout, design: .monospaced))
-            .foregroundStyle(MarkdownCodeBlockPalette.content)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(
-                MarkdownCodeBlockPalette.fill,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        HStack(alignment: .top, spacing: 8) {
+            Text(SearchMatchHighlightStyle.marking(content, with: searchHighlight))
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(MarkdownCodeBlockPalette.content)
+                .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+
+            if !isTruncated, !content.isEmpty {
+                CopyToClipboardButton(
+                    value: content,
+                    actionDescription: L10n.string("Copy")
+                ) { isConfirming in
+                    Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
+                        .font(.caption)
+                        .foregroundStyle(
+                            isConfirming || isCopyHovered
+                                ? MarkdownCodeBlockPalette.content
+                                : MarkdownCodeBlockPalette.secondaryContent
+                        )
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .onHover { hovering in
+                    isCopyHovered = hovering
+                    linkRegions?.setHovered(isOverLink: hovering, layoutID: copyLayoutID)
+                }
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named(MessageLinkRegions.bodyCoordinateSpace))
+                } action: { frame in
+                    linkRegions?.recordInteractiveControl(frame, layoutID: copyLayoutID)
+                }
+                .onDisappear {
+                    linkRegions?.setHovered(isOverLink: false, layoutID: copyLayoutID)
+                    linkRegions?.removeInteractiveControl(layoutID: copyLayoutID)
+                }
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(
+            MarkdownCodeBlockPalette.fill,
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(MarkdownCodeBlockPalette.border, lineWidth: 1)
+        }
     }
 }
 
 private struct MarkdownListView: View {
     @Environment(\.messageBubblePolarity) private var bubblePolarity
     let items: [MarkdownDisplayListItem]
+    let messageID: String
     let layoutID: String
 
     var body: some View {
@@ -251,7 +414,8 @@ private struct MarkdownListView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(item.blocks) { block in
                             MarkdownBlockView(
-                                block: block.block, layoutID: "\(layoutID).l\(item.id).\(block.id)")
+                                block: block.block, messageID: messageID,
+                                layoutID: "\(layoutID).l\(item.id).\(block.id)")
                         }
                     }
                 }
@@ -312,16 +476,22 @@ private struct MarkdownTableView: View {
                 .timestamp(unixSeconds: now + 5_400, style: .shortTime),
                 .text(content: ", "),
                 .timestamp(unixSeconds: now + 5_400, style: .relative),
-            ])
+            ]),
+            .codeBlock(
+                kind: .fenced,
+                info: "bash",
+                content: "cd ~/code/checkouts/marmot-agents && bash install/hermes.sh\n"
+            ),
         ],
         truncated: false,
-        blankLinesBefore: Data([0])
+        blankLinesBefore: Data([0, 0])
     )
     MarkdownMessageView(
         message: MessageItem(
             id: "preview", senderName: "Avery", body: "", contentMarkdown: document, sentAt: Date(),
             isOutgoing: false)
     )
+    .environment(WorkspaceState.preview())
     .padding()
     .frame(width: 360)
 }

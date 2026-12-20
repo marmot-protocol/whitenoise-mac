@@ -71,6 +71,8 @@ final class AccountScope {
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
     @ObservationIgnored private let preferences: AppPreferencesStore
+    /// Whether the workspace's voice recorder has the microphone, which Read Aloud must not talk into.
+    @ObservationIgnored private let isRecordingVoiceMessage: @MainActor () -> Bool
 
     init(
         account: AccountItem,
@@ -86,8 +88,10 @@ final class AccountScope {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false }
+        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.isRecordingVoiceMessage = isRecordingVoiceMessage
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
         self.preferences = resolvedPreferences
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
@@ -130,25 +134,35 @@ final class AccountScope {
         let accountRef = account.accountRef
         let localAccountId = account.accountIdHex
         let localDisplayName = account.displayName
-        self.globalMessageSearch = SidebarGlobalSearchViewModel { query, checkCancellation in
-            let scopes = globalMessageSearchScopes()
-            let nicknames = globalMessageSearchNicknames()
-            return try await FFIExecutor.runCancellable { ffiCheckCancellation in
-                try GlobalMessageSearchEngine.search(
-                    client: runtime,
-                    accountRef: accountRef,
-                    localAccountId: localAccountId,
-                    localDisplayName: localDisplayName,
-                    nicknames: nicknames,
-                    scopes: scopes,
-                    query: query,
-                    checkCancellation: {
-                        try checkCancellation()
-                        try ffiCheckCancellation()
-                    }
-                )
+        self.globalMessageSearch = SidebarGlobalSearchViewModel(
+            searchRunner: { [blockedUsers] query, cursor, checkCancellation in
+                let scopes = globalMessageSearchScopes()
+                let nicknames = globalMessageSearchNicknames()
+                // The engine drops senders blocked when the page is read; `isBlockedSender` below
+                // covers blocks that land later and the list before its first read.
+                let blockedSenders = blockedUsers.blockedAccountIDs
+                return try await FFIExecutor.runCancellable { ffiCheckCancellation in
+                    try GlobalMessageSearchEngine.searchPage(
+                        client: runtime,
+                        accountRef: accountRef,
+                        localAccountId: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        scopes: scopes,
+                        blockedSenders: blockedSenders,
+                        query: query,
+                        cursor: cursor,
+                        checkCancellation: {
+                            try checkCancellation()
+                            try ffiCheckCancellation()
+                        }
+                    )
+                }
+            },
+            isBlockedSender: { [blockedUsers] sender in
+                blockedUsers.hidesMessageText(from: sender, selfAccountID: localAccountId)
             }
-        }
+        )
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)
         self.attachmentPolicy = attachmentPolicy
         self.avatarAssets = avatarAssets
@@ -352,7 +366,8 @@ final class AccountScope {
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests,
             dictationSettlements: dictationSettlements,
-            translationSettings: translationSettings
+            translationSettings: translationSettings,
+            isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         let cancellation = addCancellation { [model] in model.stop() }
         conversations[groupIdHex] = (model, cancellation)
