@@ -159,17 +159,19 @@ struct LinkPreviewTests {
             return (html, Self.htmlResponse(request.url!))
         }
 
-        #expect(await loader.metadata(for: url)?.title == "Cached")
-        #expect(await loader.metadata(for: url)?.title == "Cached")
-        #expect(loader.cachedMetadata(for: url) == .some(LinkPreviewMetadata(title: "Cached", imageURL: nil)))
+        #expect(await loader.metadata(for: url, accountIdHex: "acct")?.title == "Cached")
+        #expect(await loader.metadata(for: url, accountIdHex: "acct")?.title == "Cached")
+        #expect(
+            loader.cachedMetadata(for: url, accountIdHex: "acct")
+                == .some(LinkPreviewMetadata(title: "Cached", imageURL: nil)))
 
-        #expect(await loader.metadata(for: failing) == nil)
-        #expect(loader.cachedMetadata(for: failing) == nil)
-        #expect(await loader.metadata(for: failing) == nil)
+        #expect(await loader.metadata(for: failing, accountIdHex: "acct") == nil)
+        #expect(loader.cachedMetadata(for: failing, accountIdHex: "acct") == nil)
+        #expect(await loader.metadata(for: failing, accountIdHex: "acct") == nil)
         #expect(await counter.value == 3)
 
         loader.clearCache()
-        #expect(loader.cachedMetadata(for: url) == nil)
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "acct") == nil)
     }
 
     @Test func cardHostDropsTheWWWPrefix() {
@@ -331,13 +333,22 @@ struct LinkPreviewTests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let url = URL(string: "https://shared.example.com/post")!
+        let inflightURL = URL(string: "https://shared.example.com/in-flight")!
         let html = Data(#"<head><title>Shared Post</title></head>"#.utf8)
+        let inFlightHTML = Data(#"<head><title>Still Loading</title></head>"#.utf8)
         let diskCache = Self.makeDiskCache(root: root)
         let fetches = FetchCounter()
+        let inFlightStarted = AsyncLatch()
+        let releaseInFlight = AsyncLatch()
 
         let loader = LinkPreviewLoader(
             fetch: { request in
                 await fetches.increment()
+                if request.url == inflightURL {
+                    await inFlightStarted.signal()
+                    await releaseInFlight.wait()
+                    return (inFlightHTML, Self.htmlResponse(request.url!))
+                }
                 return (html, Self.htmlResponse(request.url!))
             },
             diskCache: diskCache
@@ -349,11 +360,25 @@ struct LinkPreviewTests {
         #expect(await loader.metadata(for: url, accountIdHex: "account-b")?.title == "Shared Post")
         #expect(await fetches.value == 2)
 
+        // Start a pending load for surviving account-b while purging account-a.
+        let survivingLoad = Task {
+            await loader.metadata(for: inflightURL, accountIdHex: "account-b")
+        }
+        await inFlightStarted.wait()
+
         await loader.purgeAccount("account-a")
+        // account-a is gone from memory and disk; account-b stays warm in memory and disk,
+        // and its in-flight fetch completes normally.
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "account-a") == nil)
+        #expect(loader.cachedMetadata(for: url, accountIdHex: "account-b") != nil)
         #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: "account-a") == .miss)
         #expect(
             await diskCache.cachedPagePreview(for: url, accountIdHex: "account-b")
                 == .preview(title: "Shared Post", imageData: nil))
+
+        await releaseInFlight.signal()
+        #expect(await survivingLoad.value?.title == "Still Loading")
+        #expect(loader.cachedMetadata(for: inflightURL, accountIdHex: "account-b") != nil)
     }
 
     @MainActor
@@ -618,6 +643,192 @@ struct LinkPreviewTests {
         )
         #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: personalAccount.accountIdHex) == .miss)
         #expect(await diskCache.footprint() == .zero)
+    }
+
+    @Test func engineStoreDiscardsWriteWhenPurgeCompletesDuringPayloadValidation() async throws {
+        struct TestRecord: EncryptedDiskCacheMetadata {
+            let version: Int
+            let accountDigest: String
+        }
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("engine-validate-race-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let engine = EncryptedDiskCacheEngine<TestRecord>(
+            configuration: .init(
+                metadataAADPrefix: "test-meta-v1",
+                payloadAADPrefix: "test-payload-v1",
+                fileProtection: .completeFileProtectionUntilFirstUserAuthentication,
+                logCategory: "TestEngine"
+            ),
+            directoryResolver: { root },
+            keyProvider: { SymmetricKey(data: Data(repeating: 0x22, count: 32)) },
+            keyDeleter: {},
+            evictionPolicy: .init(maxEntryCount: 16, maxTotalBytes: 1024 * 1024)
+        )
+
+        let enteredValidation = DispatchSemaphore(value: 0)
+        let releaseValidation = DispatchSemaphore(value: 0)
+        let storeTask = Task.detached {
+            await engine.store(
+                accountDigest: "acct-digest",
+                cacheID: { _ in String(repeating: "a", count: 64) },
+                metadata: { _ in TestRecord(version: 1, accountDigest: "acct-digest") },
+                payload: Data("payload".utf8),
+                validatePayload: {
+                    enteredValidation.signal()
+                    releaseValidation.wait()
+                    return true
+                }
+            )
+        }
+
+        // Wait until the store has captured its pre-purge generation and entered payload validation.
+        await Task.detached { enteredValidation.wait() }.value
+        // Start a full purge while validation is paused; release validation so the purge can drain
+        // the staging actor and complete.
+        let purgeTask = engine.beginPurgeAll()
+        releaseValidation.signal()
+        await storeTask.value
+        await purgeTask.value
+
+        #expect(await engine.footprint() == .zero)
+        let hit = await engine.read(
+            accountDigest: "acct-digest",
+            cacheID: { _ in String(repeating: "a", count: 64) },
+            validateMetadata: { _, _ in true },
+            requiresPayload: { _ in true }
+        )
+        #expect(hit == nil)
+    }
+
+    @MainActor
+    @Test func cancellingInitiatingImageCallerStillPersistsToDiskForWaitersAndRestarts() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-cancel-persist-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let pageURL = URL(string: "https://cancel.example.com/story")!
+        let imageURL = URL(string: "https://cdn.cancel.example.com/hero.png")!
+        let pngBytes = try Self.makeTestPNGData(width: 40, height: 24)
+        let metadata = LinkPreviewMetadata(title: "Story", imageURL: imageURL)
+        let diskCache = Self.makeDiskCache(root: root)
+
+        let fetchStarted = AsyncLatch()
+        let releaseFetch = AsyncLatch()
+        let loader = LinkPreviewLoader(
+            imageFetch: { _ in
+                await fetchStarted.signal()
+                await releaseFetch.wait()
+                return pngBytes
+            },
+            diskCache: diskCache
+        )
+
+        // Caller A initiates the fetch; Caller B joins the same shared in-flight request.
+        let callerA = Task { await loader.image(forPageURL: pageURL, metadata: metadata, accountIdHex: "acct-1") }
+        await fetchStarted.wait()
+        let callerB = Task { await loader.image(forPageURL: pageURL, metadata: metadata, accountIdHex: "acct-1") }
+
+        // User leaves the chat that owns Caller A before the fetch finishes.
+        callerA.cancel()
+        await releaseFetch.signal()
+
+        let imageForB = try #require(await callerB.value)
+        #expect(imageForB.representations.first?.pixelsWide == 40)
+        _ = await callerA.value
+
+        // A fresh loader over the same disk cache must hit disk with zero network access.
+        let relaunched = LinkPreviewLoader(
+            fetch: { _ in
+                Issue.record("unexpected network HTML fetch after initiator cancelled")
+                return nil
+            },
+            imageFetch: { _ in
+                Issue.record("unexpected network image fetch after initiator cancelled")
+                return nil
+            },
+            diskCache: diskCache
+        )
+        let restored = try #require(await relaunched.metadata(for: pageURL, accountIdHex: "acct-1"))
+        #expect(restored.title == "Story")
+        #expect(restored.hasImage)
+        #expect(relaunched.cachedImage(forPageURL: pageURL, accountIdHex: "acct-1") != nil)
+    }
+
+    @MainActor
+    @Test func missedUnlinkCleanupAtBootstrapPurgesUnlinkedAccountPreviewsOnly() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("link-preview-unlinked-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let activeHex = String(repeating: "c", count: 64)
+        let unlinkedHex = String(repeating: "d", count: 64)
+        let activeAccount = AccountItem(
+            summary: AccountSummaryFfi(
+                label: "Active",
+                accountIdHex: activeHex,
+                localSigning: true,
+                externalSigning: false,
+                signedOut: false,
+                running: true,
+                unlinked: false
+            ))
+        let unlinkedAccount = AccountItem(
+            summary: AccountSummaryFfi(
+                label: "Unlinked",
+                accountIdHex: unlinkedHex,
+                localSigning: true,
+                externalSigning: false,
+                signedOut: true,
+                running: false,
+                unlinked: true
+            ))
+
+        let workspace = WorkspaceState(accounts: [activeAccount, unlinkedAccount])
+        workspace.activeAccountId = activeAccount.id
+
+        let diskCache = Self.makeDiskCache(root: root)
+        let loader = LinkPreviewLoader(
+            fetch: { request in
+                (Data(#"<head><title>Bootstrap</title></head>"#.utf8), Self.htmlResponse(request.url!))
+            },
+            diskCache: diskCache
+        )
+        let url = URL(string: "https://bootstrap.example.com/link")!
+
+        #expect(await loader.metadata(for: url, accountIdHex: activeHex)?.title == "Bootstrap")
+        #expect(await loader.metadata(for: url, accountIdHex: unlinkedHex)?.title == "Bootstrap")
+
+        await AccountExit.clearNotificationsForUnlinkedAccounts(in: workspace, linkPreviewLoader: loader)
+
+        #expect(loader.cachedMetadata(for: url, accountIdHex: unlinkedHex) == nil)
+        #expect(await diskCache.cachedPagePreview(for: url, accountIdHex: unlinkedHex) == .miss)
+        #expect(loader.cachedMetadata(for: url, accountIdHex: activeHex) != nil)
+        #expect(
+            await diskCache.cachedPagePreview(for: url, accountIdHex: activeHex)
+                == .preview(title: "Bootstrap", imageData: nil))
+    }
+}
+
+private actor AsyncLatch {
+    private var signaled = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func signal() {
+        guard !signaled else { return }
+        signaled = true
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        guard !signaled else { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
     }
 }
 

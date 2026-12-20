@@ -15,7 +15,7 @@ import SwiftUI
 struct NostrEventPreviewCard: View {
     let reference: String
     let store: NostrEventPreviewStore
-    var accountIdHex: String = ""
+    let accountIdHex: String
     var linkPreviewLoader: LinkPreviewLoader = .shared
 
     @Environment(\.openURL) private var openURL

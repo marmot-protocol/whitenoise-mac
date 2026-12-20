@@ -133,16 +133,36 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     /// pause a store or a staging sweep at an exact step, fail a move, or count footprint scans.
     /// Production passes `.none`, whose closures do nothing, and runs the same code path.
     nonisolated struct Hooks: Sendable {
+        /// Runs once, before the first staging sweep removes directories a previous process left.
         var beforeStagingSweep: @Sendable () -> Void = {}
+        /// Runs while a commit holds the file-mutation lock, just before the prepared entry is
+        /// moved into place. Throwing fails that commit as a failed move would.
         var beforePreparedEntryMove: @Sendable () throws -> Void = {}
+        /// Runs after a commit had to rescan the committed footprint because it was not tracked.
+        /// Runs while the commit holds the file-mutation lock.
         var didScanCommittedFootprint: @Sendable () -> Void = {}
 
         static let none = Hooks()
     }
 
     #if DEBUG
+        /// The app-wide cache.
+        ///
+        /// Under a test run this deliberately resolves somewhere other than the real
+        /// Application Support directory and the real Keychain. `WorkspaceState`'s
+        /// `mediaDiskCache` parameter defaults to this instance, and the overwhelming
+        /// majority of tests never think about media, so a single test that stored one
+        /// payload used to leave an encrypted record in the installed app's cache —
+        /// where a later run would read it back and pass, or fail, for reasons that had
+        /// nothing to do with the test.
         static let shared = AppLaunchConfiguration.isRunningUnderTest ? testProcessScoped() : MessageMediaDiskCache()
 
+        /// A cache scoped to this test process: a fresh temporary directory that no
+        /// later run can name, and a fixed in-memory key so nothing prompts for
+        /// Keychain access mid-suite.
+        ///
+        /// This is the floor, not per-test isolation — a test that asserts on cache
+        /// contents should still build its own with `makeIsolated`.
         private static func testProcessScoped() -> MessageMediaDiskCache {
             let root = FileManager.default.temporaryDirectory
                 .appending(path: "whitenoise-mac-tests", directoryHint: .isDirectory)
@@ -253,7 +273,6 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
 
     func store(_ download: MessageMediaDownload, for key: MessageMediaDiskCacheKey) async {
         let plaintext = download.payload.data
-        guard MessageMediaDiskCacheKey.plaintextDigest(for: plaintext) == key.plaintextSha256 else { return }
 
         await engine.store(
             accountDigest: key.accountDigest,
@@ -274,7 +293,10 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                     declaredMediaType: download.declaredMediaType
                 )
             },
-            payload: plaintext
+            payload: plaintext,
+            validatePayload: {
+                MessageMediaDiskCacheKey.plaintextDigest(for: plaintext) == key.plaintextSha256
+            }
         )
     }
 

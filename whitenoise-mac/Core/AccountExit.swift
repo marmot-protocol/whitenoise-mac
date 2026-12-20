@@ -78,12 +78,19 @@ enum AccountExit {
             forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
     }
 
-    /// Withdraws the notifications of every profile marked unlinked: one unlinked while the app was
-    /// quit, or whose live event was missed. One pass over Notification Center for all of them, and
-    /// none when no profile is unlinked.
-    static func clearNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
+    /// Withdraws the notifications and purges encrypted link previews of every profile marked
+    /// unlinked: one unlinked while the app was quit, or whose live event was missed. Runs per
+    /// unlinked account without disturbing any other signed-in account's caches.
+    static func clearNotificationsForUnlinkedAccounts(
+        in workspace: WorkspaceState,
+        linkPreviewLoader: LinkPreviewLoader? = nil
+    ) async {
         let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
         guard !unlinked.isEmpty else { return }
+        let loader = linkPreviewLoader ?? .shared
+        for accountIdHex in unlinked {
+            await loader.purgeAccount(accountIdHex)
+        }
         await workspace.localNotificationCenter.removeNotifications(
             forAccountIdHexes: unlinked, includingIdentifiers: [])
     }

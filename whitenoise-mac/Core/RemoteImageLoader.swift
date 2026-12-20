@@ -1261,7 +1261,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
 
     /// Decoded-pixel ceiling for one source image — a small compressed body can declare
     /// enormous dimensions, and the thumbnail pass materializes the full-size bitmap first.
-    static let maxSourceImagePixels = 64_000_000
+    private static let maxSourceImagePixels = 64_000_000
 
     /// Validates image bytes via `MediaContentSniffer` + header dimension bounds and creates a
     /// downsampled `CGImage`. When `capToSource` is true, smaller images keep their natural size

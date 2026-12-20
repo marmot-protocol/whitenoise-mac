@@ -302,7 +302,8 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         accountDigest: String,
         cacheID: @escaping @Sendable (SymmetricKey) -> String,
         metadata: @escaping @Sendable (_ cachedAtUnixSeconds: TimeInterval) -> Metadata,
-        payload: Data?
+        payload: Data?,
+        validatePayload: (@Sendable () -> Bool)? = nil
     ) async {
         guard let start = beginAccess(for: accountDigest) else { return }
         guard !Task.isCancelled else { return }
@@ -320,6 +321,8 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         guard !Task.isCancelled, isCurrent(start) else { return }
 
         await stagingCoordinator.perform { [self] in
+            guard !Task.isCancelled, isCurrent(start) else { return }
+            if let validatePayload, !validatePayload() { return }
             guard !Task.isCancelled, isCurrent(start) else { return }
 
             let symmetricKey: SymmetricKey

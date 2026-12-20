@@ -25,7 +25,7 @@ struct LinkPreviewCard: View {
     @State private var imageFailed = false
     @State private var isVisible = false
 
-    init(url: URL, accountIdHex: String = "", loader: LinkPreviewLoader) {
+    init(url: URL, accountIdHex: String, loader: LinkPreviewLoader) {
         self.url = url
         self.accountIdHex = accountIdHex
         self.loader = loader
