@@ -64,6 +64,10 @@ final class MessageTranslationSettingsViewModel {
     /// The last choice could not be saved, so it did not take effect. Cleared by the next choice
     /// that saves.
     private(set) var saveFailed = false
+    /// The language the person last translated a draft into, in any chat of this account, so the
+    /// composer offers it again. Kept for the account's session only: what someone writes in is
+    /// chosen per conversation, not set once in Preferences.
+    private(set) var composerTargetLanguage: Locale.Language?
 
     /// Called after the target changes, so every open conversation can drop translations made for
     /// the old one.
@@ -133,6 +137,11 @@ final class MessageTranslationSettingsViewModel {
         guard resolved.minimalIdentifier != targetLanguage.minimalIdentifier else { return }
         targetLanguage = resolved
         targetDidChange?(resolved)
+    }
+
+    /// Remembers the language a draft was last translated into.
+    func rememberComposerTarget(_ language: Locale.Language) {
+        composerTargetLanguage = language
     }
 
     /// The app language changed. A target that follows it moves with it, and open conversations
