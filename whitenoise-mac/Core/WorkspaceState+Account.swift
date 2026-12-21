@@ -828,6 +828,7 @@ extension WorkspaceState {
             MessageTranslationSettingsFileStore.purge(
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
+            await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
             clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
             // Nothing is reported: the app carries on from the installed list, and the user's
@@ -862,11 +863,9 @@ extension WorkspaceState {
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
                 RemoteImageCaches.clearAll()
             }
-            // The GIF and link-preview caches remember media URLs and page metadata from the
-            // removed account's chats; clear both on either branch (kept out of
-            // `resetActiveAccountUIState()`, which is not to grow).
+            // The GIF cache remembers media URLs from the removed account's chats; clear it on
+            // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
             GiphyPlaybackCache.shared.removeAll()
-            LinkPreviewLoader.shared.clearCache()
 
             // Deliberately `signedInAccounts`, not `accounts`: removing the last signed-in
             // identity while a deactivated one remains on this Mac leaves nothing to render, and
@@ -1128,6 +1127,7 @@ extension WorkspaceState {
                 case .runtimeInvalidated = deletionError
             {
                 await mediaDiskCache.purgeAll(removeEncryptionKey: true)
+                await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
                 transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
                 if let recreationError = await recreateClientForOnboarding() {
                     setBackgroundStatus(recreationError.localizedDescription)
@@ -1141,6 +1141,7 @@ extension WorkspaceState {
         }
 
         await mediaDiskCache.purgeAll(removeEncryptionKey: true)
+        await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
         transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
         if let recreationError = await recreateClientForOnboarding() {
             lastError = recreationError.localizedDescription

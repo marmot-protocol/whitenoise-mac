@@ -303,7 +303,7 @@ struct whitenoise_macApp: App {
             // Manage Storage removed attachments MDK holds; the host's decrypted copies of them
             // would otherwise keep showing as downloaded. Open conversations re-read through MDK.
             attachmentsDidChange: { [weak workspace] in
-                await workspace?.clearMediaCache()
+                await workspace?.clearMediaCache(includeLinkPreviews: false)
             },
             // Settings → Delete Profile.
             removeAccount: DeleteProfileRemoval.remover(for: workspace, session: session),

@@ -111,12 +111,15 @@ final class AppPreferencesStore {
     var observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
     var systemLocaleRefreshRevision = 0
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        onLinkPreviewsDisabled: (@MainActor () -> Void)? = { LinkPreviewLoader.shared.clearCacheAndPurgeDisk() }
+    ) {
         self.defaults = defaults
         self.remoteGIFLoading = RemoteGIFLoadingPreference(defaults: defaults)
         self.stickerLoading = StickerLoadingPreference(defaults: defaults)
         self.dictation = DictationPreference(defaults: defaults)
-        self.linkPreview = LinkPreviewPreference(defaults: defaults)
+        self.linkPreview = LinkPreviewPreference(defaults: defaults, onDisable: onLinkPreviewsDisabled)
         self.doubleClickReaction = DoubleClickReactionPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)

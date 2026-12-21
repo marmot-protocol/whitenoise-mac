@@ -1263,42 +1263,55 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     /// enormous dimensions, and the thumbnail pass materializes the full-size bitmap first.
     private static let maxSourceImagePixels = 64_000_000
 
+    /// Validates image bytes via `MediaContentSniffer` + header dimension bounds and creates a
+    /// downsampled `CGImage`. When `capToSource` is true, smaller images keep their natural size
+    /// instead of being upscaled to `maxPixelSize`.
+    static func downsampleCGImage(
+        data: Data,
+        maxPixelSize: CGFloat,
+        capToSource: Bool = false
+    ) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
+        guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
+        // Header-only dimension read, rejecting decompression bombs before any decode.
+        guard
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)
+                as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            width > 0, height > 0,
+            // Division form, a hostile header can carry dimensions whose product overflows.
+            height <= maxSourceImagePixels / width
+        else { return nil }
+        let requested = Int(max(1, maxPixelSize.rounded(.up)))
+        let targetMaxPixel = capToSource ? min(max(width, height), requested) : Int(max(1, maxPixelSize))
+        let options =
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: targetMaxPixel,
+            ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    }
+
     private static func downsample(data: Data, maxPixelSize: CGFloat) -> NSImage? {
         // Stamped with the encoded byte count so a slow decode is correlatable with the
         // source image's weight. Runs off-main (`Task.detached(.utility)`), but if it
         // backs up it starves media tiles from displaying mid-scroll.
         TimelineSignpost.decode.interval("downsample", count: data.count) {
-            let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-            // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
-            guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
-            // Header-only dimension read, rejecting decompression bombs before any decode.
-            guard
-                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)
-                    as? [CFString: Any],
-                let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                width > 0, height > 0,
-                // Division form, a hostile header can carry dimensions whose product overflows.
-                height <= maxSourceImagePixels / width
-            else { return nil }
-            let options =
-                [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: Int(max(1, maxPixelSize)),
-                ] as CFDictionary
-            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+            guard let cgImage = downsampleCGImage(data: data, maxPixelSize: maxPixelSize) else { return nil }
             return DownsampledImageSizing.image(fromDownsampled: cgImage)
         }
     }
 
-    private static func decodedCost(for image: NSImage) -> Int {
+    static func decodedCost(for image: NSImage, fallbackLimit: Int = defaultDecodedCacheTotalCostLimit) -> Int {
         let representation = image.representations.first
         let width = max(1, representation?.pixelsWide ?? Int(ceil(image.size.width)))
         let height = max(1, representation?.pixelsHigh ?? Int(ceil(image.size.height)))
         guard width <= Int.max / max(height, 1) / 4 else {
-            return defaultDecodedCacheTotalCostLimit
+            return fallbackLimit
         }
         return width * height * 4
     }
