@@ -165,19 +165,22 @@ struct MessengerCommands: Commands {
     @FocusedValue(\.sidebarSearchFocus) private var sidebarSearchFocus
     let locale: Locale
     let endingGroupIDs: Set<String>
+    var isLocked: Bool = false
 
-    private var canUseMessenger: Bool { messenger?.isAvailable == true }
+    private var canUseMessenger: Bool { !isLocked && messenger?.isAvailable == true }
     private var canOpenFind: Bool {
-        ConversationFindCommandPolicy.canOpenFind(messenger: messenger, conversation: conversation)
+        !isLocked && ConversationFindCommandPolicy.canOpenFind(messenger: messenger, conversation: conversation)
     }
     private var canFindNext: Bool {
-        ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: conversation)
+        !isLocked && ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: conversation)
     }
     private var canFindPrevious: Bool {
-        ConversationFindCommandPolicy.canFindPrevious(messenger: messenger, conversation: conversation)
+        !isLocked && ConversationFindCommandPolicy.canFindPrevious(messenger: messenger, conversation: conversation)
     }
     private var canUseSelectionForFind: Bool {
-        ConversationFindCommandPolicy.selectedQueryForFind(messenger: messenger, conversation: conversation) != nil
+        !isLocked
+            && ConversationFindCommandPolicy.selectedQueryForFind(messenger: messenger, conversation: conversation)
+                != nil
     }
 
     var body: some Commands {
@@ -251,7 +254,7 @@ struct MessengerCommands: Commands {
             .disabled(!canUseMessenger || chatID == nil || messenger?.workspace.isTimelineSelectionMode == true)
         }
         CommandMenu(L10n.string("Conversation", locale: locale)) {
-            if let messenger, let conversation, conversation.accountID == messenger.accountID,
+            if !isLocked, let messenger, let conversation, conversation.accountID == messenger.accountID,
                 let chat = messenger.activeChat(matching: conversation.chatID)
             {
                 ConversationMenuItems(

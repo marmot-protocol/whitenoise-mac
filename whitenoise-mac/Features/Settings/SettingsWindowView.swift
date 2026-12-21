@@ -5,12 +5,17 @@ struct SettingsWindowView: View {
     let coordinator: SettingsWindowCoordinator
     let workspace: WorkspaceState
     let session: SessionState
+    var appLock: AppLockController?
 
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @State private var isPostQuantumReady = false
     @State private var postQuantumStatusAccountRef: String?
     @State private var securityStatusRefreshToken = 0
+
+    private var isAppLocked: Bool {
+        appLock?.isLocked == true
+    }
 
     var body: some View {
         ZStack {
@@ -42,7 +47,10 @@ struct SettingsWindowView: View {
                     .toolbar(removing: .sidebarToggle)
                 } detail: {
                     SettingsPanelView(
-                        model: scope.settingsModel, deviceLinking: scope.deviceLinking, page: coordinator.page
+                        model: scope.settingsModel,
+                        deviceLinking: scope.deviceLinking,
+                        appLock: appLock,
+                        page: coordinator.page
                     )
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline { OfflineNoticeBand() }
@@ -58,19 +66,29 @@ struct SettingsWindowView: View {
                 // draws people's avatars, and none of a blocked person's is fetched.
                 .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
                 .navigationTitle(
-                    coordinator.title(in: workspace.preferredLocale) { groupIdHex in
-                        scope.settingsModel.manageStorage.chat(
-                            for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
-                    }
+                    isAppLocked
+                        ? L10n.string("Locked", locale: workspace.preferredLocale)
+                        : coordinator.title(in: workspace.preferredLocale) { groupIdHex in
+                            scope.settingsModel.manageStorage.chat(
+                                for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
+                        }
                 )
                 .deviceLinkSheet(
-                    coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
+                    !isAppLocked && coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,
                     locale: workspace.preferredLocale,
                     suggestionAllowed: scope.onboarding.canEnterChats && scope.onboarding.hasShownIncompleteSetup,
                     onOpenDevicesSettings: openDevicesSettings
                 )
+                .opacity(isAppLocked ? 0 : 1)
+                .allowsHitTesting(!isAppLocked)
+                .accessibilityHidden(isAppLocked)
+                .disabled(isAppLocked)
                 .id(scope.account.id)
+            }
+
+            if let appLock, appLock.isLocked {
+                AppLockScreenView(controller: appLock, compact: true)
             }
         }
         .background {

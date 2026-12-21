@@ -29,6 +29,7 @@ final class NotificationResponseRouter {
     /// because the shell replaces the account scope on every switch.
     private let onboarding: @MainActor () -> OnboardingCoordinator?
     private let onOpenSettingsPage: @MainActor (SettingsPage) -> Void
+    private let appLock: AppLockController?
     /// The latest click that could not be answered yet. One, not a queue: a later click supersedes
     /// an earlier one, as it would on screen.
     private(set) var pendingResponse: [String: String]?
@@ -36,16 +37,23 @@ final class NotificationResponseRouter {
     init(
         workspace: WorkspaceState,
         onOpenSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+        appLock: AppLockController? = nil,
         onboarding: @escaping @MainActor () -> OnboardingCoordinator?
     ) {
         self.workspace = workspace
         self.onOpenSettingsPage = onOpenSettingsPage
+        self.appLock = appLock
         self.onboarding = onboarding
     }
 
     func route(_ userInfo: [String: String]) {
         let isSecurityAlert = userInfo["settingsPage"] == "devices"
         guard userInfo["groupIdHex"] != nil || isSecurityAlert else { return }
+        if let appLock, appLock.isLocked {
+            appLock.enqueueOrRouteNotificationResponse(userInfo) { _ in }
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            return
+        }
         switch workspace.phase {
         case .ready:
             pendingResponse = nil

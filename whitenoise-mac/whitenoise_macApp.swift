@@ -40,6 +40,7 @@ struct whitenoise_macApp: App {
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
+    @State private var appLock: AppLockController
     /// Add Profile from a signed-in workspace. App-owned rather than the window's, so a request
     /// made from Settings survives the main window being reopened to show it.
     @State private var addProfile: AddProfileSheetModel
@@ -52,6 +53,7 @@ struct whitenoise_macApp: App {
     /// only knows the messenger; see `NotificationResponseRouter`.
     private let notificationResponses: NotificationResponseRouter
     private let lifecycleObserver: AppLifecycleObserver
+    private let appLockLifecycleObserver: AppLockLifecycleObserver?
     @State private var softwareUpdater: SoftwareUpdateController
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
@@ -66,19 +68,50 @@ struct whitenoise_macApp: App {
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
         let settings = SettingsWindowCoordinator(workspace: workspace)
+        let appLock = AppLockController(
+            preference: workspace.preferences.appLock,
+            startsLockedIfEnabled: !configuration.isUnitTestHost && !configuration.isUIFixture
+        )
         let addProfile = AddProfileSheetModel()
         settings.installAddProfileAction { [weak workspace] in
             if let workspace { addProfile.begin(in: workspace) }
         }
+        settings.installAppLockGuard { [weak appLock] destination in
+            guard let appLock, appLock.isLocked else { return false }
+            appLock.enqueueOrOpenSettings(page: destination) { _ in }
+            return true
+        }
         _settings = State(initialValue: settings)
+        _appLock = State(initialValue: appLock)
         _addProfile = State(initialValue: addProfile)
         let notificationResponses = NotificationResponseRouter(
             workspace: workspace,
             onOpenSettingsPage: { [weak settings] page in
                 settings?.open(at: page)
             },
+            appLock: appLock,
             onboarding: { [weak session] in
                 session?.accountScope?.onboarding
+            }
+        )
+        appLock.installHandlers(
+            onDidLock: { [weak workspace, weak session] in
+                workspace?.cancelVoiceRecording()
+                if let conversation = session?.accountScope?.selectedConversationModel {
+                    conversation.dictation.cancel(restoringDraft: true)
+                    conversation.readAloud.end()
+                    conversation.playbackFocus.yieldAll()
+                }
+            },
+            onDidUnlock: {},
+            onReplayDeepLink: { [weak workspace] url in
+                workspace?.handleDeepLinkURL(url)
+            },
+            onReplayNotificationResponse: { [weak notificationResponses] userInfo in
+                notificationResponses?.route(userInfo)
+            },
+            onReplaySettingsOpen: { [weak settings] page in
+                settings?.open(at: page)
             }
         )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
@@ -86,6 +119,10 @@ struct whitenoise_macApp: App {
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)
+        self.appLockLifecycleObserver =
+            configuration.isUnitTestHost || configuration.isUIFixture
+            ? nil
+            : AppLockLifecycleObserver(controller: appLock)
         let shouldStartUpdater = !configuration.isUnitTestHost && !configuration.isUIFixture
         _softwareUpdater = State(initialValue: SoftwareUpdateController(shouldStartUpdater: shouldStartUpdater))
         isUIFixture = configuration.isUIFixture
@@ -95,7 +132,7 @@ struct whitenoise_macApp: App {
     var body: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
-            ContentView(settings: settings, addProfile: addProfile)
+            ContentView(settings: settings, addProfile: addProfile, appLock: appLock)
                 .environment(workspace)
                 .environment(session)
                 .task {
@@ -151,6 +188,11 @@ struct whitenoise_macApp: App {
             settings.synchronize()
             addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
             // Launch shows the chats as soon as they are read, but `bootstrap()` only returns once
             // every profile's relay refresh has answered, which can take a long time. Waiting for
             // it left the restored account without its scope: its chats were listed, but none
@@ -173,6 +215,11 @@ struct whitenoise_macApp: App {
         .onChange(of: workspace.signedInAccounts.map(\.id)) {
             settings.synchronize()
             addProfile.synchronize(with: workspace)
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
@@ -182,6 +229,11 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: workspace.activeAccountId) { previousAccountId, _ in
             settings.synchronize()
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts,
+                activeAccountId: workspace.activeAccountId,
+                phase: workspace.phase
+            )
             // Clear the old account's badge before the replacement scope can publish its total.
             dockBadge.activeAccountDidChange(
                 from: previousAccountId,
@@ -247,17 +299,27 @@ struct whitenoise_macApp: App {
             }
             CommandGroup(replacing: .appSettings) {
                 SettingsCommandButton(
-                    isEnabled: workspace.showsMessengerChrome,
+                    isEnabled: workspace.showsMessengerChrome && !appLock.isLocked,
                     locale: workspace.preferredLocale,
                     coordinator: settings
                 )
             }
+            CommandGroup(after: .appSettings) {
+                Button(L10n.string("Lock White Noise", locale: workspace.preferredLocale)) {
+                    appLock.lockNow()
+                }
+                .keyboardShortcut("l", modifiers: [.command, .control])
+                .disabled(!appLock.canLockManually)
+            }
             MessengerCommands(
-                locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
+                locale: workspace.preferredLocale,
+                endingGroupIDs: session.accountScope?.endingGroupIds ?? [],
+                isLocked: appLock.isLocked
+            )
         }
 
         Settings {
-            SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session, appLock: appLock)
         }
         // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
         // history arrows sit beside the page title (see `SettingsWindowRegistration`).

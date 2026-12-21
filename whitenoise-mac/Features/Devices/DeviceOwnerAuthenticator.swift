@@ -3,6 +3,12 @@ import Foundation
 import LocalAuthentication
 import SwiftUI
 
+/// Whether macOS device-owner authentication (Touch ID or system password) can currently run.
+nonisolated enum DeviceOwnerAuthenticationAvailability: Equatable, Sendable {
+    case available
+    case unavailable(message: String)
+}
+
 /// Outcome of verifying the Mac owner with Touch ID or the macOS account password.
 nonisolated enum DeviceOwnerAuthenticationResult: Equatable, Sendable {
     case authenticated
@@ -11,13 +17,31 @@ nonisolated enum DeviceOwnerAuthenticationResult: Equatable, Sendable {
 }
 
 /// Verifies that the person at this Mac is the device owner before revealing device-linking
-/// verification emoji or removing a linked device.
+/// verification emoji, removing a linked device, or unlocking White Noise.
 nonisolated protocol DeviceOwnerAuthenticating: Sendable {
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability
     func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult
+}
+
+extension DeviceOwnerAuthenticating {
+    nonisolated func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+        .available
+    }
 }
 
 /// Production `LocalAuthentication` owner verification using Touch ID or the macOS account password.
 nonisolated final class LocalAuthenticationDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+        let context = LAContext()
+        var policyError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            let message =
+                policyError?.localizedDescription ?? L10n.string("Authentication isn’t available on this Mac.")
+            return .unavailable(message: message)
+        }
+        return .available
+    }
+
     func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
         let context = LAContext()
         var policyError: NSError?

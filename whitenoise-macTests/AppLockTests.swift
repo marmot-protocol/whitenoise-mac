@@ -1,0 +1,575 @@
+//
+//  AppLockTests.swift
+//  whitenoise-macTests
+//
+//  Deterministic unit, lifecycle, routing, and hosted-window coverage for macOS App Lock (#1327).
+//  Uses an injectable `DeviceOwnerAuthenticating` double and monotonic clock so tests never invoke
+//  physical Touch ID / LocalAuthentication prompts.
+//
+
+import AppKit
+import Foundation
+import MarmotKit
+import SwiftUI
+import Testing
+import os
+
+@testable import whitenoise_mac
+
+private nonisolated final class ScriptedDeviceOwnerAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+    private let state:
+        OSAllocatedUnfairLock<
+            (
+                availability: DeviceOwnerAuthenticationAvailability,
+                results: [DeviceOwnerAuthenticationResult],
+                fallbackResult: DeviceOwnerAuthenticationResult,
+                requestedReasons: [String]
+            )
+        >
+
+    init(
+        availability: DeviceOwnerAuthenticationAvailability = .available,
+        results: [DeviceOwnerAuthenticationResult] = [],
+        fallbackResult: DeviceOwnerAuthenticationResult = .authenticated
+    ) {
+        self.state = OSAllocatedUnfairLock(
+            initialState: (availability, results, fallbackResult, [])
+        )
+    }
+
+    var requestedReasons: [String] {
+        state.withLock { $0.requestedReasons }
+    }
+
+    func setAvailability(_ availability: DeviceOwnerAuthenticationAvailability) {
+        state.withLock { $0.availability = availability }
+    }
+
+    func enqueue(_ result: DeviceOwnerAuthenticationResult) {
+        state.withLock { $0.results.append(result) }
+    }
+
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+        state.withLock { $0.availability }
+    }
+
+    func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
+        state.withLock { s in
+            s.requestedReasons.append(localizedReason)
+            if !s.results.isEmpty {
+                return s.results.removeFirst()
+            }
+            return s.fallbackResult
+        }
+    }
+}
+
+@MainActor
+struct AppLockTests: WorkspaceTestSupport {
+    private static func makeAccount(
+        label: String = "Desktop Account",
+        hexChar: Character = "a"
+    ) -> AccountSummaryFfi {
+        AccountSummaryFfi(
+            label: label,
+            accountIdHex: String(repeating: String(hexChar), count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+    }
+
+    private static func makeNamedGroup(groupIdHex: String, name: String) -> AppGroupRecordFfi {
+        var group = directGroup()
+        group.groupIdHex = groupIdHex
+        group.name = name
+        return group
+    }
+
+    // MARK: - Preference Persistence & Enable/Disable Authentication
+
+    @Test func preferencePersistsEnabledAndDelayAndResetsOnErase() {
+        let defaults = EphemeralUserDefaults()
+        let store = AppPreferencesStore(defaults: defaults)
+        #expect(!store.appLock.isEnabled)
+        #expect(store.appLock.delay == .immediately)
+
+        store.appLock.setEnabled(true)
+        store.appLock.setDelay(.fiveMinutes)
+
+        let reloaded = AppPreferencesStore(defaults: defaults)
+        #expect(reloaded.appLock.isEnabled)
+        #expect(reloaded.appLock.delay == .fiveMinutes)
+
+        reloaded.resetFeaturePreferences()
+        #expect(!reloaded.appLock.isEnabled)
+        #expect(reloaded.appLock.delay == .immediately)
+    }
+
+    @Test func enablingRequiresAvailabilityAndSuccessfulAuthentication() async {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        let auth = ScriptedDeviceOwnerAuthenticator(
+            availability: .unavailable(message: "No Mac password configured")
+        )
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false
+        )
+
+        #expect(await controller.enableAppLock() == false)
+        #expect(!pref.isEnabled)
+        #expect(controller.settingsError == "No Mac password configured")
+        #expect(auth.requestedReasons.isEmpty)
+
+        auth.setAvailability(.available)
+        auth.enqueue(.cancelled)
+        #expect(await controller.enableAppLock() == false)
+        #expect(!pref.isEnabled)
+
+        auth.enqueue(.failed(message: "Biometry locked out"))
+        #expect(await controller.enableAppLock() == false)
+        #expect(!pref.isEnabled)
+        #expect(controller.settingsError == "Biometry locked out")
+
+        auth.enqueue(.authenticated)
+        #expect(await controller.enableAppLock() == true)
+        #expect(pref.isEnabled)
+        #expect(!controller.isLocked)
+        #expect(controller.settingsError == nil)
+    }
+
+    @Test func disablingRequiresAuthenticationAndKeepsLockOnCancelOrFailure() async {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(results: [
+            .cancelled, .failed(message: "Wrong password"), .authenticated,
+        ])
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false
+        )
+
+        #expect(await controller.disableAppLock() == false)
+        #expect(pref.isEnabled)
+
+        #expect(await controller.disableAppLock() == false)
+        #expect(pref.isEnabled)
+        #expect(controller.settingsError == "Wrong password")
+
+        #expect(await controller.disableAppLock() == true)
+        #expect(!pref.isEnabled)
+        #expect(controller.settingsError == nil)
+    }
+
+    // MARK: - Cold Launch, Manual Lock, Relock Policies & Lifecycle
+
+    @Test func relaunchStartsLockedWhenEnabledAndUnlocksIfNoSignedInAccountsExist() {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(),
+            startsLockedIfEnabled: true
+        )
+        // Cold launch starts covered before bootstrap finishes so private content never flashes.
+        #expect(controller.isLocked)
+
+        controller.reconcileSignedInAccounts([], activeAccountId: nil, phase: .bootstrapping)
+        #expect(controller.isLocked)
+
+        // When bootstrap ends with zero signed-in accounts, onboarding is unlocked.
+        controller.reconcileSignedInAccounts([], activeAccountId: nil, phase: .onboarding)
+        #expect(!controller.isLocked)
+    }
+
+    @Test func manualLockStaysLockedAcrossCancelAndFailureAndStopsPlayback() async {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(
+            results: [.cancelled, .failed(message: "Touch ID not recognized"), .authenticated]
+        )
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false
+        )
+
+        var lockHookCount = 0
+        var unlockHookCount = 0
+        controller.installHandlers(
+            onDidLock: { lockHookCount += 1 },
+            onDidUnlock: { unlockHookCount += 1 },
+            onReplayDeepLink: { _ in },
+            onReplayNotificationResponse: { _ in },
+            onReplaySettingsOpen: { _ in }
+        )
+
+        controller.lockNow()
+        #expect(controller.isLocked)
+        #expect(lockHookCount == 1)
+
+        // Cancelled authentication keeps the lock up.
+        #expect(await controller.unlock() == false)
+        #expect(controller.isLocked)
+        #expect(controller.unlockError != nil)
+        #expect(unlockHookCount == 0)
+
+        // Failed authentication keeps the lock up with the system error.
+        #expect(await controller.unlock() == false)
+        #expect(controller.isLocked)
+        #expect(controller.unlockError == "Touch ID not recognized")
+        #expect(unlockHookCount == 0)
+
+        // Successful authentication unlocks and invokes onDidUnlock.
+        #expect(await controller.unlock() == true)
+        #expect(!controller.isLocked)
+        #expect(controller.unlockError == nil)
+        #expect(unlockHookCount == 1)
+    }
+
+    @Test func relockPoliciesHonorImmediateTimedAndManualOnlyModes() async {
+        var now: TimeInterval = 100
+        let timerGate = AsyncFfiGate()
+        timerGate.isEnabled = true
+        defer { timerGate.release() }
+
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+        pref.setDelay(.immediately)
+        let auth = ScriptedDeviceOwnerAuthenticator(fallbackResult: .authenticated)
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false,
+            monotonicNow: { now },
+            sleepTimer: { _ in await timerGate.passIfArmed() }
+        )
+
+        // Immediately: locks as soon as the app resigns active.
+        controller.handleAppDidResignActive()
+        #expect(controller.isLocked)
+        #expect(await controller.unlock() == true)
+
+        // Timed (5 minutes): stays unlocked within grace, locks once elapsed.
+        controller.updateDelay(.fiveMinutes)
+        controller.handleAppDidResignActive()
+        #expect(!controller.isLocked)
+        now += 120
+        controller.handleAppDidBecomeActive()
+        #expect(!controller.isLocked)
+
+        controller.handleAppDidResignActive()
+        now += 300
+        controller.handleAppDidBecomeActive()
+        #expect(controller.isLocked)
+        #expect(await controller.unlock() == true)
+
+        // Timed background timer fires while still away from White Noise.
+        controller.handleAppDidResignActive()
+        await timerGate.waitUntilReached()
+        timerGate.release()
+        let lockedByTimer = await Self.waitForCondition { controller.isLocked }
+        #expect(lockedByTimer)
+        #expect(await controller.unlock() == true)
+
+        // Manual only: app switch does not lock, but Mac sleep / screen lock still locks.
+        controller.updateDelay(.manualOnly)
+        controller.handleAppDidResignActive()
+        now += 7200
+        controller.handleAppDidBecomeActive()
+        #expect(!controller.isLocked)
+
+        controller.handleSystemWillSleepOrScreenLocked()
+        #expect(controller.isLocked)
+    }
+
+    @Test func lifecycleObserverLocksOnAppDeactivationSleepAndSessionResign() {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+        pref.setDelay(.manualOnly)
+
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(),
+            startsLockedIfEnabled: false
+        )
+        let appCenter = NotificationCenter()
+        let workspaceCenter = NotificationCenter()
+        let observer = AppLockLifecycleObserver(
+            controller: controller,
+            appCenter: appCenter,
+            workspaceCenter: workspaceCenter,
+            distributedCenter: nil
+        )
+        _ = observer
+
+        workspaceCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        #expect(controller.isLocked)
+
+        // Reset via wake check with immediate delay on app resign active.
+        pref.setDelay(.immediately)
+        let second = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(),
+            startsLockedIfEnabled: false
+        )
+        let secondObserver = AppLockLifecycleObserver(
+            controller: second,
+            appCenter: appCenter,
+            workspaceCenter: workspaceCenter,
+            distributedCenter: nil
+        )
+        _ = secondObserver
+        appCenter.post(name: NSApplication.didResignActiveNotification, object: nil)
+        #expect(second.isLocked)
+    }
+
+    // MARK: - Deferred Opaque Routes & Account Sign-Out Hygiene
+
+    @Test func deepLinksNotificationsAndSettingsWaitOpaqueUntilUnlock() async throws {
+        let seed = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [seed])
+        let initialChat = Self.makeNamedGroup(
+            groupIdHex: String(repeating: "1", count: 64),
+            name: "Initial Chat"
+        )
+        let targetChat = Self.makeNamedGroup(
+            groupIdHex: String(repeating: "2", count: 64),
+            name: "Private Chat"
+        )
+        runtime.installGroups([initialChat, targetChat])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        workspace.selection = .chat(initialChat.groupIdHex)
+
+        let pref = workspace.preferences.appLock
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(results: [.cancelled, .failed(message: "Failed"), .authenticated])
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: true
+        )
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        settings.installAppLockGuard { destination in
+            guard controller.isLocked else { return false }
+            controller.enqueueOrOpenSettings(page: destination) { _ in }
+            return true
+        }
+        var openedSettingsPages: [SettingsPage?] = []
+        var replayedURLs: [URL] = []
+        let router = NotificationResponseRouter(
+            workspace: workspace,
+            onOpenSettingsPage: { page in openedSettingsPages.append(page) },
+            appLock: controller,
+            onboarding: { nil }
+        )
+        controller.installHandlers(
+            onDidLock: {},
+            onDidUnlock: {},
+            onReplayDeepLink: { url in replayedURLs.append(url) },
+            onReplayNotificationResponse: { userInfo in router.route(userInfo) },
+            onReplaySettingsOpen: { page in openedSettingsPages.append(page) }
+        )
+
+        let deepLink = try #require(
+            URL(string: "marmot://profile/\(try runtime.npub(accountIdHex: seed.accountIdHex))")
+        )
+        controller.enqueueOrRouteDeepLink(deepLink) { replayedURLs.append($0) }
+        router.route(["accountIdHex": seed.accountIdHex, "groupIdHex": targetChat.groupIdHex])
+        settings.open(at: .privacySecurity)
+
+        // Nothing executes while locked, including across cancelled and failed auth.
+        #expect(controller.hasDeferredRoutes)
+        #expect(replayedURLs.isEmpty)
+        #expect(openedSettingsPages.isEmpty)
+        #expect(workspace.selectedChat?.id == initialChat.groupIdHex)
+
+        #expect(await controller.unlock() == false)
+        #expect(replayedURLs.isEmpty)
+        #expect(openedSettingsPages.isEmpty)
+        #expect(workspace.selectedChat?.id == initialChat.groupIdHex)
+
+        #expect(await controller.unlock() == false)
+        #expect(replayedURLs.isEmpty)
+        #expect(openedSettingsPages.isEmpty)
+        #expect(workspace.selectedChat?.id == initialChat.groupIdHex)
+
+        // Successful unlock replays the deferred routes once.
+        #expect(await controller.unlock() == true)
+        #expect(!controller.hasDeferredRoutes)
+        #expect(replayedURLs == [deepLink])
+        #expect(openedSettingsPages == [.privacySecurity])
+        #expect(workspace.selectedChat?.id == targetChat.groupIdHex)
+    }
+
+    @Test func signOutDiscardsDeferredRoutesAndUnlocksWhenNoAccountsRemain() async throws {
+        let primary = Self.makeAccount(label: "Primary", hexChar: "a")
+        let secondary = Self.makeAccount(label: "Secondary", hexChar: "b")
+        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+
+        let pref = workspace.preferences.appLock
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(fallbackResult: .authenticated)
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: true
+        )
+        controller.reconcileSignedInAccounts(
+            workspace.signedInAccounts,
+            activeAccountId: workspace.activeAccountId,
+            phase: workspace.phase
+        )
+
+        var replayedDeepLinks: [URL] = []
+        var replayedNotifications: [[String: String]] = []
+        var replayedSettings: [SettingsPage?] = []
+        controller.installHandlers(
+            onDidLock: {},
+            onDidUnlock: {},
+            onReplayDeepLink: { replayedDeepLinks.append($0) },
+            onReplayNotificationResponse: { replayedNotifications.append($0) },
+            onReplaySettingsOpen: { replayedSettings.append($0) }
+        )
+
+        let deepLink = try #require(
+            URL(string: "marmot://profile/\(try runtime.npub(accountIdHex: primary.accountIdHex))")
+        )
+        controller.enqueueOrRouteDeepLink(deepLink) { replayedDeepLinks.append($0) }
+        controller.enqueueOrRouteNotificationResponse(
+            ["accountIdHex": secondary.accountIdHex, "groupIdHex": String(repeating: "2", count: 64)]
+        ) { replayedNotifications.append($0) }
+        controller.enqueueOrOpenSettings(page: .devices) { replayedSettings.append($0) }
+        #expect(controller.hasDeferredRoutes)
+
+        // Secondary signs out: deferred deep link, Settings open, and secondary's notification are discarded.
+        let remaining = workspace.signedInAccounts.filter { $0.id == primary.label }
+        controller.reconcileSignedInAccounts(remaining, activeAccountId: primary.label, phase: .ready)
+        #expect(!controller.hasDeferredRoutes)
+        #expect(controller.isLocked)
+
+        // Signing out the final account clears lock state too.
+        controller.reconcileSignedInAccounts([], activeAccountId: nil, phase: .onboarding)
+        #expect(!controller.isLocked)
+        #expect(replayedDeepLinks.isEmpty)
+        #expect(replayedNotifications.isEmpty)
+        #expect(replayedSettings.isEmpty)
+    }
+
+    // MARK: - Hosted Window Coverage & Settings Search
+
+    @Test func lockingCoversBothMainWindowAndSettingsWindowUntilUnlockSucceeds() async throws {
+        let seed = Self.makeAccount(label: "Desktop", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [seed])
+        let chat = Self.makeNamedGroup(
+            groupIdHex: String(repeating: "9", count: 64),
+            name: "Secret Project Chat"
+        )
+        runtime.installGroup(chat)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+
+        let pref = workspace.preferences.appLock
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(results: [.cancelled, .authenticated])
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false
+        )
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        settings.open(at: .privacySecurity, show: {})
+
+        let mainHost = HostedViewWindow(
+            ContentView(settings: settings, addProfile: AddProfileSheetModel(), appLock: controller)
+                .environment(workspace)
+                .environment(session),
+            size: CGSize(width: 960, height: 640)
+        )
+        defer { mainHost.close() }
+
+        let settingsHost = HostedViewWindow(
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session, appLock: controller),
+            size: MessagesLayout.settingsWindowSize
+        )
+        defer { settingsHost.close() }
+
+        // Lock while both conversation window and Settings window are open.
+        controller.lockNow()
+
+        let mainLocked = await mainHost.settleDrawing { rep in
+            DrawnText.contains("White Noise is locked", in: rep) && !DrawnText.contains("Secret Project Chat", in: rep)
+        }
+        #expect(mainLocked != nil)
+
+        let settingsLocked = await settingsHost.settleDrawing { rep in
+            DrawnText.contains("White Noise is locked", in: rep) && !DrawnText.contains("Erase App Data", in: rep)
+        }
+        #expect(settingsLocked != nil)
+
+        // Cancelled authentication keeps both windows covered and surfaces the error.
+        #expect(await controller.unlock() == false)
+        let stillCovered = await mainHost.settleDrawing { rep in
+            DrawnText.contains("Authentication was canceled", in: rep)
+                && !DrawnText.contains("Secret Project Chat", in: rep)
+        }
+        #expect(stillCovered != nil)
+
+        // Successful authentication uncovers both windows.
+        #expect(await controller.unlock() == true)
+        let settingsUnlocked = await settingsHost.settleDrawing { rep in
+            DrawnText.contains("App Lock", in: rep) && !DrawnText.contains("White Noise is locked", in: rep)
+        }
+        #expect(settingsUnlocked != nil)
+    }
+
+    @Test func settingsSearchFindsAppLockInPrivacyAndSecurity() {
+        let context = SettingsSearchContext(
+            devicesAvailable: true,
+            developerModeEnabled: false,
+            localSigning: true,
+            dictationSupported: true
+        )
+        let touchIDMatches = SettingsSearchIndex.results(
+            for: "Touch ID",
+            context: context,
+            locale: Locale(identifier: "en")
+        )
+        #expect(touchIDMatches.contains { $0.entry.target == .appLock && $0.entry.page == .privacySecurity })
+
+        let lockMatches = SettingsSearchIndex.results(
+            for: "app lock",
+            context: context,
+            locale: Locale(identifier: "en")
+        )
+        #expect(lockMatches.contains { $0.entry.target == .appLock && $0.entry.page == .privacySecurity })
+    }
+
+    private static func waitForCondition(
+        timeout: Duration = .seconds(5),
+        condition: @escaping @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+}
