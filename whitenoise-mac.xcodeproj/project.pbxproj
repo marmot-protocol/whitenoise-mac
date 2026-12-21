@@ -503,7 +503,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -521,7 +521,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -556,7 +556,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -575,7 +575,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -865,7 +865,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -883,7 +883,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -916,7 +916,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -934,7 +934,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1093,7 +1093,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -1111,7 +1111,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1147,7 +1147,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -1166,7 +1166,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1203,7 +1203,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -1221,7 +1221,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1257,7 +1257,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -1276,7 +1276,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
