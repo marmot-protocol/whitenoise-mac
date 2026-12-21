@@ -32,6 +32,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         ) async throws -> Data
 
     static let shared = ProfileImageLoader()
+    let wipeSignal = ImageCacheWipeSignal()
 
     /// The byte cap handed to MDK for one picture: iOS's `RemoteImageFetch.maximumImageBytes`, so
     /// a picture that draws on one White Noise client draws on the other.
@@ -325,6 +326,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         lock.unlock()
         tasks.forEach { $0.cancel() }
         decoder.removeLocalDecodedImages(forLocalImageIDPrefix: Self.decodeKeyPrefix)
+        wipeSignal.recordWipe()
     }
 
     // MARK: - Private
