@@ -10,7 +10,6 @@
 import AppKit
 import Foundation
 import Observation
-import SwiftUI
 import WebKit
 
 /// Observes system Lockdown Mode on macOS.
@@ -106,9 +105,4 @@ final class LockdownAvatarReveals {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return trimmed.isEmpty ? nil : trimmed
     }
-}
-
-extension EnvironmentValues {
-    /// Session-only avatar reveals for the active account under Lockdown Mode.
-    @Entry var lockdownAvatarReveals: LockdownAvatarReveals?
 }

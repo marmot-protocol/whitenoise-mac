@@ -428,4 +428,75 @@ struct SandboxedMediaProcessingTests {
         reveals.reset()
         #expect(!reveals.isRevealed("peer-abc"))
     }
+
+    @Test func lockdownModeGalleryShowsExplicitDownloadButtonWithoutAutoFetching() async throws {
+        let account = AccountSummaryFfi(
+            label: "Alice",
+            accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+
+        let reference = MediaAttachmentReferenceFfi(
+            locators: [],
+            ciphertextSha256: String(repeating: "1", count: 64),
+            plaintextSha256: String(repeating: "2", count: 64),
+            nonceHex: String(repeating: "3", count: 24),
+            fileName: "photo.png",
+            mediaType: "image/png",
+            version: .v2,
+            sourceEpoch: 0,
+            dim: "800x600",
+            thumbhash: nil
+        )
+        let attachment = MessageMediaAttachment(id: "att-1", reference: reference)
+        let message = MessageItem(
+            id: String(repeating: "4", count: 64),
+            senderAccountIdHex: String(repeating: "b", count: 64),
+            senderName: "Bob",
+            body: "",
+            sentAt: Date(),
+            isOutgoing: false,
+            mediaAttachments: [attachment]
+        )
+        let store = MediaDownloadStateStore()
+        let lockdownPolicy = MediaAutoDownloadPolicy(
+            isPendingInvitation: false,
+            blockedAccountIDs: [],
+            isBlockListKnown: true,
+            isLockdownModeEnabled: true
+        )
+
+        let host = HostedViewWindow(
+            MessageImageGalleryContent(
+                downloadState: store,
+                message: message,
+                attachment: attachment,
+                zoom: .constant(ImageZoomState())
+            )
+            .environment(workspace)
+            .environment(\.mediaAutoDownloadPolicy, lockdownPolicy)
+            .frame(width: 480, height: 360)
+            .background(WNColor.shadow),
+            size: CGSize(width: 480, height: 360)
+        )
+        defer { host.close() }
+
+        let showedDownload = await host.settleDrawing { rep in
+            DrawnText.contains("Download", in: rep)
+        }
+        #expect(showedDownload != nil)
+        // Automatic acquisition must stay idle under Lockdown Mode until the user explicitly clicks Download.
+        if case .idle = store.state {
+            // Expected
+        } else {
+            Issue.record("Expected gallery download state to remain idle under Lockdown Mode, got \(store.state)")
+        }
+    }
 }

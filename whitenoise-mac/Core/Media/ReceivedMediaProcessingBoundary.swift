@@ -247,6 +247,9 @@ nonisolated final class ReceivedMediaProcessor: @unchecked Sendable {
     let maxWorkerRestarts: Int
     private let makeWorker: (@Sendable () -> (any ReceivedMediaWorkerTransport)?)?
     private var activeWorker: (any ReceivedMediaWorkerTransport)?
+    // Task cancellation cannot retract an already-running synchronous ImageIO/AVFoundation decode
+    // or a dispatched XPC request before it replies. Account and conversation generations reject
+    // those late completions even if the same account or chat has reopened while work was in flight.
     private var accountGenerations: [String: UInt64] = [:]
     private var conversationGenerations: [String: UInt64] = [:]
 

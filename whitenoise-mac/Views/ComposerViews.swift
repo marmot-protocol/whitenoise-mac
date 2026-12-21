@@ -3332,3 +3332,8 @@ private struct MessageInfoRow: View {
         )
     )
 }
+
+extension EnvironmentValues {
+    /// Session-only avatar reveals for the active account under Lockdown Mode.
+    @Entry var lockdownAvatarReveals: LockdownAvatarReveals?
+}
