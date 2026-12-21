@@ -1112,8 +1112,7 @@ private struct ConversationView: View {
 
     /// Chat Info is asked for: the window's minimum makes room for it from this moment.
     private var wantsInspector: Bool {
-        !workspace.isTimelineSelectionMode
-            && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
+        workspace.wantsChatInfoPane
     }
 
     /// Opens Settings → Preferences, where the Quick Reactions the emoji panel offers are edited.

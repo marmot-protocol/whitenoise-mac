@@ -135,6 +135,13 @@ extension WorkspaceState {
         }
     }
 
+    /// Chat Info's pane is asked for: Chat Info or a profile is open and no messages are being
+    /// selected. The inspector and the window's minimum width both follow this one condition, so
+    /// the minimum is never raised while the pane is still leaving (#1419).
+    var wantsChatInfoPane: Bool {
+        !isTimelineSelectionMode && (isGroupDetailsPresented || contactDetailsTarget != nil)
+    }
+
     func closeGroupDetails() {
         cancelGroupTranscriptExport()
         closeContactDetails()
