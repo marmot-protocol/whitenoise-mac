@@ -47,8 +47,9 @@ extension WorkspaceState {
         pendingMediaAttachmentsByConversation.removeAll()
     }
 
-    func refreshMediaCacheFootprint() async {
+    func refreshMediaCacheFootprint(linkPreviewLoader: LinkPreviewLoader? = nil) async {
         guard !isClearingMediaCache else { return }
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
 
         mediaCacheFootprintRefreshGeneration &+= 1
         let generation = mediaCacheFootprintRefreshGeneration
@@ -59,7 +60,9 @@ extension WorkspaceState {
             }
         }
 
-        let footprint = await mediaDiskCache.footprint()
+        let mediaFootprint = await mediaDiskCache.footprint()
+        let previewFootprint = await linkPreviewLoader.diskFootprint()
+        let footprint = mediaFootprint + previewFootprint
         guard !Task.isCancelled,
             mediaCacheFootprintRefreshGeneration == generation,
             !isClearingMediaCache
@@ -67,11 +70,16 @@ extension WorkspaceState {
         mediaCacheFootprint = footprint
     }
 
-    /// Clears only regenerable attachment caches. Protocol databases, accounts, drafts, and app
-    /// preferences remain untouched; full-data deletion continues to own key removal and the
-    /// broader new-install reset.
-    func clearMediaCache() async {
+    /// Clears regenerable host caches. Protocol databases, accounts, drafts, and app preferences
+    /// remain untouched; full-data deletion continues to own key removal and the broader new-install
+    /// reset. Pass `includeLinkPreviews: false` when invalidating only decrypted attachment copies
+    /// after an attachment removal so unrelated link previews stay cached.
+    func clearMediaCache(
+        includeLinkPreviews: Bool = true,
+        linkPreviewLoader: LinkPreviewLoader? = nil
+    ) async {
         guard !isClearingMediaCache else { return }
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
 
         mediaCacheFootprintRefreshGeneration &+= 1
         isLoadingMediaCacheFootprint = false
@@ -89,9 +97,16 @@ extension WorkspaceState {
         RemoteImageLoader.shared.clearLocalCache()
         mediaCacheGeneration &+= 1
 
-        let before = await mediaDiskCache.footprint()
+        let beforeMedia = await mediaDiskCache.footprint()
+        let beforePreviews = await linkPreviewLoader.diskFootprint()
+        let before = beforeMedia + beforePreviews
         await mediaDiskCache.purgeAll()
-        let after = await mediaDiskCache.footprint()
+        if includeLinkPreviews {
+            await linkPreviewLoader.purgeAll()
+        }
+        let afterMedia = await mediaDiskCache.footprint()
+        let afterPreviews = await linkPreviewLoader.diskFootprint()
+        let after = afterMedia + afterPreviews
 
         mediaCacheFootprint = after
         mediaCacheReclaimedByteCount =

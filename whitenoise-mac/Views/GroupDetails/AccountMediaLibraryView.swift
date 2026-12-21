@@ -389,6 +389,7 @@ struct AccountMediaLibraryWindowView: View {
             }
         }
         .frame(minWidth: 520, minHeight: 420)
+        .preferredColorScheme(workspace.preferredColorScheme)
         .background { MediaLibraryWindowRegistration(coordinator: coordinator) }
         .onChange(of: workspace.activeAccountId) { _, _ in
             viewerHost.dismiss()
@@ -415,12 +416,6 @@ struct AccountMediaLibraryWindowView: View {
 
     private func knownSenders(scope: AccountScope) -> [String: SharedMediaViewerSender] {
         var senders: [String: SharedMediaViewerSender] = [:]
-        let selfKey = scope.account.accountIdHex.lowercased()
-        senders[selfKey] = SharedMediaViewerSender(
-            accountIdHex: scope.account.accountIdHex,
-            displayName: scope.account.displayName,
-            pictureURL: scope.account.sanitizedPictureURL
-        )
         for (accountID, cached) in workspace.peerProfileFFICache {
             let key = accountID.lowercased()
             let nickname = workspace.activeContactNicknames.nickname(forContactAccountIdHex: key)
@@ -438,6 +433,12 @@ struct AccountMediaLibraryWindowView: View {
                 pictureURL: RemoteImageURLPolicy.sanitizedURL(from: cached.resolved.profilePicture)
             )
         }
+        let selfKey = scope.account.accountIdHex.lowercased()
+        senders[selfKey] = SharedMediaViewerSender(
+            accountIdHex: scope.account.accountIdHex,
+            displayName: scope.account.displayName,
+            pictureURL: scope.account.sanitizedPictureURL
+        )
         return senders
     }
 }

@@ -8,4 +8,21 @@ struct LocalNotificationRequest: Equatable {
     let body: String
     let threadIdentifier: String
     let userInfo: [String: String]
+    let categoryIdentifier: String?
+
+    init(
+        identifier: String,
+        title: String,
+        body: String,
+        threadIdentifier: String,
+        userInfo: [String: String],
+        categoryIdentifier: String? = nil
+    ) {
+        self.identifier = identifier
+        self.title = title
+        self.body = body
+        self.threadIdentifier = threadIdentifier
+        self.userInfo = userInfo
+        self.categoryIdentifier = categoryIdentifier
+    }
 }

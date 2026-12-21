@@ -39,6 +39,84 @@ private nonisolated final class FakeAccountAttachmentVersion: AccountAttachmentV
 @Suite(.serialized)
 @MainActor
 struct AccountAttachmentLibraryTests {
+    @Test func filteredRestartStopsAtCursorMismatchAndWaitsForRetry() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let version = FakeAccountAttachmentVersion(token: 1)
+        let emoji = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "g-emoji",
+            entry: emojiEntry(messageId: "emoji", timelineAt: 300)
+        )
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [emoji],
+                    version: version,
+                    nextCursor: AccountAttachmentCursor(noPointer: .init()),
+                    nextExpiry: nil
+                )
+            ),
+            .cursorMismatch,
+            .page(page: AccountAttachmentPageFfi(entries: [], version: version, nextCursor: nil, nextExpiry: nil)),
+        ]
+        runtime.accountAttachmentHistoryVersionQueue = [version]
+        let model = AccountAttachmentLibraryViewModel(accountRef: "desktop", runtime: runtime)
+
+        // Page 1 (emoji-only) + page 2 (.cursorMismatch) must stop with .invalidPage instead of recursing forever.
+        await model.refreshHistory()
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 2)
+        #expect(model.error == .invalidPage)
+
+        // Background version polling while errored with version == nil must not auto-retry the failed load.
+        await model.refreshIfVersionChanged(refreshOnAdditions: true)
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 2)
+        #expect(model.error == .invalidPage)
+
+        // Explicit user retry still runs and clears the error.
+        await model.refreshHistory()
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 3)
+        #expect(model.error == nil)
+    }
+
+    @Test func versionPollingDoesNotCancelInFlightInitialLoad() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let version = FakeAccountAttachmentVersion(token: 1)
+        let photo = AccountAttachmentEntryFfi(
+            metadataLimited: false,
+            groupIdHex: "g1",
+            entry: sharedEntry(
+                messageId: "msg-1",
+                fileName: "photo.png",
+                category: .image,
+                timelineAt: 200
+            )
+        )
+        runtime.accountAttachmentHistoryPageQueue = [
+            .page(page: AccountAttachmentPageFfi(entries: [photo], version: version, nextCursor: nil, nextExpiry: nil))
+        ]
+        runtime.accountAttachmentHistoryVersionQueue = [version]
+        let pageGate = AsyncFfiGate()
+        pageGate.isEnabled = true
+        defer { pageGate.release() }
+        runtime.accountAttachmentHistoryPageHook = {
+            await pageGate.passIfArmed()
+        }
+
+        let model = AccountAttachmentLibraryViewModel(accountRef: "desktop", runtime: runtime)
+        let initialLoad = Task { await model.refreshHistory() }
+        await pageGate.waitUntilReached()
+
+        // Refocus / background version polling while initial load is in flight (version == nil) must not cancel it.
+        await model.refreshIfVersionChanged(refreshOnAdditions: true)
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 1)
+
+        pageGate.release()
+        await initialLoad.value
+        #expect(runtime.accountAttachmentHistoryPageCalls.count == 1)
+        #expect(model.items.count == 1)
+        #expect(model.error == nil)
+    }
+
     @Test func paginationSkipsFilteredEmptyPagesAndContinuesFromNextCursor() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let cursor1 = AccountAttachmentCursor(noPointer: .init())
@@ -663,7 +741,7 @@ struct AccountAttachmentLibraryTests {
         let nextAccount = try #require(
             workspace.signedInAccounts.first { $0.accountIdHex == secondAccount.accountIdHex }
         )
-        await workspace.selectAccount(nextAccount)
+        workspace.selectAccount(nextAccount)
         coordinator.synchronize()
         #expect(coordinator.accountID == nextAccount.id)
 

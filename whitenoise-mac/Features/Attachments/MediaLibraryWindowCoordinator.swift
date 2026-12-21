@@ -116,7 +116,7 @@ final class MediaLibraryWindowCoordinator {
             return nil
         }
 
-        if workspace.selectedChat?.id != chat.id {
+        if workspace.selectedChat?.id != chat.id || workspace.isNewChatComposerVisible {
             workspace.selectChat(chat)
         }
 

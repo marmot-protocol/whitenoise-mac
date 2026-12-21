@@ -15,9 +15,10 @@ import SwiftUI
 struct NostrEventPreviewCard: View {
     let reference: String
     let store: NostrEventPreviewStore
+    let accountIdHex: String
+    var linkPreviewLoader: LinkPreviewLoader = .shared
 
     @Environment(\.openURL) private var openURL
-    @Environment(\.displayScale) private var displayScale
     /// The cover loaded for one image URL. An article is replaceable, so a refresh can name a new
     /// one; state for another URL is never drawn.
     @State private var cover: Cover?
@@ -28,6 +29,10 @@ struct NostrEventPreviewCard: View {
             if let preview = store.preview(for: reference),
                 let viewerURL = MarkdownLinkPolicy.eventViewerURL(for: reference)
             {
+                let imageURL = articleImageURL(of: preview)
+                let resolvedImage =
+                    cover(for: preview)?.image
+                    ?? imageURL.flatMap { linkPreviewLoader.cachedStandaloneImage(for: $0, accountIdHex: accountIdHex) }
                 // Through the environment's `openURL`, so the card opens exactly the way a web
                 // link in the text does — after the app-side external-link gate.
                 Button {
@@ -36,16 +41,16 @@ struct NostrEventPreviewCard: View {
                     NostrEventPreviewCardContent(
                         preview: preview,
                         author: visibleAuthor(of: preview),
-                        image: cover(for: preview)?.image,
+                        image: resolvedImage,
                         showsImageSlot: cover(for: preview)?.failed != true
                     )
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .help(viewerURL.absoluteString)
-                .task(id: CoverTaskID(url: articleImageURL(of: preview), isVisible: isVisible)) {
+                .task(id: CoverTaskID(url: imageURL, accountIdHex: accountIdHex, isVisible: isVisible)) {
                     guard isVisible else { return }
-                    await loadImage(articleImageURL(of: preview))
+                    await loadImage(imageURL)
                 }
             } else {
                 Color.clear.frame(width: 0, height: 0)
@@ -77,12 +82,15 @@ struct NostrEventPreviewCard: View {
 
     private func loadImage(_ url: URL?) async {
         guard let url, cover?.url != url else { return }
-        let maxPixelSize = (LinkPreviewCard.maximumWidth * displayScale).rounded(.up)
-        if let loaded = await RemoteImageLoader.shared.image(for: url, maxPixelSize: maxPixelSize) {
+        if let warmImage = linkPreviewLoader.cachedStandaloneImage(for: url, accountIdHex: accountIdHex) {
+            cover = Cover(url: url, image: warmImage, failed: false)
+            return
+        }
+        if let loaded = await linkPreviewLoader.standaloneImage(for: url, accountIdHex: accountIdHex) {
             // A cached image comes back even to a cancelled task; one whose URL was replaced must not
             // overwrite the current cover.
             guard !Task.isCancelled else { return }
-            cover = Cover(url: url, image: loaded.nsImage, failed: false)
+            cover = Cover(url: url, image: loaded, failed: false)
         } else if !Task.isCancelled {
             cover = Cover(url: url, image: nil, failed: true)
         }
@@ -97,6 +105,7 @@ struct NostrEventPreviewCard: View {
 
 private struct CoverTaskID: Equatable {
     let url: URL?
+    let accountIdHex: String
     let isVisible: Bool
 }
 

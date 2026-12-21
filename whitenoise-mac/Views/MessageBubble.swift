@@ -944,6 +944,7 @@ struct MessageBubble: View {
                         message: message,
                         attachment: attachment,
                         isOutgoing: message.isOutgoing,
+                        voicePlayback: conversationModel.voicePlayback,
                         audioTranscriptions: conversationModel.audioTranscriptions,
                         isTextSelectable: isSelectable
                     )
@@ -976,15 +977,21 @@ struct MessageBubble: View {
                         )
                     } else if !message.trimmedBody.isEmpty {
                         if let linkPreviewURL {
-                            LinkPreviewCard(url: linkPreviewURL, loader: .shared)
-                                .id(linkPreviewURL)
+                            LinkPreviewCard(
+                                url: linkPreviewURL,
+                                accountIdHex: conversationModel.account.accountIdHex,
+                                loader: .shared
+                            )
+                            .id("\(conversationModel.account.accountIdHex)|\(linkPreviewURL.absoluteString)")
                         }
 
                         if let nostrEventReference {
                             NostrEventPreviewCard(
-                                reference: nostrEventReference, store: conversationModel.nostrEventPreviews
+                                reference: nostrEventReference,
+                                store: conversationModel.nostrEventPreviews,
+                                accountIdHex: conversationModel.account.accountIdHex
                             )
-                            .id(nostrEventReference)
+                            .id("\(conversationModel.account.accountIdHex)|\(nostrEventReference)")
                         }
 
                         // The text is most of what a bubble shows, so a hold on it opens the bar too.

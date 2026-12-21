@@ -88,8 +88,12 @@ struct whitenoise_macApp: App {
                 session?.accountScope?.onboarding
             }
         )
-        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
-            notificationResponses?.route(userInfo)
+        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] response, completion in
+            guard let notificationResponses else {
+                completion()
+                return
+            }
+            notificationResponses.route(response, completion: completion)
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)
@@ -335,7 +339,7 @@ struct whitenoise_macApp: App {
             // Manage Storage removed attachments MDK holds; the host's decrypted copies of them
             // would otherwise keep showing as downloaded. Open conversations re-read through MDK.
             attachmentsDidChange: { [weak workspace] in
-                await workspace?.clearMediaCache()
+                await workspace?.clearMediaCache(includeLinkPreviews: false)
             },
             // Settings → Delete Profile.
             removeAccount: DeleteProfileRemoval.remover(for: workspace, session: session),

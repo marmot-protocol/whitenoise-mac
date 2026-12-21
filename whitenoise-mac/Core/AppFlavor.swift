@@ -71,6 +71,15 @@ nonisolated enum AppFlavor: String, Sendable, CaseIterable {
         }
     }
 
+    /// Keychain service of the host link-preview cache's symmetric key.
+    var linkPreviewCacheKeychainService: String {
+        switch self {
+        case .production: "dev.ipf.whitenoise.link-preview-cache"
+        case .staging: "dev.ipf.whitenoise.link-preview-cache.staging"
+        case .development: "dev.ipf.whitenoise.link-preview-cache.dev"
+        }
+    }
+
     /// White Noise's deployment. Production passes it through untouched; staging and development
     /// keep every service and only move the account secrets to their own keychain service, so their
     /// "delete all data" can never reach a production key.

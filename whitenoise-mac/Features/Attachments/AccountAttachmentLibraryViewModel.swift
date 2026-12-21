@@ -172,6 +172,7 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
     /// requested.
     func refreshIfVersionChanged(refreshOnAdditions: Bool = false, limit: UInt32 = 50) async {
         guard !isStopped else { return }
+        if version == nil, loadTask != nil || error != nil { return }
         versionCheckTask?.cancel()
         let task = Task { [weak self] in
             _ = await self?.runVersionCheck(refreshOnAdditions: refreshOnAdditions, limit: limit)
@@ -189,6 +190,7 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
             let latest = try await runtime.accountAttachmentHistoryVersion(accountRef: accountRef)
             guard !isStopped, !Task.isCancelled else { return }
             guard let currentVersion = version else {
+                guard loadTask == nil, error == nil else { return }
                 await performRefresh(limit: limit, cancellingVersionCheck: false)
                 return
             }
@@ -472,7 +474,8 @@ final class AccountAttachmentLibraryViewModel: RetainedAttachmentProviding {
                 error = nil
                 await refreshLocalAssets()
             case .restartRequired, .cursorMismatch:
-                if isRestart {
+                if startedFromBeginning {
+                    resetHistoryState()
                     error = .invalidPage
                 } else {
                     resetHistoryState()

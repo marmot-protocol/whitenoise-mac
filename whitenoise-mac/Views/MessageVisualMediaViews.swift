@@ -470,6 +470,7 @@ struct MessageMediaAttachmentView: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
+    var voicePlayback: ConversationVoicePlaybackCoordinator? = nil
     /// The conversation's transcripts, which offer Transcribe under a received recording; nil where
     /// no conversation owns the row.
     var audioTranscriptions: AudioTranscriptionsViewModel?
@@ -518,9 +519,15 @@ struct MessageMediaAttachmentView: View {
                     // Audio keeps the player's shell while it downloads so the row does not reflow
                     // when the payload lands; every other kind still names the file it is fetching.
                     if attachment.kind == .audio {
+                        let itemID = VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
+                        let isPreparingAutoplay = voicePlayback?.isPreparing(itemID) == true
                         MessageAudioAttachmentPlaceholder(
                             isOutgoing: isOutgoing,
-                            accessibilityLabel: attachment.previewLabel
+                            accessibilityLabel: isPreparingAutoplay
+                                ? L10n.string("Stop") : attachment.previewLabel,
+                            retryAction: isPreparingAutoplay ? { voicePlayback?.stop() } : nil,
+                            retryHelp: L10n.string("Stop"),
+                            retrySystemImage: "stop.fill"
                         )
                     } else {
                         MessageAttachmentStatusRow(
@@ -593,7 +600,9 @@ struct MessageMediaAttachmentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 MessageAudioAttachmentPlayer(
                     download: download,
-                    isOutgoing: isOutgoing
+                    isOutgoing: isOutgoing,
+                    coordinator: voicePlayback,
+                    itemID: VoicePlaybackItemID(messageId: message.id, attachmentId: attachment.id)
                 )
                 // Received recordings only: the sender of an own one already knows what it says.
                 if let audioTranscriptions, audioTranscriptions.isAvailable, !isOutgoing, !message.isDeleted {

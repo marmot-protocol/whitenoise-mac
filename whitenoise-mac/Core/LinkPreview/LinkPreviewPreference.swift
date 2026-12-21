@@ -11,16 +11,24 @@ final class LinkPreviewPreference {
     static let storageKey = "whitenoise.mac.showLinkPreviews"
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let onDisable: (@MainActor () -> Void)?
     private(set) var showsPreviews: Bool
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        onDisable: (@MainActor () -> Void)? = nil
+    ) {
         self.defaults = defaults
+        self.onDisable = onDisable
         self.showsPreviews = defaults.bool(forKey: Self.storageKey)
     }
 
     func setShowsPreviews(_ enabled: Bool) {
         showsPreviews = enabled
         defaults.set(enabled, forKey: Self.storageKey)
+        if !enabled {
+            onDisable?()
+        }
     }
 
     /// Back to the new-install default, for Erase App Data.
