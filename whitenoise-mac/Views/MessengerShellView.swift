@@ -1848,34 +1848,7 @@ private struct ConversationView: View {
         .task(id: chat.id) {
             await workspace.refreshConversationMetadata(for: chat)
         }
-        .onChange(of: ObjectIdentifier(model), initial: true) { _, _ in
-            configureVoicePlayback()
-        }
-        .onChange(of: mediaAutoDownloadPolicy) { _, _ in
-            configureVoicePlayback()
-        }
-        .onChange(of: workspace.isRecordingVoiceMessage) { _, isRecording in
-            if isRecording { model.voicePlayback.stop() }
-        }
-        .onChange(of: model.dictation.isActive) { _, isDictating in
-            if isDictating { model.voicePlayback.stop() }
-        }
-        .onChange(of: model.agents.threadPath) { _, _ in
-            model.voicePlayback.stop()
-        }
-        .onChange(of: messageIDs) { _, ids in
-            model.voicePlayback.reconcile(presentMessageIDs: Set(ids))
-        }
-        .onChange(of: imageGallery != nil) { _, isPresented in
-            if isPresented { model.voicePlayback.stop() }
-        }
-        .onChange(of: mediaViewer?.content?.id) { _, viewerID in
-            if viewerID != nil {
-                model.voicePlayback.stop()
-            } else {
-                markVisibleMessagesRead()
-            }
-        }
+        .modifier(voicePlaybackLifecycleModifier(messageIDs: messageIDs))
         // Chat Info opens again at its root, and the window's viewer never outlives this chat.
         .onChange(of: workspace.isGroupDetailsPresented) { _, isPresented in
             if !isPresented { isSharedMediaLibraryPresented = false }
@@ -1962,6 +1935,23 @@ private struct ConversationView: View {
             && !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage && !model.isSendingRecordedTake
             && workspace.stagedVoiceMessage == nil
             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+    }
+
+    private func voicePlaybackLifecycleModifier(messageIDs: [String]) -> some ViewModifier {
+        ConversationVoicePlaybackLifecycleModifier(
+            modelIdentifier: ObjectIdentifier(model),
+            mediaAutoDownloadPolicy: mediaAutoDownloadPolicy,
+            isRecordingVoiceMessage: workspace.isRecordingVoiceMessage,
+            isDictating: model.dictation.isActive,
+            agentThreadPath: model.agents.threadPath,
+            messageIDs: messageIDs,
+            isImageGalleryPresented: imageGallery != nil,
+            mediaViewerID: mediaViewer?.content?.id,
+            configureVoicePlayback: configureVoicePlayback,
+            stopVoicePlayback: { model.voicePlayback.stop() },
+            reconcileVoicePlayback: { model.voicePlayback.reconcile(presentMessageIDs: $0) },
+            markVisibleMessagesRead: markVisibleMessagesRead
+        )
     }
 
     private func configureVoicePlayback() {
@@ -4217,5 +4207,52 @@ final class ComposerDictationSettleTarget {
         workspace.composerMentionSelectionsByConversation[key] =
             outcome.text.isEmpty || outcome.mentions.isEmpty ? nil : outcome.mentions
         workspace.composerDraftDidChange(for: key)
+    }
+}
+
+private struct ConversationVoicePlaybackLifecycleModifier<MediaViewerID: Equatable>: ViewModifier {
+    let modelIdentifier: ObjectIdentifier
+    let mediaAutoDownloadPolicy: MediaAutoDownloadPolicy
+    let isRecordingVoiceMessage: Bool
+    let isDictating: Bool
+    let agentThreadPath: [String]
+    let messageIDs: [String]
+    let isImageGalleryPresented: Bool
+    let mediaViewerID: MediaViewerID?
+    let configureVoicePlayback: () -> Void
+    let stopVoicePlayback: () -> Void
+    let reconcileVoicePlayback: (Set<String>) -> Void
+    let markVisibleMessagesRead: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: modelIdentifier, initial: true) { _, _ in
+                configureVoicePlayback()
+            }
+            .onChange(of: mediaAutoDownloadPolicy) { _, _ in
+                configureVoicePlayback()
+            }
+            .onChange(of: isRecordingVoiceMessage) { _, isRecording in
+                if isRecording { stopVoicePlayback() }
+            }
+            .onChange(of: isDictating) { _, isDictating in
+                if isDictating { stopVoicePlayback() }
+            }
+            .onChange(of: agentThreadPath) { _, _ in
+                stopVoicePlayback()
+            }
+            .onChange(of: messageIDs) { _, ids in
+                reconcileVoicePlayback(Set(ids))
+            }
+            .onChange(of: isImageGalleryPresented) { _, isPresented in
+                if isPresented { stopVoicePlayback() }
+            }
+            .onChange(of: mediaViewerID) { _, viewerID in
+                if viewerID != nil {
+                    stopVoicePlayback()
+                } else {
+                    markVisibleMessagesRead()
+                }
+            }
     }
 }
