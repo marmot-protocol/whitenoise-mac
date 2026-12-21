@@ -86,6 +86,54 @@ struct AccountWipeConfirmationTests {
         #expect(AccountWipeConfirmation.challenge(for: account, fallback: "WIPE") == "WIPE")
     }
 
+    /// The fields' placeholder asks for a profile name only when the name is the phrase, so the
+    /// views need to know which challenge they got without comparing it to the localized word.
+    @Test func theFallbackFlagSaysWhenTheWordIsAskedFor() {
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        #expect(AccountWipeConfirmation.usesFallback(for: unnamed))
+        #expect(AccountWipeConfirmation.challenge(for: unnamed, fallback: "WIPE") == "WIPE")
+
+        let named = AccountItem(id: hex, accountRef: hex, displayName: "Pepi", accountIdHex: hex, npub: npub)
+        #expect(!AccountWipeConfirmation.usesFallback(for: named))
+        #expect(AccountWipeConfirmation.challenge(for: named, fallback: "WIPE") == "Pepi")
+
+        // A label short enough to equal its own "shortened" form is still a name.
+        let labelled = AccountItem(id: hex, accountRef: "Pepi", displayName: "Pepi", accountIdHex: hex, npub: nil)
+        #expect(!AccountWipeConfirmation.usesFallback(for: labelled))
+    }
+
+    /// A profile actually named "WIPE" is asked for the same text as an unnamed one, but it is a
+    /// name: the wording must come from how the phrase was chosen, never from the phrase itself,
+    /// or this profile would be asked for a "confirmation phrase" and the unnamed one could slip
+    /// back to "profile name".
+    @Test func aProfileNamedLikeTheFallbackIsStillAskedForItsName() {
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        let named = AccountItem(id: hex, accountRef: "WIPE", displayName: "WIPE", accountIdHex: hex, npub: npub)
+
+        let unnamedChallenge = AccountWipeConfirmation.Challenge(for: unnamed, fallback: "WIPE")
+        let namedChallenge = AccountWipeConfirmation.Challenge(for: named, fallback: "WIPE")
+
+        #expect(unnamedChallenge.phrase == namedChallenge.phrase)
+        #expect(unnamedChallenge.usesFallback)
+        #expect(!namedChallenge.usesFallback)
+        #expect(unnamedChallenge.fieldPlaceholderKey == "Confirmation phrase")
+        #expect(namedChallenge.fieldPlaceholderKey == "Profile name")
+        #expect(unnamedChallenge.whitespaceHintKey == "Remove extra spaces before or after the confirmation phrase.")
+        #expect(namedChallenge.whitespaceHintKey == "Remove extra spaces before or after the profile name.")
+    }
+
     @Test func theChallengeFallsBackWhenTheNameIsAFullKey() {
         for name in [hex, npub] {
             #expect(
