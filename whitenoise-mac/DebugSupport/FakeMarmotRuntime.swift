@@ -191,6 +191,8 @@
         }
         var _releasedAttachmentHandoffLeases: [String] = []
         var blockedUsers: [BlockedUserFfi] = []
+        var blockedUsersByAccountRef: [String: [BlockedUserFfi]] = [:]
+        var getBlockedUsersError: Error?
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
         var blockUserError: Error?
         var unblockUserError: Error?
@@ -435,6 +437,7 @@
         var accountAttentionInitialSnapshot: AccountAttentionSnapshotFfi?
         var accountAttentionUpdates: [AccountAttentionSnapshotFfi] = []
         var conversationWindowInitialSnapshots: [String: ConversationWindowSnapshotFfi] = [:]
+        var conversationWindowInitialSnapshotsByAccountRef: [String: [String: ConversationWindowSnapshotFfi]] = [:]
         var conversationWindowUpdates: [String: [ConversationWindowSnapshotFfi]] = [:]
         var conversationWindowUpdateDelayNanoseconds: UInt64 = 0
         var openedConversationWindowModes: [String: [ConversationOpenModeFfi]] = [:]
@@ -506,6 +509,10 @@
         /// outcomes (storage, authorization, a directory fetch failure).
         var createGroupFailure: Error?
         var repliedMessage: SentReply?
+        var recordedReplySubmissions: [RecordedReplySubmission] {
+            recordedStateLock.withLock { _recordedReplySubmissions }
+        }
+        var _recordedReplySubmissions: [RecordedReplySubmission] = []
         var reactedMessage: SentReaction?
         var unreactedMessage: UnreactedMessage?
         // `castPollVote` is `nonisolated async`, so overlapping votes record from the cooperative pool
@@ -819,6 +826,10 @@
         }
         var _lastProfileRefreshRelays: [String] = []
         var markedReadMessageIds: [String] = []
+        var recordedMarkReadCalls: [RecordedMarkReadCall] {
+            recordedStateLock.withLock { _recordedMarkReadCalls }
+        }
+        var _recordedMarkReadCalls: [RecordedMarkReadCall] = []
         var localAccountKeyPackagesCallCount = 0
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0
