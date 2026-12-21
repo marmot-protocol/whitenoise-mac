@@ -27,11 +27,17 @@ enum AccountExit {
     /// A change already in flight may have read the account list before MDK signed this account
     /// out. `AccountRoster` installs reads in order, so this one's read lands after that one, and
     /// every recovery decides from the installed list rather than from its own read.
-    static func leaveSignedOutAccount(accountIdHex: String, in workspace: WorkspaceState) async {
+    static func leaveSignedOutAccount(
+        accountIdHex: String,
+        in workspace: WorkspaceState,
+        linkPreviewLoader: LinkPreviewLoader? = nil
+    ) async {
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
         let normalizedAccountIdHex = accountIdHex.lowercased()
         guard let client = workspace.client,
             let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == normalizedAccountIdHex })
         else {
+            await linkPreviewLoader.purgeAccount(normalizedAccountIdHex)
             await workspace.localNotificationCenter.removeNotifications(
                 forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
             return
@@ -54,7 +60,12 @@ enum AccountExit {
         do {
             await workspace.flushComposerDraftPersistence(forAccountId: account.id)
             try await finishSigningOut(
-                accountId: account.id, in: workspace, client: client, postSettingsHandoff: false)
+                accountId: account.id,
+                in: workspace,
+                client: client,
+                postSettingsHandoff: false,
+                linkPreviewLoader: linkPreviewLoader
+            )
         } catch {
             if wasActive, workspace.activeAccountId == account.id {
                 await workspace.restoreReadySessionAfterInterruptedMutation(selectedGroupId: selectedGroupId)
@@ -67,11 +78,16 @@ enum AccountExit {
             forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
     }
 
-    /// Withdraws the notifications of every profile marked unlinked: one unlinked while the app was
-    /// quit, or whose live event was missed. One pass over Notification Center for all of them, and
-    /// none when no profile is unlinked.
-    static func clearNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
+    /// Withdraws the notifications and purges encrypted link previews of every profile marked
+    /// unlinked: one unlinked while the app was quit, or whose live event was missed. Runs per
+    /// unlinked account without disturbing any other signed-in account's caches.
+    static func clearNotificationsForUnlinkedAccounts(
+        in workspace: WorkspaceState,
+        linkPreviewLoader: LinkPreviewLoader? = nil
+    ) async {
         let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
+        let loader = linkPreviewLoader ?? .shared
+        await loader.purgeUnlinkedAccounts(unlinked)
         guard !unlinked.isEmpty else { return }
         await workspace.localNotificationCenter.removeNotifications(
             forAccountIdHexes: unlinked, includingIdentifiers: [])
@@ -136,10 +152,15 @@ enum AccountExit {
         accountId: String,
         in workspace: WorkspaceState,
         client: any MarmotRuntime,
-        postSettingsHandoff: Bool = true
+        postSettingsHandoff: Bool = true,
+        linkPreviewLoader: LinkPreviewLoader? = nil
     ) async throws {
+        let linkPreviewLoader = linkPreviewLoader ?? .shared
+        let departingAccountIdHex =
+            workspace.accounts.first(where: { $0.id == accountId })?.accountIdHex ?? accountId
         workspace.clearComposerDrafts(forAccountId: accountId)
         workspace.clearMediaReferenceResolutionCache(forAccountId: accountId)
+        await linkPreviewLoader.purgeAccount(departingAccountIdHex)
         do {
             try await workspace.accountRoster.reload(from: client)
         } catch  where !(error is CancellationError) {
@@ -148,6 +169,12 @@ enum AccountExit {
             )
         }
         workspace.removeChats(forAccountId: accountId)
+
+        // Process-global caches hold media from the departing account's chats (avatars and GIF
+        // URLs). Link previews are already purged per-account above via `linkPreviewLoader
+        // .purgeAccount(departingAccountIdHex)`. Evict global caches on every sign-out or remote
+        // unlink, even when another still-signed-in profile stays active on screen.
+        GiphyPlaybackCache.shared.removeAll()
 
         // `activeAccountId` may have changed during the awaits above — e.g. the user
         // selected another account while this sign-out was in flight (account switching
@@ -158,7 +185,12 @@ enum AccountExit {
         let currentActiveAccount = workspace.activeAccountId.flatMap { id in
             workspace.accounts.first { $0.id == id && !$0.signedOut }
         }
-        guard currentActiveAccount == nil else { return }
+        guard currentActiveAccount == nil else {
+            // Active-account sign-out clears decoded remote/profile images via
+            // `resetActiveAccountUIState()`; clear them here for background sign-out/unlink too.
+            RemoteImageCaches.clearAll()
+            return
+        }
 
         workspace.resetActiveAccountUIState()
         let signedInAccounts = workspace.signedInAccounts

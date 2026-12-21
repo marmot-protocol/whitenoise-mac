@@ -86,9 +86,17 @@ final class ConversationViewModel {
     /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
     /// still on its way when the chat closes or the account switches is never applied.
     let translation: MessageTranslationViewModel
+    /// Single active voice-note playback owner for this conversation; advances only on natural
+    /// completion and tears down cleanly when the conversation closes or switches.
+    let voicePlayback: ConversationVoicePlaybackCoordinator
     /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
     /// the conversation goes away, so no transcript outlives its chat or its account.
     let audioTranscriptions: AudioTranscriptionsViewModel
+    /// The one thing in this chat that may be making sound: Read Aloud or a voice message.
+    let playbackFocus: MessagePlaybackFocus
+    /// Read Aloud for this chat's messages. Goes with the conversation, so switching chats or
+    /// accounts stops the passage instead of reading on about a chat no longer shown.
+    let readAloud: ReadAloudViewModel
     /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
     var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
@@ -188,7 +196,10 @@ final class ConversationViewModel {
         dictationEngine: DictationEngine = .live,
         dictationSettlements: DictationSettlements? = nil,
         translationSettings: MessageTranslationSettingsViewModel? = nil,
-        audioTranscriptionEngine: AudioTranscriptionEngine = .live
+        audioTranscriptionEngine: AudioTranscriptionEngine = .live,
+        makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
+        readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() },
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
         self.account = account
         self.groupIdHex = groupIdHex
@@ -216,7 +227,8 @@ final class ConversationViewModel {
             accountRef: account.accountRef,
             groupIdHex: groupIdHex
         )
-        self.dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        let dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
+        self.dictation = dictation
         self.audioTranscriptions = AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
         // The translation model reads each message's current revision from this model's window;
@@ -226,6 +238,17 @@ final class ConversationViewModel {
             target: translationSettings?.targetLanguage ?? MessageTranslationSettingsViewModel.appLanguage(),
             isAvailable: { [weak translationSettings] in translationSettings?.isAvailable ?? true },
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) }
+        )
+        let playbackFocus = MessagePlaybackFocus()
+        self.playbackFocus = playbackFocus
+        self.voicePlayback = ConversationVoicePlaybackCoordinator(playbackFocus: playbackFocus)
+        self.readAloud = ReadAloudViewModel(
+            source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
+            playbackFocus: playbackFocus,
+            voices: readAloudVoices,
+            makeSpeaker: makeReadAloudSpeaker,
+            // The microphone would take the spoken passage into the take or the transcript.
+            isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
         )
         windowReference.model = self
     }
@@ -316,7 +339,9 @@ final class ConversationViewModel {
         // Words the person already stopped dictating keep settling into this chat's draft.
         dictation.leave()
         translation.stop()
+        voicePlayback.stop()
         audioTranscriptions.cancelAll()
+        readAloud.end()
     }
 
     /// Ends the window subscription only, so `start` can reopen it without restarting emoji loads.
@@ -809,6 +834,7 @@ final class ConversationViewModel {
             guard replacement.revision.sequence > current.revision.sequence else { return }
         }
         snapshot = replacement
+        voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: replacement))
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
@@ -833,13 +859,21 @@ final class ConversationViewModel {
         reprojectPollVotes(in: replacement)
         reactionDetails?.refresh()
         translation.reconcile()
+        readAloud.reconcile()
         error = nil
         isLoading = false
         if presents, let snapshotObserver {
             await snapshotObserver(replacement)
             guard self.subscription === subscription else { return }
+            if let latestSnapshot = snapshot {
+                voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: latestSnapshot))
+            }
             hasPresentedWindow = true
         }
+    }
+
+    private static func liveMessageIDs(in snapshot: ConversationWindowSnapshotFfi) -> Set<String> {
+        Set(snapshot.messages.compactMap { $0.timeline.deleted ? nil : $0.timeline.messageIdHex })
     }
 
     private static func unreadDivider(in snapshot: ConversationWindowSnapshotFfi) -> ConversationUnreadDivider? {

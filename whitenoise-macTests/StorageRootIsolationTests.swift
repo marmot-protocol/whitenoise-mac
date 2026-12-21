@@ -135,6 +135,22 @@ struct StorageRootIsolationTests {
         )
     }
 
+    @Test func theSharedLinkPreviewCacheNeverResolvesIntoApplicationSupport() throws {
+        let resolved = try #require(LinkPreviewDiskCache.shared.resolvedDirectoryURL)
+        let applicationSupport = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        )
+
+        #expect(!resolved.path(percentEncoded: false).hasPrefix(applicationSupport.path(percentEncoded: false)))
+        #expect(
+            resolved.path(percentEncoded: false)
+                .hasPrefix(FileManager.default.temporaryDirectory.path(percentEncoded: false))
+        )
+    }
+
     // MARK: - Outgoing attachment scratch
 
     @Test func theUploadScratchNeverResolvesIntoApplicationSupport() throws {

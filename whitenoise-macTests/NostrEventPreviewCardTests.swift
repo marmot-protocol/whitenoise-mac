@@ -27,7 +27,7 @@ struct NostrEventPreviewCardTests {
         _ store: NostrEventPreviewStore, visibility: TranscriptCellVisibility
     ) -> HostedViewWindow {
         HostedViewWindow(
-            NostrEventPreviewCard(reference: note, store: store)
+            NostrEventPreviewCard(reference: note, store: store, accountIdHex: Self.author)
                 .environment(\.transcriptCellVisibility, visibility)
                 .frame(width: LinkPreviewCard.maximumWidth),
             size: CGSize(width: LinkPreviewCard.maximumWidth, height: 400))

@@ -1,7 +1,31 @@
 import AppKit
 import ImageIO
 import OSLog
+import Observation
 import SwiftUI
+
+/// Main-actor observable token bumped whenever a shared image cache wipe cancels in-flight
+/// loads, allowing surviving active-account views whose load was still in flight to restart in
+/// the fresh epoch without flashing already-rendered images.
+@MainActor
+@Observable
+final class ImageCacheWipeSignal {
+    private(set) var generation: UInt64 = 0
+
+    nonisolated init() {}
+
+    func notifyWipe() {
+        generation &+= 1
+    }
+
+    nonisolated func recordWipe() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { notifyWipe() }
+        } else {
+            Task { @MainActor [self] in notifyWipe() }
+        }
+    }
+}
 
 /// Distinguishes binary media downloads from link-preview page fetches in privacy-safe diagnostic logs.
 nonisolated enum RemoteMediaFetchOperation: String, Sendable {
@@ -461,14 +485,26 @@ nonisolated enum DownsampledImageGate {
 /// result. Bare `AsyncImage` re-fetches and decodes the full-resolution image on the main
 /// thread every time a row reappears, which is wasteful across the chat list and settings
 /// avatars. On any failure it shows `placeholder`.
+private nonisolated struct DownsampledImageReloadKey: Equatable {
+    let key: DownsampledImageTaskKey
+    let reloadGeneration: UInt64
+}
+
+private nonisolated struct DownsampledDataImageReloadKey: Equatable {
+    let key: DownsampledDataImageTaskKey
+    let reloadGeneration: UInt64
+}
+
 struct DownsampledAsyncImage<Content: View, Placeholder: View>: View {
     let url: URL?
     let maxPixelSize: CGFloat
+    var loader: RemoteImageLoader = .shared
     @ViewBuilder var content: (Image) -> Content
     @ViewBuilder var placeholder: () -> Placeholder
 
     @State private var image: Image?
     @State private var loadedKey: DownsampledImageTaskKey?
+    @State private var reloadGeneration: UInt64 = 0
 
     var body: some View {
         ZStack {
@@ -478,8 +514,13 @@ struct DownsampledAsyncImage<Content: View, Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: taskKey) {
+        .task(id: DownsampledImageReloadKey(key: taskKey, reloadGeneration: reloadGeneration)) {
             await loadImage(for: taskKey)
+        }
+        .onChange(of: loader.wipeSignal.generation) { _, newGeneration in
+            if loadedImage == nil {
+                reloadGeneration = newGeneration
+            }
         }
     }
 
@@ -503,7 +544,7 @@ struct DownsampledAsyncImage<Content: View, Placeholder: View>: View {
     /// first one, and the rebind pass where `loadedImage` is gated off. A miss costs one lookup.
     private var alreadyDecodedImage: Image? {
         guard let url = taskKey.url,
-            let loaded = RemoteImageLoader.shared.decodedImage(for: url, maxPixelSize: taskKey.size)
+            let loaded = loader.decodedImage(for: url, maxPixelSize: taskKey.size)
         else { return nil }
         return Image(nsImage: loaded.nsImage)
     }
@@ -522,7 +563,7 @@ struct DownsampledAsyncImage<Content: View, Placeholder: View>: View {
 
         guard let url = taskKey.url else { return }
 
-        if let loaded = await RemoteImageLoader.shared.image(for: url, maxPixelSize: taskKey.size) {
+        if let loaded = await loader.image(for: url, maxPixelSize: taskKey.size) {
             guard !Task.isCancelled else { return }
             loadedKey = taskKey
             image = Image(nsImage: loaded.nsImage)
@@ -537,11 +578,13 @@ struct DownsampledAsyncImage<Content: View, Placeholder: View>: View {
 struct DownsampledDataImage<Content: View, Placeholder: View>: View {
     let payload: DownloadedMediaPayload
     let maxPixelSize: CGFloat
+    var loader: RemoteImageLoader = .shared
     @ViewBuilder var content: (Image) -> Content
     @ViewBuilder var placeholder: () -> Placeholder
 
     @State private var image: Image?
     @State private var loadedKey: DownsampledDataImageTaskKey?
+    @State private var reloadGeneration: UInt64 = 0
 
     var body: some View {
         ZStack {
@@ -551,8 +594,13 @@ struct DownsampledDataImage<Content: View, Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: taskKey) {
+        .task(id: DownsampledDataImageReloadKey(key: taskKey, reloadGeneration: reloadGeneration)) {
             await loadImage(for: taskKey)
+        }
+        .onChange(of: loader.wipeSignal.generation) { _, newGeneration in
+            if loadedImage == nil {
+                reloadGeneration = newGeneration
+            }
         }
     }
 
@@ -578,7 +626,7 @@ struct DownsampledDataImage<Content: View, Placeholder: View>: View {
             image = nil
         }
 
-        if let loaded = await RemoteImageLoader.shared.image(
+        if let loaded = await loader.image(
             for: payload,
             maxPixelSize: taskKey.size
         ) {
@@ -769,6 +817,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     static let defaultDecodedCacheTotalCostLimit = 64 * 1024 * 1024
     static let defaultSourceCacheTotalCostLimit = 16 * 1024 * 1024
 
+    let wipeSignal = ImageCacheWipeSignal()
     private let cache = NSCache<NSString, NSImage>()
     private var sourceCache: BoundedSourceByteCache
     private let inFlight = RemoteImageLoadRegistry<LoadedImage>()
@@ -854,6 +903,15 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             }
         }
         return (generation, key, task)
+    }
+
+    /// Fetches bounded image bytes through the pinned, cookieless transport without registering in
+    /// the process-global `rawInFlight` map. Used by account-scoped caches (such as
+    /// `LinkPreviewLoader`) that own their own per-account coalescing and cancellation, so a
+    /// background account's global cache wipe cannot abort an unrelated active account's preview.
+    func fetchImageData(for url: URL) async -> Data? {
+        guard RemoteImageURLPolicy.isAllowed(url) else { return nil }
+        return await download(url)
     }
 
     /// Fetches a web page for a link preview through the same pinned protections as an image:
@@ -1010,6 +1068,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         cacheStateLock.unlock()
         imageTasks.forEach { $0.cancel() }
         rawTasks.forEach { $0.cancel() }
+        wipeSignal.recordWipe()
     }
 
     /// Drops only decoded local/decrypted attachment images and their in-flight decodes. Remote
@@ -1263,42 +1322,55 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     /// enormous dimensions, and the thumbnail pass materializes the full-size bitmap first.
     private static let maxSourceImagePixels = 64_000_000
 
+    /// Validates image bytes via `MediaContentSniffer` + header dimension bounds and creates a
+    /// downsampled `CGImage`. When `capToSource` is true, smaller images keep their natural size
+    /// instead of being upscaled to `maxPixelSize`.
+    static func downsampleCGImage(
+        data: Data,
+        maxPixelSize: CGFloat,
+        capToSource: Bool = false
+    ) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
+        guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
+        // Header-only dimension read, rejecting decompression bombs before any decode.
+        guard
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)
+                as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            width > 0, height > 0,
+            // Division form, a hostile header can carry dimensions whose product overflows.
+            height <= maxSourceImagePixels / width
+        else { return nil }
+        let requested = Int(max(1, maxPixelSize.rounded(.up)))
+        let targetMaxPixel = capToSource ? min(max(width, height), requested) : Int(max(1, maxPixelSize))
+        let options =
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: targetMaxPixel,
+            ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    }
+
     private static func downsample(data: Data, maxPixelSize: CGFloat) -> NSImage? {
         // Stamped with the encoded byte count so a slow decode is correlatable with the
         // source image's weight. Runs off-main (`Task.detached(.utility)`), but if it
         // backs up it starves media tiles from displaying mid-scroll.
         TimelineSignpost.decode.interval("downsample", count: data.count) {
-            let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-            // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
-            guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
-            // Header-only dimension read, rejecting decompression bombs before any decode.
-            guard
-                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)
-                    as? [CFString: Any],
-                let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                width > 0, height > 0,
-                // Division form, a hostile header can carry dimensions whose product overflows.
-                height <= maxSourceImagePixels / width
-            else { return nil }
-            let options =
-                [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: Int(max(1, maxPixelSize)),
-                ] as CFDictionary
-            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+            guard let cgImage = downsampleCGImage(data: data, maxPixelSize: maxPixelSize) else { return nil }
             return DownsampledImageSizing.image(fromDownsampled: cgImage)
         }
     }
 
-    private static func decodedCost(for image: NSImage) -> Int {
+    static func decodedCost(for image: NSImage, fallbackLimit: Int = defaultDecodedCacheTotalCostLimit) -> Int {
         let representation = image.representations.first
         let width = max(1, representation?.pixelsWide ?? Int(ceil(image.size.width)))
         let height = max(1, representation?.pixelsHigh ?? Int(ceil(image.size.height)))
         guard width <= Int.max / max(height, 1) / 4 else {
-            return defaultDecodedCacheTotalCostLimit
+            return fallbackLimit
         }
         return width * height * 4
     }

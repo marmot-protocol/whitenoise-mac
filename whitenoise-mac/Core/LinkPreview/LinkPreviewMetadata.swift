@@ -26,6 +26,15 @@ nonisolated struct LinkPreviewMetadata: Equatable, Sendable {
 
     let title: String?
     let imageURL: URL?
+    /// True when the page has a preview image — either `imageURL` is set for a fresh fetch, or the
+    /// preview was restored from the local encrypted cache (which never persists raw URLs on disk).
+    let hasImage: Bool
+
+    init(title: String?, imageURL: URL?, hasImage: Bool? = nil) {
+        self.title = title
+        self.imageURL = imageURL
+        self.hasImage = hasImage ?? (imageURL != nil)
+    }
 
     /// The link a message previews: its first one that may be fetched at all.
     ///

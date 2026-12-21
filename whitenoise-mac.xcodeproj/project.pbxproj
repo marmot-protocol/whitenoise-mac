@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		2B616D012FC5900000010001 /* MarmotKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2B616D022FC5900000010001 /* MarmotKit */; };
+		7D0000000000000000000001 /* MarmotKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7D0000000000000000000002 /* MarmotKit */; };
+		7D0000000000000000000003 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 7D0000000000000000000004 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +38,9 @@
 		2B616D1B2FD2000000010001 /* UIPerformance.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UIPerformance.xctestplan; sourceTree = "<group>"; };
 		5E0000000000000000000001 /* Config/Staging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Staging.xcconfig; sourceTree = "<group>"; };
 		6E0000000000000000000001 /* Config/Development.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Development.xcconfig; sourceTree = "<group>"; };
+		7D0000000000000000000005 /* Config/Direct.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Direct.xcconfig; sourceTree = "<group>"; };
+		7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Direct-Dev.xcconfig; sourceTree = "<group>"; };
+		7D0000000000000000000007 /* White Noise.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "White Noise.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -79,6 +84,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7D0000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D0000000000000000000001 /* MarmotKit in Frameworks */,
+				7D0000000000000000000003 /* Sparkle in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -88,6 +102,8 @@
 				2B616D042FCF000000010001 /* Config/AppBuild.xcconfig */,
 				5E0000000000000000000001 /* Config/Staging.xcconfig */,
 				6E0000000000000000000001 /* Config/Development.xcconfig */,
+				7D0000000000000000000005 /* Config/Direct.xcconfig */,
+				7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */,
 				2B616D072FCF100000010001 /* TestPlans */,
 				1F5D02222FC5862E0016665B /* whitenoise-mac */,
 				1F5D02322FC5862F0016665B /* whitenoise-macTests */,
@@ -100,6 +116,7 @@
 			isa = PBXGroup;
 			children = (
 				1F5D02202FC5862E0016665B /* White Noise Dev.app */,
+				7D0000000000000000000007 /* White Noise.app */,
 				1F5D022F2FC5862F0016665B /* whitenoise-macTests.xctest */,
 				2B616D102FD2000000010001 /* whitenoise-macUITests.xctest */,
 			);
@@ -187,6 +204,30 @@
 			productReference = 2B616D102FD2000000010001 /* whitenoise-macUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		7D0000000000000000000009 /* whitenoise-mac-direct */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7D0000000000000000000010 /* Build configuration list for PBXNativeTarget "whitenoise-mac-direct" */;
+			buildPhases = (
+				7D000000000000000000000A /* Sources */,
+				7D0000000000000000000008 /* Frameworks */,
+				7D000000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1F5D02222FC5862E0016665B /* whitenoise-mac */,
+			);
+			name = "whitenoise-mac-direct";
+			packageProductDependencies = (
+				7D0000000000000000000002 /* MarmotKit */,
+				7D0000000000000000000004 /* Sparkle */,
+			);
+			productName = "whitenoise-mac-direct";
+			productReference = 7D0000000000000000000007 /* White Noise.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -207,6 +248,9 @@
 					2B616D152FD2000000010001 = {
 						CreatedOnToolsVersion = 26.5;
 						TestTargetID = 1F5D021F2FC5862E0016665B;
+					};
+					7D0000000000000000000009 = {
+						CreatedOnToolsVersion = 26.5;
 					};
 				};
 			};
@@ -231,6 +275,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				2B616D032FC5900000010001 /* XCLocalSwiftPackageReference "Vendored/MarmotKit" */,
+				7D000000000000000000000C /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1F5D02212FC5862E0016665B /* Products */;
@@ -238,6 +283,7 @@
 			projectRoot = "";
 			targets = (
 				1F5D021F2FC5862E0016665B /* whitenoise-mac */,
+				7D0000000000000000000009 /* whitenoise-mac-direct */,
 				1F5D022E2FC5862F0016665B /* whitenoise-macTests */,
 				2B616D152FD2000000010001 /* whitenoise-macUITests */,
 			);
@@ -266,6 +312,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7D000000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -284,6 +337,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		2B616D132FD2000000010001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7D000000000000000000000A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -443,7 +503,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -461,7 +521,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -496,7 +556,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -515,7 +575,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -805,7 +865,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -823,7 +883,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -856,7 +916,7 @@
 				CODE_SIGN_ENTITLEMENTS = "whitenoise-mac/whitenoise-mac.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = V8U75D7Q49;
 				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
@@ -874,7 +934,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.6;
-				MARKETING_VERSION = 2026.12.18;
+				MARKETING_VERSION = 2026.12.21;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -1024,6 +1084,226 @@
 			};
 			name = "Release-Staging";
 		};
+		7D0000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 34;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = V8U75D7Q49;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EXTRACT_APP_INTENTS_METADATA = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Info-Direct.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MARKETING_VERSION = 2026.12.21;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					AppIntents,
+					"-framework",
+					AVKit,
+				);
+				PRODUCT_MODULE_NAME = whitenoise_mac;
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT_DISTRIBUTION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_CONST_VALUE_PROTOCOLS = "AppIntents.AppIntent AppIntents.AppEntity AppIntents.AppEnum AppIntents.AppShortcutsProvider";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WN_AUDIT_LOG_BEARER_TOKEN = "$(AUDIT_LOG_TOKEN_WN_MAC)";
+				WN_AUDIT_OTLP_ENDPOINT = "https://otlp.whitenoise.chat/v1/logs";
+				WN_OTLP_BEARER_TOKEN = "$(OTLP_TOKEN_WN_MAC)";
+				WN_OTLP_ENDPOINT = "https://otlp.ipf.dev/v1/metrics";
+				WN_TELEMETRY_ENVIRONMENT = development;
+			};
+			name = Debug;
+		};
+		7D0000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7D0000000000000000000005 /* Config/Direct.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 34;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = V8U75D7Q49;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EXTRACT_APP_INTENTS_METADATA = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Info-Direct.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "White Noise";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MARKETING_VERSION = 2026.12.21;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					AppIntents,
+					"-framework",
+					AVKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ipf.whitenoise.mac;
+				PRODUCT_MODULE_NAME = whitenoise_mac;
+				PRODUCT_NAME = "White Noise";
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT_DISTRIBUTION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_CONST_VALUE_PROTOCOLS = "AppIntents.AppIntent AppIntents.AppEntity AppIntents.AppEnum AppIntents.AppShortcutsProvider";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WN_AUDIT_LOG_BEARER_TOKEN = "$(AUDIT_LOG_TOKEN_WN_MAC)";
+				WN_AUDIT_OTLP_ENDPOINT = "https://otlp.whitenoise.chat/v1/logs";
+				WN_OTLP_BEARER_TOKEN = "$(OTLP_TOKEN_WN_MAC)";
+				WN_OTLP_ENDPOINT = "https://otlp.ipf.dev/v1/metrics";
+				WN_TELEMETRY_ENVIRONMENT = production;
+			};
+			name = Release;
+		};
+		7D0000000000000000000013 /* Debug-Staging */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 34;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = V8U75D7Q49;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EXTRACT_APP_INTENTS_METADATA = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Info-Direct.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MARKETING_VERSION = 2026.12.21;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					AppIntents,
+					"-framework",
+					AVKit,
+				);
+				PRODUCT_MODULE_NAME = whitenoise_mac;
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT_DISTRIBUTION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_CONST_VALUE_PROTOCOLS = "AppIntents.AppIntent AppIntents.AppEntity AppIntents.AppEnum AppIntents.AppShortcutsProvider";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WN_AUDIT_LOG_BEARER_TOKEN = "$(AUDIT_LOG_TOKEN_WN_MAC)";
+				WN_AUDIT_OTLP_ENDPOINT = "https://otlp.whitenoise.chat/v1/logs";
+				WN_OTLP_BEARER_TOKEN = "$(OTLP_TOKEN_WN_MAC)";
+				WN_OTLP_ENDPOINT = "https://otlp.ipf.dev/v1/metrics";
+				WN_TELEMETRY_ENVIRONMENT = development;
+			};
+			name = "Debug-Staging";
+		};
+		7D0000000000000000000014 /* Release-Staging */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7D0000000000000000000005 /* Config/Direct.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/whitenoise-mac-direct.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 34;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = V8U75D7Q49;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EXTRACT_APP_INTENTS_METADATA = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Info-Direct.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "White Noise";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.6;
+				MARKETING_VERSION = 2026.12.21;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					AppIntents,
+					"-framework",
+					AVKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ipf.whitenoise.mac;
+				PRODUCT_MODULE_NAME = whitenoise_mac;
+				PRODUCT_NAME = "White Noise";
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT_DISTRIBUTION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_CONST_VALUE_PROTOCOLS = "AppIntents.AppIntent AppIntents.AppEntity AppIntents.AppEnum AppIntents.AppShortcutsProvider";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				WN_AUDIT_LOG_BEARER_TOKEN = "$(AUDIT_LOG_TOKEN_WN_MAC)";
+				WN_AUDIT_OTLP_ENDPOINT = "https://otlp.whitenoise.chat/v1/logs";
+				WN_OTLP_BEARER_TOKEN = "$(OTLP_TOKEN_WN_MAC)";
+				WN_OTLP_ENDPOINT = "https://otlp.ipf.dev/v1/metrics";
+				WN_TELEMETRY_ENVIRONMENT = production;
+			};
+			name = "Release-Staging";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1071,6 +1351,17 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		7D0000000000000000000010 /* Build configuration list for PBXNativeTarget "whitenoise-mac-direct" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7D0000000000000000000011 /* Debug */,
+				7D0000000000000000000012 /* Release */,
+				7D0000000000000000000013 /* Debug-Staging */,
+				7D0000000000000000000014 /* Release-Staging */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -1080,10 +1371,30 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		7D000000000000000000000C /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		2B616D022FC5900000010001 /* MarmotKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MarmotKit;
+		};
+		7D0000000000000000000002 /* MarmotKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MarmotKit;
+		};
+		7D0000000000000000000004 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7D000000000000000000000C /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

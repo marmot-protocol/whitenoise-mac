@@ -2,6 +2,19 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.21
+
+### Added
+- Direct DMG distribution (`whitenoise-mac-direct`) with Developer ID notarization and Sparkle 2 automatic updates.
+- Read messages aloud from the transcript, and play consecutive voice notes automatically in a conversation.
+- Reply and Mark as Read actions directly from macOS notifications.
+- Local encrypted disk caching for link previews.
+
+### Fixed
+- Evict shared media and link-preview caches on sign-out, unlink, and account removal.
+- Keep a Show Translation link under the original message after tapping Show Original.
+- Reliably dismiss the chat-list filter popover and stabilize toolbar host sizing.
+
 ## 2026.12.18
 
 ### Added

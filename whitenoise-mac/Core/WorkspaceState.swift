@@ -1132,8 +1132,10 @@ final class WorkspaceState {
         }
         // The app shell replaces this with `NotificationResponseRouter`, which also answers clicks
         // that arrive during launch or onboarding; this default serves workspaces built alone.
-        self.localNotificationCenter.setResponseHandler { [weak self] userInfo in
-            self?.handleNotificationResponse(userInfo)
+        self.localNotificationCenter.setResponseHandler { [weak self] response, completion in
+            defer { completion() }
+            guard case .open = response.action else { return }
+            self?.handleNotificationResponse(response.userInfo)
         }
         ensureSelectedMessageTimelineStore()
     }

@@ -7,14 +7,14 @@ import SwiftUI
 /// (`MessageOverflowMenuItems`) — share one source of truth for which actions exist and what
 /// they do, while each keeps its own button styling.
 struct MessageRowAction: Identifiable {
-    enum Kind { case retry, info, select, forward, edit, copy, translate, report, block, delete }
+    enum Kind { case retry, info, select, forward, edit, copy, translate, readAloud, report, block, delete }
 
     /// The menu group an action sits in, in menu order: groups run from the most used to the
     /// irreversible, which stands alone at the end with the destructive role (M-30, K02).
     nonisolated enum MenuSection: CaseIterable {
         /// Retry for a send that failed: the one thing a failed row is for.
         case recovery
-        /// Reply (menu only), Copy Text, Translate, Forward and Edit: the everyday actions.
+        /// Reply (menu only), Copy Text, Translate, Read Aloud, Forward and Edit: the everyday actions.
         case compose
         /// Download (menu only), Message Info and Select.
         case manage
@@ -36,7 +36,7 @@ struct MessageRowAction: Identifiable {
     nonisolated var menuSection: MenuSection {
         switch kind {
         case .retry: .recovery
-        case .copy, .translate, .forward, .edit: .compose
+        case .copy, .translate, .readAloud, .forward, .edit: .compose
         case .info, .select: .manage
         case .report, .block: .moderation
         case .delete: .destructive
@@ -57,6 +57,7 @@ struct MessageRowAction: Identifiable {
         now: Date = .now,
         moderation: MessageModerationActions? = nil,
         translation: MessageTranslationViewModel? = nil,
+        readAloud: ReadAloudViewModel? = nil,
         discardFailedSend: (() -> Void)? = nil,
         focusComposer: @escaping () -> Void = {},
         dismiss: @escaping () -> Void = {}
@@ -87,6 +88,12 @@ struct MessageRowAction: Identifiable {
         }
         if let translation,
             let action = translateAction(for: message, translation: translation, now: now, dismiss: dismiss)
+        {
+            actions.append(action)
+        }
+        if let readAloud,
+            let action = readAloudAction(
+                for: message, readAloud: readAloud, translation: translation, now: now, dismiss: dismiss)
         {
             actions.append(action)
         }
@@ -224,6 +231,53 @@ struct MessageRowAction: Identifiable {
         }
     }
 
+    /// Read Aloud, or Stop Reading for the message being read. Offered for a delivered message with
+    /// words in it, own or received; it reads what the bubble shows, so a message showing its
+    /// translation is read in the translation's language. Left out while the microphone records or
+    /// dictates, when reading would only be heard by the take.
+    @MainActor
+    static func readAloudAction(
+        for message: MessageItem,
+        readAloud: ReadAloudViewModel,
+        translation: MessageTranslationViewModel? = nil,
+        now: Date = .now,
+        dismiss: @escaping () -> Void = {}
+    ) -> MessageRowAction? {
+        guard message.presentation == .chat, message.canCopyText, !message.isDeleted,
+            !message.isUndeliveredSend(at: now), message.pollDeliveryIndicator != .failed
+        else { return nil }
+        if readAloud.isReading(messageId: message.id) {
+            return MessageRowAction(
+                kind: .readAloud, title: L10n.string("Stop Reading"), systemImage: "speaker.slash", role: nil
+            ) {
+                readAloud.stop()
+                dismiss()
+            }
+        }
+        guard !readAloud.isMicrophoneBusy else { return nil }
+        var request: ReadAloudRequest?
+        let sourceDigest = MessageTranslationSource.digest(of: message.wireBody)
+        if case .translated(let translated, _) = translation?.phase(for: message.id),
+            let text = ReadAloudText.speakable(translated)
+        {
+            request = ReadAloudRequest(
+                messageId: message.id, text: text, sourceDigest: sourceDigest,
+                language: translation?.target.minimalIdentifier)
+        } else if let text = ReadAloudText.speakable(message) {
+            request = ReadAloudRequest(messageId: message.id, text: text, sourceDigest: sourceDigest)
+        }
+        guard var request else { return nil }
+        if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {
+            request.expiresAt = Date(timeIntervalSince1970: TimeInterval(expiresAt))
+        }
+        return MessageRowAction(
+            kind: .readAloud, title: L10n.string("Read Aloud"), systemImage: "speaker.wave.2", role: nil
+        ) {
+            readAloud.start(request)
+            dismiss()
+        }
+    }
+
     /// The same two recovery actions for a media message that never reached the core: the bubble
     /// the transcript renders while a send is on its way out, once that send has failed.
     ///
@@ -322,6 +376,7 @@ struct MessageOverflowMenuItems: View {
     let message: MessageItem
     let moderation: MessageModerationActions
     var translation: MessageTranslationViewModel?
+    var readAloud: ReadAloudViewModel?
     var discardFailedSend: (() -> Void)?
     /// Download, when the hover strip had no room to show it as a control of its own.
     var download: MessageMediaDownloadAction?
@@ -333,6 +388,7 @@ struct MessageOverflowMenuItems: View {
                 workspace: workspace,
                 moderation: moderation,
                 translation: translation,
+                readAloud: readAloud,
                 discardFailedSend: discardFailedSend,
                 focusComposer: composerFocusRequester.request
             ),
@@ -421,6 +477,7 @@ struct MessageContextMenuItems: View {
     var onShowReactionPicker: (() -> Void)? = nil
     let moderation: MessageModerationActions
     var translation: MessageTranslationViewModel?
+    var readAloud: ReadAloudViewModel?
     var discardFailedSend: (() -> Void)?
 
     var body: some View {
@@ -430,6 +487,7 @@ struct MessageContextMenuItems: View {
                 workspace: workspace,
                 moderation: moderation,
                 translation: translation,
+                readAloud: readAloud,
                 discardFailedSend: discardFailedSend,
                 focusComposer: composerFocusRequester.request
             )

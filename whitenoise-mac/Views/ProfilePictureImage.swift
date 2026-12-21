@@ -19,6 +19,11 @@ private nonisolated struct ProfilePictureTaskKey: Equatable, Hashable, Sendable 
     let size: CGFloat
 }
 
+private nonisolated struct ProfilePictureReloadKey: Equatable {
+    let key: ProfilePictureTaskKey
+    let reloadGeneration: UInt64
+}
+
 struct ProfilePictureImage<Content: View, Placeholder: View>: View {
     let url: URL
     let profileAccountIdHex: String
@@ -30,6 +35,7 @@ struct ProfilePictureImage<Content: View, Placeholder: View>: View {
 
     @State private var image: Image?
     @State private var loadedKey: ProfilePictureTaskKey?
+    @State private var reloadGeneration: UInt64 = 0
 
     var body: some View {
         ZStack {
@@ -39,8 +45,13 @@ struct ProfilePictureImage<Content: View, Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: taskKey) {
+        .task(id: ProfilePictureReloadKey(key: taskKey, reloadGeneration: reloadGeneration)) {
             await loadImage(for: taskKey)
+        }
+        .onChange(of: loader.wipeSignal.generation) { _, newGeneration in
+            if loadedImage == nil {
+                reloadGeneration = newGeneration
+            }
         }
     }
 

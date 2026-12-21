@@ -36,6 +36,7 @@ struct AppFlavorTests {
         #expect(flavor.applicationSupportDirectoryName == "White Noise")
         #expect(flavor.marmotKeychainService == "com.marmot.whitenoise")
         #expect(flavor.mediaCacheKeychainService == "dev.ipf.whitenoise.media-cache")
+        #expect(flavor.linkPreviewCacheKeychainService == "dev.ipf.whitenoise.link-preview-cache")
         #expect(flavor.urlScheme == MarmotProfileLink.scheme)
         #expect(flavor.marmotDeployment() == marmotDeploymentWhiteNoise())
         #expect(flavor.marmotKeychainService == marmotDeploymentWhiteNoise().keychainService)
@@ -46,6 +47,7 @@ struct AppFlavorTests {
         #expect(Set(flavors.map(\.applicationSupportDirectoryName)).count == flavors.count)
         #expect(Set(flavors.map(\.marmotKeychainService)).count == flavors.count)
         #expect(Set(flavors.map(\.mediaCacheKeychainService)).count == flavors.count)
+        #expect(Set(flavors.map(\.linkPreviewCacheKeychainService)).count == flavors.count)
         #expect(Set(flavors.map(\.urlScheme)).count == flavors.count)
     }
 
