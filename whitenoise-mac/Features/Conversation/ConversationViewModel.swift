@@ -89,6 +89,9 @@ final class ConversationViewModel {
     /// Single active voice-note playback owner for this conversation; advances only on natural
     /// completion and tears down cleanly when the conversation closes or switches.
     let voicePlayback: ConversationVoicePlaybackCoordinator
+    /// Translate for this chat's composer draft. Goes with the conversation, so a translation still
+    /// on its way when the chat closes or the account switches is never offered or applied.
+    let composerTranslation: ComposerTranslationViewModel
     /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
     /// the conversation goes away, so no transcript outlives its chat or its account.
     let audioTranscriptions: AudioTranscriptionsViewModel
@@ -250,6 +253,7 @@ final class ConversationViewModel {
             // The microphone would take the spoken passage into the take or the transcript.
             isMicrophoneBusy: { dictation.isActive || isRecordingVoiceMessage() }
         )
+        self.composerTranslation = ComposerTranslationViewModel(settings: translationSettings)
         windowReference.model = self
     }
 
@@ -340,6 +344,7 @@ final class ConversationViewModel {
         dictation.leave()
         translation.stop()
         voicePlayback.stop()
+        composerTranslation.stop()
         audioTranscriptions.cancelAll()
         readAloud.end()
     }
