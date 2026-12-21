@@ -3370,9 +3370,12 @@ struct ConversationComposerControls: View {
                                     }
                                 },
                                 onVoiceMessage: {
-                                    // The microphone would take the spoken passage into the take.
-                                    if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
-                                    Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
+                                    Task {
+                                        // The microphone would take the spoken passage into the take.
+                                        // Paused as the toggle runs, so nothing resumes it in between.
+                                        if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
+                                        model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording())
+                                    }
                                 },
                                 onDictate: {
                                     if model.dictation.isActive {

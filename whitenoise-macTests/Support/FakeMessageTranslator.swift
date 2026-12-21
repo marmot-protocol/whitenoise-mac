@@ -16,6 +16,8 @@ final class FakeMessageTranslator: MessageTranslating {
     var sourceLanguage: Locale.Language? = Locale.Language(identifier: "es")
     /// While true, `translate` waits for `releaseHeldTranslations()` (or cancellation).
     var holdsTranslations = false
+    /// What `translate` returns for a text.
+    var translatedText: (String) -> String = { "Translated: \($0)" }
     private(set) var translateCalls: [String] = []
     private(set) var availabilityCalls: [Locale.Language] = []
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
@@ -38,7 +40,7 @@ final class FakeMessageTranslator: MessageTranslating {
             await waitForRelease()
         }
         if let translateError { throw translateError }
-        return MessageTranslatorOutput(text: "Translated: \(text)", sourceLanguage: sourceLanguage)
+        return MessageTranslatorOutput(text: translatedText(text), sourceLanguage: sourceLanguage)
     }
 
     func releaseHeldTranslations() {

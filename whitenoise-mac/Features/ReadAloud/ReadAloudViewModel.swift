@@ -131,7 +131,7 @@ final class ReadAloudViewModel {
         guard
             let passage = ReadAloudPassage(
                 messageId: request.messageId, text: request.text, sourceDigest: request.sourceDigest,
-                language: request.language)
+                language: request.language, languageSample: request.languageSample)
         else { return }
         switch ReadAloudVoiceResolver.choose(
             for: passage.language, preferredLanguages: preferredLanguages(), voices: voices())
