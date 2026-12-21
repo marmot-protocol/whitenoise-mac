@@ -347,6 +347,170 @@ struct AccountPrivacyCacheWipeTests: WorkspaceTestSupport {
         #expect(LinkPreviewLoader.shared.cachedMetadata(for: primaryURL, accountIdHex: primary.accountIdHex) != nil)
     }
 
+    // MARK: - Active Account Image Load Survival & Recovery (Codex P2 r4994910008)
+
+    @Test func remoteUnlinkDuringActiveLinkPreviewImageLoadDoesNotFailActiveCard() async throws {
+        let (primary, secondary) = Self.twoAccounts()
+        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+
+        let pngBytes = try Self.testPNGData(width: 64, height: 32, color: DrawnPixels.fixtureColor)
+        let imageResponse = FakeHTTP.response(headers: [("Content-Type", "image/png")], body: pngBytes)
+        let harness = RemoteMediaFakeHarness()
+        harness.network.respond { _, _ in .held }
+
+        let remoteLoader = RemoteImageLoader(transport: harness.transport)
+        let pageURL = try #require(URL(string: "https://news.example.com/active-story"))
+        let imageURL = try #require(URL(string: "https://cdn.example.com/active-story-cover.png"))
+        let html = Data(
+            """
+            <html><head>
+            <meta property="og:title" content="Active Story">
+            <meta property="og:image" content="\(imageURL.absoluteString)">
+            </head></html>
+            """.utf8)
+        let previewLoader = LinkPreviewLoader(
+            fetch: { request in (html, Self.htmlResponse(request.url!)) },
+            imageFetch: { url in await remoteLoader.fetchImageData(for: url) }
+        )
+
+        let visibility = TranscriptCellVisibility()
+        visibility.isVisible = true
+        let card = LinkPreviewCard(
+            url: pageURL,
+            accountIdHex: primary.accountIdHex,
+            loader: previewLoader
+        )
+        .environment(\.transcriptCellVisibility, visibility)
+        .frame(width: 320, height: 260, alignment: .top)
+        .padding(8)
+        let host = HostedViewWindow(card, size: CGSize(width: 360, height: 280))
+        defer { host.close() }
+
+        // Wait until the active card's image fetch is in flight on the transport.
+        let started = await Self.waitUntil {
+            harness.network.connections.first?.hasPendingReceive == true
+        }
+        try #require(started)
+
+        // Background account is remotely unlinked, triggering both account-scoped preview purge
+        // for the departing account and a global remote image cache wipe.
+        runtime.unlinkFromAnotherDevice(accountRef: secondary.label)
+        await AccountExit.leaveSignedOutAccount(
+            accountIdHex: secondary.accountIdHex,
+            in: state,
+            linkPreviewLoader: previewLoader
+        )
+        remoteLoader.clearCache()
+
+        // Complete the active account's held image response: the card must draw the preview image
+        // rather than getting stuck with `imageFailed = true`.
+        try #require(harness.network.connections.first).deliver(imageResponse)
+        let drewImage = await host.settleDrawing { rep in
+            DrawnPixels.fixturePixels(in: rep) > 0
+        }
+        #expect(drewImage != nil)
+        #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: primary.accountIdHex) != nil)
+    }
+
+    @Test func backgroundSignOutDuringActiveProfileImageLoadRecoversWithoutStayingStuckOnPlaceholder() async throws {
+        let pngBytes = try Self.testPNGData(width: 48, height: 48, color: DrawnPixels.fixtureColor)
+        let avatarURL = try #require(URL(string: "https://example.com/active-peer-avatar.png"))
+        let firstDownloadGate = AsyncFfiGate()
+        firstDownloadGate.isEnabled = true
+        defer { firstDownloadGate.release() }
+
+        let attemptCounter = LockedIntCounter()
+        let decoder = RemoteImageLoader()
+        let loader = ProfileImageLoader(
+            decoder: decoder,
+            download: { _, _, _, _ in
+                let attempt = attemptCounter.increment()
+                if attempt == 1 {
+                    await firstDownloadGate.passIfArmed()
+                }
+                return pngBytes
+            }
+        )
+
+        let view = ProfilePictureImage(
+            url: avatarURL,
+            profileAccountIdHex: String(repeating: "c", count: 64),
+            accountRef: "Desktop Account",
+            maxPixelSize: 48,
+            loader: loader
+        ) { image in
+            image.resizable().scaledToFill()
+        } placeholder: {
+            Color.clear
+        }
+        .frame(width: 48, height: 48)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 80, height: 80))
+        defer { host.close() }
+
+        // Pause the active account's avatar download mid-flight.
+        await firstDownloadGate.waitUntilReached()
+        #expect(attemptCounter.value == 1)
+
+        // Simulate background sign-out wiping the shared profile/remote image caches while the
+        // active view remains mounted on screen.
+        loader.clearCache()
+        decoder.clearCache()
+        firstDownloadGate.release()
+
+        // Surviving active view must restart in the post-wipe epoch and render the avatar.
+        let drewAvatar = await host.settleDrawing { rep in
+            DrawnPixels.fixturePixels(in: rep) > 0
+        }
+        #expect(drewAvatar != nil)
+        #expect(attemptCounter.value >= 2)
+    }
+
+    @Test func downsampledAsyncImageRecoversAfterBackgroundWipeWithoutReloadingAlreadyDisplayedImages() async throws {
+        let pngBytes = try Self.testPNGData(width: 48, height: 48, color: DrawnPixels.fixtureColor)
+        let imageResponse = FakeHTTP.response(headers: [("Content-Type", "image/png")], body: pngBytes)
+        let harness = RemoteMediaFakeHarness()
+        harness.network.respond { _, index in
+            index == 0 ? .held : .serving(imageResponse)
+        }
+        let remoteLoader = RemoteImageLoader(transport: harness.transport)
+        let imageURL = try #require(URL(string: "https://cdn.example.com/group-search-result.png"))
+
+        let view = DownsampledAsyncImage(
+            url: imageURL,
+            maxPixelSize: 48,
+            loader: remoteLoader
+        ) { image in
+            image.resizable().scaledToFill()
+        } placeholder: {
+            Color.clear
+        }
+        .frame(width: 48, height: 48)
+
+        let host = HostedViewWindow(view, size: CGSize(width: 80, height: 80))
+        defer { host.close() }
+
+        let firstStarted = await Self.waitUntil {
+            harness.network.connections.first?.hasPendingReceive == true
+        }
+        try #require(firstStarted)
+
+        // Wipe cancels the first in-flight load; surviving view must restart on connection #2.
+        remoteLoader.clearCache()
+        let drewImage = await host.settleDrawing { rep in
+            DrawnPixels.fixturePixels(in: rep) > 0
+        }
+        #expect(drewImage != nil)
+        let connectionsAfterRecovery = harness.network.connections.count
+        #expect(connectionsAfterRecovery == 2)
+
+        // A later wipe while the image is already displayed must not trigger a redundant refetch.
+        remoteLoader.clearCache()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(harness.network.connections.count == connectionsAfterRecovery)
+    }
 
     @Test func departedAccountInFlightLinkPreviewCannotRepopulateCachesAfterPurge() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -403,5 +567,21 @@ struct AccountPrivacyCacheWipeTests: WorkspaceTestSupport {
         #expect(previewLoader.cachedMetadata(for: pageURL, accountIdHex: secondary.accountIdHex) == nil)
         #expect(previewLoader.cachedImage(forPageURL: pageURL, accountIdHex: secondary.accountIdHex) == nil)
         #expect(await diskCache.cachedPagePreview(for: pageURL, accountIdHex: secondary.accountIdHex) == .miss)
+    }
+}
+
+private nonisolated final class LockedIntCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int {
+        lock.withLock { count }
+    }
+
+    func increment() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
     }
 }
