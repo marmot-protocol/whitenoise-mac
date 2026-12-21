@@ -24,7 +24,47 @@ import Foundation
 /// account's onboarding checkpoint, which only the account scope holds.
 @MainActor
 final class NotificationResponseRouter {
+    /// Resumes a waiter continuation at most once, including on deinit if a cold-launch bootstrap
+    /// never transitions out of `.bootstrapping`.
+    private nonisolated final class PendingActionWaiter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var finished = false
+
+        func attach(_ continuation: CheckedContinuation<Void, Never>) {
+            let shouldResumeImmediately = lock.withLock { () -> Bool in
+                if finished { return true }
+                self.continuation = continuation
+                return false
+            }
+            if shouldResumeImmediately {
+                continuation.resume()
+            }
+        }
+
+        func finish() {
+            let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                guard !finished else { return nil }
+                finished = true
+                let current = self.continuation
+                self.continuation = nil
+                return current
+            }
+            continuation?.resume()
+        }
+
+        deinit {
+            finish()
+        }
+    }
+
+    private struct PendingAction {
+        let response: LocalNotificationResponse
+        let completion: @MainActor () -> Void
+    }
+
     private let workspace: WorkspaceState
+    private let actionHandler: NotificationActionHandler
     /// The active account's onboarding checkpoint, read at the moment a click arrives. A closure
     /// because the shell replaces the account scope on every switch.
     private let onboarding: @MainActor () -> OnboardingCoordinator?
@@ -33,17 +73,64 @@ final class NotificationResponseRouter {
     /// The latest click that could not be answered yet. One, not a queue: a later click supersedes
     /// an earlier one, as it would on screen.
     private(set) var pendingResponse: [String: String]?
+    /// Background Reply / Mark Read actions received during cold-launch `.bootstrapping`.
+    private var pendingActions: [PendingAction] = []
+    private var pendingActionsDrainTask: Task<Void, Never>?
+
+    var pendingActionCount: Int { pendingActions.count }
 
     init(
         workspace: WorkspaceState,
+        snapshotReader: (any ConversationMessageSnapshotReading)? = nil,
         onOpenSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
         appLock: AppLockController? = nil,
         onboarding: @escaping @MainActor () -> OnboardingCoordinator?
     ) {
         self.workspace = workspace
+        self.actionHandler = NotificationActionHandler(workspace: workspace, snapshotReader: snapshotReader)
         self.onOpenSettingsPage = onOpenSettingsPage
         self.appLock = appLock
         self.onboarding = onboarding
+    }
+
+    func route(_ response: LocalNotificationResponse) async {
+        let waiter = PendingActionWaiter()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiter.attach(continuation)
+                route(response) {
+                    waiter.finish()
+                }
+            }
+        } onCancel: {
+            waiter.finish()
+        }
+    }
+
+    func route(_ response: LocalNotificationResponse, completion: @escaping @MainActor () -> Void) {
+        switch response.action {
+        case .open:
+            route(response.userInfo)
+            completion()
+        case .reply, .markRead:
+            guard appLock?.isLocked != true else {
+                completion()
+                return
+            }
+            switch workspace.phase {
+            case .bootstrapping:
+                pendingActions.append(PendingAction(response: response, completion: completion))
+            case .ready, .onboarding:
+                Task { @MainActor [weak self] in
+                    if let self, self.appLock?.isLocked != true {
+                        _ = await self.actionHandler.handle(response)
+                    }
+                    completion()
+                }
+            case .failed:
+                completion()
+            }
+        }
     }
 
     func route(_ userInfo: [String: String]) {
@@ -99,9 +186,33 @@ final class NotificationResponseRouter {
     /// change; a bootstrap that ends in onboarding (nothing signed in) routes the click again,
     /// which drops it there.
     func phaseDidChange() {
-        guard workspace.phase != .bootstrapping, let pendingResponse else { return }
-        self.pendingResponse = nil
-        route(pendingResponse)
+        guard workspace.phase != .bootstrapping else { return }
+        if let pendingResponse {
+            self.pendingResponse = nil
+            route(pendingResponse)
+        }
+        guard !pendingActions.isEmpty else { return }
+        let queued = pendingActions
+        pendingActions = []
+        if case .failed = workspace.phase {
+            for entry in queued {
+                entry.completion()
+            }
+            return
+        }
+        let previousDrain = pendingActionsDrainTask
+        pendingActionsDrainTask = Task { @MainActor [weak self] in
+            await previousDrain?.value
+            for entry in queued {
+                if let self {
+                    if case .failed = self.workspace.phase {
+                    } else if self.appLock?.isLocked != true {
+                        _ = await self.actionHandler.handle(entry.response)
+                    }
+                }
+                entry.completion()
+            }
+        }
     }
 
     private func routeDuringOnboarding(_ userInfo: [String: String]) {

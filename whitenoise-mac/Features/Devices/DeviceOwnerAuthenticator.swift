@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LocalAuthentication
 import SwiftUI
+import os
 
 /// Whether macOS device-owner authentication (Touch ID or system password) can currently run.
 nonisolated enum DeviceOwnerAuthenticationAvailability: Equatable, Sendable {
@@ -23,14 +24,16 @@ nonisolated protocol DeviceOwnerAuthenticating: Sendable {
     func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult
 }
 
-extension DeviceOwnerAuthenticating {
-    nonisolated func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+nonisolated extension DeviceOwnerAuthenticating {
+    func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
         .available
     }
 }
 
 /// Production `LocalAuthentication` owner verification using Touch ID or the macOS account password.
 nonisolated final class LocalAuthenticationDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
+    private static let activePrompts = OSAllocatedUnfairLock(initialState: 0)
+    static var isPrompting: Bool { activePrompts.withLock { $0 > 0 } }
     func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
         let context = LAContext()
         var policyError: NSError?
@@ -50,6 +53,8 @@ nonisolated final class LocalAuthenticationDeviceOwnerAuthenticator: DeviceOwner
                 policyError?.localizedDescription ?? L10n.string("Authentication isn’t available on this Mac.")
             return .failed(message: message)
         }
+        Self.activePrompts.withLock { $0 += 1 }
+        defer { Self.activePrompts.withLock { $0 -= 1 } }
         do {
             let ok = try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,

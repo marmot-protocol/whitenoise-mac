@@ -66,20 +66,18 @@ struct ContentView: View {
         @Bindable var workspace = workspace
 
         ZStack {
-            MessengerShellView(settings: settings, addProfile: addProfile)
-                .opacity(isAppLocked ? 0 : 1)
-                .allowsHitTesting(!isAppLocked)
-                .accessibilityHidden(isAppLocked)
-                .disabled(isAppLocked)
-
             if let appLock, appLock.isLocked {
                 AppLockScreenView(controller: appLock)
+                    .navigationTitle(L10n.string("Locked", locale: workspace.preferredLocale))
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
+            } else {
+                MessengerShellView(settings: settings, addProfile: addProfile)
+                    // Attached here, not on the conversation pane: a chat-list delete is most likely with
+                    // no chat selected, and the sidebar row menu cannot host its own dialog.
+                    .chatDestructiveActionsConfirmation()
             }
         }
         .background { MainWindowRegistration() }
-        // Attached here, not on the conversation pane: a chat-list delete is most likely with
-        // no chat selected, and the sidebar row menu cannot host its own dialog.
-        .chatDestructiveActionsConfirmation()
         // Group changes made from the panes ask here. Sheets that make one host their own.
         // Held while the Add Profile sheet or App Lock covers the window; the prompt stays
         // pending and asks once the card or lock closes.
@@ -102,7 +100,7 @@ struct ContentView: View {
         // While the Add Profile sheet or App Lock is up, do not reveal account alerts here.
         .modifier(DeviceUnlinkAlertHost(isEnabled: !isAppLocked && !showsAddProfileSheet))
         // Driven by the onboarding state alone: Cancel and finishing both end it there.
-        .sheet(isPresented: .constant(showsAddProfileSheet)) {
+        .sheet(isPresented: .constant(!isAppLocked && showsAddProfileSheet)) {
             AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
                 .environment(\.locale, workspace.preferredLocale)
         }

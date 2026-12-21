@@ -101,3 +101,21 @@ final class AppLockPreference {
         defaults.removeObject(forKey: Key.delay)
     }
 }
+
+/// View- and feature-facing interface for App Lock state and actions so `Features` and `Views`
+/// remain independent of `Session/AppLockController` (`App → Session → Features → Core`).
+@MainActor
+protocol AppLockPresenting: AnyObject {
+    var preference: AppLockPreference { get }
+    var isLocked: Bool { get }
+    var isAuthenticating: Bool { get }
+    var isTogglingSetting: Bool { get }
+    var canLockManually: Bool { get }
+    var unlockError: String? { get }
+    var settingsError: String? { get }
+    @discardableResult func enableAppLock() async -> Bool
+    @discardableResult func disableAppLock() async -> Bool
+    @discardableResult func unlock() async -> Bool
+    func updateDelay(_ delay: AppLockDelay)
+    func lockNow()
+}

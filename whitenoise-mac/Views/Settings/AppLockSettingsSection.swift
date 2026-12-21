@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct AppLockSettingsSection: View {
-    let controller: AppLockController
+    let controller: any AppLockPresenting
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -78,7 +78,7 @@ struct AppLockSettingsSection: View {
 
 #Preview("App Lock — Off") {
     Form {
-        AppLockSettingsSection(controller: .makeUnlockedPreview(isEnabled: false))
+        AppLockSettingsSection(controller: AppLockController.makeUnlockedPreview(isEnabled: false))
     }
     .formStyle(.grouped)
     .frame(width: 560, height: 240)
@@ -86,7 +86,7 @@ struct AppLockSettingsSection: View {
 
 #Preview("App Lock — On") {
     Form {
-        AppLockSettingsSection(controller: .makeUnlockedPreview(isEnabled: true, delay: .fiveMinutes))
+        AppLockSettingsSection(controller: AppLockController.makeUnlockedPreview(isEnabled: true, delay: .fiveMinutes))
     }
     .formStyle(.grouped)
     .frame(width: 560, height: 240)
@@ -95,7 +95,7 @@ struct AppLockSettingsSection: View {
 #Preview("App Lock — Error") {
     Form {
         AppLockSettingsSection(
-            controller: .makeUnlockedPreview(
+            controller: AppLockController.makeUnlockedPreview(
                 isEnabled: false,
                 settingsError: "Authentication isn’t available on this Mac."
             )

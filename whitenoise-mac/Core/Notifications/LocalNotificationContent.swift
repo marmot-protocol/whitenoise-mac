@@ -100,12 +100,22 @@ enum LocalNotificationContent {
             )
         }
 
+        let hasMessageID = update.messageIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        // Only expose Reply / Mark as Read on banners that identify the chat/sender (`.full` or
+        // `.senderOnly`). Hidden previews withhold both sender and chat so inline actions cannot
+        // blindly target an unidentified conversation.
+        let categoryIdentifier: String? =
+            update.trigger == .newMessage && hasMessageID && previewMode != .hidden
+            ? LocalNotificationCategory.messageActions
+            : nil
+
         return LocalNotificationRequest(
             identifier: update.notificationKey,
             title: title,
             body: body,
             threadIdentifier: update.groupIdHex,
-            userInfo: userInfo(for: update)
+            userInfo: userInfo(for: update),
+            categoryIdentifier: categoryIdentifier
         )
     }
 
@@ -137,6 +147,7 @@ enum LocalNotificationContent {
             "groupIdHex": update.groupIdHex,
             "conversationKey": update.conversationKey,
             "notificationKey": update.notificationKey,
+            "senderAccountIdHex": update.sender.accountIdHex,
         ]
         if let messageIdHex = update.messageIdHex {
             userInfo["messageIdHex"] = messageIdHex

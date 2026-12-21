@@ -5,7 +5,7 @@ struct SettingsWindowView: View {
     let coordinator: SettingsWindowCoordinator
     let workspace: WorkspaceState
     let session: SessionState
-    var appLock: AppLockController?
+    var appLock: (any AppLockPresenting)?
 
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
@@ -20,7 +20,7 @@ struct SettingsWindowView: View {
     var body: some View {
         ZStack {
             Color.clear
-            if workspace.showsMessengerChrome,
+            if !isAppLocked, workspace.showsMessengerChrome,
                 let scope = session.accountScope,
                 let account = workspace.activeAccount,
                 scope.account.id == account.id,
@@ -80,15 +80,13 @@ struct SettingsWindowView: View {
                     suggestionAllowed: scope.onboarding.canEnterChats && scope.onboarding.hasShownIncompleteSetup,
                     onOpenDevicesSettings: openDevicesSettings
                 )
-                .opacity(isAppLocked ? 0 : 1)
-                .allowsHitTesting(!isAppLocked)
-                .accessibilityHidden(isAppLocked)
-                .disabled(isAppLocked)
                 .id(scope.account.id)
             }
 
             if let appLock, appLock.isLocked {
                 AppLockScreenView(controller: appLock, compact: true)
+                    .navigationTitle(L10n.string("Locked", locale: workspace.preferredLocale))
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
             }
         }
         .background {

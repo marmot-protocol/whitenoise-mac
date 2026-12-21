@@ -18,7 +18,7 @@ import Observation
 /// and opaque deferred navigation routes while White Noise is locked.
 @MainActor
 @Observable
-final class AppLockController {
+final class AppLockController: AppLockPresenting {
     /// Opaque deferred actions captured while White Noise is locked and replayed once
     /// authentication succeeds (or discarded on sign-out / account removal).
     enum DeferredSettingsRequest: Equatable {
@@ -277,6 +277,9 @@ final class AppLockController {
 
     func handleAppDidResignActive() {
         guard preference.isEnabled, hasSignedInAccounts, !isLocked else { return }
+        guard !isAuthenticating, !isTogglingSetting,
+            !LocalAuthenticationDeviceOwnerAuthenticator.isPrompting
+        else { return }
         deactivatedAt = monotonicNow()
         guard let timeout = preference.delay.timeoutSeconds else {
             // `.manualOnly`: switching apps does not start a background relock timer.
@@ -304,17 +307,12 @@ final class AppLockController {
             deactivatedAt = nil
             return
         }
-        if timeout <= 0 {
-            lockNow()
-            return
-        }
-        if let deactivatedAt {
-            let elapsed = monotonicNow() - deactivatedAt
-            if elapsed < 0 || elapsed >= timeout {
-                lockNow()
-            }
-        }
+        guard let resignedAt = deactivatedAt else { return }
         deactivatedAt = nil
+        let elapsed = monotonicNow() - resignedAt
+        if timeout <= 0 || elapsed < 0 || elapsed >= timeout {
+            lockNow()
+        }
     }
 
     /// Mac sleep, screen lock, or fast-user-switch session deactivation always locks before wake
@@ -475,6 +473,7 @@ final class AppLockController {
 @MainActor
 final class AppLockLifecycleObserver {
     private var cancellables: Set<AnyCancellable> = []
+    private let distributedCenter: DistributedNotificationCenter?
     private var distributedObserver: NSObjectProtocol?
 
     init(
@@ -483,6 +482,7 @@ final class AppLockLifecycleObserver {
         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
         distributedCenter: DistributedNotificationCenter? = .default()
     ) {
+        self.distributedCenter = distributedCenter
         appCenter.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak controller] _ in
                 controller?.handleAppDidResignActive()
@@ -526,9 +526,9 @@ final class AppLockLifecycleObserver {
         }
     }
 
-    deinit {
+    isolated deinit {
         if let distributedObserver {
-            DistributedNotificationCenter.default().removeObserver(distributedObserver)
+            distributedCenter?.removeObserver(distributedObserver)
         }
     }
 }

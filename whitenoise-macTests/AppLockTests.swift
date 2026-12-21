@@ -64,6 +64,19 @@ private nonisolated final class ScriptedDeviceOwnerAuthenticator: DeviceOwnerAut
     }
 }
 
+private nonisolated final class GatedDeviceOwnerAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+    let gate: AsyncFfiGate
+
+    init(gate: AsyncFfiGate) {
+        self.gate = gate
+    }
+
+    func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
+        await gate.passIfArmed()
+        return .authenticated
+    }
+}
+
 @MainActor
 struct AppLockTests: WorkspaceTestSupport {
     private static func makeAccount(
@@ -259,6 +272,10 @@ struct AppLockTests: WorkspaceTestSupport {
         controller.handleAppDidResignActive()
         #expect(controller.isLocked)
         #expect(await controller.unlock() == true)
+
+        // Returning from the CoreAuthUI sheet is not a new background interval and must not relock.
+        controller.handleAppDidBecomeActive()
+        #expect(!controller.isLocked)
 
         // Timed (5 minutes): stays unlocked within grace, locks once elapsed.
         controller.updateDelay(.fiveMinutes)
@@ -511,17 +528,45 @@ struct AppLockTests: WorkspaceTestSupport {
         defer { settingsHost.close() }
 
         // Lock while both conversation window and Settings window are open.
+        ConversationWindowIdentity.window = mainHost.window
+        defer {
+            ConversationWindowIdentity.coveredByViewer.remove(mainHost.window)
+            if ConversationWindowIdentity.window === mainHost.window {
+                ConversationWindowIdentity.window = nil
+            }
+        }
+        // Focus a native NSTextView (simulating a focused composer) before locking.
+        let nativeEditor = NSTextView(frame: NSRect(x: 0, y: 0, width: 120, height: 32))
+        mainHost.window.contentView?.addSubview(nativeEditor)
+        mainHost.window.makeFirstResponder(nativeEditor)
+        #expect(mainHost.window.firstResponder === nativeEditor)
+        #expect(
+            WorkspaceState.defaultConversationWindowVisibilityProvider(
+                keyWindow: mainHost.window, conversationWindow: mainHost.window
+            ) == true
+        )
+
         controller.lockNow()
 
         let mainLocked = await mainHost.settleDrawing { rep in
             DrawnText.contains("White Noise is locked", in: rep) && !DrawnText.contains("Secret Project Chat", in: rep)
         }
         #expect(mainLocked != nil)
+        // Focused NSTextView lost first responder and conversation window is marked covered so
+        // incoming messages cannot be marked read behind the lock screen.
+        #expect(mainHost.window.firstResponder !== nativeEditor)
+        #expect(
+            WorkspaceState.defaultConversationWindowVisibilityProvider(
+                keyWindow: mainHost.window, conversationWindow: mainHost.window
+            ) == false
+        )
+        #expect(mainHost.window.title == "Locked")
 
         let settingsLocked = await settingsHost.settleDrawing { rep in
             DrawnText.contains("White Noise is locked", in: rep) && !DrawnText.contains("Erase App Data", in: rep)
         }
         #expect(settingsLocked != nil)
+        #expect(settingsHost.window.title == "Locked")
 
         // Cancelled authentication keeps both windows covered and surfaces the error.
         #expect(await controller.unlock() == false)
@@ -531,12 +576,130 @@ struct AppLockTests: WorkspaceTestSupport {
         }
         #expect(stillCovered != nil)
 
-        // Successful authentication uncovers both windows.
+        // Successful authentication uncovers both windows and restores conversation visibility.
         #expect(await controller.unlock() == true)
         let settingsUnlocked = await settingsHost.settleDrawing { rep in
             DrawnText.contains("App Lock", in: rep) && !DrawnText.contains("White Noise is locked", in: rep)
         }
         #expect(settingsUnlocked != nil)
+        let visibilityRestored = await Self.waitForCondition {
+            WorkspaceState.defaultConversationWindowVisibilityProvider(
+                keyWindow: mainHost.window, conversationWindow: mainHost.window
+            ) == true
+        }
+        #expect(visibilityRestored)
+    }
+
+    @Test func notificationReplyAndMarkReadActionsAreBlockedWhileLocked() async throws {
+        let seed = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [seed])
+        let chat = Self.makeNamedGroup(groupIdHex: String(repeating: "3", count: 64), name: "Locked Chat")
+        runtime.installGroups([chat])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+
+        let pref = workspace.preferences.appLock
+        pref.setEnabled(true)
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(),
+            startsLockedIfEnabled: true
+        )
+        let router = NotificationResponseRouter(
+            workspace: workspace,
+            appLock: controller,
+            onboarding: { nil }
+        )
+
+        let userInfo: [String: String] = [
+            "accountIdHex": seed.accountIdHex,
+            "groupIdHex": chat.groupIdHex,
+            "messageIdHex": String(repeating: "9", count: 64),
+        ]
+        await router.route(
+            LocalNotificationResponse(
+                notificationIdentifier: "notif-reply",
+                action: .reply(text: "sneaky reply"),
+                userInfo: userInfo
+            )
+        )
+        await router.route(
+            LocalNotificationResponse(
+                notificationIdentifier: "notif-read",
+                action: .markRead,
+                userInfo: userInfo
+            )
+        )
+
+        #expect(runtime.recordedReplySubmissions.isEmpty)
+        #expect(runtime.recordedMarkReadCalls.isEmpty)
+    }
+
+    @Test func enablingWithImmediateDelayDoesNotRelockAfterAuthPromptActivation() async {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setDelay(.immediately)
+        let authGate = AsyncFfiGate()
+        authGate.isEnabled = true
+
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: GatedDeviceOwnerAuthenticator(gate: authGate),
+            startsLockedIfEnabled: false
+        )
+        let enableTask = Task { await controller.enableAppLock() }
+        await authGate.waitUntilReached()
+
+        // CoreAuthUI sheet causes didResignActive while enableAppLock() is authenticating.
+        controller.handleAppDidResignActive()
+        #expect(!controller.isLocked)
+
+        authGate.release()
+        #expect(await enableTask.value == true)
+
+        // CoreAuthUI dismissal posts didBecomeActive right after enable finishes: must stay unlocked.
+        controller.handleAppDidBecomeActive()
+        #expect(!controller.isLocked)
+    }
+
+    @Test func lockStopsActiveAudioPlaybackFocusAndRemovesDistributedObserverOnDeinit() async {
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        pref.setEnabled(true)
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(),
+            startsLockedIfEnabled: false
+        )
+        let focus = MessagePlaybackFocus()
+        var audioStopped = false
+        let claim = focus.claim { audioStopped = true }
+        controller.installHandlers(
+            onDidLock: { focus.yieldAll() },
+            onDidUnlock: {},
+            onReplayDeepLink: { _ in },
+            onReplayNotificationResponse: { _ in },
+            onReplaySettingsOpen: { _ in }
+        )
+
+        controller.lockNow()
+        #expect(audioStopped)
+        focus.release(claim)
+
+        // DistributedNotificationCenter observer unregisters cleanly on deinit without firing again.
+        let distributed = DistributedNotificationCenter()
+        let lockNotification = Notification.Name("com.apple.screenIsLocked")
+        var observer: AppLockLifecycleObserver? = AppLockLifecycleObserver(
+            controller: controller,
+            appCenter: NotificationCenter(),
+            workspaceCenter: NotificationCenter(),
+            distributedCenter: distributed
+        )
+        #expect(await controller.unlock() == true)
+        #expect(observer != nil)
+        observer = nil
+        distributed.post(name: lockNotification, object: nil)
+        #expect(!controller.isLocked)
     }
 
     @Test func settingsSearchFindsAppLockInPrivacyAndSecurity() {

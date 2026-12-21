@@ -439,7 +439,8 @@
             setupReadiness
         }
         func getBlockedUsers(accountRef: String) throws -> [BlockedUserFfi] {
-            blockedUsers
+            if let getBlockedUsersError { throw getBlockedUsersError }
+            return blockedUsersByAccountRef[accountRef] ?? blockedUsers
         }
         func subscribeBlockedUsers(accountRef: String) throws -> BlockListSubscription {
             let initial = blockedUserSnapshots.first ?? BlockListSnapshotFfi(revision: 0, users: blockedUsers)

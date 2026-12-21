@@ -15,7 +15,7 @@ struct SettingsPanelView: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: SettingsViewModel
     let deviceLinking: DeviceLinkingViewModel
-    var appLock: AppLockController?
+    var appLock: (any AppLockPresenting)?
 
     var page: SettingsPage = .profile
     @State private var loadedLegacyAccountID: String?

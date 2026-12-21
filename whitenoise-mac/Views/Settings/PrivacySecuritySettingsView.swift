@@ -31,7 +31,7 @@ struct PrivacySecuritySettingsView: View {
     var gifPreference: RemoteGIFLoadingPreference = .shared
     var stickerPreference: StickerLoadingPreference = .shared
     var linkPreviewPreference: LinkPreviewPreference = .shared
-    var appLock: AppLockController?
+    var appLock: (any AppLockPresenting)?
     @State private var showClearLogsConfirmation = false
     @State private var showEraseAppDataConfirmation = false
 
@@ -435,7 +435,7 @@ enum AuditLogByteCount {
 }
 
 #Preview("Privacy & Security") {
-    PrivacySecuritySettingsView(model: .preview(), appLock: .makeUnlockedPreview())
+    PrivacySecuritySettingsView(model: .preview(), appLock: AppLockController.makeUnlockedPreview())
         .environment(WorkspaceState.preview())
         .frame(width: 600, height: 760)
 }

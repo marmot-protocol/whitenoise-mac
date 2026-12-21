@@ -96,14 +96,28 @@ struct whitenoise_macApp: App {
         )
         appLock.installHandlers(
             onDidLock: { [weak workspace, weak session] in
+                if let window = ConversationWindowIdentity.window {
+                    ConversationWindowIdentity.coveredByViewer.add(window)
+                }
+                for window in NSApplication.shared.windows {
+                    window.makeFirstResponder(nil)
+                    for sheet in window.sheets {
+                        window.endSheet(sheet)
+                    }
+                }
                 workspace?.cancelVoiceRecording()
                 if let conversation = session?.accountScope?.selectedConversationModel {
                     conversation.dictation.cancel(restoringDraft: true)
                     conversation.readAloud.end()
+                    conversation.voicePlayback.stop()
                     conversation.playbackFocus.yieldAll()
                 }
             },
-            onDidUnlock: {},
+            onDidUnlock: {
+                if let window = ConversationWindowIdentity.window {
+                    ConversationWindowIdentity.coveredByViewer.remove(window)
+                }
+            },
             onReplayDeepLink: { [weak workspace] url in
                 workspace?.handleDeepLinkURL(url)
             },
@@ -114,8 +128,12 @@ struct whitenoise_macApp: App {
                 settings?.open(at: page)
             }
         )
-        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
-            notificationResponses?.route(userInfo)
+        workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] response, completion in
+            guard let notificationResponses else {
+                completion()
+                return
+            }
+            notificationResponses.route(response, completion: completion)
         }
         self.notificationResponses = notificationResponses
         self.lifecycleObserver = AppLifecycleObserver(workspace: workspace)

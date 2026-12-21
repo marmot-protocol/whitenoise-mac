@@ -170,6 +170,12 @@ enum AccountExit {
         }
         workspace.removeChats(forAccountId: accountId)
 
+        // Process-global caches hold media from the departing account's chats (avatars and GIF
+        // URLs). Link previews are already purged per-account above via `linkPreviewLoader
+        // .purgeAccount(departingAccountIdHex)`. Evict global caches on every sign-out or remote
+        // unlink, even when another still-signed-in profile stays active on screen.
+        GiphyPlaybackCache.shared.removeAll()
+
         // `activeAccountId` may have changed during the awaits above — e.g. the user
         // selected another account while this sign-out was in flight (account switching
         // is not gated by `isSigningOutAccount`). Decide recovery from post-await state,
@@ -179,7 +185,12 @@ enum AccountExit {
         let currentActiveAccount = workspace.activeAccountId.flatMap { id in
             workspace.accounts.first { $0.id == id && !$0.signedOut }
         }
-        guard currentActiveAccount == nil else { return }
+        guard currentActiveAccount == nil else {
+            // Active-account sign-out clears decoded remote/profile images via
+            // `resetActiveAccountUIState()`; clear them here for background sign-out/unlink too.
+            RemoteImageCaches.clearAll()
+            return
+        }
 
         workspace.resetActiveAccountUIState()
         let signedInAccounts = workspace.signedInAccounts

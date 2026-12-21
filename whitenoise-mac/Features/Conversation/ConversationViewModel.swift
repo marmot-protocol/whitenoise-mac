@@ -86,6 +86,9 @@ final class ConversationViewModel {
     /// Translate / Show Original for this chat's messages. Goes with the conversation, so a result
     /// still on its way when the chat closes or the account switches is never applied.
     let translation: MessageTranslationViewModel
+    /// Single active voice-note playback owner for this conversation; advances only on natural
+    /// completion and tears down cleanly when the conversation closes or switches.
+    let voicePlayback: ConversationVoicePlaybackCoordinator
     /// On-device transcripts of this conversation's received recordings; cancelled and dropped when
     /// the conversation goes away, so no transcript outlives its chat or its account.
     let audioTranscriptions: AudioTranscriptionsViewModel
@@ -238,6 +241,7 @@ final class ConversationViewModel {
         )
         let playbackFocus = MessagePlaybackFocus()
         self.playbackFocus = playbackFocus
+        self.voicePlayback = ConversationVoicePlaybackCoordinator(playbackFocus: playbackFocus)
         self.readAloud = ReadAloudViewModel(
             source: { messageId in windowReference.model?.translationSource(messageId: messageId) },
             playbackFocus: playbackFocus,
@@ -335,6 +339,7 @@ final class ConversationViewModel {
         // Words the person already stopped dictating keep settling into this chat's draft.
         dictation.leave()
         translation.stop()
+        voicePlayback.stop()
         audioTranscriptions.cancelAll()
         readAloud.end()
     }
@@ -829,6 +834,7 @@ final class ConversationViewModel {
             guard replacement.revision.sequence > current.revision.sequence else { return }
         }
         snapshot = replacement
+        voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: replacement))
         if capturesUnreadDivider {
             capturesUnreadDivider = false
             unreadDivider = Self.unreadDivider(in: replacement)
@@ -859,8 +865,15 @@ final class ConversationViewModel {
         if presents, let snapshotObserver {
             await snapshotObserver(replacement)
             guard self.subscription === subscription else { return }
+            if let latestSnapshot = snapshot {
+                voicePlayback.reconcile(presentMessageIDs: Self.liveMessageIDs(in: latestSnapshot))
+            }
             hasPresentedWindow = true
         }
+    }
+
+    private static func liveMessageIDs(in snapshot: ConversationWindowSnapshotFfi) -> Set<String> {
+        Set(snapshot.messages.compactMap { $0.timeline.deleted ? nil : $0.timeline.messageIdHex })
     }
 
     private static func unreadDivider(in snapshot: ConversationWindowSnapshotFfi) -> ConversationUnreadDivider? {
