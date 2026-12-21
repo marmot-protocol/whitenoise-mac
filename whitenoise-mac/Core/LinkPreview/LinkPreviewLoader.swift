@@ -98,7 +98,7 @@ final class LinkPreviewLoader {
 
     init(
         fetch: @escaping PageFetch = { await RemoteImageLoader.shared.page(for: $0) },
-        imageFetch: @escaping ImageFetch = { await RemoteImageLoader.shared.data(for: $0) },
+        imageFetch: @escaping ImageFetch = { await RemoteImageLoader.shared.fetchImageData(for: $0) },
         diskCache: LinkPreviewDiskCache? = nil
     ) {
         self.fetch = fetch

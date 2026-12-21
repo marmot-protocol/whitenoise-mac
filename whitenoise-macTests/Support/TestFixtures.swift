@@ -229,10 +229,11 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
     private(set) var postedRequests: [LocalNotificationRequest] = []
     private(set) var deliveredRequests: [LocalNotificationRequest] = []
     private(set) var removedExplicitIdentifiers: [String] = []
+    private(set) var removedDeliveredIdentifiers: [String] = []
     var postGateEnabled = false
     private(set) var didReachPostGate = false
     private var postGateContinuation: CheckedContinuation<Void, Never>?
-    private var responseHandler: (@MainActor ([String: String]) -> Void)?
+    private var responseHandler: (@MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void)?
 
     init(
         status: LocalNotificationAuthorizationStatus = .authorized,
@@ -312,12 +313,36 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.removeAll { matching.contains($0.identifier) }
     }
 
-    func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {
+        let unique = identifiers.filter { !$0.isEmpty }
+        guard !unique.isEmpty else { return }
+        removedDeliveredIdentifiers.append(contentsOf: unique)
+        let matching = Set(unique)
+        deliveredRequests.removeAll { matching.contains($0.identifier) }
+    }
+
+    func setResponseHandler(
+        _ handler: @escaping @MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void
+    ) {
         responseHandler = handler
     }
 
     func simulateResponse(_ userInfo: [String: String]) {
-        responseHandler?(userInfo)
+        let response = LocalNotificationResponse(
+            notificationIdentifier: userInfo["notificationKey"] ?? "",
+            action: .open,
+            userInfo: userInfo
+        )
+        responseHandler?(response) {}
+    }
+
+    func simulateResponse(_ response: LocalNotificationResponse) async {
+        guard let responseHandler else { return }
+        await withCheckedContinuation { continuation in
+            responseHandler(response) {
+                continuation.resume()
+            }
+        }
     }
 }
 
@@ -331,7 +356,7 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
     var gateEnabled = false
     private(set) var didReachGate = false
     private var gateContinuation: CheckedContinuation<Void, Never>?
-    private var responseHandler: (@MainActor ([String: String]) -> Void)?
+    private var responseHandler: (@MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void)?
 
     func authorizationStatus() async -> LocalNotificationAuthorizationStatus {
         if gateEnabled {
@@ -356,7 +381,11 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
 
-    func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
+
+    func setResponseHandler(
+        _ handler: @escaping @MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void
+    ) {
         responseHandler = handler
     }
 }

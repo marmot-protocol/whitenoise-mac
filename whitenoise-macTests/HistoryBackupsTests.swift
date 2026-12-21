@@ -201,15 +201,25 @@ struct HistoryBackupsTests: WorkspaceTestSupport {
             clearPasteboardIfUnchanged: { count in
                 clearedChangeCounts.append(count)
             },
-            remaskDelay: {},
             clipboardClearDelay: { await clearGate.passIfArmed() }
         )
 
         #expect(await model.beginSetup() == true)
+        // Masked words cannot be copied until authenticated reveal succeeds.
+        model.copyWords()
+        #expect(copiedValues.isEmpty)
+        #expect(!model.didCopyWords)
+
+        #expect(await model.revealWords() == true)
         model.copyWords()
         #expect(copiedValues.count == 1)
         #expect(copiedValues[0].split(separator: " ").count == 24)
         #expect(model.didCopyWords)
+
+        // After re-masking, copying is refused again until re-authenticated.
+        model.maskWords()
+        model.copyWords()
+        #expect(copiedValues.count == 1)
 
         await clearGate.waitUntilReached()
         clearGate.release()
@@ -371,6 +381,124 @@ struct HistoryBackupsTests: WorkspaceTestSupport {
         await model.load()
         #expect(model.status == .unavailable)
         #expect(model.problem == nil)
+    }
+
+    @Test func deactivationClearsUnchangedClipboardAndRespectsReplacement() async {
+        let account = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var pasteboardChangeCount = 78
+        var pasteboardContents: String?
+        let model = HistoryBackupsViewModel(
+            accountRef: account.label,
+            runtime: runtime,
+            authenticator: BackupScriptedAuthenticator(fallback: .authenticated),
+            copyToPasteboard: { value in
+                pasteboardContents = value
+                pasteboardChangeCount += 1
+                return pasteboardChangeCount
+            },
+            clearPasteboardIfUnchanged: { expected in
+                if pasteboardChangeCount == expected {
+                    pasteboardContents = nil
+                }
+            }
+        )
+        #expect(await model.beginSetup())
+        #expect(await model.revealWords())
+        model.copyWords()
+        #expect(pasteboardContents != nil)
+        model.deactivate()
+        #expect(pasteboardContents == nil)
+        #expect(!model.didCopyWords)
+
+        // If another app replaces the clipboard before teardown, deactivation must leave it alone.
+        let second = HistoryBackupsViewModel(
+            accountRef: account.label,
+            runtime: runtime,
+            authenticator: BackupScriptedAuthenticator(fallback: .authenticated),
+            copyToPasteboard: { value in
+                pasteboardContents = value
+                pasteboardChangeCount += 1
+                return pasteboardChangeCount
+            },
+            clearPasteboardIfUnchanged: { expected in
+                if pasteboardChangeCount == expected {
+                    pasteboardContents = nil
+                }
+            }
+        )
+        #expect(await second.beginSetup())
+        #expect(await second.revealWords())
+        second.copyWords()
+        pasteboardContents = "unrelated user copy"
+        pasteboardChangeCount += 1
+        second.deactivate()
+        #expect(pasteboardContents == "unrelated user copy")
+    }
+
+    @Test func lateBeginSetupCompletionAfterScreenDisappearsCancelsInMDK() async {
+        let account = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.historyBackups.beginWordsGate.isEnabled = true
+        defer { runtime.historyBackups.beginWordsGate.release() }
+
+        let model = HistoryBackupsViewModel(
+            accountRef: account.label,
+            runtime: runtime,
+            authenticator: BackupScriptedAuthenticator(fallback: .authenticated)
+        )
+        let setupTask = Task { await model.beginSetup() }
+        await runtime.historyBackups.beginWordsGate.waitUntilReached()
+
+        // User navigates away while beginRecoveryWords is still in flight.
+        model.screenDidDisappear()
+        runtime.historyBackups.beginWordsGate.release()
+
+        #expect(await setupTask.value == false)
+        #expect(model.setup == nil)
+        #expect(runtime.historyBackups.withState { $0.cancelRecoveryWordsAccountRefs } == [account.label])
+    }
+
+    @Test func recreatedRuntimeReceivesConditionsAndPowerChangeReportsIndependently() async {
+        let alice = Self.makeAccount(label: "Alice", hexChar: "a")
+        let firstRuntime = FakeMarmotRuntime(accounts: [alice])
+        let secondRuntime = FakeMarmotRuntime(accounts: [alice])
+        let workspace = WorkspaceState(clientFactory: { firstRuntime })
+        await workspace.bootstrap()
+        let accounts = workspace.signedInAccounts
+        var conditions = HistoryBackupPlatformConditions(unmeteredNetwork: true, charging: false)
+
+        let scheduler = HistoryBackupScheduler(
+            driver: FakeBackgroundBackupActivityDriver(),
+            readConditions: { conditions }
+        )
+
+        // First runtime receives initial conditions (unmetered Wi-Fi, on battery).
+        await scheduler.synchronizeSchedule(accounts: accounts, runtime: firstRuntime)
+        #expect(
+            firstRuntime.historyBackups.withState { $0.recordedBackgroundConditions }
+                == [FakeHistoryBackupState.BackgroundConditions(wifi: true, charging: false)]
+        )
+
+        // Plugging in AC power without changing network reports updated charging state.
+        conditions = HistoryBackupPlatformConditions(unmeteredNetwork: true, charging: true)
+        await scheduler.handlePowerSourceChange()
+        #expect(
+            firstRuntime.historyBackups.withState { $0.recordedBackgroundConditions }
+                == [
+                    FakeHistoryBackupState.BackgroundConditions(wifi: true, charging: false),
+                    FakeHistoryBackupState.BackgroundConditions(wifi: true, charging: true),
+                ]
+        )
+
+        // Replacing the runtime (e.g. after Erase App Data) reports unchanged conditions to the new runtime.
+        scheduler.startConditionMonitoring(runtime: secondRuntime, signedInAccounts: { accounts })
+        await scheduler.synchronizeSchedule(accounts: accounts, runtime: secondRuntime)
+        scheduler.stop()
+        #expect(
+            secondRuntime.historyBackups.withState { $0.recordedBackgroundConditions }
+                == [FakeHistoryBackupState.BackgroundConditions(wifi: true, charging: true)]
+        )
     }
 
     // MARK: - Background Conditions & Scheduling

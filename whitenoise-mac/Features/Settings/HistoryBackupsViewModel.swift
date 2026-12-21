@@ -62,6 +62,8 @@ final class HistoryBackupsViewModel {
     @ObservationIgnored private var isDeactivated = false
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private var remaskTask: Task<Void, Never>?
+    @ObservationIgnored private var copiedChangeCount: Int?
+    @ObservationIgnored private var setupAttempt: UUID?
     @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
 
     init(
@@ -136,6 +138,7 @@ final class HistoryBackupsViewModel {
     /// Stops observing restore updates and masks/clears temporary setup state when leaving the view.
     /// Does not cancel an in-flight restore owned by MDK.
     func screenDidDisappear() {
+        setupAttempt = nil
         stopWatchingRestore()
         maskWords()
         if setup != nil {
@@ -153,6 +156,7 @@ final class HistoryBackupsViewModel {
     func deactivate() {
         guard !isDeactivated else { return }
         isDeactivated = true
+        setupAttempt = nil
         stopWatchingRestore()
         cancelTransientTimers()
         isWordsRevealed = false
@@ -175,19 +179,26 @@ final class HistoryBackupsViewModel {
         guard !isDeactivated, activeAction == nil, let runtime else { return false }
         problem = nil
 
+        let attempt = UUID()
+        setupAttempt = attempt
+        activeAction = .beginSetup
+        defer {
+            if setupAttempt == attempt {
+                setupAttempt = nil
+            }
+            activeAction = nil
+        }
+
         let reason =
             isReplacingExisting
             ? L10n.string("Generate new history backup recovery words")
             : L10n.string("Turn on encrypted history backups")
         guard await authenticateOwner(reason: reason) else { return false }
-        guard !isDeactivated else { return false }
-
-        activeAction = .beginSetup
-        defer { activeAction = nil }
+        guard !isDeactivated, !Task.isCancelled, setupAttempt == attempt else { return false }
 
         do {
             let generated = try await runtime.beginRecoveryWords(accountRef: accountRef)
-            guard !isDeactivated else {
+            guard !isDeactivated, !Task.isCancelled, setupAttempt == attempt else {
                 try? await runtime.cancelRecoveryWords(accountRef: accountRef)
                 return false
             }
@@ -217,7 +228,7 @@ final class HistoryBackupsViewModel {
         guard await authenticateOwner(reason: L10n.string("Reveal backup recovery words")) else {
             return false
         }
-        guard !isDeactivated, self.setup != nil else { return false }
+        guard !isDeactivated, !Task.isCancelled, self.setup == setup else { return false }
         isWordsRevealed = true
         scheduleRemaskTimer()
         return true
@@ -231,18 +242,24 @@ final class HistoryBackupsViewModel {
 
     /// Copies the generated words to the pasteboard with Concealed + Transient markers and schedules
     /// a 60-second automatic clear if the clipboard still holds them.
+    ///
+    /// Requires the words to be currently revealed after owner authentication so masked words can
+    /// never be exported without authenticating again.
     func copyWords() {
-        guard !isDeactivated, let setup, !setup.isConfirming, !setup.words.isEmpty else { return }
+        guard !isDeactivated, isWordsRevealed, let setup, !setup.isConfirming, !setup.words.isEmpty else { return }
         let joined = setup.words.joined(separator: " ")
         let changeCount = copyToPasteboard(joined)
+        copiedChangeCount = changeCount
         didCopyWords = true
         clipboardClearTask?.cancel()
-        clipboardClearTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.clipboardClearDelay()
+        clipboardClearTask = Task { @MainActor [weak self, clipboardClearDelay, clearPasteboardIfUnchanged] in
+            await clipboardClearDelay()
             guard !Task.isCancelled else { return }
-            self.clearPasteboardIfUnchanged(changeCount)
-            self.didCopyWords = false
+            clearPasteboardIfUnchanged(changeCount)
+            if self?.copiedChangeCount == changeCount {
+                self?.copiedChangeCount = nil
+            }
+            self?.didCopyWords = false
         }
     }
 
@@ -556,6 +573,10 @@ final class HistoryBackupsViewModel {
         cancelRemaskTimer()
         clipboardClearTask?.cancel()
         clipboardClearTask = nil
+        if let copiedChangeCount {
+            clearPasteboardIfUnchanged(copiedChangeCount)
+            self.copiedChangeCount = nil
+        }
     }
 
     private static func defaultCopyConcealed(_ value: String) -> Int {

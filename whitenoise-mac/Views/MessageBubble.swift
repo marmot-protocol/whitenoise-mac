@@ -944,6 +944,7 @@ struct MessageBubble: View {
                         message: message,
                         attachment: attachment,
                         isOutgoing: message.isOutgoing,
+                        voicePlayback: conversationModel.voicePlayback,
                         audioTranscriptions: conversationModel.audioTranscriptions,
                         isTextSelectable: isSelectable
                     )

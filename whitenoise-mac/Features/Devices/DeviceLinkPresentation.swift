@@ -508,7 +508,7 @@ nonisolated enum DeviceLinkPresentation {
 
     // MARK: Errors
 
-    static let refusalPrefix = "device group refused: "
+    static let refusalPrefix = DeviceGroupRefusal.prefix
 
     static func errorMessage(for error: Error) -> String {
         guard case MarmotKitError.Runtime(let details) = error, details.hasPrefix(refusalPrefix) else {

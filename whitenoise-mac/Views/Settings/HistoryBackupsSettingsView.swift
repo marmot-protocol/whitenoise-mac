@@ -337,6 +337,7 @@ private struct HistoryBackupRecoveryWordsSection: View {
                         systemImage: didCopy ? "checkmark" : "doc.on.doc"
                     )
                 }
+                .disabled(!isRevealed)
                 .accessibilityIdentifier("historyBackups.copyWordsButton")
             }
 

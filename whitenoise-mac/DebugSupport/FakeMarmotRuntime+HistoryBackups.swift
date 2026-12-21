@@ -11,12 +11,12 @@
     import os
 
     nonisolated final class FakeHistoryBackupState: @unchecked Sendable {
-        struct BackgroundConditions: Equatable, Sendable {
+        nonisolated struct BackgroundConditions: Equatable, Sendable {
             let wifi: Bool
             let charging: Bool
         }
 
-        struct RecordedState {
+        nonisolated struct RecordedState {
             var settingsByAccountRef: [String: BackupSettingsFfi] = [:]
             var settingsErrorByAccountRef: [String: Error] = [:]
             var pendingWordsByAccountRef: [String: RecoveryWordsFfi] = [:]

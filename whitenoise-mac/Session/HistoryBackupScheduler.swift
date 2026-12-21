@@ -95,9 +95,12 @@ final class HistoryBackupScheduler {
 
     private let driver: any BackgroundBackupActivityDriving
     private let readConditions: @MainActor () -> HistoryBackupPlatformConditions
+    private let hasInjectedConditionReader: Bool
     private var pathMonitor: NWPathMonitor?
+    private var powerSource: CFRunLoopSource?
     private var lastObservedUnmeteredNetwork = false
     private var lastReportedConditions: HistoryBackupPlatformConditions?
+    // Only a successful report can establish which runtime saw these conditions.
     private weak var observedRuntime: AnyObject?
     private var runtimeRef: (any MarmotRuntime)?
     private var signedInAccountsProvider: (@MainActor () -> [AccountItem])?
@@ -111,7 +114,9 @@ final class HistoryBackupScheduler {
         self.driver = driver ?? SystemBackgroundBackupActivityDriver()
         if let readConditions {
             self.readConditions = readConditions
+            self.hasInjectedConditionReader = true
         } else {
+            self.hasInjectedConditionReader = false
             self.readConditions = {
                 HistoryBackupPlatformConditions(
                     unmeteredNetwork: false,
@@ -121,13 +126,12 @@ final class HistoryBackupScheduler {
         }
     }
 
-    /// Starts observing `NWPathMonitor` for unmetered network transitions in production.
+    /// Starts observing `NWPathMonitor` and IOKit power-source transitions in production.
     func startConditionMonitoring(
         runtime: (any MarmotRuntime)?,
         signedInAccounts: @escaping @MainActor () -> [AccountItem]
     ) {
         self.runtimeRef = runtime
-        self.observedRuntime = runtime as AnyObject?
         self.signedInAccountsProvider = signedInAccounts
         guard pathMonitor == nil else { return }
 
@@ -142,15 +146,50 @@ final class HistoryBackupScheduler {
         }
         monitor.start(queue: DispatchQueue(label: "dev.ipf.whitenoise.mac.history-backup.network", qos: .utility))
         pathMonitor = monitor
+
+        // IOKit invokes this callback on the main run loop; `stop()` and `isolated deinit`
+        // invalidate the run-loop source before releasing `self` or its unretained context.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        powerSource = IOPSNotificationCreateRunLoopSource(
+            { context in
+                guard let context else { return }
+                let scheduler = Unmanaged<HistoryBackupScheduler>.fromOpaque(context).takeUnretainedValue()
+                Task { @MainActor [weak scheduler] in
+                    guard let scheduler, scheduler.powerSource != nil else { return }
+                    await scheduler.handlePowerSourceChange()
+                }
+            },
+            context
+        )?.takeRetainedValue()
+        if let powerSource {
+            CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes)
+        }
+    }
+
+    isolated deinit {
+        if let powerSource {
+            CFRunLoopSourceInvalidate(powerSource)
+        }
+        pathMonitor?.cancel()
     }
 
     func stop() {
+        if let powerSource {
+            CFRunLoopSourceInvalidate(powerSource)
+        }
+        powerSource = nil
         pathMonitor?.cancel()
         pathMonitor = nil
         driver.invalidate()
         runtimeRef = nil
         observedRuntime = nil
         lastReportedConditions = nil
+    }
+
+    /// Re-evaluates and reports power/network conditions when the Mac's power source changes
+    /// independently of any network transition.
+    func handlePowerSourceChange() async {
+        await reportCurrentConditions()
     }
 
     /// Reports current macOS network and charging conditions to MDK once per runtime and on changes.
@@ -164,6 +203,7 @@ final class HistoryBackupScheduler {
                 wifi: conditions.unmeteredNetwork,
                 charging: conditions.charging
             )
+            guard runtimeRef == nil || (runtimeRef as AnyObject) === (runtime as AnyObject) else { return }
             observedRuntime = runtime as AnyObject
             lastReportedConditions = conditions
         } catch  where !(error is CancellationError) {
@@ -267,7 +307,7 @@ final class HistoryBackupScheduler {
     }
 
     private func currentConditions() -> HistoryBackupPlatformConditions {
-        if pathMonitor != nil {
+        if !hasInjectedConditionReader, pathMonitor != nil {
             return HistoryBackupPlatformConditions(
                 unmeteredNetwork: lastObservedUnmeteredNetwork,
                 charging: HistoryBackupPlatformConditions.currentChargingState()

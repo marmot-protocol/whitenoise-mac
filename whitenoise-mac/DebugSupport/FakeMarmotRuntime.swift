@@ -156,7 +156,11 @@
             set { recordedStateLock.withLock { _clearAvatarCacheError = newValue } }
         }
         private var _clearAvatarCacheError: Error?
-        var didClearAvatarCache = false
+        var didClearAvatarCache: Bool {
+            get { recordedStateLock.withLock { _didClearAvatarCache } }
+            set { recordedStateLock.withLock { _didClearAvatarCache = newValue } }
+        }
+        private var _didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
         /// Lowercased profile account ids for which `downloadProfileImage` throws `HeldForBlockedAccount`.
@@ -187,6 +191,8 @@
         }
         var _releasedAttachmentHandoffLeases: [String] = []
         var blockedUsers: [BlockedUserFfi] = []
+        var blockedUsersByAccountRef: [String: [BlockedUserFfi]] = [:]
+        var getBlockedUsersError: Error?
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
         var blockUserError: Error?
         var unblockUserError: Error?
@@ -431,6 +437,7 @@
         var accountAttentionInitialSnapshot: AccountAttentionSnapshotFfi?
         var accountAttentionUpdates: [AccountAttentionSnapshotFfi] = []
         var conversationWindowInitialSnapshots: [String: ConversationWindowSnapshotFfi] = [:]
+        var conversationWindowInitialSnapshotsByAccountRef: [String: [String: ConversationWindowSnapshotFfi]] = [:]
         var conversationWindowUpdates: [String: [ConversationWindowSnapshotFfi]] = [:]
         var conversationWindowUpdateDelayNanoseconds: UInt64 = 0
         var openedConversationWindowModes: [String: [ConversationOpenModeFfi]] = [:]
@@ -502,6 +509,10 @@
         /// outcomes (storage, authorization, a directory fetch failure).
         var createGroupFailure: Error?
         var repliedMessage: SentReply?
+        var recordedReplySubmissions: [RecordedReplySubmission] {
+            recordedStateLock.withLock { _recordedReplySubmissions }
+        }
+        var _recordedReplySubmissions: [RecordedReplySubmission] = []
         var reactedMessage: SentReaction?
         var unreactedMessage: UnreactedMessage?
         // `castPollVote` is `nonisolated async`, so overlapping votes record from the cooperative pool
@@ -816,6 +827,10 @@
         }
         var _lastProfileRefreshRelays: [String] = []
         var markedReadMessageIds: [String] = []
+        var recordedMarkReadCalls: [RecordedMarkReadCall] {
+            recordedStateLock.withLock { _recordedMarkReadCalls }
+        }
+        var _recordedMarkReadCalls: [RecordedMarkReadCall] = []
         var localAccountKeyPackagesCallCount = 0
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0

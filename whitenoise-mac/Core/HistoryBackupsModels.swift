@@ -20,6 +20,10 @@ nonisolated enum HistoryBackupStatus: Equatable, Sendable {
     case loadFailed
 }
 
+nonisolated enum DeviceGroupRefusal {
+    static let prefix = "device group refused: "
+}
+
 /// Typed recovery guidance mapped from MarmotKit refusal codes and transport errors.
 nonisolated enum HistoryBackupProblem: Equatable, Sendable {
     case unavailable
@@ -34,9 +38,9 @@ nonisolated enum HistoryBackupProblem: Equatable, Sendable {
 
     static func classify(_ error: Error) -> HistoryBackupProblem {
         if case MarmotKitError.Runtime(let details) = error,
-            details.hasPrefix(DeviceLinkPresentation.refusalPrefix)
+            details.hasPrefix(DeviceGroupRefusal.prefix)
         {
-            let reason = String(details.dropFirst(DeviceLinkPresentation.refusalPrefix.count))
+            let reason = String(details.dropFirst(DeviceGroupRefusal.prefix.count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             switch reason {
             case "roster_unsupported":

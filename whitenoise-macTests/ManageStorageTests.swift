@@ -518,9 +518,13 @@ struct ManageStorageViewModelTests: WorkspaceTestSupport {
         let readGate = AsyncFfiGate()
         readGate.isEnabled = true
         defer { readGate.release() }
+        // Only reads that started before `clearAvatarCache` ran can still return pre-wipe bytes
+        // from FFI; `start()` opens both complete and window subscriptions concurrently, and a
+        // post-wipe read from the sibling subscription sees an empty MDK cache.
         runtime.readAvatarAssetsHandler = { _ in
+            let startedBeforeClear = !runtime.didClearAvatarCache
             await readGate.passIfArmed()
-            return [bytes]
+            return startedBeforeClear ? [bytes] : []
         }
         runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
             rows: [presented],
@@ -537,10 +541,13 @@ struct ManageStorageViewModelTests: WorkspaceTestSupport {
         #expect(scope.chatListModel.avatarBytesByReference.isEmpty)
 
         // Even when the pre-wipe read returns pre-wipe bytes from FFI, the epoch fence keeps
-        // them out of `avatarBytesByReference` once the snapshot rows install.
+        // them out of `avatarBytesByReference` once both snapshot subscriptions install.
         readGate.release()
-        await Self.waitUntil { scope.chatListModel.presentedRows.count == 1 }
+        await Self.waitUntil {
+            scope.chatListModel.presentedRows.count == 1 && scope.chatListModel.windowSnapshot?.rows.count == 1
+        }
         #expect(scope.chatListModel.presentedRows.count == 1)
+        #expect(scope.chatListModel.windowSnapshot?.rows.count == 1)
         #expect(scope.chatListModel.avatarBytesByReference.isEmpty)
     }
 
