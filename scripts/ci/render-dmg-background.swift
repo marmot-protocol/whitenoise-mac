@@ -173,8 +173,8 @@ func render(scale: Int, to url: URL) throws {
         )
     )
 
-    // 3. Subtle rounded drop-zone frame behind the Applications icon at (480, 190)
-    let dropRect = CGRect(x: 480 - 78, y: 190 - 78, width: 156, height: 156)
+    // 3. Subtle rounded drop-zone frame enclosing the Applications icon + label at (480, 190)
+    let dropRect = CGRect(x: 480 - 84, y: 110, width: 168, height: 186)
     let dropPath = CGPath(roundedRect: dropRect, cornerWidth: 28, cornerHeight: 28, transform: nil)
     ctx.saveGState()
     ctx.addPath(dropPath)
