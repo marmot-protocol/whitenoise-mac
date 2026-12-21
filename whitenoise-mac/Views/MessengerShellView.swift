@@ -3440,8 +3440,12 @@ struct ConversationComposerControls: View {
                     }
                 }
                 // The field's margins and controls; the text view inside reports its own hover.
+                // Set without `withAnimation`: SwiftUI delivers this while the footer is laid out
+                // (its height changes with the draft), and an animated change then asks the hosting
+                // view for another layout pass inside that one ("laid out reentrantly"), which it
+                // skips. Nothing here animates anyway: the flag only restarts the pill's own task.
                 .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.15)) { panels.isHoveringComposerField = hovering }
+                    panels.isHoveringComposerField = hovering
                 }
                 // Dictated words reach the field as they are heard.
                 .onChange(of: model.dictation.transcript) { _, transcript in
