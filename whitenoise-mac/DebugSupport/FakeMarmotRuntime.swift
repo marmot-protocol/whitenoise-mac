@@ -156,7 +156,11 @@
             set { recordedStateLock.withLock { _clearAvatarCacheError = newValue } }
         }
         private var _clearAvatarCacheError: Error?
-        var didClearAvatarCache = false
+        var didClearAvatarCache: Bool {
+            get { recordedStateLock.withLock { _didClearAvatarCache } }
+            set { recordedStateLock.withLock { _didClearAvatarCache = newValue } }
+        }
+        private var _didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
         /// Lowercased profile account ids for which `downloadProfileImage` throws `HeldForBlockedAccount`.
