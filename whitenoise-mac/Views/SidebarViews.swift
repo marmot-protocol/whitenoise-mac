@@ -1516,17 +1516,19 @@ private struct ChatSidebarRowMenuItems: View {
         } else {
             // Groups by use (M-30): the everyday actions, then Select, then the destructive item alone.
             Group {
-                Button {
-                    Task {
-                        await workspace.setChatManuallyUnread(
-                            chat,
-                            manuallyUnread: !chat.manuallyMarkedUnread
-                        )
+                if ChatRowBadge.offersUnreadToggle(for: chat) {
+                    Button {
+                        Task {
+                            await workspace.setChatManuallyUnread(
+                                chat,
+                                manuallyUnread: !chat.manuallyMarkedUnread
+                            )
+                        }
+                    } label: {
+                        ChatRowMenuLabel(action: chat.manuallyMarkedUnread ? .clearUnread : .markUnread)
                     }
-                } label: {
-                    ChatRowMenuLabel(action: chat.manuallyMarkedUnread ? .clearUnread : .markUnread)
+                    .disabled(workspace.isMutatingChatPreferences(chat))
                 }
-                .disabled(workspace.isMutatingChatPreferences(chat))
 
                 // An archived chat can't be pinned.
                 if !isArchived {
@@ -1689,7 +1691,7 @@ struct ChatRowContent: View {
                     // and a count beside it would offer messages the invite has not let you open.
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge()
-                    } else if chat.hasUnread {
+                    } else if ChatRowBadge.showsUnread(for: chat) {
                         // The unread signals are prominent `WNBadge`s, muted or not (M-24, M-120).
                         if chat.hasMention {
                             WNBadge(symbol: WNBadge.mentionSymbol)

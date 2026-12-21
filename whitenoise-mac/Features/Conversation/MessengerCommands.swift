@@ -292,17 +292,20 @@ enum ConversationUnreadMenuAction: Equatable {
         return chat.manuallyMarkedUnread ? .clearUnreadReminder : .markUnread
     }
 
+    /// `offersUnreadToggle` is `ChatRowBadge.offersUnreadToggle(for:)`: an ended group's reminder
+    /// would show up nowhere, so Mark as Unread is off there (Mark as Read still works).
     static func isEnabled(
         action: Self,
         canChangePreferences: Bool,
-        hasConversationSnapshot: Bool
+        hasConversationSnapshot: Bool,
+        offersUnreadToggle: Bool = true
     ) -> Bool {
         guard canChangePreferences else { return false }
         switch action {
         case .markRead:
             return hasConversationSnapshot
         case .clearUnreadReminder, .markUnread:
-            return true
+            return offersUnreadToggle
         }
     }
 }
@@ -364,7 +367,8 @@ struct ConversationMenuItems: View {
             !ConversationUnreadMenuAction.isEnabled(
                 action: unreadAction,
                 canChangePreferences: actions.canChangePreferences,
-                hasConversationSnapshot: conversation?.snapshot != nil
+                hasConversationSnapshot: conversation?.snapshot != nil,
+                offersUnreadToggle: ChatRowBadge.offersUnreadToggle(for: chat)
             )
         )
 
