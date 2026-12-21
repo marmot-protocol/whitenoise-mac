@@ -40,6 +40,8 @@ final class AccountScope {
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
     /// The pending invitations whose pictures the user chose to load (`InviteImageHold.swift`).
     let inviteImageReveals = InviteImageReveals()
+    /// Session-only avatar reveals under macOS Lockdown Mode (`LockdownModePolicy.swift`).
+    let lockdownAvatarReveals = LockdownAvatarReveals()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
@@ -60,6 +62,7 @@ final class AccountScope {
     /// re-render a surface that rendered before the model existed.
     private(set) var endingGroupIds: Set<String> = []
     @ObservationIgnored private var attachmentPolicyTask: Task<Void, Never>?
+    @ObservationIgnored private var lockdownObserverID: UUID?
     /// Requests for the pictures of invitations the user chose to load, by chat id.
     @ObservationIgnored private var invitationPictureLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
@@ -282,9 +285,18 @@ final class AccountScope {
         deviceLinking.start()
         agentRequests.start()
         translationSettings.refreshAvailabilityIfNeeded()
+        let lockdownObserverID = LockdownModeMonitor.shared.observeChanges { [weak self] _ in
+            guard let self else { return }
+            self.attachmentPolicyTask?.cancel()
+            self.attachmentPolicyTask = Task { [attachmentPolicy = self.attachmentPolicy] in
+                await attachmentPolicy.refreshForCurrentConnectivity()
+            }
+        }
+        self.lockdownObserverID = lockdownObserverID
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
+        let accountIdHex = account.accountIdHex
         addCancellation {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
@@ -292,8 +304,11 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings
+                translationSettings, lockdownAvatarReveals
             ] in
+            LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
+            lockdownAvatarReveals.reset()
+            ReceivedMediaProcessor.shared.invalidateAccountScope(accountIdHex)
             translationSettings.stop()
             agentRequests.stop()
             peerPqKeyAlerts.stop()

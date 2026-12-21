@@ -3100,8 +3100,10 @@ struct ProfileImageAvatarView: View {
 
     /// Set inside a pending invitation whose pictures wait for a click (`InviteImageReveals`).
     @Environment(\.avatarImageHold) private var hold
-    /// Carries the account's blocked people (set for the whole window in `ContentView`, and per
-    /// conversation in each transcript cell).
+    /// Session-only avatar reveals under macOS Lockdown Mode (`LockdownAvatarReveals`).
+    @Environment(\.lockdownAvatarReveals) private var lockdownAvatarReveals
+    /// Carries the account's blocked people and Lockdown Mode state (set for the whole window in
+    /// `ContentView`, and per conversation in each transcript cell).
     @Environment(\.mediaAutoDownloadPolicy) private var policy
 
     /// The URL to fetch, or nil for a person who is or may be blocked (the block list has not
@@ -3112,11 +3114,23 @@ struct ProfileImageAvatarView: View {
         policy.mayBeBlocked(seed) ? nil : sanitizedPictureURL
     }
 
+    private var isHeldByLockdownMode: Bool {
+        policy.isLockdownModeEnabled
+            && (localImagePayload != nil || fetchedPictureURL != nil)
+            && lockdownAvatarReveals?.isRevealed(seed) != true
+    }
+
     var body: some View {
         if let hold {
             // Neither decoded nor fetched until the user asks. Held even with no picture in hand:
             // MDK fetches nothing of an invitation's until asked, so the click is what brings it.
             HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected, reveal: hold.reveal)
+        } else if isHeldByLockdownMode {
+            // Under macOS Lockdown Mode, peer avatars wait for an explicit click before decoding
+            // or fetching (#1313).
+            HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected) {
+                lockdownAvatarReveals?.reveal(seed)
+            }
         } else {
             Group {
                 if let localImagePayload {

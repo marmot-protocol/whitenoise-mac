@@ -186,7 +186,8 @@ struct MessageBubble: View {
                 // Keyed on the policy too, so accepting the invitation or unblocking a reactor
                 // loads what it held back.
                 .task(id: ReactionArtworkLoadKey(reactions: message.reactions, policy: mediaAutoDownloadPolicy)) {
-                    guard !mediaAutoDownloadPolicy.isPendingInvitation else { return }
+                    guard !mediaAutoDownloadPolicy.isPendingInvitation, !mediaAutoDownloadPolicy.isLockdownModeEnabled
+                    else { return }
                     customEmojiImages.loadReactions(message.reactions, policy: mediaAutoDownloadPolicy)
                 }
                 // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS

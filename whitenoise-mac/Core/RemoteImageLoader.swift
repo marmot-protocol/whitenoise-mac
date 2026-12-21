@@ -1263,37 +1263,20 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     /// enormous dimensions, and the thumbnail pass materializes the full-size bitmap first.
     private static let maxSourceImagePixels = 64_000_000
 
-    /// Validates image bytes via `MediaContentSniffer` + header dimension bounds and creates a
-    /// downsampled `CGImage`. When `capToSource` is true, smaller images keep their natural size
-    /// instead of being upscaled to `maxPixelSize`.
+    /// Validates image bytes via `ReceivedMediaProcessor` (`MediaContentSniffer` + explicit
+    /// ImageIO type hint + header dimension bounds) and creates a downsampled `CGImage`. When
+    /// `capToSource` is true, smaller images keep their natural size instead of being upscaled to
+    /// `maxPixelSize`.
     static func downsampleCGImage(
         data: Data,
         maxPixelSize: CGFloat,
         capToSource: Bool = false
     ) -> CGImage? {
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        // Peer bytes choose ImageIO's parser, so only the formats the app shows get one.
-        guard let source = MediaContentSniffer.imageSource(for: data, options: sourceOptions) else { return nil }
-        // Header-only dimension read, rejecting decompression bombs before any decode.
-        guard
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions)
-                as? [CFString: Any],
-            let width = properties[kCGImagePropertyPixelWidth] as? Int,
-            let height = properties[kCGImagePropertyPixelHeight] as? Int,
-            width > 0, height > 0,
-            // Division form, a hostile header can carry dimensions whose product overflows.
-            height <= maxSourceImagePixels / width
-        else { return nil }
-        let requested = Int(max(1, maxPixelSize.rounded(.up)))
-        let targetMaxPixel = capToSource ? min(max(width, height), requested) : Int(max(1, maxPixelSize))
-        let options =
-            [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: targetMaxPixel,
-            ] as CFDictionary
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        ReceivedMediaProcessor.shared.decodeImageThumbnailSync(
+            data: data,
+            maxPixelSize: maxPixelSize,
+            capToSource: capToSource
+        )
     }
 
     private static func downsample(data: Data, maxPixelSize: CGFloat) -> NSImage? {

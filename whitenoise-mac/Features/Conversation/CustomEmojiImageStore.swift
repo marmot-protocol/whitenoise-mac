@@ -284,6 +284,7 @@ final class CustomEmojiImageStore {
     /// unless `policy` holds its sender's media back (a blocked sender's, a pending invitation's).
     func loadReactions(_ reactions: [MessageReaction], policy: MediaAutoDownloadPolicy) {
         reactionPolicy = policy
+        guard !policy.isLockdownModeEnabled else { return }
         for reaction in reactions {
             guard reaction.customEmojiShortcode != nil, let messageIdHex = reaction.reactionMessageIdHex else {
                 continue
@@ -325,6 +326,7 @@ final class CustomEmojiImageStore {
 
     /// Whether the reaction's sender is one whose images may download on their own now.
     private func reactionMayDownload(_ reactionMessageIdHex: String) -> Bool {
+        guard !reactionPolicy.isLockdownModeEnabled else { return false }
         guard let sender = reactionSenders[reactionMessageIdHex] else { return true }
         return reactionPolicy.allowsAutomaticDownload(senderAccountIdHex: sender, isOutgoing: false)
     }

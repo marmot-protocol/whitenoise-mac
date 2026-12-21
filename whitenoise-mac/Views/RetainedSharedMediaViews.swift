@@ -385,10 +385,13 @@ struct RetainedMediaTile: View {
 /// The first frame of a video file, bounded to `maxPixelSize` on its long edge.
 nonisolated enum RetainedVideoPoster {
     static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> NSImage? {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-        guard let (frame, _) = try? await generator.image(at: .zero) else { return nil }
+        guard
+            case .success(let frame) = await ReceivedMediaProcessor.shared.extractVideoPoster(
+                at: url, maxPixelSize: maxPixelSize
+            )
+        else {
+            return nil
+        }
         return NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
     }
 }

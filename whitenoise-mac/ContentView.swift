@@ -117,6 +117,7 @@ struct ContentView: View {
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
             // Which invitations' pictures the user loaded, for every avatar in the window.
             .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
+            .environment(\.lockdownAvatarReveals, session.accountScope?.lockdownAvatarReveals)
             .environment(
                 \.openURL,
                 OpenURLAction { url in

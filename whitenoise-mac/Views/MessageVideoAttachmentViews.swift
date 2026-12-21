@@ -19,6 +19,7 @@ enum MessageVideoAttachmentPlayerAccessibility {
 /// A passive first frame for both playable tiles and gallery overflow tiles.
 struct MessageVideoPoster: View {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let download: MessageMediaDownload
     let attachment: MessageMediaAttachment
     let size: CGSize
@@ -40,13 +41,13 @@ struct MessageVideoPoster: View {
         }
         .accessibilityHidden(true)
         .onTranscriptVisibilityChange { isVisible = $0 }
-        .task(id: isVisible) { await loadPoster() }
+        .task(id: isVisible && !autoDownloadPolicy.isLockdownModeEnabled) { await loadPoster() }
     }
 
     /// Reads the first frame from a scratch copy of the video made for it alone, deleted as soon
     /// as the frame is read (or the read is cancelled), so the poster leaves no plaintext behind.
     private func loadPoster() async {
-        guard isVisible, frame == nil else { return }
+        guard isVisible, !autoDownloadPolicy.isLockdownModeEnabled, frame == nil else { return }
         guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
         else { return }
         defer { MessageMediaPlaybackFileStore.remove(at: url) }
