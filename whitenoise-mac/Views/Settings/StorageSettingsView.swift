@@ -43,6 +43,8 @@ struct StorageSettingsView: View {
             SettingsSection {
                 SettingsNavigationRow(page: .manageStorage)
                     .settingsSearchTarget(.manageStorage)
+                SettingsNavigationRow(page: .historyBackups)
+                    .settingsSearchTarget(.historyBackups)
             }
 
             StorageMediaCacheSection(

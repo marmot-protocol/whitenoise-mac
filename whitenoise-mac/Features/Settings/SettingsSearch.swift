@@ -38,6 +38,7 @@ nonisolated enum SettingsSearchTarget: String, Hashable, Sendable, CaseIterable 
     case keepDiskSpaceFree
     case automaticDownloadSizeLimit
     case manageStorage
+    case historyBackups
     case clearMediaCache
     case addRelay
     case launchAtLogin
@@ -195,6 +196,9 @@ nonisolated enum SettingsSearchIndex {
         control(
             .manageStorage, on: .storage, title: "Manage Storage",
             synonyms: "attachments, free up space, delete media, files"),
+        control(
+            .historyBackups, on: .storage, title: "History Backups",
+            synonyms: "backup, restore, recovery words, history, archive, chat history"),
         control(
             .clearMediaCache, on: .storage, title: "Clear Cache…",
             synonyms: "media cache, cache, cached attachments"),

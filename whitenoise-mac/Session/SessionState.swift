@@ -81,7 +81,8 @@ final class SessionState {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
-        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        onBackupScheduleNeedsSync: @escaping @MainActor () async -> Void = {}
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -108,7 +109,8 @@ final class SessionState {
             globalMessageSearchScopes: globalMessageSearchScopes,
             globalMessageSearchNicknames: globalMessageSearchNicknames,
             sweepExpiredRetention: sweepExpiredRetention,
-            isRecordingVoiceMessage: isRecordingVoiceMessage
+            isRecordingVoiceMessage: isRecordingVoiceMessage,
+            onBackupScheduleNeedsSync: onBackupScheduleNeedsSync
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction

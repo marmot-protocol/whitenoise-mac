@@ -89,7 +89,8 @@ final class AccountScope {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
-        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        onBackupScheduleNeedsSync: @escaping @MainActor () async -> Void = {}
     ) {
         self.isRecordingVoiceMessage = isRecordingVoiceMessage
         let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
@@ -121,7 +122,8 @@ final class AccountScope {
                 try await avatarAssets.clearCache()
                 chatListModel.clearAvatarCacheBytes()
             },
-            removeAccount: removeAccount
+            removeAccount: removeAccount,
+            onBackupScheduleNeedsSync: onBackupScheduleNeedsSync
         )
         self.chatListModel = chatListModel
         self.chatListSelection = ChatListSelectionViewModel(

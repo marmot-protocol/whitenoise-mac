@@ -12,6 +12,7 @@ final class SettingsViewModel {
     let quarantinedGroups: QuarantinedGroupsViewModel
     let storage: StorageSettingsViewModel
     let manageStorage: ManageStorageViewModel
+    let historyBackups: HistoryBackupsViewModel
     let diagnostics: DiagnosticsSettingsViewModel
     let deleteProfile: DeleteProfileViewModel
     let support: SupportChatViewModel
@@ -26,7 +27,8 @@ final class SettingsViewModel {
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         clearAvatarCache: (@MainActor () async throws -> Void)? = nil,
-        removeAccount: DeleteProfileViewModel.RemoveAccount? = nil
+        removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
+        onBackupScheduleNeedsSync: @escaping @MainActor () async -> Void = {}
     ) {
         agentSettings = AgentSettingsViewModel(account: account)
         self.blockedUsersModel = blockedUsersModel
@@ -56,6 +58,11 @@ final class SettingsViewModel {
             attachmentsDidChange: attachmentsDidChange,
             clearAvatarCache: clearAvatarCache
         )
+        historyBackups = HistoryBackupsViewModel(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            onScheduleNeedsSync: onBackupScheduleNeedsSync
+        )
         diagnostics = DiagnosticsSettingsViewModel(
             runtime: runtime,
             productAnalytics: productAnalytics
@@ -72,5 +79,6 @@ final class SettingsViewModel {
         relays.deactivate()
         profileKeys.reset()
         remoteSigner.reset()
+        historyBackups.deactivate()
     }
 }

@@ -615,6 +615,7 @@
             recordedStateLock.withLock { _fileBackedMediaSubmissions }
         }
         var _fileBackedMediaSubmissions: [FileBackedMediaSubmission] = []
+        let historyBackups = FakeHistoryBackupState()
         var sentMediaAttachments: [SentMediaAttachments] {
             recordedStateLock.withLock { _sentMediaAttachments }
         }

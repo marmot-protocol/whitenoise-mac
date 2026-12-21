@@ -25,6 +25,9 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
     /// Retained attachments, largest first, and bulk removal. A destination of Storage rather than
     /// a drawer row of its own, reached from the Storage page.
     case manageStorage
+    /// Encrypted chat-history backup setup, status, and history-only restoration, reached from
+    /// Data Usage (#1339).
+    case historyBackups
     case agents
     case support
     case donate
@@ -93,7 +96,7 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             .developerMode
         case .blockedUsers:
             .privacySecurity
-        case .manageStorage:
+        case .manageStorage, .historyBackups:
             .storage
         default:
             self
@@ -152,6 +155,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "Data Usage"
         case .manageStorage:
             "Manage Storage"
+        case .historyBackups:
+            "History Backups"
         case .agents:
             "AI Agents"
         case .support:
@@ -199,6 +204,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "externaldrive"
         case .manageStorage:
             "internaldrive"
+        case .historyBackups:
+            "clock.arrow.circlepath"
         case .agents:
             "sparkles"
         case .support:
@@ -244,6 +251,8 @@ nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {
             "settings.sidebar.data-usage"
         case .manageStorage:
             "settings.sidebar.manage-storage"
+        case .historyBackups:
+            "settings.sidebar.history-backups"
         case .agents:
             "settings.sidebar.agents"
         case .support:
