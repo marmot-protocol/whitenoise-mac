@@ -123,6 +123,24 @@ struct CustomEmojiTests {
         #expect(message.canDownloadMediaAttachments)
     }
 
+    /// Rewording the shortcode away would turn the emoji's image into a photo on the message.
+    @Test func aMessageDrawingCustomEmojiInlineIsNotEditable() {
+        func message(_ body: String) -> MessageItem {
+            MessageItem(
+                id: "message",
+                senderName: "You",
+                body: body,
+                sentAt: .now,
+                isOutgoing: true,
+                mediaAttachments: [Self.attachment("party.png"), Self.attachment("photo.png")],
+                customEmojiTags: [CustomEmojiTag(shortcode: "party", url: "https://blob.example/party.png")]
+            )
+        }
+
+        #expect(!message("look :party:").canEdit)
+        #expect(message("look").canEdit)
+    }
+
     @Test func aTagTheTextDoesNotUseKeepsItsAttachmentInTheGrid() {
         let party = Self.attachment("party.png")
         let message = MessageItem(

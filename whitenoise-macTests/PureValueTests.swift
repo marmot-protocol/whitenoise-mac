@@ -2023,7 +2023,7 @@ struct PureValueTests {
         )
     }
 
-    @Test func onlyOutgoingPlainTextMessagesCanEnterComposerEditing() async throws {
+    @Test func onlyOutgoingMessagesWithTextCanEnterComposerEditing() async throws {
         let outgoing = MessageItem(
             id: "outgoing",
             senderName: "You",
@@ -2050,6 +2050,30 @@ struct PureValueTests {
         #expect(outgoing.canEdit)
         #expect(!incoming.canEdit)
         #expect(!deleted.canEdit)
+    }
+
+    @Test func aCaptionedAttachmentIsEditableAndTheEditKeepsItsMedia() throws {
+        func item(_ body: String, _ fileName: String, _ mediaType: String, isOutgoing: Bool = true) -> MessageItem {
+            MessageItem(
+                id: fileName, senderName: "You", body: body, sentAt: .now, isOutgoing: isOutgoing,
+                mediaAttachments: [
+                    MessageMediaAttachment(
+                        id: fileName, reference: mediaReference(fileName: fileName, mediaType: mediaType))
+                ])
+        }
+
+        let photo = item("Old caption", "photo.png", "image/png")
+        #expect(photo.canEdit)
+        #expect(item("Old caption", "notes.pdf", "application/pdf").canEdit)
+        #expect(!item("Old caption", "theirs.png", "image/png", isOutgoing: false).canEdit)
+        // Without a caption there is no text to replace.
+        #expect(!item("", "bare.png", "image/png").canEdit)
+
+        let edited = photo.applyingEdit(plaintext: "New caption")
+        #expect(edited.body == "New caption")
+        #expect(edited.isEdited)
+        #expect(edited.contentMediaAttachments == photo.contentMediaAttachments)
+        #expect(edited.canEdit)
     }
 
     @Test func mediaDurationLabelClampsNonFiniteAndOversizedDurations() async throws {
