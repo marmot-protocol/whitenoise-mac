@@ -22,6 +22,53 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!WorkspaceState.defaultConversationWindowVisibilityProvider(keyWindow: main, conversationWindow: main))
     }
 
+    @Test func sheetsAndChildPanelsOfTheMainWindowKeepTheConversationVisible() {
+        let main = ShellTestWindow()
+        let sheet = ShellTestWindow()
+        sheet.testSheetParent = main
+        let panel = ShellTestWindow()
+        panel.testParent = main
+        let sheetOverPanel = ShellTestWindow()
+        sheetOverPanel.testSheetParent = panel
+
+        func countsAsVisible(key: NSWindow) -> Bool {
+            WorkspaceState.defaultConversationWindowVisibilityProvider(keyWindow: key, conversationWindow: main)
+        }
+
+        for child in [sheet, panel, sheetOverPanel] {
+            #expect(countsAsVisible(key: child))
+
+            // The conversation window decides, not the child that has the keyboard.
+            main.minimized = true
+            #expect(!countsAsVisible(key: child))
+            main.minimized = false
+            main.testVisible = false
+            #expect(!countsAsVisible(key: child))
+            main.testVisible = true
+            ConversationWindowIdentity.coveredByViewer.add(main)
+            #expect(!countsAsVisible(key: child))
+            ConversationWindowIdentity.coveredByViewer.remove(main)
+        }
+    }
+
+    @Test func settingsAndUnrelatedWindowsDoNotKeepTheConversationVisible() {
+        let main = ShellTestWindow()
+        let settings = ShellTestWindow()
+        let settingsSheet = ShellTestWindow()
+        settingsSheet.testSheetParent = settings
+        let unrelated = ShellTestWindow()
+        let unrelatedPanel = ShellTestWindow()
+        unrelatedPanel.testParent = unrelated
+
+        for window in [settings, settingsSheet, unrelated, unrelatedPanel] {
+            #expect(
+                !WorkspaceState.defaultConversationWindowVisibilityProvider(keyWindow: window, conversationWindow: main)
+            )
+            #expect(
+                !WorkspaceState.defaultConversationWindowVisibilityProvider(keyWindow: window, conversationWindow: nil))
+        }
+    }
+
     @Test func newChatRunsOnlyFromTheFocusedReadyMessenger() throws {
         let workspace = WorkspaceState.preview()
         let accountID = try #require(workspace.activeAccountId)
@@ -1177,9 +1224,16 @@ final class ShellTestWindow: NSWindow {
     var minimized = false
     var key = false
     var testSheet: NSWindow?
+    var testSheetParent: NSWindow?
+    var testParent: NSWindow?
 
     override var isVisible: Bool { testVisible }
     override var isMiniaturized: Bool { minimized }
     override var isKeyWindow: Bool { key }
     override var attachedSheet: NSWindow? { testSheet }
+    override var sheetParent: NSWindow? { testSheetParent }
+    override var parent: NSWindow? {
+        get { testParent }
+        set { testParent = newValue }
+    }
 }

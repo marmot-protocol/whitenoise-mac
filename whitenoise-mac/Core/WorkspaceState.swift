@@ -1146,11 +1146,15 @@ final class WorkspaceState {
         )
     }
 
+    /// The conversation stays on screen while one of its sheets or child panels has the keyboard.
     static func defaultConversationWindowVisibilityProvider(keyWindow: NSWindow?, conversationWindow: NSWindow?) -> Bool
     {
-        guard let keyWindow, keyWindow === conversationWindow else { return false }
-        return keyWindow.isVisible && !keyWindow.isMiniaturized
-            && !ConversationWindowIdentity.coveredByViewer.contains(keyWindow)
+        guard let keyWindow, let conversationWindow,
+            sequence(first: keyWindow, next: { $0.sheetParent ?? $0.parent })
+                .contains(where: { $0 === conversationWindow })
+        else { return false }
+        return conversationWindow.isVisible && !conversationWindow.isMiniaturized
+            && !ConversationWindowIdentity.coveredByViewer.contains(conversationWindow)
     }
 
     func selectedConversationIsVisible() -> Bool {
