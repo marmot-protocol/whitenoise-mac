@@ -162,6 +162,47 @@ struct SelectedMessagesDeletionTests {
         #expect(workspace.selectedTimelineMessageIds.isEmpty)
     }
 
+    @Test func aMessageSelectedDuringTheBatchStaysSelected() async {
+        let chat = ChatItem.samples[0]
+        let deleted = [message("first", in: chat), message("second", in: chat)]
+        let added = message("added", in: chat)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.messageActionGate.isEnabled = true
+        let workspace = selection(in: chat, messages: deleted + [added])
+        workspace.client = runtime
+        workspace.selectedTimelineMessageIds = Set(deleted.map(\.id))
+        let answer = SelectedMessagesDeletion(workspace: workspace, chat: chat)
+        let context = commands(workspace)
+
+        let batch = Task { @MainActor in
+            await answer.deleteIfCurrent(scope: .forEveryone, in: context) { _ in
+                Issue.record("unexpected discard")
+            }
+        }
+        await runtime.messageActionGate.waitUntilReached()
+        workspace.toggleMessageSelection(added)
+        runtime.releaseMessageActionGate()
+        await batch.value
+
+        #expect(runtime.deleteMessageCallCount == 2)
+        #expect(workspace.selectedTimelineMessageIds == [added.id])
+        #expect(workspace.isTimelineSelectionMode)
+    }
+
+    @Test func aBatchFinishingAfterAnAccountSwitchLeavesTheNewSelectionAlone() async {
+        // Both accounts are in the group, so the second one can select the very ids being deleted.
+        let chat = ChatItem.samples[0]
+        let failed = message("failed", in: chat, failed: true)
+        let workspace = selection(in: chat, messages: [failed])
+
+        await workspace.deleteSelectedMessages(scope: .forMe) { _ in
+            workspace.activeAccountId = AccountItem.samples[1].id
+            workspace.selectedTimelineMessageIds = [failed.id]
+        }
+
+        #expect(workspace.selectedTimelineMessageIds == [failed.id])
+    }
+
     @Test func deleteForMeAfterAnAccountSwitchKeepsTheHideButLeavesTheNewTranscript() async {
         // The hide lands after the discard is awaited. If another account with the same group
         // open is active by then, the first account still keeps its hide, but the transcript

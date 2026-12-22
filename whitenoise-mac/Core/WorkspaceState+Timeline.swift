@@ -388,7 +388,12 @@ extension WorkspaceState {
             }
         }
         deleteForMe(hiddenTargets)
-        cancelMessageSelection()
+        // The selection stays editable while the deletes are awaited, so drop only what this batch
+        // handled. After a chat or account switch the selection belongs to another transcript,
+        // which can show the same message ids when both accounts are in the group.
+        if let batch = targets.first, activeAccountId == batch.accountId, selectedChat?.id == batch.groupIdHex {
+            selectedTimelineMessageIds.subtract(targets.map(\.message.id))
+        }
     }
 
     /// Copies `text` to the system pasteboard.
