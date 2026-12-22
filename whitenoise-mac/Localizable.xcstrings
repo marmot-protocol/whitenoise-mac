@@ -159827,66 +159827,67 @@
       }
     },
     "WIPE": {
+      "comment": "The word a profile with no name types to confirm Sign Out and Erase Data or Delete Profile. Delete Profile matches it exactly, so keep it one uppercase word with no spaces or punctuation, and use the verb from “Sign Out and Erase Data”.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "LÖSCHEN"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "BORRAR"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "TYHJENNÄ"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "EFFACER"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "CANCELLA"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "APAGAR"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "СТЕРЕТЬ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "SİL"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "抹掉"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "WIPE"
+            "value": "清除"
           }
         }
       }

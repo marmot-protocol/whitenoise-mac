@@ -182,6 +182,45 @@ struct AccountWipeConfirmationTests {
         #expect(AccountWipeConfirmation.matches("wipe", challenge: "WIPE"))
     }
 
+    /// The word is translated, so each language's reader types a word they can read and type. Exact
+    /// on purpose: a language falling back to the English token is the regression.
+    @Test(arguments: [
+        ("en", "WIPE"), ("de", "LÖSCHEN"), ("es", "BORRAR"), ("fi", "TYHJENNÄ"), ("fr", "EFFACER"),
+        ("it", "CANCELLA"), ("pt", "APAGAR"), ("ru", "СТЕРЕТЬ"), ("tr", "SİL"), ("zh-Hans", "抹掉"),
+        ("zh-Hant", "清除"),
+    ])
+    func theFallbackWordIsLocalizedAndTypeable(language: String, word: String) {
+        let locale = Locale(identifier: language)
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        let phrase = AccountWipeConfirmation.Challenge(
+            for: unnamed, fallback: L10n.string("WIPE", locale: locale)
+        ).phrase
+        #expect(phrase == word)
+
+        // The sign-out gate takes it in the language's own lowercase; Delete Profile takes it exactly.
+        #expect(AccountWipeConfirmation.matches(phrase.lowercased(with: locale), challenge: phrase, locale: locale))
+        #expect(ProfileDeletionConfirmation.canDelete(input: word, challenge: phrase, busy: false))
+        if language != "en" {
+            #expect(!AccountWipeConfirmation.matches("WIPE", challenge: phrase, locale: locale))
+            #expect(!ProfileDeletionConfirmation.canDelete(input: "WIPE", challenge: phrase, busy: false))
+        }
+    }
+
+    /// Turkish case rules are added to the neutral ones, not swapped in: "I" and "i" are different
+    /// letters in Turkish, so a name typed in plain lowercase must still match there.
+    @Test func matchingKeepsTheNeutralCaseRulesInTurkish() {
+        let turkish = Locale(identifier: "tr")
+        #expect(AccountWipeConfirmation.matches("sil", challenge: "SİL", locale: turkish))
+        #expect(AccountWipeConfirmation.matches("pepi", challenge: "PEPI", locale: turkish))
+        #expect(!AccountWipeConfirmation.matches("si", challenge: "SİL", locale: turkish))
+    }
+
     @Test func matchingRejectsAnythingElse() {
         #expect(!AccountWipeConfirmation.matches("", challenge: "Marmota"))
         #expect(!AccountWipeConfirmation.matches("Marmot", challenge: "Marmota"))

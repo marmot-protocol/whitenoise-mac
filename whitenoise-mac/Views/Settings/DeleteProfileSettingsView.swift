@@ -269,7 +269,8 @@ enum DeleteProfileConfirmationHint {
 }
 
 #Preview("Confirmation card, unnamed profile") {
-    // Nobody named it: the display name is the key-shaped placeholder, so the phrase is "WIPE".
+    // Nobody named it: the display name is the key-shaped placeholder, so the phrase is the word "WIPE",
+    // translated.
     let hex = AccountItem.samples[0].accountIdHex
     DeleteProfileConfirmationCard(
         model: DeleteProfileViewModel.preview(),

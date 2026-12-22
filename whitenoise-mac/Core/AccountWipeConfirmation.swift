@@ -31,7 +31,8 @@ nonisolated enum AccountWipeConfirmation {
     /// the fallback. A full key (hex id or npub) is never a name either.
     ///
     /// The `fallback` is passed in rather than localized here so this stays a pure value; callers
-    /// hand it `L10n.string("WIPE")`.
+    /// hand it `L10n.string("WIPE")`, which is translated: the reader types their own language's
+    /// word, the verb the sign-out button uses for erasing, not an English token.
     static func challenge(
         displayName: String,
         accountRef: String,
@@ -136,9 +137,16 @@ nonisolated enum AccountWipeConfirmation {
     /// is a deliberate speed bump, not a password: someone who typed their own display name with
     /// the wrong capitalisation has demonstrated exactly the intent the gate is checking for, and
     /// rejecting it only teaches people to paste.
-    static func matches(_ input: String, challenge: String) -> Bool {
+    ///
+    /// Case is ignored by the app language's rules as well as the neutral ones. Turkish pairs "i"
+    /// with "İ", so "sil" matches the Turkish word "SİL" only by Turkish rules; a name such as
+    /// "WIPE" typed "wipe" matches only by the neutral ones.
+    static func matches(
+        _ input: String, challenge: String, locale: Locale = AppLanguage.currentLocale
+    ) -> Bool {
         guard !challenge.isEmpty else { return false }
-        return input.trimmingCharacters(in: .whitespacesAndNewlines)
-            .caseInsensitiveCompare(challenge) == .orderedSame
+        let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.caseInsensitiveCompare(challenge) == .orderedSame
+            || typed.compare(challenge, options: .caseInsensitive, range: nil, locale: locale) == .orderedSame
     }
 }
