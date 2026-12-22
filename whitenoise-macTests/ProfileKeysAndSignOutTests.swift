@@ -419,10 +419,12 @@ struct ProfileKeysSourceContractTests {
     /// `WNButtonMetrics` rather than custom button chrome.
     @Test func theDestructiveTierUsesNativeProminentDestructiveChrome() throws {
         let chrome = try SourceContract.declaration("WNDestructiveButtonChrome", in: .buttonMetrics)
-        #expect(chrome.contains("WNColor.statusError"))
-        #expect(chrome.contains(".buttonStyle(.borderedProminent)"))
+        #expect(chrome.contains("WNPushButtonStyle(tier: .destructive)"))
         #expect(chrome.contains("WNButtonMetrics.borderShape("))
         #expect(!chrome.contains("cornerRadius:"))
+        let body = try SourceContract.declaration("WNPushButtonBody", in: .buttonMetrics)
+        #expect(body.contains(".tint(WNColor.statusError)"))
+        #expect(body.contains(".buttonStyle(.borderedProminent)"))
         for removed in ["WNSecondaryButtonStyle.swift", "WNDestructiveButtonStyle.swift"] {
             #expect(!SourceContract.viewFileExists(removed), "\(removed) is back")
         }

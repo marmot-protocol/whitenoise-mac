@@ -39,8 +39,8 @@
 		5E0000000000000000000001 /* Config/Staging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Staging.xcconfig; sourceTree = "<group>"; };
 		6E0000000000000000000001 /* Config/Development.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Development.xcconfig; sourceTree = "<group>"; };
 		7D0000000000000000000005 /* Config/Direct.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Direct.xcconfig; sourceTree = "<group>"; };
-		7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Direct-Dev.xcconfig; sourceTree = "<group>"; };
-		7D0000000000000000000007 /* White Noise.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "White Noise.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7D0000000000000000000006 /* Config/Direct-Dev.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Config/Direct-Dev.xcconfig"; sourceTree = "<group>"; };
+		7D0000000000000000000007 /* White Noise Dev.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "White Noise Dev.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -116,7 +116,7 @@
 			isa = PBXGroup;
 			children = (
 				1F5D02202FC5862E0016665B /* White Noise Dev.app */,
-				7D0000000000000000000007 /* White Noise.app */,
+				7D0000000000000000000007 /* White Noise Dev.app */,
 				1F5D022F2FC5862F0016665B /* whitenoise-macTests.xctest */,
 				2B616D102FD2000000010001 /* whitenoise-macUITests.xctest */,
 			);
@@ -225,7 +225,7 @@
 				7D0000000000000000000004 /* Sparkle */,
 			);
 			productName = "whitenoise-mac-direct";
-			productReference = 7D0000000000000000000007 /* White Noise.app */;
+			productReference = 7D0000000000000000000007 /* White Noise Dev.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
