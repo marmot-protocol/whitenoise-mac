@@ -723,8 +723,14 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty) && !isUndeliveredSend(at: now)
     }
 
+    /// An edit replaces a message's text and nothing else: MDK keeps the original's attachments, so
+    /// on a message with media it is the caption that changes. MDK refuses an edit to empty text,
+    /// so there has to be a caption to start from.
+    ///
+    /// A message drawing custom emoji inline is not editable. Their images are attachments the text
+    /// names by shortcode, so rewording one away would leave its image behind as a photo.
     var canEdit: Bool {
-        isActionableChatBubble && isOutgoing && hasCopyableBody && mediaAttachments.isEmpty
+        isActionableChatBubble && isOutgoing && hasCopyableBody && customEmoji.isEmpty
     }
 
     /// Whether the hover actions offer "download every attachment on this message". Own messages
