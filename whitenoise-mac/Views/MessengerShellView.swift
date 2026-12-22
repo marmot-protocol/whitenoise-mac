@@ -28,6 +28,12 @@ struct MessengerShellView: View {
         addProfile.isPresented(in: workspace)
     }
 
+    /// The Add Profile sheet carries its own offline notice, so this window's steps aside while the
+    /// sheet is up: two at once read as a duplicate.
+    private var showsOfflineNotice: Bool {
+        workspace.isOffline && !isCoveredByAddProfile
+    }
+
     private var showsChatsUnderAddProfile: Bool {
         addProfile.coversOrigin(in: workspace) && workspace.activeAccount?.signedOut == false
     }
@@ -114,7 +120,7 @@ struct MessengerShellView: View {
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline {
+                        if showsOfflineNotice {
                             OfflineNoticeBubble()
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }
@@ -127,8 +133,8 @@ struct MessengerShellView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the bubble out above its own header.
-                    if workspace.isOffline
+                    // The fixed-size standalone card lays the bubble out under its own header.
+                    if showsOfflineNotice
                         && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
                     {
                         OfflineNoticeBubble()
@@ -172,7 +178,7 @@ struct MessengerShellView: View {
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
         .onExitCommand(perform: batchEscape.map { action in { action.perform() } })
-        .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
+        .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: showsOfflineNotice)
         // Above the conversation pane rather than inside it, so a notice shows over the image
         // gallery, which is an overlay on the transcript, and a download that finishes after the
         // user has moved to another chat still reports.

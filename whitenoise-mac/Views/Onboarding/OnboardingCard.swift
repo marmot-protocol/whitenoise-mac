@@ -29,29 +29,35 @@ struct OnboardingCard<Content: View>: View {
 
 /// The card's top row: the pane's way out (✕ on Welcome, ‹ on the panes behind it) at the leading
 /// edge, where the window's close button would be, and the pane's title centred on the same line.
+/// Offline, the notice goes under the row, never above it: the way out keeps its corner.
 struct OnboardingCardHeader: View {
+    @Environment(\.onboardingCardIsOffline) private var isOffline
     let exit: OnboardingExitControl?
     var isExitEnabled = true
     var title: String?
 
     var body: some View {
-        HStack {
-            if let exit {
-                OnboardingCardHeaderButton(exit: exit)
-                    .keyboardShortcut(Self.shortcut(for: exit))
-                    .accessibilityIdentifier(exit.accessibilityIdentifier)
-                    .disabled(!isExitEnabled)
+        VStack(spacing: 0) {
+            HStack {
+                if let exit {
+                    OnboardingCardHeaderButton(exit: exit)
+                        .keyboardShortcut(Self.shortcut(for: exit))
+                        .accessibilityIdentifier(exit.accessibilityIdentifier)
+                        .disabled(!isExitEnabled)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
-        }
-        .frame(height: MessagesLayout.circleControlSize)
-        .overlay {
-            if let title {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(WNColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+            .frame(height: MessagesLayout.circleControlSize)
+            .overlay {
+                if let title {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(WNColor.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
+
+            if isOffline { OfflineNoticeBubble(ground: .card) }
         }
     }
 
@@ -65,6 +71,12 @@ struct OnboardingCardHeader: View {
         case .cancelSignIn, .closeWindow: nil
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether the card's header says the network is down. Set only by a card that covers whatever
+    /// else would say so; see `OnboardingNoticeCard`.
+    @Entry var onboardingCardIsOffline = false
 }
 
 /// The header's ✕ or ‹: a clear glass circle, the secondary control Xcode's welcome card closes
@@ -301,6 +313,18 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         }
         .padding(OnboardingLayout.cardEdgeInset)
     }
+    .padding(40)
+}
+
+#Preview("Card, offline") {
+    OnboardingCard {
+        VStack(spacing: 16) {
+            OnboardingCardHeader(exit: .back {}, title: "Sign In")
+            Text(verbatim: "Pane content")
+        }
+        .padding(OnboardingLayout.cardEdgeInset)
+    }
+    .environment(\.onboardingCardIsOffline, true)
     .padding(40)
 }
 

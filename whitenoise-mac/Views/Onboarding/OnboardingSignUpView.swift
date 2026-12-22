@@ -54,8 +54,9 @@ struct OnboardingSignUpView: View {
         workspace.isAuthenticating || workspace.isUploadingProfileImage
     }
 
+    /// Offline, the form can still be filled in, but the profile waits for the connection.
     private var canCreate: Bool {
-        workspace.signUpDraft.isSubmittable && !isBusy
+        workspace.signUpDraft.isSubmittable && !isBusy && !workspace.isOffline
     }
 
     /// Once a failed attempt has created the identity (a photo upload failed after it), the same
