@@ -39,22 +39,27 @@ struct ContentView: View {
         OnboardingView.isCardWindow(workspace, coveredByAddProfile: showsAddProfileSheet)
     }
 
-    /// The window's minimum width: the chat list (300 pt), Chat Info (340 pt) and a 300 pt
-    /// transcript between them (M-148).
-    private static let minimumWindowWidth: CGFloat = 940
+    /// Chat Info has been asked to close but its pane may still be on its way out: the minimum
+    /// stays reduced until the pane is gone (#1419).
+    @State private var minimumHold = ReducedMinimumHold()
+
+    /// Whether the chat shown has a model the pane could belong to.
+    private var chatInfoPaneBelongsToSelectedChat: Bool {
+        guard let chat = workspace.selectedChat, let scope = session.accountScope else { return false }
+        return scope.account.id == workspace.activeAccountId
+            && scope.selectedConversationModel?.groupIdHex == chat.id
+    }
 
     /// SwiftUI hosts Chat Info beside this whole view, so while it shows, this view gives it its
     /// 340 pt and the window's minimum stays the same. Asking for all 940 here as well would make
     /// the window need 1,280 pt: opening Chat Info in a narrower window then slid everything off the
     /// leading edge and snapped it back once the pane was in.
     private var minimumContentWidth: CGFloat {
-        guard workspace.showsMessengerChrome,
-            !workspace.isTimelineSelectionMode,
-            workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
-            let chat = workspace.selectedChat, let scope = session.accountScope,
-            scope.account.id == workspace.activeAccountId, scope.selectedConversationModel?.groupIdHex == chat.id
-        else { return Self.minimumWindowWidth }
-        return Self.minimumWindowWidth - MessagesLayout.chatInfoColumnWidth
+        ChatInfoWindowMinimum.contentWidth(
+            showsMessengerChrome: workspace.showsMessengerChrome,
+            holdsReducedMinimum: minimumHold.isHolding,
+            wantsChatInfoPane: workspace.wantsChatInfoPane,
+            paneBelongsToSelectedChat: chatInfoPaneBelongsToSelectedChat)
     }
 
     var body: some View {
@@ -104,6 +109,12 @@ struct ContentView: View {
             // Not while the window is the onboarding card, which takes the card's size (M-108).
             .frame(minWidth: isCardWindow ? nil : minimumContentWidth, minHeight: isCardWindow ? nil : 620)
             .preferredColorScheme(workspace.preferredColorScheme)
+            // The hold starts where the close is seen, so the first pass after it can still ask for
+            // 940 pt; SwiftUI applies the follow-up pass (reduced again) before AppKit lays the
+            // window out, which is what #1419 was measured against.
+            .onChange(of: workspace.wantsChatInfoPane) { wasWanted, wants in
+                if wasWanted, !wants { minimumHold.begin() }
+            }
             .environment(\.locale, workspace.preferredLocale)
             .environment(\.timestampReferenceDate, timestampReferenceDate)
             // End Group runs in a per-group model, outside `hasInFlightGroupCommit`; surfaces that
