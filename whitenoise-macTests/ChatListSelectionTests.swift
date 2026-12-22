@@ -368,10 +368,10 @@ struct ChatListSelectionTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func aSoleAdminChatStopsTheBulkLeaveBeforeAnythingIsPublished() async throws {
-        let runtime = selectionRuntime(groupIds: ["a", "b"], soleAdminIds: ["b"])
+    @Test func aBulkLeaveWithEveryChatBlockedReportsTheFirstOne() async throws {
+        let runtime = selectionRuntime(groupIds: ["a", "b"], soleAdminIds: ["a", "b"])
         let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
-        let chats = [selectionChat("a"), selectionChat("b", title: "Book club")]
+        let chats = [selectionChat("a", title: "Book club"), selectionChat("b")]
         model.updateVisibleChats(chats.map(\.id))
         model.begin(with: "a")
         model.toggle("b")
@@ -382,10 +382,88 @@ struct ChatListSelectionTests: WorkspaceTestSupport {
         #expect(
             model.alert?.title
                 == String(format: L10n.string("Couldn't leave “%@”"), PeerDisplayText.templateFragment("Book club")))
+        #expect(
+            model.alert?.message
+                == L10n.string("You're the only admin. Make another member an admin before you leave."))
         #expect(runtime.leaveGroupCallCount == 0)
         #expect(runtime.selfDemoteAdminDetailedCallCount == 0)
-        // The selection survives, so the user can drop the blocking chat and try again.
         #expect(model.selectedIds == ["a", "b"])
+    }
+
+    @MainActor
+    @Test func aSoleAdminChatIsSkippedAndStaysSelectedWhileTheOthersAreLeft() async throws {
+        let runtime = selectionRuntime(groupIds: ["a", "b", "c"], soleAdminIds: ["b"])
+        var departedChats = Set<String>()
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime) { change in
+            departedChats.formUnion(change.departedGroupIds)
+        }
+        let chats = [selectionChat("a"), selectionChat("b", title: "Book club"), selectionChat("c")]
+        model.updateVisibleChats(chats.map(\.id))
+        model.begin(with: "a")
+        model.toggle("b")
+        model.toggle("c")
+
+        await model.requestLeave(chats)?.value
+
+        let confirmation = try #require(model.pendingLeave)
+        #expect(confirmation.groupIds == ["a", "c"])
+        #expect(
+            confirmation.skipped == [
+                SkippedLeave(groupIdHex: "b", subject: .namedGroup("Book club"), reason: .lastAdmin)
+            ])
+        #expect(model.alert == nil)
+        #expect(runtime.leaveGroupCallCount == 0)
+
+        await model.confirmLeave(confirmation)?.value
+
+        #expect(runtime.leaveGroupCallCount == 2)
+        #expect(departedChats == ["a", "c"])
+        #expect(runtime.selfDemoteAdminDetailedCallCount == 0)
+        #expect(model.isActive)
+        #expect(!model.isBusy)
+        #expect(model.selectedIds == ["b"])
+        #expect(model.alert == nil)
+    }
+
+    /// A failed leave keeps its chat selected; the skipped one must not be dropped with it.
+    @MainActor
+    @Test func aFailedLeaveKeepsTheSkippedChatSelectedToo() async throws {
+        let runtime = selectionRuntime(groupIds: ["a", "b"], soleAdminIds: ["b"])
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        let chats = [selectionChat("a"), selectionChat("b")]
+        model.updateVisibleChats(chats.map(\.id))
+        model.begin(with: "a")
+        model.toggle("b")
+        await model.requestLeave(chats)?.value
+        let confirmation = try #require(model.pendingLeave)
+        runtime.leaveGroupError = FakeMarmotRuntimeError.unused
+
+        await model.confirmLeave(confirmation)?.value
+
+        #expect(model.selectedIds == ["a", "b"])
+        #expect(model.alert?.message == L10n.plural("Couldn't leave %lld chats. Try again.", Int64(1)))
+    }
+
+    @Test func theSkippedSummaryNamesChatsByReasonAndCountsTheRest() {
+        let english = Locale(identifier: "en")
+        func skipped(_ name: String?, _ reason: SkippedLeave.Reason) -> SkippedLeave {
+            SkippedLeave(
+                groupIdHex: name ?? "unnamed", subject: name.map { .namedGroup($0) } ?? .unnamedGroup, reason: reason)
+        }
+        func lines(_ chats: [SkippedLeave]) -> [String] {
+            SkippedLeaveSummary.lines(for: chats, locale: english).map(PeerDisplayText.strippingBidiControls)
+        }
+
+        #expect(lines([]).isEmpty)
+        #expect(
+            lines([skipped("Book club", .lastAdmin), skipped("Chess", .unavailable)]) == [
+                "You're the only admin of 1 chat, so it will be skipped: Book club",
+                "1 chat can't be left right now and will be skipped: Chess",
+                "Skipped chats stay selected.",
+            ])
+        #expect(
+            lines(["A", nil, "B", "C", "D"].map { skipped($0, .lastAdmin) }).first
+                == "You're the only admin of 5 chats, so they will be skipped: A, B, C, and 2 other chats")
     }
 
     @MainActor
@@ -970,9 +1048,20 @@ extension ChatListSelectionTests {
         #expect(model.alert == ChatActionAlert.leaveFailed())
         model.alert = nil
 
-        // requestLeave unavailable blocker names the blocked chat and explains why it cannot leave.
+        // requestLeave skips an unavailable chat when another one can be left.
         model.toggle("b")
         await model.requestLeave([selectionChat("a"), selectionChat("b")])?.value
+        #expect(model.pendingLeave?.groupIds == ["a"])
+        #expect(
+            model.pendingLeave?.skipped == [
+                SkippedLeave(groupIdHex: "b", subject: .namedGroup("Chat b"), reason: .unavailable)
+            ])
+        #expect(model.alert == nil)
+        model.pendingLeave = nil
+
+        // On its own, the unavailable chat is named with the reason it cannot be left.
+        model.toggle("a")
+        await model.requestLeave([selectionChat("b")])?.value
         #expect(
             model.alert
                 == ChatActionAlert(
@@ -983,6 +1072,7 @@ extension ChatListSelectionTests {
         )
         #expect(model.pendingLeave == nil)
         model.alert = nil
+        model.toggle("a")
 
         // confirmLeave revalidation error surfaces the bulk leave failure alert.
         runtime.chatListIdsErrors = [ChatListSelectionTestError()]

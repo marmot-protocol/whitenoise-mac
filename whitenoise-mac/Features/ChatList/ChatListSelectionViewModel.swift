@@ -34,6 +34,8 @@ final class ChatListSelectionViewModel {
     struct LeaveConfirmation: Identifiable, Equatable {
         let id = UUID()
         let groupIds: [String]
+        /// Selected chats this batch will not leave, in list order. They stay selected afterwards.
+        var skipped: [SkippedLeave] = []
         var count: Int { groupIds.count }
     }
 
@@ -305,8 +307,10 @@ final class ChatListSelectionViewModel {
     }
 
     /// Phase one of a bulk leave: check every chat for a blocker before asking anything, so the
-    /// confirmation never promises a leave one of the chats will refuse. A sole-admin chat stops the
-    /// batch and is named — handing admin over is a per-chat choice the row menu walks through.
+    /// confirmation never promises a leave one of the chats will refuse. A chat that cannot be left,
+    /// such as one this account is the only admin of, is skipped and named in the confirmation for
+    /// the others; handing admin over is a per-chat choice. When no chat can be left, the first
+    /// blocked one is reported instead.
     ///
     /// `selected` is the selection resolved to rows. A selected chat with no row cannot be checked,
     /// so the leave stops and says so, keeping the selection, rather than leave the others and
@@ -340,6 +344,7 @@ final class ChatListSelectionViewModel {
                 return
             }
             var leavable: [String] = []
+            var skipped: [SkippedLeave] = []
             for chat in targets where current.contains(chat.id) && !self.isEnding(chat.id) {
                 guard !Task.isCancelled else { return }
                 do {
@@ -359,18 +364,11 @@ final class ChatListSelectionViewModel {
                         // Already on its way out: nothing for this batch to do.
                         continue
                     case .lastAdmin:
-                        self.alert = Self.leaveBlockedAlert(
-                            chat.confirmationSubject,
-                            message: L10n.string(
-                                "You're the only admin. Make another member an admin before you leave.")
-                        )
-                        return
+                        skipped.append(
+                            SkippedLeave(groupIdHex: chat.id, subject: chat.confirmationSubject, reason: .lastAdmin))
                     case .unavailable:
-                        self.alert = Self.leaveBlockedAlert(
-                            chat.confirmationSubject,
-                            message: ChatDestructiveActions.LeaveBlocker.unavailable.message
-                        )
-                        return
+                        skipped.append(
+                            SkippedLeave(groupIdHex: chat.id, subject: chat.confirmationSubject, reason: .unavailable))
                     }
                 } catch is CancellationError {
                     return
@@ -381,11 +379,13 @@ final class ChatListSelectionViewModel {
                 }
             }
             guard !Task.isCancelled else { return }
-            if leavable.isEmpty {
+            if !leavable.isEmpty {
+                self.pendingLeave = LeaveConfirmation(groupIds: leavable, skipped: skipped)
+            } else if let blocked = skipped.first {
+                self.alert = Self.leaveBlockedAlert(blocked)
+            } else {
                 await self.chatsDidChange(.none)
                 self.endAfterBatch()
-            } else {
-                self.pendingLeave = LeaveConfirmation(groupIds: leavable)
             }
         }
         self.task = task
@@ -394,6 +394,7 @@ final class ChatListSelectionViewModel {
 
     /// Phase two: leave each confirmed chat. Eligibility is re-read per chat, because a group can
     /// commit a membership or admin change between the confirmation and the click.
+    /// The chats the confirmation said it would skip stay selected.
     @discardableResult
     func confirmLeave(_ confirmation: LeaveConfirmation) -> Task<Void, Never>? {
         // Not keyed on `pendingLeave`: the dialog may clear its binding before it runs the
@@ -405,9 +406,13 @@ final class ChatListSelectionViewModel {
         let task = Task { [weak self] in
             guard let self else { return }
             defer { self.finish() }
+            let skippedIds = Set(confirmation.skipped.map(\.groupIdHex))
             let targets: [String]
             do {
-                targets = try await self.revalidated(confirmation.groupIds, in: query)
+                // The skipped chats go along so one that left the view is deselected too.
+                targets = try await self.revalidated(
+                    confirmation.groupIds + confirmation.skipped.map(\.groupIdHex), in: query
+                ).filter { !skippedIds.contains($0) }
             } catch is CancellationError {
                 return
             } catch {
@@ -434,8 +439,9 @@ final class ChatListSelectionViewModel {
             guard !Task.isCancelled else { return }
             await self.chatsDidChange(ChatListBatchChanges(departedGroupIds: departed))
             guard !Task.isCancelled else { return }
+            let stillSkipped = self.selectedIds.intersection(skippedIds)
             if !failed.isEmpty {
-                self.selectedIds = failed
+                self.selectedIds = failed.union(stillSkipped)
                 self.alert = ChatActionAlert(
                     title: L10n.string("Couldn't leave chat"),
                     message: L10n.plural("Couldn't leave %lld chats. Try again.", Int64(failed.count))
@@ -447,7 +453,11 @@ final class ChatListSelectionViewModel {
             if let waited {
                 self.alert = waited.waitedAlert
             }
-            self.endAfterBatch()
+            if stillSkipped.isEmpty {
+                self.endAfterBatch()
+            } else {
+                self.selectedIds = stillSkipped
+            }
         }
         self.task = task
         return task
@@ -757,14 +767,21 @@ final class ChatListSelectionViewModel {
         )
     }
 
-    private static func leaveBlockedAlert(_ subject: ChatConfirmationSubject, message: String) -> ChatActionAlert {
+    private static func leaveBlockedAlert(_ blocked: SkippedLeave) -> ChatActionAlert {
         let title: String
-        switch subject {
+        switch blocked.subject {
         case .namedGroup(let name), .directChat(peerName: let name):
             title = String(format: L10n.string("Couldn't leave “%@”"), PeerDisplayText.templateFragment(name))
         case .unnamedGroup, .unnamedChat:
             title = L10n.string("Couldn't leave chat")
         }
+        let message =
+            switch blocked.reason {
+            case .lastAdmin:
+                L10n.string("You're the only admin. Make another member an admin before you leave.")
+            case .unavailable:
+                ChatDestructiveActions.LeaveBlocker.unavailable.message
+            }
         return ChatActionAlert(title: title, message: message)
     }
 }

@@ -28,13 +28,13 @@ struct ChatListSelectionDialogs: ViewModifier {
                         model.confirmLeave(confirmation)
                     }
                     Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-                } message: { _ in
-                    Text(
-                        L10n.string(
-                            "You'll stop receiving new messages in these chats. Their history will stay on this device until you delete it.",
-                            locale: locale
-                        )
+                } message: { confirmation in
+                    let consequence = L10n.string(
+                        "You'll stop receiving new messages in these chats. Their history will stay on this device until you delete it.",
+                        locale: locale
                     )
+                    let skipped = SkippedLeaveSummary.lines(for: confirmation.skipped, locale: locale)
+                    Text(([consequence] + skipped).joined(separator: "\n\n"))
                 }
                 .confirmationDialog(
                     L10n.plural(
