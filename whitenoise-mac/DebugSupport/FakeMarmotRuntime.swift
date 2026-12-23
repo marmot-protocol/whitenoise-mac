@@ -99,7 +99,7 @@
             [(accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?)] =
                 []
         var accountAttachmentHistoryPageHook: (@Sendable () async -> Void)?
-        var accountAttachmentHistoryVersionResult = AccountAttachmentVersion(noPointer: .init())
+        var accountAttachmentHistoryVersionResult: AccountAttachmentVersion = UnchangedAccountAttachmentVersion()
         var accountAttachmentHistoryVersionQueue: [AccountAttachmentVersion] = []
         var accountAttachmentHistoryVersionError: Error?
         var accountAttachmentHistoryVersionCallCount = 0
