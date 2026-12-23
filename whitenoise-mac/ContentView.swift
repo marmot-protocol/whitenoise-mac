@@ -27,6 +27,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
+    var mediaLibrary: MediaLibraryWindowCoordinator? = nil
     @State private var timestampReferenceDate = Date()
 
     /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
@@ -65,7 +66,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        MessengerShellView(settings: settings, addProfile: addProfile)
+        MessengerShellView(settings: settings, addProfile: addProfile, mediaLibrary: mediaLibrary)
             .background { MainWindowRegistration() }
             // Attached here, not on the conversation pane: a chat-list delete is most likely with
             // no chat selected, and the sidebar row menu cannot host its own dialog.
@@ -164,6 +165,10 @@ struct ContentView: View {
             .onAppear {
                 settings.installPresentationActions(
                     showSettings: { openSettings() },
+                    showMain: { openWindow(id: whitenoise_macApp.mainWindowID) }
+                )
+                mediaLibrary?.installPresentationActions(
+                    showLibrary: { openWindow(id: whitenoise_macApp.mediaLibraryWindowID) },
                     showMain: { openWindow(id: whitenoise_macApp.mainWindowID) }
                 )
                 applyAppearance(workspace.appearancePreference)
