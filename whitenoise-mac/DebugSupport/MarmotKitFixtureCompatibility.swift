@@ -272,7 +272,8 @@
                     disbanding: group.disbanding,
                     disbandingBlockers: [],
                     disbandRequest: group.disbandRequest,
-                    encryptionStatus: lifecycleState == .stable ? .classical : .unavailable
+                    encryptionStatus: (lifecycleState == .stable && group.selfMembership == .member)
+                        ? .classical : .unavailable
                 )
             )
         }

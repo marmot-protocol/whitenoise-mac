@@ -513,6 +513,7 @@
                 } else {
                     .stable
                 }
+            let isActiveMember = (details?.group.selfMembership ?? .member) == .member
             return AppGroupMlsStateFfi(
                 groupIdHex: groupIdHex,
                 protocolProfile: .current,
@@ -525,7 +526,7 @@
                 disbanding: false,
                 disbandingBlockers: [],
                 disbandRequest: nil,
-                encryptionStatus: lifecycleState == .stable ? .classical : .unavailable
+                encryptionStatus: (lifecycleState == .stable && isActiveMember) ? .classical : .unavailable
             )
         }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each

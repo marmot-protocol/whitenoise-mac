@@ -144,7 +144,6 @@ struct RemoteSignerSettingsSection: View {
                         model.reconnectModel.approveAndReconnect(
                             accountRef: model.accountRef,
                             runtime: runtime,
-                            currentSession: model.activeSession,
                             onCompleted: {
                                 Task { await model.handleReconnectCompleted() }
                             }

@@ -89,11 +89,6 @@ final class RemoteSignerSettingsViewModel {
         isExternalSigner && !isBusy && (hasStoredCredentials || (status != .disconnected && status != .loggedOut))
     }
 
-    /// The currently resumed MDK-owned NIP-46 session, if one is bound on this device.
-    var activeSession: (any Nip46SessionHandle)? {
-        session
-    }
-
     /// Loads or refreshes the account's MDK-owned NIP-46 session handle and reads local status.
     func load() async {
         guard isExternalSigner, let runtime else { return }

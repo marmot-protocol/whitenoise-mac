@@ -794,9 +794,9 @@ import Testing
             runtime: runtime
         )
         await settings.load()
-        #expect(settings.activeSession === initialSession)
 
-        // 1. Replacing an already-bound pairing from Settings uses `nip46Replace`.
+        // 1. Reconnecting an already-bound account hits `.AccountBound` on register, resumes, and
+        //    replaces via `nip46Replace`.
         let replacementSession = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
         runtime.nextNip46Session = replacementSession
         settings.reconnectModel.bunkerLink = Self.validBunkerURI
@@ -806,7 +806,6 @@ import Testing
         settings.reconnectModel.approveAndReconnect(
             accountRef: settings.accountRef,
             runtime: runtime,
-            currentSession: settings.activeSession,
             onCompleted: { replacedCompleted = true }
         )
         for _ in 0..<50 where !replacedCompleted {
@@ -817,31 +816,9 @@ import Testing
         #expect(runtime.nip46RegisteredAccountRefs.isEmpty)
         #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === replacementSession)
 
-        // 2. Reconnecting without a pre-loaded handle still resumes and calls `nip46Replace`.
-        let secondReplacement = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
-        runtime.nextNip46Session = secondReplacement
-        let onboardingReconnect = RemoteSignerSignInModel(statusPollIntervalNanoseconds: 5_000_000)
-        onboardingReconnect.bunkerLink = Self.validBunkerURI
-        await onboardingReconnect.preparePermissionReview { runtime }
-
-        var secondReplaced = false
-        onboardingReconnect.approveAndReconnect(
-            accountRef: "remote-acc",
-            runtime: runtime,
-            onCompleted: { secondReplaced = true }
-        )
-        for _ in 0..<50 where !secondReplaced {
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        #expect(secondReplaced)
-        #expect(runtime.nip46ReplacedAccountRefs == ["remote-acc", "remote-acc"])
-        #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === secondReplacement)
-
-        // 3. After disconnecting (`nip46Remove`), reconnecting attaches via `nip46Register`
-        //    even when `nip46Resume` reports `.Nip46(reason: .Unavailable)` (MDK's real no-pairing error).
+        // 2. After disconnecting (`nip46Remove`), reconnecting registers directly via `nip46Register`.
         await settings.disconnectRemoteSigner()
-        #expect(settings.activeSession == nil)
-        runtime.nip46ResumeError = MarmotKitError.Nip46(reason: .Unavailable)
+        #expect(runtime.nip46SessionsByAccountRef["remote-acc"] == nil)
 
         let freshSession = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
         runtime.nextNip46Session = freshSession
@@ -852,7 +829,6 @@ import Testing
         settings.reconnectModel.approveAndReconnect(
             accountRef: settings.accountRef,
             runtime: runtime,
-            currentSession: settings.activeSession,
             onCompleted: { registeredCompleted = true }
         )
         for _ in 0..<50 where !registeredCompleted {

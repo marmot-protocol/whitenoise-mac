@@ -598,7 +598,7 @@
                 muted: false,
                 mutedUntilMs: nil,
                 updatedAtMs: 0,
-                mode: chatNotificationModesByKey["\(accountRef)::\(groupIdHex)"] ?? .all
+                mode: .all
             )
         }
         func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
@@ -614,7 +614,7 @@
                 muted: true,
                 mutedUntilMs: mutedUntilMs,
                 updatedAtMs: 0,
-                mode: chatNotificationModesByKey["\(accountRef)::\(groupIdHex)"] ?? .all
+                mode: .all
             )
         }
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
@@ -627,23 +627,7 @@
                 muted: false,
                 mutedUntilMs: nil,
                 updatedAtMs: 0,
-                mode: chatNotificationModesByKey["\(accountRef)::\(groupIdHex)"] ?? .all
-            )
-        }
-        func setChatNotificationMode(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi) throws
-            -> ChatNotificationSettingsFfi
-        {
-            setChatNotificationModeCallCount += 1
-            if let setChatNotificationModeError { throw setChatNotificationModeError }
-            chatNotificationModesByKey["\(accountRef)::\(groupIdHex)"] = mode
-            return ChatNotificationSettingsFfi(
-                accountRef: accountRef,
-                accountIdHex: accountRef,
-                groupIdHex: groupIdHex,
-                muted: false,
-                mutedUntilMs: nil,
-                updatedAtMs: 0,
-                mode: mode
+                mode: .all
             )
         }
         func setChatPinned(accountRef: String, groupIdHex: String, pinned: Bool) throws -> ChatPinStateFfi {

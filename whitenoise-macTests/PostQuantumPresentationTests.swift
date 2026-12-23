@@ -159,6 +159,40 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: nil, reinitialized: true, successorStatus: .awaiting)
                 == .upgrading)
+
+        let removedGroup = AppGroupRecordFfi(
+            groupIdHex: String(repeating: "b", count: 64),
+            endpoint: "wss://relay.example.com",
+            name: "Removed Group",
+            description: "",
+            admins: [],
+            relays: ["wss://relay.example.com"],
+            nostrGroupIdHex: String(repeating: "b", count: 64),
+            avatarUrl: nil,
+            avatarDim: nil,
+            avatarThumbhash: nil,
+            imageHashHex: nil,
+            encryptedMedia: AppGroupEncryptedMediaComponentFfi(
+                componentId: 0x8004,
+                component: "encrypted_media",
+                required: false,
+                mediaFormat: "mip04",
+                allowedLocatorKinds: [],
+                defaultBlobEndpoints: []
+            ),
+            disappearingMessageSecs: 0,
+            archived: false,
+            pendingConfirmation: false,
+            selfMembership: .removed,
+            welcomerAccountIdHex: nil,
+            viaWelcomeMessageIdHex: nil
+        )
+        let removedDetails = GroupDetailsFfi(group: removedGroup, members: [])
+        #expect(removedDetails.mlsState.encryptionStatus == .unavailable)
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                mlsState: removedDetails.mlsState, reinitialized: false, successorStatus: nil)
+                == nil)
     }
 
     @MainActor
