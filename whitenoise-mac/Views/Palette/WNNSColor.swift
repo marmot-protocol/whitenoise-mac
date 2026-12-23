@@ -191,8 +191,11 @@ nonisolated enum WNNSColor {
 
     static let fillDisabled = NSColor.wnDynamic(
         "wn.fillDisabled", light: WNColorRamp.neutral300, dark: WNColorRamp.neutral650)
+    /// Darker than the Dart token in both appearances. In Light its `neutral450` falls under 3:1 on
+    /// the light grey bezel; in Dark its `neutral400` reads as enabled beside an enabled neutral
+    /// button. In-flight titles ("Saving…") are read in this colour too.
     static let fillContentDisabled = NSColor.wnDynamic(
-        "wn.fillContentDisabled", light: WNColorRamp.neutral450, dark: WNColorRamp.neutral400)
+        "wn.fillContentDisabled", light: WNColorRamp.neutral500, dark: WNColorRamp.neutral500)
 
     // MARK: - Fill content
 

@@ -114,13 +114,19 @@ struct PendingInviteActionButtons: View {
 
 /// One answer button's chrome: the glass pair on macOS 26 where the caller asks for it, else the
 /// app's bordered primary and secondary styles.
+///
+/// Accept is ink only while it is enabled in the key window. Otherwise prominent glass fades to
+/// light grey and its forced fill-content label (white in Light) vanishes on it, so it draws the
+/// neutral glass, as `OnboardingActionButton` does.
 private struct PendingInviteButtonChrome: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
     let isPrimary: Bool
     let usesGlass: Bool
 
     func body(content: Content) -> some View {
         if usesGlass, #available(macOS 26.0, *) {
-            if isPrimary {
+            if isPrimary && isEnabled && appearsActive {
                 content
                     .buttonStyle(.glassProminent)
                     .tint(WNColor.fillPrimary)
@@ -142,7 +148,11 @@ private struct PendingInviteButtonChrome: ViewModifier {
 ///
 /// Filling the width it is offered is what makes the pair equal halves of the row. Height is left
 /// to each style, so both buttons stand at the caller's control size.
+///
+/// Disabled, in flight included, it names its own colour: one set outside the button is dimmed
+/// again by the native style.
 private struct PendingInviteActionLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
     let title: String
     let inFlightTitle: String
     let isInFlight: Bool
@@ -156,6 +166,7 @@ private struct PendingInviteActionLabel: View {
 
             Text(isInFlight ? inFlightTitle : title)
         }
+        .foregroundStyle(isEnabled ? AnyShapeStyle(.foreground) : AnyShapeStyle(WNColor.fillContentDisabled))
         .frame(maxWidth: .infinity)
     }
 }
@@ -164,6 +175,10 @@ private struct PendingInviteActionLabel: View {
     VStack(spacing: 20) {
         PendingInviteActionButtons(
             accept: {}, decline: { _ in }, isAccepting: false, isDeclining: false, usesGlass: true
+        )
+        .controlSize(.extraLarge)
+        PendingInviteActionButtons(
+            accept: {}, decline: { _ in }, isAccepting: true, isDeclining: false, usesGlass: true
         )
         .controlSize(.extraLarge)
         PendingInviteActionButtons(accept: {}, decline: { _ in }, isAccepting: false, isDeclining: false)

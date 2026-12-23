@@ -283,12 +283,15 @@ struct AccountSetupProfileAvatar: View {
             // sign-up draft or to the signed-in account. The ellipsis says a panel opens first.
             HStack(spacing: 8) {
                 Button(action: choosePhoto) {
-                    Text(L10n.string(avatar == nil ? "Add Photo…" : "Change Photo…", locale: locale))
+                    OnboardingActionLabel(
+                        title: L10n.string(avatar == nil ? "Add Photo…" : "Change Photo…", locale: locale),
+                        isLoading: false, fillsWidth: false)
                 }
                 .accessibilityIdentifier("onboarding.account-setup.photo")
                 if avatar != nil {
                     Button(action: removePhoto) {
-                        Text(L10n.string("Remove Photo", locale: locale))
+                        OnboardingActionLabel(
+                            title: L10n.string("Remove Photo", locale: locale), isLoading: false, fillsWidth: false)
                     }
                 }
             }
