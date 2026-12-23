@@ -522,7 +522,8 @@
                 disbandingEnabled: false,
                 disbanding: false,
                 disbandingBlockers: [],
-                disbandRequest: nil
+                disbandRequest: nil,
+                encryptionStatus: lifecycleState == .stable ? .classical : .unavailable
             )
         }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each

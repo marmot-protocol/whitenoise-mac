@@ -774,6 +774,103 @@ import Testing
         #expect(model.step == .enterLink)
         #expect(lateSession.cancelCallCount == 1)
     }
+
+    @Test func reconnectUsesNip46ReplaceForBoundAccountsAndNip46RegisterWhenUnbound() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let initialSession = FakeNip46SessionHandle(
+            status: Nip46StatusFfi(
+                state: .ready,
+                lastError: nil,
+                authUrl: nil,
+                requestId: nil,
+                generation: 1
+            )
+        )
+        runtime.nip46SessionsByAccountRef["remote-acc"] = initialSession
+
+        let settings = RemoteSignerSettingsViewModel(
+            accountRef: "remote-acc",
+            isExternalSigner: true,
+            runtime: runtime
+        )
+        await settings.load()
+        #expect(settings.activeSession === initialSession)
+
+        // 1. Replacing an already-bound pairing from Settings uses `nip46Replace`.
+        let replacementSession = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
+        runtime.nextNip46Session = replacementSession
+        settings.reconnectModel.bunkerLink = Self.validBunkerURI
+        await settings.reconnectModel.preparePermissionReview { runtime }
+
+        var replacedCompleted = false
+        settings.reconnectModel.approveAndReconnect(
+            accountRef: settings.accountRef,
+            runtime: runtime,
+            currentSession: settings.activeSession,
+            onCompleted: { replacedCompleted = true }
+        )
+        for _ in 0..<50 where !replacedCompleted {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(replacedCompleted)
+        #expect(runtime.nip46ReplacedAccountRefs == ["remote-acc"])
+        #expect(runtime.nip46RegisteredAccountRefs.isEmpty)
+        #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === replacementSession)
+
+        // 2. Reconnecting without a pre-loaded handle still resumes and calls `nip46Replace`.
+        let secondReplacement = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
+        runtime.nextNip46Session = secondReplacement
+        let onboardingReconnect = RemoteSignerSignInModel(statusPollIntervalNanoseconds: 5_000_000)
+        onboardingReconnect.bunkerLink = Self.validBunkerURI
+        await onboardingReconnect.preparePermissionReview { runtime }
+
+        var secondReplaced = false
+        onboardingReconnect.approveAndReconnect(
+            accountRef: "remote-acc",
+            runtime: runtime,
+            onCompleted: { secondReplaced = true }
+        )
+        for _ in 0..<50 where !secondReplaced {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(secondReplaced)
+        #expect(runtime.nip46ReplacedAccountRefs == ["remote-acc", "remote-acc"])
+        #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === secondReplacement)
+
+        // 3. After disconnecting (`nip46Remove`), reconnecting attaches via `nip46Register`.
+        await settings.disconnectRemoteSigner()
+        #expect(settings.activeSession == nil)
+
+        let freshSession = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
+        runtime.nextNip46Session = freshSession
+        settings.reconnectModel.bunkerLink = Self.validBunkerURI
+        await settings.reconnectModel.preparePermissionReview { runtime }
+
+        var registeredCompleted = false
+        settings.reconnectModel.approveAndReconnect(
+            accountRef: settings.accountRef,
+            runtime: runtime,
+            currentSession: settings.activeSession,
+            onCompleted: { registeredCompleted = true }
+        )
+        for _ in 0..<50 where !registeredCompleted {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(registeredCompleted)
+        #expect(runtime.nip46RegisteredAccountRefs == ["remote-acc"])
+        #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === freshSession)
+    }
+
+    @Test func remoteSignerErrorCopyDistinguishesAccountBoundAndClientKeyInUseFromBusy() {
+        let busy = RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.Busy)
+        let accountBound = RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.AccountBound)
+        let clientKeyInUse = RemoteSignerErrorCopy.message(for: Nip46ErrorFfi.ClientKeyInUse)
+        #expect(accountBound != busy)
+        #expect(clientKeyInUse != busy)
+        #expect(accountBound != clientKeyInUse)
+        #expect(accountBound == RemoteSignerErrorCopy.message(for: MarmotKitError.Nip46(reason: .AccountBound)))
+        #expect(clientKeyInUse == RemoteSignerErrorCopy.message(for: MarmotKitError.Nip46(reason: .ClientKeyInUse)))
+    }
 }
 
 @MainActor

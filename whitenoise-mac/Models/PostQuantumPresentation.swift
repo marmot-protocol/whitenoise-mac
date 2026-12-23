@@ -94,16 +94,26 @@ nonisolated enum PostQuantumPresentation {
             reinitialized: Bool,
             successorStatus: ReInitSuccessorStatusFfi?
         ) -> ChatEncryptionStatus? {
-            if let mlsState, mlsState.requiredAppComponents.contains(PostQuantumPresentation.pqIdentityProofComponentID)
-            {
-                let upgraded = mlsState.requiredAppComponents.contains(PostQuantumPresentation.groupReInitComponentID)
-                return .postQuantum(upgraded: upgraded)
+            if let mlsState {
+                switch mlsState.encryptionStatus {
+                case .postQuantum:
+                    let upgraded = mlsState.requiredAppComponents.contains(
+                        PostQuantumPresentation.groupReInitComponentID)
+                    return .postQuantum(upgraded: upgraded)
+                case .classical:
+                    if reinitialized && successorStatus == .awaiting {
+                        return .upgrading
+                    }
+                    return .standard
+                case .unavailable:
+                    if reinitialized && successorStatus == .awaiting {
+                        return .upgrading
+                    }
+                    return nil
+                }
             }
             if reinitialized && successorStatus == .awaiting {
                 return .upgrading
-            }
-            if mlsState != nil {
-                return .standard
             }
             return nil
         }

@@ -271,7 +271,8 @@
                     disbandingEnabled: false,
                     disbanding: group.disbanding,
                     disbandingBlockers: [],
-                    disbandRequest: group.disbandRequest
+                    disbandRequest: group.disbandRequest,
+                    encryptionStatus: lifecycleState == .stable ? .classical : .unavailable
                 )
             )
         }

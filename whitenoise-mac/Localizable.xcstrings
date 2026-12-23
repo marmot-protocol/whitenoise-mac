@@ -144352,6 +144352,72 @@
         }
       }
     },
+    "This account is already connected to a remote signer. Replace or disconnect it first.": {
+      "comment": "Error shown when registering a NIP-46 remote signer for an account that already has one bound.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Konto ist bereits mit einem Remote-Signierer verbunden. Ersetze oder trenne ihn zuerst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cuenta ya está conectada a un firmante remoto. Reemplázalo o desconéctalo primero."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä tili on jo yhdistetty etäallekirjoittajaan. Korvaa se tai katkaise yhteys ensin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce compte est déjà connecté à un signataire distant. Remplacez-le ou déconnectez-le d’abord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo account è già connesso a un firmatario remoto. Sostituiscilo o disconnettilo prima."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conta já está conectada a um assinador remoto. Substitua-o ou desconecte-o primeiro."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт уже подключён к удалённому подписанту. Сначала замените или отключите его."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu hesap zaten bir uzak imzalayıcıya bağlı. Önce onu değiştirin veya bağlantısını kesin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账号已连接到远程签名器。请先替换或断开连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此帳號已連線至遠端簽署器。請先替換或中斷連線。"
+          }
+        }
+      }
+    },
     "This account is still catching up. Try again in a moment.": {
       "comment": "Error message displayed when an account is still catching up.",
       "extractionState": "manual",
@@ -150420,6 +150486,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "此中繼使用明文 ws://，因此此帳號傳送給它的元資料在傳輸過程中不會加密。"
+          }
+        }
+      }
+    },
+    "This relay warning can’t be dismissed.": {
+      "comment": "Error shown when attempting to dismiss a critical relay warning that cannot be snoozed.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Relay-Warnung kann nicht ausgeblendet werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta advertencia de relé no se puede descartar."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tätä välitinvaroitusta ei voi ohittaa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet avertissement de relais ne peut pas être ignoré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo avviso del relay non può essere ignorato."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aviso de relay não pode ser dispensado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это предупреждение о ретрансляторе нельзя скрыть."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu röle uyarısı kapatılamaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此中继警告无法忽略。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法略過此中繼警告。"
+          }
+        }
+      }
+    },
+    "This remote-signer key is already in use by another connection. Create a new bunker link and try again.": {
+      "comment": "Error shown when a NIP-46 client communication key is already in use by another connection.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Remote-Signierer-Schlüssel wird bereits von einer anderen Verbindung verwendet. Erstelle einen neuen Bunker-Link und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra conexión ya está usando esta clave de firmante remoto. Crea un nuevo enlace bunker e inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä etäallekirjoittajan avain on jo toisen yhteyden käytössä. Luo uusi bunker-linkki ja yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette clé de signataire distant est déjà utilisée par une autre connexion. Créez un nouveau lien bunker et réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa chiave del firmatario remoto è già in uso da un’altra connessione. Crea un nuovo link bunker e riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta chave de assinador remoto já está em uso por outra conexão. Crie um novo link bunker e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот ключ удалённого подписанта уже используется другим подключением. Создайте новую ссылку bunker и повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu uzak imzalayıcı anahtarı zaten başka bir bağlantı tarafından kullanılıyor. Yeni bir bunker bağlantısı oluşturup tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此远程签名器密钥已被其他连接使用。请创建新的 bunker 链接后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此遠端簽署器金鑰已被其他連線使用。請建立新的 bunker 連結後重試。"
           }
         }
       }
@@ -170858,6 +171056,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的中繼列表尚未發布，因此其他人可能找不到你，新聊天的邀請也可能無法送達。"
+          }
+        }
+      }
+    },
+    "Your relay settings changed. Review the latest repair plan and try again.": {
+      "comment": "Error shown when applying a relay repair proposal that has become stale.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Relay-Einstellungen haben sich geändert. Prüfe den neuesten Reparaturplan und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu configuración de relés cambió. Revisa el plan de reparación más reciente e inténtalo de nuevo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välitinasetuksesi muuttuivat. Tarkista uusin korjaussuunnitelma ja yritä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos réglages de relais ont changé. Vérifiez le dernier plan de réparation et réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tue impostazioni dei relay sono cambiate. Controlla il piano di riparazione più recente e riprova."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas configurações de relays mudaram. Revise o plano de reparo mais recente e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки ретрансляторов изменились. Проверьте актуальный план восстановления и повторите попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Röle ayarlarınız değişti. En güncel onarım planını gözden geçirip tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中继设置已更改。请查看最新的修复方案后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中繼設定已變更。請檢視最新的修復方案後重試。"
           }
         }
       }

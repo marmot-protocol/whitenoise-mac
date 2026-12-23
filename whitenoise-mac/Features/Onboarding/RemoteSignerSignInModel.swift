@@ -319,16 +319,32 @@ final class RemoteSignerSignInModel {
         step = .enterLink
     }
 
-    /// Re-pairs an existing account via `nip46Register(accountRef:session:)`.
+    /// Re-pairs an existing account, replacing its current NIP-46 session via `nip46Replace` when
+    /// one is already bound or attaching via `nip46Register` when no pairing is stored.
     func approveAndReconnect(
         accountRef: String,
         runtime: any MarmotRuntime,
+        currentSession: (any Nip46SessionHandle)? = nil,
         onCompleted: @escaping @MainActor () -> Void
     ) {
         approveAndConnect(
             adopt: { session in
                 do {
-                    try await runtime.nip46Register(accountRef: accountRef, session: session)
+                    let existingSession: (any Nip46SessionHandle)?
+                    if let currentSession {
+                        existingSession = currentSession
+                    } else {
+                        do {
+                            existingSession = try await runtime.nip46Resume(accountRef: accountRef)
+                        } catch MarmotKitError.ExternalSignerUnavailable {
+                            existingSession = nil
+                        }
+                    }
+                    if let existingSession {
+                        try await runtime.nip46Replace(current: existingSession, replacement: session)
+                    } else {
+                        try await runtime.nip46Register(accountRef: accountRef, session: session)
+                    }
                     return .completed
                 } catch {
                     return .failed(RemoteSignerErrorCopy.message(for: error))

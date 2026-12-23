@@ -374,10 +374,13 @@
         var beginNip46OnboardingError: Error?
         var nip46LoginError: Error?
         var nip46RegisterError: Error?
+        var nip46ReplaceError: Error?
         var nip46ResumeError: Error?
         var nip46RemoveError: Error?
         var nip46SessionsByAccountRef: [String: any Nip46SessionHandle] = [:]
         var nip46RegisteredAccountRefs: [String] = []
+        var nip46ReplacedAccountRefs: [String] = []
+        var nip46ReplaceCallCount = 0
         var nip46RemovedAccountRefs: [String] = []
         var nip46BegunOnboardingCount = 0
         var nip46LoginCallCount = 0
@@ -1403,6 +1406,8 @@
         var lastManuallyUnreadValue: Bool?
         var setChatMutedCallCount = 0
         var clearChatMutedCallCount = 0
+        var setChatNotificationModeCallCount = 0
+        var chatNotificationModesByKey: [String: ChatNotificationModeFfi] = [:]
         var lastMutedUntilMs: Int64?
         var recordedHostPerformance: [(HostPerformanceOperationFfi, UInt64, HostPerformanceOutcomeFfi)] = []
         let secureDeleteExpiredGate = AsyncFfiGate()
@@ -1422,6 +1427,7 @@
         var setChatManuallyUnreadError: Error?
         var setChatMutedError: Error?
         var clearChatMutedError: Error?
+        var setChatNotificationModeError: Error?
         /// Every `setChatPinned` call in order, and the pinned section it leaves behind per account.
         var setChatPinnedCalls: [(accountRef: String, groupIdHex: String, pinned: Bool)] = []
         /// Not account-scoped where it is read: `chatListRow(for:)` reports a group as pinned when

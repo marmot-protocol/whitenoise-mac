@@ -56,6 +56,7 @@ nonisolated protocol MarmotRuntime: Sendable {
         inboxRelays: [String]
     ) async throws -> AccountSummaryFfi
     func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws
+    func nip46Replace(current: any Nip46SessionHandle, replacement: any Nip46SessionHandle) async throws
     func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle
     func nip46Remove(accountRef: String) async throws
     func publishUserProfileUsingAccountRelays(
@@ -641,6 +642,8 @@ nonisolated protocol MarmotRuntime: Sendable {
     func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
         -> ChatNotificationSettingsFfi
     func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi
+    func setChatNotificationMode(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi) throws
+        -> ChatNotificationSettingsFfi
     /// Pins or unpins one chat in the account-device's pinned section. A newly pinned chat enters
     /// at the top; the result is the complete pinned order, and the chat-list projections publish
     /// the reordered rows on their own.
@@ -823,6 +826,15 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             throw MarmotKitError.ExternalSignerMismatch
         }
         try await marmot.nip46Register(accountRef: accountRef, session: liveSession.rawSession)
+    }
+
+    func nip46Replace(current: any Nip46SessionHandle, replacement: any Nip46SessionHandle) async throws {
+        guard let liveCurrent = current as? LiveNip46SessionHandle,
+            let liveReplacement = replacement as? LiveNip46SessionHandle
+        else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        try await marmot.nip46Replace(current: liveCurrent.rawSession, replacement: liveReplacement.rawSession)
     }
 
     func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
@@ -2391,6 +2403,12 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
         try marmot.clearChatMuted(accountRef: accountRef, groupIdHex: groupIdHex)
+    }
+
+    func setChatNotificationMode(accountRef: String, groupIdHex: String, mode: ChatNotificationModeFfi) throws
+        -> ChatNotificationSettingsFfi
+    {
+        try marmot.setChatNotificationMode(accountRef: accountRef, groupIdHex: groupIdHex, mode: mode)
     }
 
     func setChatPinned(accountRef: String, groupIdHex: String, pinned: Bool) throws -> ChatPinStateFfi {

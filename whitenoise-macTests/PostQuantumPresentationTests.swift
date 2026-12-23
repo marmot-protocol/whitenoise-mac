@@ -109,7 +109,7 @@ struct PostQuantumPresentationTests {
     }
 
     @Test func chatEncryptionStatusResolution() {
-        let pqMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8011])
+        let pqMls = Self.makeMlsState(requiredAppComponents: [0x0001], encryptionStatus: .postQuantum)
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: pqMls, reinitialized: false, successorStatus: nil)
@@ -118,7 +118,8 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.postQuantum(upgraded: false).symbolName
                 == "lock.circle.fill")
 
-        let upgradedPqMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8010, 0x8011])
+        let upgradedPqMls = Self.makeMlsState(
+            requiredAppComponents: [0x0001, 0x8010, 0x8011], encryptionStatus: .postQuantum)
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: upgradedPqMls, reinitialized: false, successorStatus: nil)
@@ -127,7 +128,18 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.postQuantum(upgraded: true).symbolName
                 == "lock.circle.fill")
 
-        let standardMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8009])
+        let unavailableMls = Self.makeMlsState(
+            requiredAppComponents: [0x0001, 0x8009], encryptionStatus: .unavailable)
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                mlsState: unavailableMls, reinitialized: true, successorStatus: .awaiting)
+                == .upgrading)
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                mlsState: unavailableMls, reinitialized: false, successorStatus: nil)
+                == nil)
+
+        let standardMls = Self.makeMlsState(requiredAppComponents: [0x0001, 0x8009], encryptionStatus: .classical)
         #expect(
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: standardMls, reinitialized: true, successorStatus: .awaiting)
@@ -143,6 +155,10 @@ struct PostQuantumPresentationTests {
             PostQuantumPresentation.ChatEncryptionStatus.resolve(
                 mlsState: nil, reinitialized: false, successorStatus: nil)
                 == nil)
+        #expect(
+            PostQuantumPresentation.ChatEncryptionStatus.resolve(
+                mlsState: nil, reinitialized: true, successorStatus: .awaiting)
+                == .upgrading)
     }
 
     @MainActor
@@ -277,7 +293,10 @@ struct PostQuantumPresentationTests {
         #expect(model.matchingInventoryEntry(for: unattributedSlot)?.record.eventIdHex == "old-event-id")
     }
 
-    private static func makeMlsState(requiredAppComponents: [UInt16]) -> AppGroupMlsStateFfi {
+    private static func makeMlsState(
+        requiredAppComponents: [UInt16],
+        encryptionStatus: GroupEncryptionStatusFfi = .classical
+    ) -> AppGroupMlsStateFfi {
         AppGroupMlsStateFfi(
             groupIdHex: String(repeating: "a", count: 64),
             protocolProfile: .current,
@@ -289,7 +308,8 @@ struct PostQuantumPresentationTests {
             disbandingEnabled: false,
             disbanding: false,
             disbandingBlockers: [],
-            disbandRequest: nil
+            disbandRequest: nil,
+            encryptionStatus: encryptionStatus
         )
     }
 }
