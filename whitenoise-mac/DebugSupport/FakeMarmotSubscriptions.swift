@@ -535,6 +535,11 @@
             if endsImmediately { return nil }
             return await awaitSubscriptionCancellation()
         }
+
+        override func nextEvent() async -> NotificationSubscriptionEventFfi? {
+            if endsImmediately { return nil }
+            return await awaitSubscriptionCancellation()
+        }
     }
 
     /// Replays a scripted web-of-trust search. Unlike the runtime subscriptions there is no

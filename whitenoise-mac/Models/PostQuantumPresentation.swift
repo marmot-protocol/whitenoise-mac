@@ -14,9 +14,6 @@ nonisolated enum PostQuantumPresentation {
     /// when no local slot ciphersuite is available.
     static let keyPackageByteThreshold: UInt64 = 4_096
 
-    /// Required app component ID for Identity Proof v3 (PQ).
-    static let pqIdentityProofComponentID: UInt16 = 0x8011
-
     /// Required app component ID for Group ReInit.
     static let groupReInitComponentID: UInt16 = 0x8010
 
@@ -94,18 +91,15 @@ nonisolated enum PostQuantumPresentation {
             reinitialized: Bool,
             successorStatus: ReInitSuccessorStatusFfi?
         ) -> ChatEncryptionStatus? {
-            if let mlsState, mlsState.requiredAppComponents.contains(PostQuantumPresentation.pqIdentityProofComponentID)
-            {
-                let upgraded = mlsState.requiredAppComponents.contains(PostQuantumPresentation.groupReInitComponentID)
+            if let mlsState, mlsState.encryptionStatus == .postQuantum {
+                let upgraded = mlsState.requiredAppComponents.contains(
+                    PostQuantumPresentation.groupReInitComponentID)
                 return .postQuantum(upgraded: upgraded)
             }
             if reinitialized && successorStatus == .awaiting {
                 return .upgrading
             }
-            if mlsState != nil {
-                return .standard
-            }
-            return nil
+            return mlsState?.encryptionStatus == .classical ? .standard : nil
         }
 
         var symbolName: String {

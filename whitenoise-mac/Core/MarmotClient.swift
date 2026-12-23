@@ -56,6 +56,7 @@ nonisolated protocol MarmotRuntime: Sendable {
         inboxRelays: [String]
     ) async throws -> AccountSummaryFfi
     func nip46Register(accountRef: String, session: any Nip46SessionHandle) async throws
+    func nip46Replace(current: any Nip46SessionHandle, replacement: any Nip46SessionHandle) async throws
     func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle
     func nip46Remove(accountRef: String) async throws
     func publishUserProfileUsingAccountRelays(
@@ -827,6 +828,15 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             throw MarmotKitError.ExternalSignerMismatch
         }
         try await marmot.nip46Register(accountRef: accountRef, session: liveSession.rawSession)
+    }
+
+    func nip46Replace(current: any Nip46SessionHandle, replacement: any Nip46SessionHandle) async throws {
+        guard let liveCurrent = current as? LiveNip46SessionHandle,
+            let liveReplacement = replacement as? LiveNip46SessionHandle
+        else {
+            throw MarmotKitError.ExternalSignerMismatch
+        }
+        try await marmot.nip46Replace(current: liveCurrent.rawSession, replacement: liveReplacement.rawSession)
     }
 
     func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {

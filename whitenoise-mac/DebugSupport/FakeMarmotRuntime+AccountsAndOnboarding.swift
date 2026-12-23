@@ -278,8 +278,23 @@
             guard session.status().state == .ready else {
                 throw MarmotKitError.Nip46(reason: .Unavailable)
             }
+            if nip46SessionsByAccountRef[accountRef] != nil {
+                throw MarmotKitError.Nip46(reason: .AccountBound)
+            }
             nip46RegisteredAccountRefs.append(accountRef)
             nip46SessionsByAccountRef[accountRef] = session
+        }
+        func nip46Replace(current: any Nip46SessionHandle, replacement: any Nip46SessionHandle) async throws {
+            if let nip46ReplaceError { throw nip46ReplaceError }
+            guard replacement.status().state == .ready else {
+                throw MarmotKitError.Nip46(reason: .Unavailable)
+            }
+            nip46ReplaceCallCount += 1
+            guard let matching = nip46SessionsByAccountRef.first(where: { $0.value === current }) else {
+                throw MarmotKitError.Nip46(reason: .Unavailable)
+            }
+            nip46ReplacedAccountRefs.append(matching.key)
+            nip46SessionsByAccountRef[matching.key] = replacement
         }
         func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
             if let nip46ResumeError { throw nip46ResumeError }

@@ -597,7 +597,8 @@
                 groupIdHex: groupIdHex,
                 muted: false,
                 mutedUntilMs: nil,
-                updatedAtMs: 0
+                updatedAtMs: 0,
+                mode: .all
             )
         }
         func setChatMuted(accountRef: String, groupIdHex: String, mutedUntilMs: Int64?) throws
@@ -612,7 +613,8 @@
                 groupIdHex: groupIdHex,
                 muted: true,
                 mutedUntilMs: mutedUntilMs,
-                updatedAtMs: 0
+                updatedAtMs: 0,
+                mode: .all
             )
         }
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
@@ -624,7 +626,8 @@
                 groupIdHex: groupIdHex,
                 muted: false,
                 mutedUntilMs: nil,
-                updatedAtMs: 0
+                updatedAtMs: 0,
+                mode: .all
             )
         }
         func setChatPinned(accountRef: String, groupIdHex: String, pinned: Bool) throws -> ChatPinStateFfi {
