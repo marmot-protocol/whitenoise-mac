@@ -129,7 +129,7 @@ import Testing
 
         let size = CGSize(width: 340, height: 520)
         let host = HostedViewWindow(
-            NameGroupPanelView(draftImage: .constant(nil))
+            NameGroupPanelView(draftPicture: .constant(GroupDraftPicture()))
                 .environment(workspace)
                 .environment(\.hasWindowTopNoticeBand, true)
                 .frame(width: size.width, height: size.height),
