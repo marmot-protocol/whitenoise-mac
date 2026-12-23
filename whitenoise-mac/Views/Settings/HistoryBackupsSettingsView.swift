@@ -27,7 +27,7 @@ struct HistoryBackupsSettingsView: View {
                         setup: setup,
                         answers: $confirmationAnswers,
                         isBusy: model.isBusy,
-                        problem: model.problem,
+                        problem: model.setupProblem,
                         onConfirm: {
                             let submitted = confirmationAnswers
                             Task {
@@ -48,7 +48,7 @@ struct HistoryBackupsSettingsView: View {
                         isRevealed: model.isWordsRevealed,
                         didCopy: model.didCopyWords,
                         isBusy: model.isBusy,
-                        problem: model.problem,
+                        problem: model.setupProblem,
                         onToggleReveal: {
                             if model.isWordsRevealed {
                                 model.maskWords()
@@ -86,7 +86,7 @@ struct HistoryBackupsSettingsView: View {
                         restore: model.restore,
                         phraseInput: $restorePhraseInput,
                         isBusy: model.isBusy,
-                        problem: model.problem,
+                        problem: model.restoreProblem,
                         onBeginRestore: {
                             let phrase = restorePhraseInput
                             restorePhraseInput = ""
@@ -185,7 +185,7 @@ private struct HistoryBackupStatusSection: View {
                 .foregroundStyle(.secondary)
             }
 
-            if let problem = model.problem, model.restore?.isRunning != true {
+            if let problem = model.statusProblem {
                 SettingsErrorView(error: problem.message(in: locale))
             }
         } footerActions: {
@@ -349,8 +349,7 @@ private struct HistoryBackupRecoveryWordsSection: View {
                 .disabled(isBusy)
 
             Button(L10n.string("I Saved Them", locale: locale), action: onSaved)
-                .buttonStyle(.borderedProminent)
-                .tint(WNColor.fillPrimary)
+                .wnPrimaryButtonStyle()
                 .disabled(isBusy)
                 .accessibilityIdentifier("historyBackups.savedWordsButton")
         }
@@ -431,8 +430,7 @@ private struct HistoryBackupConfirmWordsSection: View {
                     isBusy: isBusy
                 )
             }
-            .buttonStyle(.borderedProminent)
-            .tint(WNColor.fillPrimary)
+            .wnPrimaryButtonStyle()
             .disabled(!canConfirm)
             .accessibilityIdentifier("historyBackups.confirmButton")
         }
@@ -475,7 +473,7 @@ private struct HistoryBackupRestoreSection: View {
                             .font(.body)
                             .foregroundStyle(WNColor.textPrimary)
                             .accessibilityIdentifier("historyBackups.restorePhase")
-                        if let detail = restorePhaseDetail(restore) {
+                        if let detail = HistoryBackupsSettingsView.restorePhaseDetail(restore, locale: locale) {
                             Text(detail)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -494,7 +492,7 @@ private struct HistoryBackupRestoreSection: View {
                 .accessibilityIdentifier("historyBackups.restorePhraseField")
             }
 
-            if let problem, !isRestoreRunning {
+            if let problem {
                 SettingsErrorView(error: problem.message(in: locale))
             }
         } footerActions: {
@@ -538,21 +536,22 @@ private struct HistoryBackupRestoreSection: View {
             L10n.string("Restore canceled", locale: locale)
         }
     }
+}
 
-    private func restorePhaseDetail(_ progress: HistoryRestoreProgress) -> String? {
+extension HistoryBackupsSettingsView {
+    static func restorePhaseDetail(_ progress: HistoryRestoreProgress, locale: Locale) -> String? {
+        var sentences: [String] = []
         if progress.importedMessages > 0 {
-            return String(
-                format: L10n.string("Restored %llu messages.", locale: locale),
-                progress.importedMessages
+            sentences.append(
+                L10n.plural("Restored %llu messages.", progress.importedMessages, locale: locale)
             )
         }
         if progress.phase == .partial, progress.failedParts > 0 {
-            return String(
-                format: L10n.string("%llu backup parts could not be read.", locale: locale),
-                progress.failedParts
+            sentences.append(
+                L10n.plural("%llu backup parts could not be read.", progress.failedParts, locale: locale)
             )
         }
-        return nil
+        return sentences.isEmpty ? nil : sentences.joined(separator: " ")
     }
 }
 

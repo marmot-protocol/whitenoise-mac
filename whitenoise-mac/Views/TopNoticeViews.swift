@@ -7,9 +7,9 @@
 //  instead of being repeated on each surface.
 //
 //  The two are shaped by how long each of them is true. Being offline is a standing
-//  condition with no dismiss button, so it takes the top edge as a band the shell lays out
-//  above everything else — a floating card there would cover the pane title and the
-//  conversation header for as long as the network stays down. A background-task failure is
+//  condition with no dismiss button, so it is laid out in the pane's top safe area, below the
+//  title or conversation header, as a small bubble the content starts under — never floating
+//  over the header for as long as the network stays down. A background-task failure is
 //  transient and dismissible, so it stays a floating card: shifting the whole transcript
 //  down and back up for a few seconds costs more than it earns.
 //
@@ -18,50 +18,59 @@ import SwiftUI
 
 /// "Waiting for internet connection"
 ///
-/// It carries the warning intent's palette and its filled triangle, like the `WnSystemNotice`
-/// it is ported from, and like Flutter it is a flush full-width band rather than a card: it is
-/// laid out above the shell's content, which is what keeps it off the pane title and the
-/// conversation header underneath.
+/// A capsule centred under the pane's title or conversation header, on the same control layer as
+/// the toolbar's glass controls, rather than a full-width warning band: a band reads as the window
+/// being broken, while the condition only means new messages wait until the network returns —
+/// reading, scrolling and drafting all keep working (E06). The hosts place it in a top safe-area
+/// inset, so the content starts below it instead of being covered by it.
 ///
-/// The band therefore owns the strip the traffic lights float in. That is deliberate — it is the
-/// one region no screen draws text into, so taking it costs nothing, and it means the app below
-/// shifts by only the few points the band is taller than the clearance it replaces. What the
-/// buttons must never do is land on the wording, so the content is centred out of their strip.
-struct OfflineNoticeBand: View {
+/// It is not interactive, so it lets clicks through to whatever scrolls beneath it.
+struct OfflineNoticeBubble: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Equal-weight spacers centre the message while it fits, and the leading minimum
-            // slides it right of the traffic lights instead of under them once the window is
-            // too narrow for centring to clear them on its own.
-            Spacer(minLength: MessagesLayout.windowTrafficLightZoneWidth)
-
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.semibold))
-                Text(L10n.string("Waiting for internet connection", locale: locale))
-                    .font(.subheadline.weight(.semibold))
-            }
-            // One colour for glyph and title, paired with the background by the intent rather
-            // than picked per element — the warning content colour is what
-            // `intentionWarningBackground` is drawn to be read against.
-            .foregroundStyle(WNColor.intentionWarningContent)
-
-            Spacer(minLength: 0)
+        HStack(spacing: 6) {
+            Image(systemName: "wifi.slash")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(L10n.string("Waiting for internet connection", locale: locale))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background { OfflineNoticeBubbleBackground() }
+        .accessibilityElement(children: .combine)
+        // Centred, with room on both sides so a narrow pane truncates the wording instead of
+        // running the capsule into the pane's edges.
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: MessagesLayout.windowTopNoticeBandMinimumHeight
-        )
-        .background(WNColor.intentionWarningBackground)
-        // A hairline, not a stroked rectangle: three of the band's four edges are the window's
-        // own, and only the seam with the content below it needs drawing.
-        .overlay(alignment: .bottom) {
-            WNColor.borderTertiary
-                .frame(height: 1)
+        .padding(.top, MessagesLayout.offlineNoticeBubbleTopPadding)
+        .padding(.bottom, MessagesLayout.offlineNoticeBubbleBottomPadding)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Liquid Glass on macOS 26, like the toolbar controls above it; before that, a material capsule
+/// with a hairline edge and a soft shadow so it still lifts off the transcript.
+private struct OfflineNoticeBubbleBackground: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular, in: Capsule(style: .continuous))
+        } else {
+            Capsule(style: .continuous)
+                .fill(.regularMaterial)
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(WNColor.borderTertiary, lineWidth: 1 / max(displayScale, 1))
+                }
+                .shadow(color: WNColor.shadow.opacity(0.08), radius: 6, y: 2)
         }
     }
 }
@@ -81,8 +90,8 @@ struct BackgroundStatusBanner: View {
             BackgroundStatusBannerContent(status: status) {
                 workspace.clearBackgroundStatus()
             }
-            // Hung off the top of the shell's *content*, which the offline band has already
-            // pushed down, so the two never draw over one another.
+            // Hung off the top of the shell's *content*, below the offline bubble's inset, so
+            // the two never draw over one another.
             .padding(.top, 12)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.backgroundStatus)
@@ -126,9 +135,16 @@ struct BackgroundStatusBannerContent: View {
     }
 }
 
-#Preview("Offline notice band") {
-    OfflineNoticeBand()
+#Preview("Offline notice bubble") {
+    OfflineNoticeBubble()
         .frame(width: 600)
+        .background(Color(nsColor: .textBackgroundColor))
+}
+
+#Preview("Offline notice bubble, narrow pane") {
+    OfflineNoticeBubble()
+        .frame(width: 220)
+        .background(Color(nsColor: .textBackgroundColor))
 }
 
 #Preview("Background status banner") {

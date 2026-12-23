@@ -4574,6 +4574,76 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.replyDraftContext?.targetMessageId == replyTarget.id)
     }
 
+    /// Editing a caption sends only the new text, and a file staged for the next message neither
+    /// goes out with the edit nor is lost to it.
+    @MainActor
+    @Test func editingAMediaCaptionSendsTheTextAndRestoresStagedAttachments() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installDirectGroup(
+            directGroup(),
+            selfAccountIdHex: account.accountIdHex,
+            otherAccountIdHex: "alice1234567890alice1234567890alice1234567890alice1234567890",
+            otherDisplayName: "Alice",
+            otherProfile: UserProfileMetadataFfi(
+                name: "alice",
+                displayName: "Alice",
+                about: nil,
+                picture: nil,
+                nip05: nil,
+                lud16: nil
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+        let staged = PendingMediaAttachment(
+            fileName: "notes.txt",
+            mediaType: "text/plain",
+            data: Data("next message".utf8),
+            dim: nil
+        )
+        state.appendPendingMediaAttachment(staged, for: draftKey)
+
+        state.startEditingMessage(
+            MessageItem(
+                id: "photo-message",
+                senderName: "You",
+                body: "Old caption",
+                sentAt: Date(timeIntervalSince1970: 1_700_000_000),
+                isOutgoing: true,
+                mediaAttachments: [
+                    MessageMediaAttachment(
+                        id: "photo",
+                        reference: MediaAttachmentReferenceFfi(
+                            locators: [MediaLocatorFfi(kind: "blossom", value: "https://media.example/photo.png")],
+                            ciphertextSha256: "ciphertext",
+                            plaintextSha256: "plaintext",
+                            nonceHex: "00",
+                            fileName: "photo.png",
+                            mediaType: "image/png",
+                            version: .v1,
+                            sourceEpoch: 1,
+                            dim: nil,
+                            thumbhash: nil
+                        ))
+                ]
+            ))
+        #expect(state.editingMessageContext?.targetMessageId == "photo-message")
+        #expect(state.draftText == "Old caption")
+        #expect(state.pendingMediaAttachments.isEmpty)
+
+        state.draftText = "New caption"
+        await state.sendDraft()
+
+        #expect(
+            runtime.editedMessage
+                == EditedMessage(
+                    groupIdHex: "direct-group", targetMessageId: "photo-message", content: "New caption"))
+        #expect(state.editingMessageContext == nil)
+        #expect(state.pendingMediaAttachments.map(\.id) == [staged.id])
+    }
+
     @MainActor
     @Test func mediaSentWithAReplyOpenGoesOutAsThatReply() async throws {
         // MarmotKit 0.16.0 keeps a `send: true` upload's reply target, so the reply banner and

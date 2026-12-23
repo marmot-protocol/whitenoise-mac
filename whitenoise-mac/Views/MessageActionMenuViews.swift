@@ -257,14 +257,16 @@ struct MessageRowAction: Identifiable {
         guard !readAloud.isMicrophoneBusy else { return nil }
         var request: ReadAloudRequest?
         let sourceDigest = MessageTranslationSource.digest(of: message.wireBody)
-        if case .translated(let translated, _) = translation?.phase(for: message.id),
-            let text = ReadAloudText.speakable(translated)
-        {
+        if case .translated(let translated, _) = translation?.phase(for: message.id) {
+            // The bubble shows the translation: read that or nothing, never the original behind it.
+            guard let text = ReadAloudText.speakable(translated) else { return nil }
             request = ReadAloudRequest(
                 messageId: message.id, text: text, sourceDigest: sourceDigest,
                 language: translation?.target.minimalIdentifier)
-        } else if let text = ReadAloudText.speakable(message) {
-            request = ReadAloudRequest(messageId: message.id, text: text, sourceDigest: sourceDigest)
+        } else if let speakable = ReadAloudText.speakable(message) {
+            request = ReadAloudRequest(
+                messageId: message.id, text: speakable.text, sourceDigest: sourceDigest,
+                languageSample: speakable.languageSample)
         }
         guard var request else { return nil }
         if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {

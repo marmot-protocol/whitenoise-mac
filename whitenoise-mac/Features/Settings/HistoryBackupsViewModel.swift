@@ -33,6 +33,12 @@ final class HistoryBackupsViewModel {
         case cancelRestore
     }
 
+    enum ProblemScope: Equatable {
+        case status
+        case setup
+        case restore
+    }
+
     private static let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     private static let transientPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     private static let maxWatchRetries = 6
@@ -42,12 +48,16 @@ final class HistoryBackupsViewModel {
     private(set) var restore: HistoryRestoreProgress?
     private(set) var activeAction: Action?
     private(set) var problem: HistoryBackupProblem?
+    private(set) var problemScope: ProblemScope?
     private(set) var duePassState: HistoryBackupPassState = .idle
     private(set) var isWordsRevealed = false
     private(set) var didCopyWords = false
 
     var isBusy: Bool { activeAction != nil }
     var isRestoreRunning: Bool { restore?.isRunning == true }
+    var statusProblem: HistoryBackupProblem? { problemScope == .status ? problem : nil }
+    var setupProblem: HistoryBackupProblem? { problemScope == .setup ? problem : nil }
+    var restoreProblem: HistoryBackupProblem? { problemScope == .restore ? problem : nil }
 
     @ObservationIgnored let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
@@ -96,6 +106,7 @@ final class HistoryBackupsViewModel {
         setup: RecoveryWordsSetup? = nil,
         restore: HistoryRestoreProgress? = nil,
         problem: HistoryBackupProblem? = nil,
+        problemScope: ProblemScope = .status,
         duePassState: HistoryBackupPassState = .idle,
         isWordsRevealed: Bool = false
     ) -> HistoryBackupsViewModel {
@@ -104,6 +115,7 @@ final class HistoryBackupsViewModel {
         model.setup = setup
         model.restore = restore
         model.problem = problem
+        model.problemScope = problem == nil ? nil : problemScope
         model.duePassState = duePassState
         model.isWordsRevealed = isWordsRevealed
         return model
@@ -116,7 +128,7 @@ final class HistoryBackupsViewModel {
         guard !isDeactivated else { return }
         guard activeAction == nil else { return }
         activeAction = .refresh
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         await reloadSettings()
@@ -177,7 +189,7 @@ final class HistoryBackupsViewModel {
     @discardableResult
     func beginSetup(isReplacingExisting: Bool = false) async -> Bool {
         guard !isDeactivated, activeAction == nil, let runtime else { return false }
-        problem = nil
+        clearProblem()
 
         let attempt = UUID()
         setupAttempt = attempt
@@ -193,7 +205,7 @@ final class HistoryBackupsViewModel {
             isReplacingExisting
             ? L10n.string("Generate new history backup recovery words")
             : L10n.string("Turn on encrypted history backups")
-        guard await authenticateOwner(reason: reason) else { return false }
+        guard await authenticateOwner(reason: reason, scope: .status) else { return false }
         guard !isDeactivated, !Task.isCancelled, setupAttempt == attempt else { return false }
 
         do {
@@ -211,7 +223,7 @@ final class HistoryBackupsViewModel {
             )
             return true
         } catch  where !(error is CancellationError) {
-            handleError(error)
+            handleError(error, scope: .status)
             return false
         } catch {
             return false
@@ -225,7 +237,7 @@ final class HistoryBackupsViewModel {
         guard !isDeactivated, let setup, !setup.isConfirming, !setup.words.isEmpty else { return false }
         guard !isWordsRevealed else { return true }
 
-        guard await authenticateOwner(reason: L10n.string("Reveal backup recovery words")) else {
+        guard await authenticateOwner(reason: L10n.string("Reveal backup recovery words"), scope: .setup) else {
             return false
         }
         guard !isDeactivated, !Task.isCancelled, self.setup == setup else { return false }
@@ -267,7 +279,7 @@ final class HistoryBackupsViewModel {
     func continueToConfirm() {
         guard let setup, !setup.isConfirming else { return }
         maskWords()
-        problem = nil
+        clearProblem()
         self.setup = setup.confirming()
     }
 
@@ -277,7 +289,7 @@ final class HistoryBackupsViewModel {
     func confirmSetup(answers: [String]) async -> Bool {
         guard !isDeactivated, activeAction == nil, let runtime, setup?.isConfirming == true else { return false }
         activeAction = .confirmSetup
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         let trimmed = answers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -291,9 +303,11 @@ final class HistoryBackupsViewModel {
             return true
         } catch  where !(error is CancellationError) {
             let classified = HistoryBackupProblem.classify(error)
-            problem = classified
             if case .setupExpired = classified {
                 setup = nil
+                setProblem(classified, scope: .status)
+            } else {
+                setProblem(classified, scope: .setup)
             }
             return false
         } catch {
@@ -305,7 +319,7 @@ final class HistoryBackupsViewModel {
     func cancelSetup() async {
         guard !isDeactivated, activeAction == nil, setup != nil else { return }
         activeAction = .cancelSetup
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         maskWords()
@@ -321,14 +335,14 @@ final class HistoryBackupsViewModel {
     @discardableResult
     func turnOffBackups() async -> Bool {
         guard !isDeactivated, activeAction == nil, let runtime else { return false }
-        problem = nil
-        guard await authenticateOwner(reason: L10n.string("Turn off encrypted history backups")) else {
+        activeAction = .turnOff
+        clearProblem()
+        defer { activeAction = nil }
+
+        guard await authenticateOwner(reason: L10n.string("Turn off encrypted history backups"), scope: .status) else {
             return false
         }
-        guard !isDeactivated else { return false }
-
-        activeAction = .turnOff
-        defer { activeAction = nil }
+        guard !isDeactivated, !Task.isCancelled else { return false }
 
         do {
             try await runtime.turnOffBackups(accountRef: accountRef)
@@ -339,7 +353,7 @@ final class HistoryBackupsViewModel {
             await onScheduleNeedsSync()
             return true
         } catch  where !(error is CancellationError) {
-            handleError(error)
+            handleError(error, scope: .status)
             return false
         } catch {
             return false
@@ -353,7 +367,7 @@ final class HistoryBackupsViewModel {
         guard !isDeactivated, activeAction == nil, let runtime else { return nil }
         activeAction = .runDuePass
         duePassState = .running
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         do {
@@ -369,7 +383,7 @@ final class HistoryBackupsViewModel {
             return outcome
         } catch  where !(error is CancellationError) {
             duePassState = .idle
-            handleError(error)
+            handleError(error, scope: .status)
             return nil
         } catch {
             duePassState = .idle
@@ -385,16 +399,16 @@ final class HistoryBackupsViewModel {
     func beginRestore(phrase: String) async -> Bool {
         guard !isDeactivated, activeAction == nil, let runtime else { return false }
         guard !isRestoreRunning else {
-            problem = .restoreBusy
+            setProblem(.restoreBusy, scope: .restore)
             return false
         }
         guard RecoveryPhraseInput.hasSupportedWordCount(phrase) else {
-            problem = .invalidRestoreWords
+            setProblem(.invalidRestoreWords, scope: .restore)
             return false
         }
 
         activeAction = .beginRestore
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         let normalized = RecoveryPhraseInput.normalizedPhrase(from: phrase)
@@ -405,7 +419,7 @@ final class HistoryBackupsViewModel {
             startWatchingRestore()
             return true
         } catch  where !(error is CancellationError) {
-            handleError(error)
+            handleError(error, scope: .restore)
             return false
         } catch {
             return false
@@ -419,7 +433,7 @@ final class HistoryBackupsViewModel {
             return false
         }
         activeAction = .cancelRestore
-        problem = nil
+        clearProblem()
         defer { activeAction = nil }
 
         do {
@@ -428,7 +442,7 @@ final class HistoryBackupsViewModel {
             await reloadRestoreStatus()
             return cancelled
         } catch  where !(error is CancellationError) {
-            handleError(error)
+            handleError(error, scope: .restore)
             return false
         } catch {
             return false
@@ -437,7 +451,17 @@ final class HistoryBackupsViewModel {
 
     // MARK: - Private Helpers
 
-    private func authenticateOwner(reason: String) async -> Bool {
+    private func setProblem(_ problem: HistoryBackupProblem, scope: ProblemScope) {
+        self.problem = problem
+        self.problemScope = scope
+    }
+
+    private func clearProblem() {
+        problem = nil
+        problemScope = nil
+    }
+
+    private func authenticateOwner(reason: String, scope: ProblemScope) async -> Bool {
         let result = await authenticator.authenticate(localizedReason: reason)
         switch result {
         case .authenticated:
@@ -445,7 +469,7 @@ final class HistoryBackupsViewModel {
         case .cancelled:
             return false
         case .failed(let message):
-            problem = .failed(message)
+            setProblem(.failed(message), scope: scope)
             return false
         }
     }
@@ -464,10 +488,10 @@ final class HistoryBackupsViewModel {
             let classified = HistoryBackupProblem.classify(error)
             if case .unavailable = classified {
                 status = .unavailable
-                problem = nil
+                clearProblem()
             } else {
                 status = .loadFailed
-                problem = classified
+                setProblem(classified, scope: .status)
             }
         } catch {}
     }
@@ -546,12 +570,12 @@ final class HistoryBackupsViewModel {
         }
     }
 
-    private func handleError(_ error: Error) {
+    private func handleError(_ error: Error, scope: ProblemScope) {
         let classified = HistoryBackupProblem.classify(error)
         if case .unavailable = classified {
             status = .unavailable
         }
-        problem = classified
+        setProblem(classified, scope: scope)
     }
 
     private func scheduleRemaskTimer() {

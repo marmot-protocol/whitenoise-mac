@@ -113,9 +113,11 @@ private struct GroupRejoinInvitationSheet: View {
                 Button(L10n.string("Decline"), role: .destructive) {
                     Task { await decide(confirm: false) }
                 }
+                .wnSecondaryButtonStyle()
                 .disabled(model.isApplyingRecoveryDecision)
                 Spacer()
                 Button(L10n.string("Cancel"), action: dismiss)
+                    .wnSecondaryButtonStyle()
                     .keyboardShortcut(.cancelAction)
                     .disabled(model.isApplyingRecoveryDecision)
                 Button(L10n.string("Accept")) {

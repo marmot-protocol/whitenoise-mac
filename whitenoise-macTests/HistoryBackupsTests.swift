@@ -561,6 +561,151 @@ struct HistoryBackupsTests: WorkspaceTestSupport {
         #expect(!scheduler.isScheduled)
     }
 
+    @Test func turnOffBackupsSetsBusyStateBeforeAuthenticationAndBlocksReentrancy() async {
+        let account = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.historyBackups.withState { state in
+            state.settingsByAccountRef[account.label] = BackupSettingsFfi(enabled: true, thisDeviceWrites: true)
+        }
+        let authGate = AsyncFfiGate()
+        authGate.isEnabled = true
+        defer { authGate.release() }
+
+        final class GatedAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+            let gate: AsyncFfiGate
+            let callCount = OSAllocatedUnfairLock(initialState: 0)
+            init(gate: AsyncFfiGate) { self.gate = gate }
+            func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
+                callCount.withLock { $0 += 1 }
+                await gate.passIfArmed()
+                return .authenticated
+            }
+        }
+        let auth = GatedAuthenticator(gate: authGate)
+        let model = HistoryBackupsViewModel(
+            accountRef: account.label,
+            runtime: runtime,
+            authenticator: auth
+        )
+        await model.load()
+        #expect(model.status == .on(thisDeviceWrites: true))
+
+        let firstTurnOff = Task { await model.turnOffBackups() }
+        await authGate.waitUntilReached()
+
+        // Busy state must already be active while suspended on owner authentication.
+        #expect(model.isBusy)
+        #expect(model.activeAction == .turnOff)
+
+        // Concurrent turn-off and due-pass attempts must be rejected without re-prompting auth.
+        #expect(await model.turnOffBackups() == false)
+        #expect(await model.runDueBackupPass() == nil)
+        #expect(auth.callCount.withLock { $0 } == 1)
+
+        authGate.release()
+        #expect(await firstTurnOff.value == true)
+        #expect(!model.isBusy)
+        #expect(model.status == .off)
+        #expect(runtime.historyBackups.withState { $0.turnedOffAccountRefs } == [account.label])
+    }
+
+    @Test func problemsAreScopedToOwningSectionWithoutDuplicatingBanners() async {
+        let account = Self.makeAccount(label: "Alice", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.historyBackups.withState { state in
+            state.settingsByAccountRef[account.label] = BackupSettingsFfi(enabled: true, thisDeviceWrites: true)
+            state.runDuePassError = MarmotKitError.NoUsableRelay
+            state.beginRestoreError = MarmotKitError.Runtime(details: "device group refused: backup_recovery_words")
+        }
+        let model = HistoryBackupsViewModel(
+            accountRef: account.label,
+            runtime: runtime,
+            authenticator: BackupScriptedAuthenticator(fallback: .authenticated)
+        )
+        await model.load()
+
+        // Backup due-pass failure appears only in the status section, not in the restore section.
+        #expect(await model.runDueBackupPass() == nil)
+        #expect(model.statusProblem == .offline)
+        #expect(model.restoreProblem == nil)
+        #expect(model.setupProblem == nil)
+
+        // Restore failure appears only in the restore section, not in the status section.
+        let phrase24 = (1...24).map { "word\($0)" }.joined(separator: " ")
+        #expect(await model.beginRestore(phrase: phrase24) == false)
+        #expect(model.restoreProblem == .invalidRestoreWords)
+        #expect(model.statusProblem == nil)
+        #expect(model.setupProblem == nil)
+
+        // Setup confirmation failure appears only in the setup section.
+        #expect(await model.beginSetup(isReplacingExisting: true) == true)
+        model.continueToConfirm()
+        #expect(await model.confirmSetup(answers: ["wrong", "wrong"]) == false)
+        #expect(model.setupProblem == .wrongWords)
+        #expect(model.statusProblem == nil)
+        #expect(model.restoreProblem == nil)
+    }
+
+    @Test func partialRestoreDetailShowsBothImportedMessagesAndFailedPartsWithPluralization() {
+        let locale = Locale(identifier: "en")
+        func progress(
+            phase: BackupRestorePhaseFfi,
+            importedEvents: UInt64,
+            failedArchives: UInt64 = 0,
+            failedBundles: UInt64 = 0
+        ) -> HistoryRestoreProgress {
+            HistoryRestoreProgress(
+                from: BackupRestoreStatusFfi(
+                    operation: "op-1",
+                    phase: phase,
+                    importedBundles: importedEvents > 0 ? 1 : 0,
+                    importedEvents: importedEvents,
+                    failedArchives: failedArchives,
+                    failedBundles: failedBundles,
+                    skippedBundles: 0,
+                    revision: 1
+                )
+            )
+        }
+
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(progress(phase: .complete, importedEvents: 0), locale: locale)
+                == nil
+        )
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(progress(phase: .complete, importedEvents: 1), locale: locale)
+                == "Restored 1 message."
+        )
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(progress(phase: .complete, importedEvents: 5), locale: locale)
+                == "Restored 5 messages."
+        )
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(
+                progress(phase: .partial, importedEvents: 0, failedArchives: 1),
+                locale: locale
+            ) == "1 backup part could not be read."
+        )
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(
+                progress(phase: .partial, importedEvents: 1, failedArchives: 1),
+                locale: locale
+            ) == "Restored 1 message. 1 backup part could not be read."
+        )
+        #expect(
+            HistoryBackupsSettingsView.restorePhaseDetail(
+                progress(phase: .partial, importedEvents: 14, failedArchives: 1, failedBundles: 2),
+                locale: locale
+            ) == "Restored 14 messages. 3 backup parts could not be read."
+        )
+    }
+
+    @Test func currentChargingStateReadsPowerSourceSafelyAcrossRepeatedCalls() {
+        for _ in 0..<25 {
+            _ = HistoryBackupPlatformConditions.currentChargingState()
+        }
+    }
+
     @Test func settingsSearchFindsHistoryBackupsUnderDataUsage() {
         let context = SettingsSearchContext(
             devicesAvailable: true,

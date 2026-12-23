@@ -27,7 +27,7 @@ nonisolated struct HistoryBackupPlatformConditions: Equatable, Sendable {
     /// report AC power (`kIOPMACPowerValue`).
     static func currentChargingState() -> Bool {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-            let type = IOPSGetProvidingPowerSourceType(snapshot)?.takeRetainedValue() as String?
+            let type = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() as String?
         else { return false }
         return type == "AC Power"
     }

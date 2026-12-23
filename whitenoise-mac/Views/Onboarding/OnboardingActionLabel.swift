@@ -54,17 +54,18 @@ struct OnboardingActionLabel: View {
     }
 
     /// A working button keeps its tier (see `OnboardingActionButton`): on an ink fill its title is
-    /// that ink dimmed, elsewhere the secondary label color. Disabled at rest, the title dims to the system's disabled control text: a disabled
-    /// primary draws on the secondary bezel (see `OnboardingActionButton`), and a full-ink title
-    /// there would make it look like an enabled secondary. Otherwise the style owns the ink, as
-    /// above.
+    /// that ink dimmed, elsewhere the secondary label color. Disabled at rest, the title takes the
+    /// app's disabled label color, legible where the system's disabled control text is not: a
+    /// disabled primary draws on the secondary bezel (see `OnboardingActionButton`), and a full-ink
+    /// title there would make it look like an enabled secondary. Otherwise the style owns the ink,
+    /// as above.
     private var inkStyle: AnyShapeStyle {
         if isLoading, let ink {
             AnyShapeStyle(ink.opacity(0.7))
         } else if isLoading {
             AnyShapeStyle(Color(nsColor: .secondaryLabelColor))
         } else if !isEnabled {
-            AnyShapeStyle(Color(nsColor: .disabledControlTextColor))
+            AnyShapeStyle(WNColor.fillContentDisabled)
         } else if let ink {
             AnyShapeStyle(ink)
         } else {

@@ -107,6 +107,10 @@ nonisolated protocol MarmotRuntime: Sendable {
     func setAttachmentAutomaticPermission(
         accountRef: String, generation: String, permission: AttachmentAutomaticPermissionFfi
     ) async throws -> Bool
+    func accountAttachmentHistoryPage(
+        accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+    ) async throws -> AccountAttachmentPageReadFfi
+    func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion
     func attachmentHistoryPage(
         accountRef: String, groupIdHex: String, limit: UInt32, cursor: AttachmentHistoryCursor?
     ) async throws -> AttachmentPageReadFfi
@@ -663,8 +667,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func watchBackupRestore(accountRef: String) async throws -> BackupRestoreSubscription
     func backupRestoreSubscriptionSnapshot(subscription: BackupRestoreSubscription) -> BackupRestoreStatusFfi?
     func nextBackupRestoreStatus(subscription: BackupRestoreSubscription) async throws -> BackupRestoreStatusFfi?
-    func backupHistoryAvailability(accountRef: String, groupIdHex: String) async throws
-        -> [BackupHistoryAvailabilityFfi]
 }
 
 // `marmot` is a UniFFI handle whose Rust object is internally Send + Sync, and all
@@ -1014,6 +1016,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.setAttachmentAutomaticPermission(
             accountRef: accountRef, generation: generation, permission: permission
         )
+    }
+
+    func accountAttachmentHistoryPage(
+        accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+    ) async throws -> AccountAttachmentPageReadFfi {
+        try await marmot.accountAttachmentHistoryPage(
+            accountRef: accountRef, query: query, limit: limit, cursor: cursor
+        )
+    }
+
+    func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion {
+        try await marmot.accountAttachmentHistoryVersion(accountRef: accountRef)
     }
 
     func attachmentHistoryPage(
@@ -2470,12 +2484,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func nextBackupRestoreStatus(subscription: BackupRestoreSubscription) async throws -> BackupRestoreStatusFfi? {
         try await subscription.nextCancellable()
-    }
-
-    func backupHistoryAvailability(accountRef: String, groupIdHex: String) async throws
-        -> [BackupHistoryAvailabilityFfi]
-    {
-        try await marmot.backupHistoryAvailability(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 }
 

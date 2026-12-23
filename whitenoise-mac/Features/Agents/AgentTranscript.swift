@@ -279,7 +279,7 @@ nonisolated struct AgentTranscript {
                     agent.startedByPreview = MessageReplyContext(
                         targetMessageId: target.id,
                         senderName: target.senderName,
-                        body: target.body,
+                        body: target.replyPreviewText,
                         senderAccountIdHex: target.senderAccountIdHex
                     )
                 }

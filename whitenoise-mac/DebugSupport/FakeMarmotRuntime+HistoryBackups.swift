@@ -42,8 +42,6 @@
             var watchRestoreError: Error?
             var beginRestoreCallCountByAccountRef: [String: Int] = [:]
             var cancelRestoreOperationsByAccountRef: [String: [String]] = [:]
-            var historyAvailabilityByAccountAndGroup: [String: [BackupHistoryAvailabilityFfi]] = [:]
-            var historyAvailabilityError: Error?
         }
 
         private let lock = OSAllocatedUnfairLock(initialState: RecordedState())
@@ -244,17 +242,6 @@
 
         func nextBackupRestoreStatus(subscription: BackupRestoreSubscription) async throws -> BackupRestoreStatusFfi? {
             await subscription.next()
-        }
-
-        func backupHistoryAvailability(accountRef: String, groupIdHex: String) async throws
-            -> [BackupHistoryAvailabilityFfi]
-        {
-            try historyBackups.withState { state in
-                if let error = state.historyAvailabilityError {
-                    throw error
-                }
-                return state.historyAvailabilityByAccountAndGroup["\(accountRef)|\(groupIdHex)"] ?? []
-            }
         }
     }
 #endif
