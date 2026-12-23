@@ -771,8 +771,10 @@ struct MessageTranslationTests {
             ),
             defaultLanguage: { Self.english }
         )
+        #expect(!settings.hasCheckedInstalls)
         await settings.loadLanguages(locale: Locale(identifier: "en"))
         #expect(settings.languages.allSatisfy { $0.isInstalled == true })
+        #expect(settings.hasCheckedInstalls)
 
         gate.holds = true
         let reload = Task { await settings.loadLanguages(locale: Locale(identifier: "en")) }
@@ -780,6 +782,7 @@ struct MessageTranslationTests {
         // The list was replaced and its first check is held: the earlier answers still show.
         #expect(settings.languages.count == 2)
         #expect(settings.languages.allSatisfy { $0.isInstalled == true })
+        #expect(settings.hasCheckedInstalls)
         gate.release()
         await reload.value
     }
@@ -833,6 +836,24 @@ struct MessageTranslationTests {
         await settings.loadLanguages(locale: Locale(identifier: "en"))
 
         #expect(Set(settings.languages.filter { $0.isInstalled == true }.map(\.id)) == ["es", "fr"])
+    }
+
+    /// Apple answers for pairs only, so nothing can tell English alone on this Mac from no language
+    /// at all. The others are known not to be here either way.
+    @Test(arguments: [["en"], []])
+    func englishStaysUnresolvedWithNoOtherLanguageDownloaded(installed: Set<String>) async {
+        let settings = Self.settings(
+            appLanguage: "en", preferred: ["en-US"], offered: ["de", "en", "es"], installed: installed)
+
+        await settings.loadLanguages(locale: Locale(identifier: "en"))
+
+        #expect(settings.hasCheckedInstalls)
+        #expect(settings.languages.filter { $0.isInstalled == nil }.map(\.id) == ["en"])
+        #expect(settings.languages.filter { $0.isInstalled == false }.map(\.id) == ["de", "es"])
+        let list = ComposerTranslationLanguageList(
+            languages: settings.languages, isChecked: settings.hasCheckedInstalls, query: "",
+            locale: Locale(identifier: "en"))
+        #expect(list.sections.map(\.group) == [.unknown, .needsDownload])
     }
 
     @Test func aScriptlessChineseTargetIsSimplified() {

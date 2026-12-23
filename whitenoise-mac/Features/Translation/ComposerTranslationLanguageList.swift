@@ -4,8 +4,8 @@ import Foundation
 /// first, then the ones Apple Translation has to download before it can use them.
 struct ComposerTranslationLanguageList: Equatable {
     enum Group: Hashable {
-        /// Which languages are on this Mac is not known yet, so nothing is claimed about any.
-        case unchecked
+        /// Whether these are on this Mac is not known, yet or at all, so nothing is claimed.
+        case unknown
         case installed
         case needsDownload
     }
@@ -19,25 +19,27 @@ struct ComposerTranslationLanguageList: Equatable {
 
     /// The groups with a match, in the order shown. Within one, the languages keep their order.
     let sections: [Section]
-    /// Whether every language is checked, so the rows are in their final places.
+    /// Whether the check of the languages is over, so the rows are in their final places.
     let isGrouped: Bool
     /// The row Return takes while searching: the first match. Nil when nothing is searched for.
     let bestMatchID: String?
 
     /// `languages` in the order to show them, filtered to the names `query` is found in. They are
-    /// grouped only once every one is checked: grouping as each answer arrives would move rows
-    /// under the pointer.
-    init(languages: [MessageTranslationLanguageOption], query: String, locale: Locale) {
+    /// grouped only once the check of them all is over (`isChecked`): grouping as each answer
+    /// arrives would move rows under the pointer. One the check could not settle comes first, as it
+    /// has no heading and would read as part of the group above it.
+    init(languages: [MessageTranslationLanguageOption], isChecked: Bool, query: String, locale: Locale) {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = languages.filter { Self.matches($0.language, query: query, locale: locale) }
-        isGrouped = languages.allSatisfy { $0.isInstalled != nil }
+        isGrouped = isChecked
         let groups: [Section]
         if !isGrouped {
-            groups = [Section(group: .unchecked, options: matches)]
+            groups = [Section(group: .unknown, options: matches)]
         } else {
             groups = [
+                Section(group: .unknown, options: matches.filter { $0.isInstalled == nil }),
                 Section(group: .installed, options: matches.filter { $0.isInstalled == true }),
-                Section(group: .needsDownload, options: matches.filter { $0.isInstalled != true }),
+                Section(group: .needsDownload, options: matches.filter { $0.isInstalled == false }),
             ]
         }
         sections = groups.filter { !$0.options.isEmpty }

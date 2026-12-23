@@ -76,6 +76,9 @@ final class ComposerTranslationViewModel {
     /// The languages the picker offers. Empty until loaded.
     var languages: [MessageTranslationLanguageOption] { settings?.languages ?? [] }
 
+    /// Whether every one of `languages` has been asked about.
+    var hasCheckedInstalls: Bool { settings?.hasCheckedInstalls ?? false }
+
     func loadLanguages() async {
         await settings?.loadLanguages()
     }

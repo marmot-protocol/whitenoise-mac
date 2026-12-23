@@ -36,6 +36,7 @@ struct ComposerTranslationLanguagePicker: View {
             .popover(isPresented: $isPresented, arrowEdge: .top) {
                 ComposerTranslationLanguageChooser(
                     languages: model.languages,
+                    isChecked: model.hasCheckedInstalls,
                     isAvailable: model.isAvailable,
                     selectedID: Self.selectedOption(in: model.languages, target: model.displayedTarget)?.id,
                     onSelect: { option in
@@ -78,6 +79,7 @@ struct ComposerTranslationLanguagePicker: View {
 /// Return chooses, and Escape clears the search before it closes the popover.
 private struct ComposerTranslationLanguageChooser: View {
     let languages: [MessageTranslationLanguageOption]
+    let isChecked: Bool
     let isAvailable: Bool
     let selectedID: String?
     let onSelect: (MessageTranslationLanguageOption) -> Void
@@ -88,7 +90,8 @@ private struct ComposerTranslationLanguageChooser: View {
     @State private var highlightedID: String?
 
     var body: some View {
-        let list = ComposerTranslationLanguageList(languages: languages, query: query, locale: locale)
+        let list = ComposerTranslationLanguageList(
+            languages: languages, isChecked: isChecked, query: query, locale: locale)
         VStack(spacing: 8) {
             PickerSearchField(
                 prompt: L10n.string("Search languages", locale: locale),
@@ -131,7 +134,9 @@ private struct ComposerTranslationLanguageChooser: View {
 
     private func highlightBestMatch() {
         highlightedID =
-            ComposerTranslationLanguageList(languages: languages, query: query, locale: locale).bestMatchID
+            ComposerTranslationLanguageList(
+                languages: languages, isChecked: isChecked, query: query, locale: locale
+            ).bestMatchID
     }
 }
 
@@ -182,7 +187,7 @@ private struct ComposerTranslationLanguageResults: View {
                 }
                 .pickerScrollEdgeFade()
                 .onAppear { scrollToCurrent(proxy) }
-                // Grouping the rows once every language is checked moves the current one.
+                // Grouping the rows once the languages are checked moves the current one.
                 .onChange(of: list.isGrouped) { scrollToCurrent(proxy) }
                 .onChange(of: highlightedID) { _, id in
                     if let id { proxy.scrollTo(id) }
@@ -216,7 +221,7 @@ private struct ComposerTranslationLanguageSectionHeader: View {
 
     private var title: String? {
         switch group {
-        case .unchecked: nil
+        case .unknown: nil
         case .installed: L10n.string("On This Mac", locale: locale)
         case .needsDownload: L10n.string("Downloads on first use", locale: locale)
         }
@@ -273,11 +278,18 @@ private struct ComposerTranslationLanguageRow: View {
         MessageTranslationLanguageOption(
             language: Locale.Language(identifier: $0), isInstalled: ["en", "es"].contains($0))
     }
+    let onlyEnglish = ["en", "es", "de"].map {
+        MessageTranslationLanguageOption(
+            language: Locale.Language(identifier: $0), isInstalled: $0 == "en" ? nil : false)
+    }
     HStack {
         ComposerTranslationLanguageChooser(
-            languages: checked, isAvailable: true, selectedID: "es", onSelect: { _ in }, onClose: {})
+            languages: onlyEnglish, isChecked: true, isAvailable: true, selectedID: "en", onSelect: { _ in },
+            onClose: {})
         ComposerTranslationLanguageChooser(
-            languages: [], isAvailable: true, selectedID: nil, onSelect: { _ in }, onClose: {})
+            languages: checked, isChecked: true, isAvailable: true, selectedID: "es", onSelect: { _ in }, onClose: {})
+        ComposerTranslationLanguageChooser(
+            languages: [], isChecked: false, isAvailable: true, selectedID: nil, onSelect: { _ in }, onClose: {})
     }
     .padding()
 }

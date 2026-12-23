@@ -540,9 +540,10 @@ struct ComposerTranslationTests {
     }
 
     private static func languageList(
-        _ languages: [MessageTranslationLanguageOption], query: String = ""
+        _ languages: [MessageTranslationLanguageOption], isChecked: Bool = true, query: String = ""
     ) -> ComposerTranslationLanguageList {
-        ComposerTranslationLanguageList(languages: languages, query: query, locale: Locale(identifier: "en"))
+        ComposerTranslationLanguageList(
+            languages: languages, isChecked: isChecked, query: query, locale: Locale(identifier: "en"))
     }
 
     @Test func returnTakesTheFirstMatchOnlyWhileSearching() {
@@ -573,12 +574,25 @@ struct ComposerTranslationTests {
     }
 
     @Test func languagesAreNotGroupedUntilEveryOneIsChecked() {
+        let list = Self.languageList(
+            [
+                Self.option("ar", installed: false), Self.option("en", installed: true),
+                Self.option("de", installed: nil),
+            ], isChecked: false)
+
+        #expect(!list.isGrouped)
+        #expect(list.sections.map(\.group) == [.unknown])
+        #expect(list.options.map(\.id) == ["ar", "en", "de"])
+    }
+
+    @Test func aLanguageTheCheckCouldNotSettleLeavesTheOthersGrouped() {
         let list = Self.languageList([
-            Self.option("ar", installed: false), Self.option("en", installed: true), Self.option("de", installed: nil),
+            Self.option("ar", installed: false), Self.option("en", installed: nil), Self.option("es", installed: true),
         ])
 
-        #expect(list.sections.map(\.group) == [.unchecked])
-        #expect(list.options.map(\.id) == ["ar", "en", "de"])
+        #expect(list.isGrouped)
+        #expect(list.sections.map(\.group) == [.unknown, .installed, .needsDownload])
+        #expect(list.options.map(\.id) == ["en", "es", "ar"])
     }
 
     @Test func aLanguageIsFoundByItsNameInTheAppsLanguageOrItsOwn() {

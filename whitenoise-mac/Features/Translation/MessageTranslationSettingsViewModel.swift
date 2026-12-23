@@ -11,7 +11,8 @@ private nonisolated let translationSettingsLogger = Logger(
 /// A language Apple Translation offers, for the Translate To picker.
 nonisolated struct MessageTranslationLanguageOption: Identifiable, Equatable, Sendable {
     let language: Locale.Language
-    /// Whether the language is already downloaded on this Mac. Nil until checked.
+    /// Whether the language is already downloaded on this Mac. Nil until checked, and after it when
+    /// no other downloaded language could tell.
     var isInstalled: Bool?
 
     var id: String { language.minimalIdentifier }
@@ -65,6 +66,9 @@ final class MessageTranslationSettingsViewModel {
     private(set) var isAvailable = true
     /// The picker's languages, sorted by their names in the app language. Empty until loaded.
     private(set) var languages: [MessageTranslationLanguageOption] = []
+    /// Whether a load has asked about every one of `languages`. One still without an answer then
+    /// has none to wait for.
+    private(set) var hasCheckedInstalls = false
     /// The last choice could not be saved, so it did not take effect. Cleared by the next choice
     /// that saves.
     private(set) var saveFailed = false
@@ -192,6 +196,7 @@ final class MessageTranslationSettingsViewModel {
                 .localizedStandardCompare(Self.displayName(for: $1.language, locale: locale)) == .orderedAscending
         }
         languages = options
+        if !options.allSatisfy({ known.keys.contains($0.id) }) { hasCheckedInstalls = false }
         let references = installReferences(offered: options.map(\.language))
         var installed: [Locale.Language] = []
         var unanswered: [MessageTranslationLanguageOption] = []
@@ -208,13 +213,19 @@ final class MessageTranslationSettingsViewModel {
             setInstalled(isInstalled, for: option.id)
         }
         // A reference cannot be asked about itself, so the others may not settle it: English on a
-        // Mac that prefers only English. A language now known to be installed does.
+        // Mac that prefers only English. A language now known to be installed does. With none,
+        // it may be the only one downloaded, which Apple has no way to say.
         for option in unanswered {
             let other = installed.first { !MessageLanguageDetection.isSameLanguage($0, option.language) }
-            let isInstalled = await isInstalled(option.language, withAnyOf: other.map { [$0] } ?? [])
+            guard let other else {
+                setInstalled(nil, for: option.id)
+                continue
+            }
+            let isInstalled = await isInstalled(option.language, withAnyOf: [other])
             guard !Task.isCancelled else { return }
             setInstalled(isInstalled, for: option.id)
         }
+        hasCheckedInstalls = true
     }
 
     /// The languages to ask about the others with: the app's, English and the person's preferred
@@ -245,7 +256,7 @@ final class MessageTranslationSettingsViewModel {
         return false
     }
 
-    private func setInstalled(_ isInstalled: Bool, for id: String) {
+    private func setInstalled(_ isInstalled: Bool?, for id: String) {
         guard let index = languages.firstIndex(where: { $0.id == id }) else { return }
         languages[index].isInstalled = isInstalled
     }
