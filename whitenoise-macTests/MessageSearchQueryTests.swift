@@ -8,6 +8,7 @@
 
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -273,6 +274,331 @@ struct MessageSearchQueryTests {
         // The NFD-stored "école" (message 2) is not found by the composed needle.
         #expect(try !found("école").contains(String(format: "%064x", 2)))
     }
+
+    @Test func ffiQueryForwardsChatSenderAndDateBoundsBeforePagination() {
+        let cursor = MessageSearchCursor(timelineAt: 900, messageIdHex: "m9", groupIdHex: "g1")
+        let accountWide = MessageSearchQuery.ffiQuery(
+            needle: nil,
+            groupIdHex: nil,
+            sender: sender,
+            since: 100,
+            until: 200,
+            cursor: cursor
+        )
+        #expect(accountWide.groupIdHex == nil)
+        #expect(accountWide.search == nil)
+        #expect(accountWide.sender == sender)
+        #expect(accountWide.since == 100)
+        #expect(accountWide.until == 200)
+        #expect(accountWide.searchWallClock)
+        #expect(accountWide.before == 900)
+        #expect(accountWide.beforeMessageId == "m9")
+        #expect(accountWide.cursorGroupId == "g1")
+
+        let singleChat = MessageSearchQuery.ffiQuery(
+            needle: "status",
+            groupIdHex: "g1",
+            sender: sender,
+            since: 100,
+            until: 200,
+            cursor: cursor
+        )
+        #expect(singleChat.groupIdHex == "g1")
+        #expect(singleChat.search == "status")
+        #expect(singleChat.sender == sender)
+        #expect(singleChat.since == 100)
+        #expect(singleChat.until == 200)
+        #expect(singleChat.cursorGroupId == nil)
+    }
+
+    @Test func dateRangeUnixBoundsRespectTimezoneAndDSTBoundaries() throws {
+        var nyCalendar = Calendar(identifier: .gregorian)
+        nyCalendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+
+        // 2026-03-08 is a 23-hour DST spring-forward day in America/New_York (EST -05:00 -> EDT -04:00).
+        let springMidday = try #require(
+            nyCalendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 14, minute: 30))
+        )
+        let springRange = MessageSearchDateRange(startDate: springMidday, endDate: springMidday)
+        let springBounds = springRange.unixBounds(calendar: nyCalendar)
+        #expect(!springBounds.isEmptyWindow)
+        let springSince = try #require(springBounds.since)
+        let springUntil = try #require(springBounds.until)
+        #expect(springUntil - springSince == 23 * 3600)
+
+        // 2026-11-01 is a 25-hour DST fall-back day in America/New_York (EDT -04:00 -> EST -05:00).
+        let fallMidday = try #require(
+            nyCalendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 10, minute: 15))
+        )
+        let fallRange = MessageSearchDateRange(startDate: fallMidday, endDate: fallMidday)
+        let fallBounds = fallRange.unixBounds(calendar: nyCalendar)
+        #expect(!fallBounds.isEmptyWindow)
+        let fallSince = try #require(fallBounds.since)
+        let fallUntil = try #require(fallBounds.until)
+        #expect(fallUntil - fallSince == 25 * 3600)
+
+        // Open-ended start-only and end-only bounds.
+        let fromOnly = MessageSearchDateRange(startDate: springMidday, endDate: nil).unixBounds(calendar: nyCalendar)
+        #expect(fromOnly.since == springSince)
+        #expect(fromOnly.until == nil)
+        #expect(!fromOnly.isEmptyWindow)
+
+        let untilOnly = MessageSearchDateRange(startDate: nil, endDate: springMidday).unixBounds(calendar: nyCalendar)
+        #expect(untilOnly.since == nil)
+        #expect(untilOnly.until == springUntil)
+        #expect(!untilOnly.isEmptyWindow)
+
+        // Inverted range short-circuits as empty.
+        let inverted = MessageSearchDateRange(startDate: fallMidday, endDate: springMidday)
+            .unixBounds(calendar: nyCalendar)
+        #expect(inverted.isEmptyWindow)
+    }
+
+    @Test func filteredSearchBySenderAndDateAppliesFiltersBeforePaginationBeyondFirstBatch() throws {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        let targetDay = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 10)))
+        let dayStart = UInt64(utcCalendar.startOfDay(for: targetDay).timeIntervalSince1970)
+        let nextDayStart = dayStart + 86_400
+        let otherSender = String(repeating: "c", count: 64)
+
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        var group1Records: [TimelineMessageRecordFfi] = []
+        var group2Records: [TimelineMessageRecordFfi] = []
+
+        // Noise: newer messages from another sender and outside the target day (would crowd out
+        // page 1 if filters were applied after pagination).
+        for i in 0..<40 {
+            group1Records.append(
+                timelineMessage(
+                    id: String(format: "%064x", 10_000 + i),
+                    groupIdHex: "g1",
+                    sender: otherSender,
+                    plaintext: "other sender noise \(i)",
+                    recordedAt: dayStart + 50_000 + UInt64(i)
+                )
+            )
+            group2Records.append(
+                timelineMessage(
+                    id: String(format: "%064x", 20_000 + i),
+                    groupIdHex: "g2",
+                    sender: sender,
+                    plaintext: "next day noise \(i)",
+                    recordedAt: nextDayStart + UInt64(i)
+                )
+            )
+        }
+
+        // 65 matching messages from `sender` on `targetDay` across two chats (exceeds 50-row page limit).
+        for i in 1...65 {
+            let groupId = i.isMultiple(of: 2) ? "g1" : "g2"
+            let record = timelineMessage(
+                id: String(format: "%064x", i),
+                groupIdHex: groupId,
+                sender: sender,
+                plaintext: "match \(i)",
+                recordedAt: dayStart + UInt64(i * 10)
+            )
+            if groupId == "g1" {
+                group1Records.append(record)
+            } else {
+                group2Records.append(record)
+            }
+        }
+        // Boundary check: exact nextDayStart is excluded by exclusive `until`.
+        group1Records.append(
+            timelineMessage(
+                id: String(format: "%064x", 999),
+                groupIdHex: "g1",
+                sender: sender,
+                plaintext: "exact next day boundary",
+                recordedAt: nextDayStart
+            )
+        )
+
+        runtime.installTimelinePage(
+            TimelinePageFfi(messages: group1Records, hasMoreBefore: false, hasMoreAfter: false), groupIdHex: "g1")
+        runtime.installTimelinePage(
+            TimelinePageFfi(messages: group2Records, hasMoreBefore: false, hasMoreAfter: false), groupIdHex: "g2")
+
+        let scopes = [
+            GlobalMessageSearchScope(groupId: "g1", title: "Alpha"),
+            GlobalMessageSearchScope(groupId: "g2", title: "Beta"),
+        ]
+        let filters = MessageSearchFilters(
+            senderAccountIdHex: sender.uppercased(),
+            dateRange: MessageSearchDateRange(startDate: targetDay, endDate: targetDay)
+        )
+
+        let page1 = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Desktop Account",
+            localAccountId: otherSender,
+            localDisplayName: "Me",
+            scopes: scopes,
+            query: "",
+            filters: filters,
+            calendar: utcCalendar,
+            cursor: nil,
+            checkCancellation: {}
+        )
+        #expect(page1.results.count == 50)
+        #expect(page1.results.first?.messageId == String(format: "%064x", 65))
+        #expect(page1.results.last?.messageId == String(format: "%064x", 16))
+        #expect(page1.nextCursor != nil)
+        #expect(runtime.timelineMessageQueries.count == 1)
+        let firstQuery = try #require(runtime.timelineMessageQueries.first)
+        #expect(firstQuery.search == nil)
+        #expect(firstQuery.sender == sender)
+        #expect(firstQuery.since == dayStart)
+        #expect(firstQuery.until == nextDayStart)
+
+        let page2 = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Desktop Account",
+            localAccountId: otherSender,
+            localDisplayName: "Me",
+            scopes: scopes,
+            query: "",
+            filters: filters,
+            calendar: utcCalendar,
+            cursor: page1.nextCursor,
+            checkCancellation: {}
+        )
+        #expect(page2.results.count == 15)
+        #expect(page2.results.first?.messageId == String(format: "%064x", 15))
+        #expect(page2.results.last?.messageId == String(format: "%064x", 1))
+        #expect(page2.nextCursor == nil)
+        #expect(runtime.timelineMessageQueries.count == 2)
+        let secondQuery = try #require(runtime.timelineMessageQueries.last)
+        #expect(secondQuery.cursorGroupId == page1.nextCursor?.groupIdHex)
+        #expect(secondQuery.before == page1.nextCursor?.timelineAt)
+        #expect(secondQuery.beforeMessageId == page1.nextCursor?.messageIdHex)
+    }
+
+    @Test func combinedFiltersNarrowBeforePagingAndStillDropDeletedHiddenAndExpired() throws {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let day = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 7, day: 1)))
+        let dayStart = UInt64(utcCalendar.startOfDay(for: day).timeIntervalSince1970)
+        let now = Date(timeIntervalSince1970: TimeInterval(dayStart + 5_000))
+
+        var expiredRecord = timelineMessage(
+            id: String(format: "%064x", 2), groupIdHex: "g1", sender: sender, plaintext: "budget expired",
+            recordedAt: dayStart + 100)
+        expiredRecord.retentionExpiresAt = dayStart + 4_000
+        let deletedRecord = timelineMessage(
+            id: String(format: "%064x", 3), groupIdHex: "g1", sender: sender, plaintext: "budget deleted",
+            recordedAt: dayStart + 200, deleted: true)
+        let hiddenRecord = timelineMessage(
+            id: String(format: "%064x", 4), groupIdHex: "g1", sender: sender, plaintext: "budget hidden",
+            recordedAt: dayStart + 300)
+        let keptRecord = timelineMessage(
+            id: String(format: "%064x", 5), groupIdHex: "g1", sender: sender, plaintext: "budget approved",
+            recordedAt: dayStart + 400)
+        let otherChatRecord = timelineMessage(
+            id: String(format: "%064x", 6), groupIdHex: "g2", sender: sender, plaintext: "budget in other chat",
+            recordedAt: dayStart + 500)
+
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installTimelinePage(
+            TimelinePageFfi(
+                messages: [expiredRecord, deletedRecord, hiddenRecord, keptRecord],
+                hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "g1")
+        runtime.installTimelinePage(
+            TimelinePageFfi(messages: [otherChatRecord], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "g2")
+
+        let scopes = [
+            GlobalMessageSearchScope(
+                groupId: "g1", title: "Finance", hiddenMessageIDs: [String(format: "%064x", 4)]),
+            GlobalMessageSearchScope(groupId: "g2", title: "Random"),
+        ]
+        let filters = MessageSearchFilters(
+            groupIdHex: "g1",
+            senderAccountIdHex: sender,
+            dateRange: MessageSearchDateRange(startDate: day, endDate: day)
+        )
+
+        let page = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Desktop Account",
+            localAccountId: String(repeating: "f", count: 64),
+            localDisplayName: "Me",
+            scopes: scopes,
+            query: "budget",
+            filters: filters,
+            calendar: utcCalendar,
+            now: now,
+            checkCancellation: {}
+        )
+        #expect(page.results.map(\.messageId) == [String(format: "%064x", 5)])
+        #expect(page.results.first?.snippet.match == "budget")
+        #expect(runtime.timelineMessageQueries.first?.groupIdHex == "g1")
+        #expect(runtime.timelineMessageQueries.first?.cursorGroupId == nil)
+    }
+
+    @Test func isResultAdmissibleRejectsDeletedHiddenBlockedExpiredAndRemovedChats() throws {
+        let now = Date(timeIntervalSince1970: 2_000)
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        var live = timelineMessage(
+            id: String(format: "%064x", 1), groupIdHex: "g1", sender: sender, plaintext: "still here",
+            recordedAt: 1_500)
+        live.retentionExpiresAt = 2_500
+        let deleted = timelineMessage(
+            id: String(format: "%064x", 2), groupIdHex: "g1", sender: sender, plaintext: "gone",
+            recordedAt: 1_500, deleted: true)
+        var expired = timelineMessage(
+            id: String(format: "%064x", 3), groupIdHex: "g1", sender: sender, plaintext: "poof",
+            recordedAt: 1_500)
+        expired.retentionExpiresAt = 1_900
+
+        runtime.installTimelinePage(
+            TimelinePageFfi(messages: [live, deleted, expired], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "g1")
+
+        let scopes = [GlobalMessageSearchScope(groupId: "g1", title: "Chat", hiddenMessageIDs: [])]
+        let liveResult = GlobalMessageSearchResult(
+            messageId: live.messageIdHex, groupId: "g1", chatTitle: "Chat", senderName: "Alice",
+            timelineAt: 1_500, snippet: GlobalMessageSearchSnippet(leading: "still here", match: "", trailing: ""),
+            senderId: sender, retentionExpiresAt: 2_500)
+        let deletedResult = GlobalMessageSearchResult(
+            messageId: deleted.messageIdHex, groupId: "g1", chatTitle: "Chat", senderName: "Alice",
+            timelineAt: 1_500, snippet: GlobalMessageSearchSnippet(leading: "gone", match: "", trailing: ""),
+            senderId: sender)
+        let expiredResult = GlobalMessageSearchResult(
+            messageId: expired.messageIdHex, groupId: "g1", chatTitle: "Chat", senderName: "Alice",
+            timelineAt: 1_500, snippet: GlobalMessageSearchSnippet(leading: "poof", match: "", trailing: ""),
+            senderId: sender, retentionExpiresAt: 1_900)
+
+        #expect(
+            try GlobalMessageSearchEngine.isResultAdmissible(
+                liveResult, client: runtime, accountRef: "Desktop Account", scopes: scopes, now: now,
+                checkCancellation: {}))
+        #expect(
+            try !GlobalMessageSearchEngine.isResultAdmissible(
+                deletedResult, client: runtime, accountRef: "Desktop Account", scopes: scopes, now: now,
+                checkCancellation: {}))
+        #expect(
+            try !GlobalMessageSearchEngine.isResultAdmissible(
+                expiredResult, client: runtime, accountRef: "Desktop Account", scopes: scopes, now: now,
+                checkCancellation: {}))
+        #expect(
+            try !GlobalMessageSearchEngine.isResultAdmissible(
+                liveResult, client: runtime, accountRef: "Desktop Account",
+                scopes: [GlobalMessageSearchScope(groupId: "g1", title: "Chat", hiddenMessageIDs: [live.messageIdHex])],
+                now: now, checkCancellation: {}))
+        #expect(
+            try !GlobalMessageSearchEngine.isResultAdmissible(
+                liveResult, client: runtime, accountRef: "Desktop Account", scopes: scopes,
+                blockedSenders: [sender], now: now, checkCancellation: {}))
+        #expect(
+            try !GlobalMessageSearchEngine.isResultAdmissible(
+                liveResult, client: runtime, accountRef: "Desktop Account", scopes: [], now: now,
+                checkCancellation: {}))
+    }
 }
 
 /// Paging in the sidebar's Messages section.
@@ -522,5 +848,338 @@ struct SidebarGlobalSearchPagingTests {
         #expect(model.results.isEmpty)
         #expect(model.hasMoreResults)
         #expect(model.hasSectionContent)
+    }
+
+    /// Acceptance check 1: find a message by sender and date beyond the first batch (without text),
+    /// open it, and preserve the exact filtered results and cursor when returning to the sidebar.
+    @Test func filterOnlySearchPagesBeyondFirstBatchOpensResultAndPreservesFilteredResults() async throws {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let day = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 10)))
+        let senderId = String(repeating: "a", count: 64)
+        var seenRequests: [MessageSearchRequest] = []
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] request, cursor, _ in
+                seenRequests.append(request)
+                if cursor == nil {
+                    return GlobalMessageSearchPage(results: [result(0), result(1)], nextCursor: self.cursor(1))
+                }
+                return GlobalMessageSearchPage(results: [result(2), result(3)], nextCursor: self.cursor(3))
+            },
+            calendar: utcCalendar
+        )
+        defer { model.dismiss() }
+
+        model.setSenderFilter(senderId)
+        model.setDateRangeFilter(MessageSearchDateRange(startDate: day, endDate: day))
+        await settle(model)
+
+        #expect(model.isActive)
+        #expect(!model.hasQuery)
+        #expect(model.hasActiveFilters)
+        #expect(model.results.map(\.messageId) == ["m0", "m1"])
+        #expect(model.hasMoreResults)
+
+        model.loadMore()
+        try await #require(model.loadMoreTask).value
+        #expect(model.results.map(\.messageId) == ["m0", "m1", "m2", "m3"])
+
+        let targetHit = try #require(model.results.first { $0.messageId == "m3" })
+        var navigatedTarget: (String, String?)?
+        model.openResult(targetHit, query: model.resultsQuery) { hit, searchQuery in
+            navigatedTarget = (hit.messageId, searchQuery)
+            return GlobalMessageNavigationTarget(
+                requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId, searchQuery: searchQuery)
+        }
+        try await #require(model.openResultTask).value
+
+        // Filter-only open passes `nil` text query, and keeps the filtered multi-page results intact.
+        #expect(navigatedTarget?.0 == "m3")
+        #expect(navigatedTarget?.1 == nil)
+        #expect(model.isActive)
+        #expect(model.filters.normalizedSenderAccountIdHex == senderId)
+        #expect(model.filters.normalizedDateRange == MessageSearchDateRange(startDate: day, endDate: day))
+        #expect(model.results.map(\.messageId) == ["m0", "m1", "m2", "m3"])
+        #expect(model.nextCursor == self.cursor(3))
+        #expect(seenRequests.last?.filters.normalizedSenderAccountIdHex == senderId)
+    }
+
+    /// Acceptance check 2: changing a filter while an older page request is in flight drops the
+    /// late stale page and shows only the new filter's results.
+    @Test func changingFilterDuringInFlightPageRequestDropsStalePageAndLoadsCurrentFilter() async throws {
+        let gate = AsyncStream<Void>.makeStream()
+        let reached = AsyncStream<Void>.makeStream()
+        let senderA = String(repeating: "a", count: 64)
+        let senderB = String(repeating: "b", count: 64)
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] request, cursor, _ in
+                if cursor != nil, request.filters.normalizedSenderAccountIdHex == senderA {
+                    reached.continuation.yield()
+                    // Ignore Swift task cancellation, simulating an FFI read already running.
+                    await Task { for await _ in gate.stream { break } }.value
+                    return GlobalMessageSearchPage(results: [result(9)], nextCursor: nil)
+                }
+                if request.filters.normalizedSenderAccountIdHex == senderA {
+                    return GlobalMessageSearchPage(results: [result(0)], nextCursor: self.cursor(0))
+                }
+                return GlobalMessageSearchPage(results: [result(5)], nextCursor: nil)
+            }
+        )
+        defer { model.dismiss() }
+
+        model.setSenderFilter(senderA)
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m0"])
+
+        model.loadMore()
+        let staleTask = try #require(model.loadMoreTask)
+        for await _ in reached.stream { break }
+
+        // Switch sender filter mid-flight, then let the stale page return.
+        model.setSenderFilter(senderB)
+        await settle(model)
+        gate.continuation.yield()
+        gate.continuation.finish()
+        await staleTask.value
+
+        #expect(model.results.map(\.messageId) == ["m5"])
+        #expect(!model.results.contains { $0.messageId == "m9" })
+        #expect(model.nextCursor == nil)
+    }
+
+    /// Acceptance check 2: switching accounts tears down an active filtered search and isolates
+    /// the replacement account from any late response.
+    @Test func switchingAccountsStopsActiveFilteredSearchAndIsolatesResults() async throws {
+        let gate = AsyncStream<Void>.makeStream()
+        let reached = AsyncStream<Void>.makeStream()
+
+        let accountA = AccountSummaryFfi(
+            label: "Alice", accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
+        let accountB = AccountSummaryFfi(
+            label: "Bob", accountIdHex: String(repeating: "b", count: 64),
+            localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
+        let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
+
+        let scopeA = AccountScope(
+            account: AccountItem(summary: accountA),
+            runtime: runtime,
+            globalMessageSearchScopes: { [GlobalMessageSearchScope(groupId: "gA", title: "Chat A")] }
+        )
+        let scopeB = AccountScope(
+            account: AccountItem(summary: accountB),
+            runtime: runtime,
+            globalMessageSearchScopes: { [GlobalMessageSearchScope(groupId: "gB", title: "Chat B")] }
+        )
+        scopeA.start(connectivityAvailable: true)
+        scopeB.start(connectivityAvailable: true)
+
+        let blockedModel = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] _, _, _ in
+                reached.continuation.yield()
+                await Task { for await _ in gate.stream { break } }.value
+                return GlobalMessageSearchPage(results: [result(7)], nextCursor: nil)
+            }
+        )
+        blockedModel.setChatFilter("gA")
+        for await _ in reached.stream { break }
+        blockedModel.stop()
+        gate.continuation.yield()
+        gate.continuation.finish()
+        _ = await waitFor { !blockedModel.isSearching }
+
+        #expect(!blockedModel.isActive)
+        #expect(blockedModel.filters.isEmpty)
+        #expect(blockedModel.results.isEmpty)
+
+        scopeA.globalMessageSearch.setChatFilter("gA")
+        #expect(scopeA.globalMessageSearch.hasActiveFilters)
+        await scopeA.cancelAll()
+        #expect(!scopeA.globalMessageSearch.isActive)
+        #expect(scopeA.globalMessageSearch.filters.isEmpty)
+        #expect(!scopeB.globalMessageSearch.isActive)
+        #expect(scopeB.globalMessageSearch.filters.isEmpty)
+        #expect(scopeB.globalMessageSearch.results.isEmpty)
+        await scopeB.cancelAll()
+    }
+
+    /// Acceptance check 2: deleted or retention-expired messages do not reopen from a stale result,
+    /// and the stale row is removed without disturbing remaining results.
+    @Test func openingStaleDeletedOrExpiredResultDoesNotNavigateAndRemovesRow() async throws {
+        var currentNow = Date(timeIntervalSince1970: 1_000)
+        var deletedMessageIds: Set<String> = []
+        var navigatedIds: [String] = []
+
+        var expiring = result(0)
+        expiring.retentionExpiresAt = 1_500
+        let deletable = result(1)
+        let surviving = result(2)
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { _, _, _ in
+                GlobalMessageSearchPage(results: [expiring, deletable, surviving])
+            },
+            validateResult: { hit, _ in
+                !deletedMessageIds.contains(hit.messageId)
+            },
+            now: { currentNow }
+        )
+        defer { model.dismiss() }
+
+        model.setChatFilter("g")
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m0", "m1", "m2"])
+
+        // Advance time past m0's retention deadline and mark m1 deleted in MDK.
+        currentNow = Date(timeIntervalSince1970: 1_600)
+        deletedMessageIds.insert("m1")
+
+        model.openResult(expiring, query: "") { hit, _ in
+            navigatedIds.append(hit.messageId)
+            return GlobalMessageNavigationTarget(requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId)
+        }
+        try await #require(model.openResultTask).value
+        #expect(navigatedIds.isEmpty)
+        #expect(model.results.map(\.messageId) == ["m1", "m2"])
+
+        model.openResult(deletable, query: "") { hit, _ in
+            navigatedIds.append(hit.messageId)
+            return GlobalMessageNavigationTarget(requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId)
+        }
+        try await #require(model.openResultTask).value
+        #expect(navigatedIds.isEmpty)
+        #expect(model.results.map(\.messageId) == ["m2"])
+
+        // Surviving message still opens cleanly.
+        model.openResult(surviving, query: "") { hit, _ in
+            navigatedIds.append(hit.messageId)
+            return GlobalMessageNavigationTarget(requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId)
+        }
+        try await #require(model.openResultTask).value
+        #expect(navigatedIds == ["m2"])
+    }
+
+    @Test func clearingFiltersRestoresUnfilteredTextSearchOrClearsFilterOnlyResults() async {
+        var seen: [MessageSearchRequest] = []
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] request, _, _ in
+                seen.append(request)
+                return GlobalMessageSearchPage(results: [request.filters.isEmpty ? result(0) : result(1)])
+            }
+        )
+        defer { model.dismiss() }
+
+        model.activate(initialQuery: "launch")
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m0"])
+
+        model.setChatFilter("g1")
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m1"])
+
+        model.clearFilters()
+        await settle(model)
+        #expect(!model.hasActiveFilters)
+        #expect(model.results.map(\.messageId) == ["m0"])
+        #expect(seen.last == MessageSearchRequest(query: "launch", filters: .none))
+
+        model.query = ""
+        model.setChatFilter("g1")
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m1"])
+
+        model.clearFilters()
+        #expect(!model.hasActiveFilters)
+        #expect(model.results.isEmpty)
+    }
+
+    @Test func filterOptionsRespectNicknamesHideBlockedSendersAndIncludeSelectedChatMembers() {
+        let selfId = String(repeating: "1", count: 64)
+        let aliceId = String(repeating: "2", count: 64)
+        let bobId = String(repeating: "3", count: 64)
+        let blockedId = String(repeating: "4", count: 64)
+
+        let directChat = ChatItem(
+            id: "g-dm", title: "Alice", subtitle: "", preview: "", updatedAt: Date(),
+            avatarSeed: aliceId, directPeerAccountIdHex: aliceId, pictureURL: nil,
+            unreadCount: 0, isDirect: true)
+        let groupChat = ChatItem(
+            id: "g-team", title: "Alpha Team", subtitle: "", preview: "", updatedAt: Date(),
+            avatarSeed: "g-team", pictureURL: nil,
+            unreadCount: 0, isDirect: false)
+
+        let chatOptions = SidebarMessageSearchFilterOptions.chatOptions(from: [directChat, groupChat])
+        #expect(chatOptions.map(\.groupIdHex) == ["g-dm", "g-team"])
+
+        let nicknames = ContactNicknames(ownerAccountIdHex: selfId, byContactIdHex: [aliceId: "Ally"])
+        let groupMembers = [
+            MessageSearchSenderOption(accountIdHex: bobId, displayName: "Bob", isSelf: false),
+            MessageSearchSenderOption(accountIdHex: blockedId, displayName: "Blocked", isSelf: false),
+        ]
+
+        let scopedSenders = SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: selfId,
+            localDisplayName: "Me",
+            chats: [directChat, groupChat],
+            filteredGroupIdHex: "g-team",
+            selectedChatMembers: groupMembers,
+            cachedGroupMembers: [:],
+            results: [],
+            nicknames: nicknames,
+            blockedSenders: [blockedId]
+        )
+        #expect(scopedSenders.map(\.accountIdHex) == [selfId, bobId])
+        #expect(scopedSenders.first?.isSelf == true)
+
+        let allSenders = SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: selfId,
+            localDisplayName: "Me",
+            chats: [directChat, groupChat],
+            filteredGroupIdHex: nil,
+            selectedChatMembers: [],
+            cachedGroupMembers: [:],
+            results: [],
+            nicknames: nicknames,
+            blockedSenders: [blockedId]
+        )
+        #expect(allSenders.map(\.accountIdHex) == [selfId, aliceId])
+        #expect(allSenders.last?.displayName == "Ally")
+    }
+
+    @Test func filterBarRendersActiveFilterPillsAndClearFiltersAction() async throws {
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let day = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 10)))
+
+        let model = SidebarGlobalSearchViewModel(debounce: .zero, filteredSearchRunner: nil, calendar: utcCalendar)
+        model.setChatFilter("g1")
+        model.setSenderFilter("ana")
+        model.setDateRangeFilter(MessageSearchDateRange(startDate: day, endDate: day))
+
+        let host = HostedViewWindow(
+            SidebarMessageSearchFilterBar(
+                model: model,
+                chatOptions: [MessageSearchChatOption(groupIdHex: "g1", title: "Design Crew")],
+                senderOptions: [MessageSearchSenderOption(accountIdHex: "ana", displayName: "Ana", isSelf: false)],
+                isDatePopoverPresented: .constant(false),
+                calendar: utcCalendar
+            )
+            .padding()
+            .frame(width: MessagesLayout.chatListColumnWidth),
+            size: CGSize(width: MessagesLayout.chatListColumnWidth, height: 64)
+        )
+        defer { host.close() }
+
+        let rendered = await host.settleDrawing { rep in
+            DrawnText.contains("Design", in: rep) && DrawnText.contains("Ana", in: rep)
+        }
+        #expect(rendered != nil)
     }
 }

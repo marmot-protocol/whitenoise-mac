@@ -2,13 +2,14 @@ import Foundation
 import Observation
 
 /// The Messages half of the one sidebar search (M-10, M-16, M-26): individual message matches for
-/// the query the sidebar's search field holds, listed under the matching chats.
+/// the query and filters the sidebar holds, listed under the matching chats.
 ///
 /// Owned by `AccountScope` so switching or signing out of an account tears down search tasks and
 /// state automatically without a manual reset checklist. Runs `GlobalMessageSearchEngine.searchPage`
-/// off the main actor with task cancellation as the staleness guard, loads older pages from MDK's
-/// cursor as the list reaches its end, and leaves the chat list's filter, bulk selection and any
-/// in-progress New Chat / New Group draft as they are.
+/// off the main actor with task cancellation and request-identity checks as staleness guards, loads
+/// older pages from MDK's cursor as the list reaches its end, revalidates rows before opening them
+/// so deleted or expired messages never reopen from stale results, and leaves the chat list's
+/// filter, bulk selection and any in-progress New Chat / New Group draft as they are.
 @MainActor
 @Observable
 final class SidebarGlobalSearchViewModel {
@@ -20,16 +21,39 @@ final class SidebarGlobalSearchViewModel {
             _ checkCancellation: @escaping @Sendable () throws -> Void
         ) async throws -> GlobalMessageSearchPage
 
+    /// One page of matches for `request` (optional text plus optional chat, sender, and date
+    /// filters) below `cursor` (the newest page when `nil`).
+    typealias FilteredSearchRunner =
+        @MainActor (
+            _ request: MessageSearchRequest,
+            _ cursor: MessageSearchCursor?,
+            _ checkCancellation: @escaping @Sendable () throws -> Void
+        ) async throws -> GlobalMessageSearchPage
+
+    /// Verifies that a listed result still exists and remains admissible right before opening it.
+    typealias ResultValidator =
+        @MainActor (
+            _ result: GlobalMessageSearchResult,
+            _ checkCancellation: @escaping @Sendable () throws -> Void
+        ) async throws -> Bool
+
+    /// Loads the non-blocked member options for a filtered chat so every group member is selectable
+    /// in the Sender menu even before Chat Info has been opened.
+    typealias GroupSenderLoader =
+        @MainActor (_ groupIdHex: String) async throws -> [MessageSearchSenderOption]
+
     var isFieldFocused = false
     private(set) var isActive = false
     private(set) var results: [GlobalMessageSearchResult] = [] {
         didSet {
-            if results.isEmpty { resultsQuery = "" }
+            if results.isEmpty { resultsRequest = MessageSearchRequest() }
         }
     }
-    /// The query `results` answer. While a newer query runs the older matches stay listed, and one
-    /// opened then is highlighted for the words that found it, not the words still searching.
-    private(set) var resultsQuery = ""
+    /// The query and filters `results` answer. While a newer request runs the older matches stay
+    /// listed, and one opened then is highlighted for the words that found it, not words still
+    /// searching.
+    private(set) var resultsRequest = MessageSearchRequest()
+    var resultsQuery: String { resultsRequest.query }
     private(set) var isSearching = false
     /// Where the next older page of `results` starts; `nil` once MDK holds no older match.
     private(set) var nextCursor: MessageSearchCursor?
@@ -48,6 +72,8 @@ final class SidebarGlobalSearchViewModel {
     /// list and its search in front of the draft until the search is put away.
     private(set) var coversComposer = false
     var selectedResultID: String?
+    /// Member options loaded for the currently selected chat filter, if any.
+    private(set) var selectedChatSenderOptions: [MessageSearchSenderOption] = []
 
     var query = "" {
         didSet {
@@ -56,8 +82,43 @@ final class SidebarGlobalSearchViewModel {
         }
     }
 
+    var filters = MessageSearchFilters.none {
+        didSet {
+            let normalized = filters.normalized(calendar: calendar)
+            if filters != normalized {
+                filters = normalized
+                return
+            }
+            guard filters != oldValue else { return }
+            if filters.normalizedGroupIdHex != oldValue.normalizedGroupIdHex {
+                reloadSelectedChatSenders(for: filters.normalizedGroupIdHex)
+            }
+            if !isActive {
+                guard !filters.isEmpty else { return }
+                openResultTask?.cancel()
+                openResultTask = nil
+                searchSessionID = UUID()
+                isActive = true
+                error = nil
+            }
+            scheduleSearch(debounceOverride: .zero)
+        }
+    }
+
     var hasQuery: Bool {
         MessageSearchQuery.needle(from: query) != nil
+    }
+
+    var hasActiveFilters: Bool {
+        !filters.isEmpty
+    }
+
+    var hasCriteria: Bool {
+        hasQuery || hasActiveFilters
+    }
+
+    var currentRequest: MessageSearchRequest {
+        MessageSearchRequest(query: query, filters: filters)
     }
 
     /// Older matches remain to be loaded for the listed results.
@@ -79,35 +140,65 @@ final class SidebarGlobalSearchViewModel {
     }
 
     var showsResults: Bool {
-        hasQuery && error == nil && !visibleResults.isEmpty
+        hasCriteria && error == nil && !visibleResults.isEmpty
     }
 
     /// Whether the Messages section has anything to show: progress, a failure or matches.
     var hasSectionContent: Bool {
-        hasQuery && (isSearching || error != nil || !visibleResults.isEmpty || hasMoreResults || loadMoreError != nil)
+        hasCriteria
+            && (isSearching || error != nil || !visibleResults.isEmpty || hasMoreResults || loadMoreError != nil)
     }
 
-    @ObservationIgnored private let searchRunner: SearchRunner?
+    @ObservationIgnored private let searchRunner: FilteredSearchRunner?
     @ObservationIgnored private let isBlockedSender: @MainActor (String) -> Bool
+    @ObservationIgnored private let validateResult: ResultValidator?
+    @ObservationIgnored private let groupSenderLoader: GroupSenderLoader?
+    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     /// Readable so a test can await a page load rather than guess with yields.
     @ObservationIgnored private(set) var loadMoreTask: Task<Void, Never>?
     /// Readable so a test can wait for an open to finish rather than guess with yields.
     @ObservationIgnored private(set) var openResultTask: Task<Void, Never>?
+    @ObservationIgnored private var senderOptionsTask: Task<Void, Never>?
     @ObservationIgnored private var searchSessionID = UUID()
     @ObservationIgnored private var lastVisibleGroupIds: Set<String>?
 
     /// `isBlockedSender` is read on every render, so it should read observable state (the account's
     /// block list) for a block to drop rows as it lands.
-    init(
+    convenience init(
         debounce: Duration = .milliseconds(250),
         searchRunner: SearchRunner? = nil,
         isBlockedSender: @escaping @MainActor (String) -> Bool = { _ in false }
     ) {
+        self.init(
+            debounce: debounce,
+            filteredSearchRunner: searchRunner.map { runner in
+                { request, cursor, checkCancellation in
+                    try await runner(request.query, cursor, checkCancellation)
+                }
+            },
+            isBlockedSender: isBlockedSender
+        )
+    }
+
+    init(
+        debounce: Duration = .milliseconds(250),
+        filteredSearchRunner: FilteredSearchRunner?,
+        isBlockedSender: @escaping @MainActor (String) -> Bool = { _ in false },
+        validateResult: ResultValidator? = nil,
+        groupSenderLoader: GroupSenderLoader? = nil,
+        calendar: Calendar = .autoupdatingCurrent,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.debounce = debounce
-        self.searchRunner = searchRunner
+        self.searchRunner = filteredSearchRunner
         self.isBlockedSender = isBlockedSender
+        self.validateResult = validateResult
+        self.groupSenderLoader = groupSenderLoader
+        self.calendar = calendar
+        self.now = now
     }
 
     /// Puts focus in the sidebar search (`⇧⌘F`, `⌥⌘F`) without tearing down an active New Chat / New Group
@@ -136,6 +227,29 @@ final class SidebarGlobalSearchViewModel {
         globalSearch.dismiss()
     }
 
+    func setChatFilter(_ groupIdHex: String?) {
+        var next = filters
+        next.groupIdHex = groupIdHex
+        filters = next
+    }
+
+    func setSenderFilter(_ senderAccountIdHex: String?) {
+        var next = filters
+        next.senderAccountIdHex = senderAccountIdHex
+        filters = next
+    }
+
+    func setDateRangeFilter(_ dateRange: MessageSearchDateRange?) {
+        var next = filters
+        next.dateRange = dateRange?.normalized(calendar: calendar)
+        filters = next
+    }
+
+    func clearFilters() {
+        guard !filters.isEmpty else { return }
+        filters = .none
+    }
+
     func activate(initialQuery: String? = nil) {
         let trimmedInitial = initialQuery?.trimmingCharacters(in: .whitespacesAndNewlines)
         if !isActive {
@@ -144,13 +258,16 @@ final class SidebarGlobalSearchViewModel {
             searchSessionID = UUID()
             isActive = true
             error = nil
+            if let groupIdHex = filters.normalizedGroupIdHex {
+                reloadSelectedChatSenders(for: groupIdHex)
+            }
             if let trimmedInitial, !trimmedInitial.isEmpty {
                 if query != trimmedInitial {
                     query = trimmedInitial
                 } else {
                     scheduleSearch()
                 }
-            } else if hasQuery {
+            } else if hasCriteria {
                 scheduleSearch()
             }
         } else if let trimmedInitial, !trimmedInitial.isEmpty, query != trimmedInitial {
@@ -164,10 +281,14 @@ final class SidebarGlobalSearchViewModel {
         cancelLoadMore()
         openResultTask?.cancel()
         openResultTask = nil
+        senderOptionsTask?.cancel()
+        senderOptionsTask = nil
+        selectedChatSenderOptions = []
         searchSessionID = UUID()
         isActive = false
         coversComposer = false
         query = ""
+        filters = .none
         results = []
         isSearching = false
         error = nil
@@ -190,7 +311,8 @@ final class SidebarGlobalSearchViewModel {
         isSearching = false
         if clearQuery {
             query = ""
-        } else if restartIfActive, isActive, hasQuery {
+            filters = .none
+        } else if restartIfActive, isActive, hasCriteria {
             scheduleSearch()
         }
     }
@@ -209,8 +331,10 @@ final class SidebarGlobalSearchViewModel {
     }
 
     /// Navigates to a selected search result within the originating search session so a slow open
-    /// can never touch a newer search started after the user backed out. The results stay listed
-    /// after a successful open, beside the chat it opened (M-26).
+    /// can never touch a newer search started after the user backed out. Revalidates that the
+    /// message has not been deleted, hidden, blocked, or retention-expired before switching chats;
+    /// stale rows are dropped without opening. The filtered results stay listed after a successful
+    /// open, beside the chat it opened (M-26).
     func openResult(
         _ result: GlobalMessageSearchResult,
         query: String,
@@ -219,12 +343,24 @@ final class SidebarGlobalSearchViewModel {
     ) {
         openResultTask?.cancel()
         let originatingSessionID = searchSessionID
+        let originatingRequest = currentRequest
         let openedOverComposer = coversComposer
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmed.isEmpty ? nil : trimmed
         openResultTask = Task { [weak self] in
+            guard let self else { return }
+            let stillAdmissible = await self.verifyResultBeforeOpening(result)
+            guard !Task.isCancelled, self.searchSessionID == originatingSessionID, self.isActive else {
+                return
+            }
+            guard stillAdmissible else {
+                self.openResultTask = nil
+                self.dropStaleResult(result.id)
+                return
+            }
+
             let target = await navigate(result, searchQuery)
-            guard let self, !Task.isCancelled, self.searchSessionID == originatingSessionID, self.isActive else {
+            guard !Task.isCancelled, self.searchSessionID == originatingSessionID, self.isActive else {
                 return
             }
             self.openResultTask = nil
@@ -234,15 +370,15 @@ final class SidebarGlobalSearchViewModel {
                 onOpenFromCoveredComposer()
                 self.releaseComposerCover()
             }
-            // A failed open refreshes the results it came from, never a newer query's.
-            if target == nil, self.query == query, !self.isSearching {
+            // A failed open refreshes the results it came from, never a newer query or filter set.
+            if target == nil, self.currentRequest == originatingRequest, !self.isSearching {
                 self.invalidate(clearQuery: false, restartIfActive: true)
             }
         }
     }
 
     func retry() {
-        guard isActive, hasQuery else { return }
+        guard isActive, hasCriteria else { return }
         scheduleSearch(debounceOverride: .zero)
     }
 
@@ -264,33 +400,33 @@ final class SidebarGlobalSearchViewModel {
         return visibleResults.first { $0.id == selectedResultID }
     }
 
-    /// Loads the next older page of matches for the listed query (the list reached its end). A page
-    /// lands only while the query, the search session and the cursor it started from are current;
-    /// any change cancels it.
+    /// Loads the next older page of matches for the listed query and filters (the list reached its
+    /// end). A page lands only while the query, filters, search session and cursor it started from
+    /// are current; any change cancels it.
     func loadMore() {
         guard isActive, !isSearching, error == nil, loadMoreError == nil, loadMoreTask == nil,
             let cursor = nextCursor, let searchRunner
         else { return }
-        let currentQuery = query
+        let request = currentRequest
         let sessionID = searchSessionID
         isLoadingMore = true
         loadMoreTask = Task { [weak self] in
             do {
-                let page = try await searchRunner(currentQuery, cursor) {
+                let page = try await searchRunner(request, cursor) {
                     try Task.checkCancellation()
                 }
                 guard let self, !Task.isCancelled,
-                    self.isCurrent(query: currentQuery, session: sessionID, cursor: cursor)
+                    self.isCurrent(request: request, session: sessionID, cursor: cursor)
                 else { return }
                 let listed = Set(self.results.map(\.id))
                 let fresh = page.results.filter { !listed.contains($0.id) }
-                // An empty append still runs `results`' `didSet`, which would clear `resultsQuery`
+                // An empty append still runs `results`' `didSet`, which would clear `resultsRequest`
                 // while matches are still to come; a page with nothing new leaves `results` alone.
                 if !fresh.isEmpty {
                     self.results.append(contentsOf: fresh)
-                    // `isCurrent` guarantees this is the listed query, so restating it also mends
+                    // `isCurrent` guarantees this is the listed request, so restating it also mends
                     // a clear from an earlier empty first page.
-                    self.resultsQuery = currentQuery
+                    self.resultsRequest = request
                 }
                 self.nextCursor = page.nextCursor
                 self.loadMoreFailureCount = 0
@@ -300,7 +436,7 @@ final class SidebarGlobalSearchViewModel {
                 return
             } catch {
                 guard let self, !Task.isCancelled,
-                    self.isCurrent(query: currentQuery, session: sessionID, cursor: cursor)
+                    self.isCurrent(request: request, session: sessionID, cursor: cursor)
                 else { return }
                 // The listed matches stand and the cursor is kept for a retry. A transient failure
                 // (storage closed, I/O) loads on the next try; one that repeats (MDK no longer
@@ -320,8 +456,57 @@ final class SidebarGlobalSearchViewModel {
         loadMore()
     }
 
-    private func isCurrent(query currentQuery: String, session: UUID, cursor: MessageSearchCursor) -> Bool {
-        isActive && query == currentQuery && searchSessionID == session && nextCursor == cursor
+    private func verifyResultBeforeOpening(_ result: GlobalMessageSearchResult) async -> Bool {
+        if isBlockedSender(result.senderId) { return false }
+        if MessageSearchQuery.isRetentionExpired(expiresAt: result.retentionExpiresAt, now: now()) {
+            return false
+        }
+        guard let validateResult else { return true }
+        do {
+            return try await validateResult(result) {
+                try Task.checkCancellation()
+            }
+        } catch is CancellationError {
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    private func dropStaleResult(_ resultID: String) {
+        if selectedResultID == resultID {
+            selectedResultID = nil
+        }
+        results.removeAll { $0.id == resultID }
+    }
+
+    private func reloadSelectedChatSenders(for groupIdHex: String?) {
+        senderOptionsTask?.cancel()
+        senderOptionsTask = nil
+        selectedChatSenderOptions = []
+        guard let groupIdHex, let groupSenderLoader else { return }
+        let sessionID = searchSessionID
+        senderOptionsTask = Task { [weak self] in
+            do {
+                let loaded = try await groupSenderLoader(groupIdHex)
+                guard let self, !Task.isCancelled,
+                    self.searchSessionID == sessionID,
+                    self.filters.normalizedGroupIdHex == groupIdHex
+                else { return }
+                self.selectedChatSenderOptions = loaded
+                self.senderOptionsTask = nil
+            } catch {
+                guard let self, !Task.isCancelled,
+                    self.searchSessionID == sessionID,
+                    self.filters.normalizedGroupIdHex == groupIdHex
+                else { return }
+                self.senderOptionsTask = nil
+            }
+        }
+    }
+
+    private func isCurrent(request: MessageSearchRequest, session: UUID, cursor: MessageSearchCursor) -> Bool {
+        isActive && currentRequest == request && searchSessionID == session && nextCursor == cursor
     }
 
     private func cancelLoadMore() {
@@ -339,8 +524,9 @@ final class SidebarGlobalSearchViewModel {
         cancelLoadMore()
         error = nil
 
-        let currentQuery = query
-        guard MessageSearchQuery.needle(from: currentQuery) != nil else {
+        let request = currentRequest
+        let sessionID = searchSessionID
+        guard !request.isEmpty else {
             results = []
             selectedResultID = nil
             isSearching = false
@@ -365,14 +551,17 @@ final class SidebarGlobalSearchViewModel {
                     try await Task.sleep(for: waitDuration)
                 }
                 guard let self, !Task.isCancelled else { return }
-                let page = try await searchRunner(currentQuery, nil) {
+                let page = try await searchRunner(request, nil) {
                     try Task.checkCancellation()
                 }
-                guard !Task.isCancelled, self.isActive, self.query == currentQuery else { return }
+                guard !Task.isCancelled, self.isActive,
+                    self.searchSessionID == sessionID,
+                    self.currentRequest == request
+                else { return }
                 let found = page.results
                 self.results = found
                 self.nextCursor = page.nextCursor
-                self.resultsQuery = currentQuery
+                self.resultsRequest = request
                 self.isSearching = false
                 self.error = nil
                 self.searchTask = nil
@@ -384,7 +573,10 @@ final class SidebarGlobalSearchViewModel {
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, !Task.isCancelled, self.isActive, self.query == currentQuery else { return }
+                guard let self, !Task.isCancelled, self.isActive,
+                    self.searchSessionID == sessionID,
+                    self.currentRequest == request
+                else { return }
                 self.error = UserFacingError.message(for: error)
                 self.results = []
                 self.isSearching = false
