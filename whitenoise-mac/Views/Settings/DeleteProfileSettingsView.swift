@@ -24,10 +24,6 @@ struct DeleteProfileSettingsView: View {
     /// them and they keep its chats.
     var handsOffToLinkedDevices = false
 
-    private var challenge: String {
-        AccountWipeConfirmation.challenge(for: account, fallback: L10n.string("WIPE"))
-    }
-
     @State private var isConfirming = false
 
     var body: some View {
@@ -56,7 +52,6 @@ struct DeleteProfileSettingsView: View {
                 DeleteProfileConfirmationCard(
                     model: model,
                     account: account,
-                    challenge: challenge,
                     isAccountMutationInProgress: isAccountMutationInProgress,
                     onClose: { isConfirming = false }
                 )
@@ -149,9 +144,16 @@ private struct DeleteProfileConsequenceRow: View {
 struct DeleteProfileConfirmationCard: View {
     @Bindable var model: DeleteProfileViewModel
     let account: AccountItem
-    let challenge: String
     let isAccountMutationInProgress: Bool
     let onClose: () -> Void
+
+    /// Derived from `account` rather than passed in, so the phrase and its wording always belong to
+    /// the account being deleted.
+    private var confirmationChallenge: AccountWipeConfirmation.Challenge {
+        AccountWipeConfirmation.Challenge(for: account, fallback: L10n.string("WIPE"))
+    }
+
+    private var challenge: String { confirmationChallenge.phrase }
 
     private var canDelete: Bool {
         model.canDelete(challenge: challenge, isAccountMutationInProgress: isAccountMutationInProgress)
@@ -185,7 +187,7 @@ struct DeleteProfileConfirmationCard: View {
                         TextField(
                             DeleteProfileConfirmationHint.prompt(challenge: challenge),
                             text: $model.confirmation,
-                            prompt: Text(L10n.string("Profile name"))
+                            prompt: Text(L10n.string(confirmationChallenge.fieldPlaceholderKey))
                         )
                         .labelsHidden()
                         // The drawn pill at the red button's height, so the field and the button
@@ -196,7 +198,7 @@ struct DeleteProfileConfirmationCard: View {
                         .disabled(model.isDeleting)
 
                         if model.showsExtraWhitespaceHint(challenge: challenge) {
-                            PillFieldNote(text: L10n.string("Remove extra spaces before or after the profile name."))
+                            PillFieldNote(text: L10n.string(confirmationChallenge.whitespaceHintKey))
                         }
                     }
 
@@ -260,7 +262,25 @@ enum DeleteProfileConfirmationHint {
     DeleteProfileConfirmationCard(
         model: DeleteProfileViewModel.preview(),
         account: AccountItem.samples[0],
-        challenge: "Mara Vale",
+        isAccountMutationInProgress: false,
+        onClose: {}
+    )
+    .environment(WorkspaceState.preview())
+}
+
+#Preview("Confirmation card, unnamed profile") {
+    // Nobody named it: the display name is the key-shaped placeholder, so the phrase is the word "WIPE",
+    // translated.
+    let hex = AccountItem.samples[0].accountIdHex
+    DeleteProfileConfirmationCard(
+        model: DeleteProfileViewModel.preview(),
+        account: AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: nil),
+            accountIdHex: hex,
+            npub: nil
+        ),
         isAccountMutationInProgress: false,
         onClose: {}
     )

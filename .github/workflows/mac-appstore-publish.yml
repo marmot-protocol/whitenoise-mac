@@ -1,9 +1,8 @@
 name: Mac App Store Publish
 
+# Manual dispatch only while macOS ships via Direct DMG (mac-dmg-release.yml).
+# Re-add `push: { tags: ["v*"] }` if/when Mac App Store distribution resumes.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:

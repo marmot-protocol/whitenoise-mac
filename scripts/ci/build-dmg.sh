@@ -184,18 +184,24 @@ echo "✓ Verified Direct app: Sparkle.framework present, SUFeedURL=${SU_FEED_UR
 
 DMG_FILENAME="White-Noise-${MARKETING_VERSION}-arm64.dmg"
 DMG_PATH="$OUTPUT_DIR/$DMG_FILENAME"
-DMG_STAGING="$WORK_TMP/dmg-staging"
-mkdir -p "$DMG_STAGING"
-ditto "$EXPORTED_APP" "$DMG_STAGING/White Noise.app"
-ln -s /Applications "$DMG_STAGING/Applications"
+DMG_BACKGROUND="$PWD/Config/dmg/background.png"
+DMGBUILD_VERSION="2.0.0"
 
-echo "==> Creating compressed DMG: ${DMG_FILENAME}"
-hdiutil create \
-  -volname "White Noise" \
-  -srcfolder "$DMG_STAGING" \
-  -ov \
-  -format UDZO \
-  -imagekey zlib-level=9 \
+echo "==> Creating styled compressed DMG: ${DMG_FILENAME}"
+if command -v uvx >/dev/null 2>&1; then
+  DMGBUILD_CMD=(uvx --from "dmgbuild==${DMGBUILD_VERSION}" dmgbuild)
+else
+  DMGBUILD_VENV="$WORK_TMP/dmgbuild-venv"
+  python3 -m venv "$DMGBUILD_VENV"
+  "$DMGBUILD_VENV/bin/pip" install --quiet "dmgbuild==${DMGBUILD_VERSION}"
+  DMGBUILD_CMD=("$DMGBUILD_VENV/bin/dmgbuild")
+fi
+
+"${DMGBUILD_CMD[@]}" \
+  -s "$PWD/scripts/ci/dmgbuild-settings.py" \
+  -D "app=${EXPORTED_APP}" \
+  -D "background=${DMG_BACKGROUND}" \
+  "White Noise" \
   "$DMG_PATH"
 
 echo "==> Signing DMG with Developer ID Application"

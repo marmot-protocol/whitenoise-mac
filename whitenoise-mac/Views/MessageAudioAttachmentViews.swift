@@ -356,7 +356,7 @@ struct MessageAudioAttachmentPlayer: View {
                 playbackPreparationID = nextPreparationID
                 let preparedPlayer = try await Task.detached(priority: .userInitiated) {
                     // Only the containers the app plays reach AudioToolbox's parser.
-                    guard case .success = ReceivedMediaProcessor.shared.validateAudioVisualPayload(data) else {
+                    guard MediaContentSniffer.audioVisualFormat(of: data) != nil else {
                         throw MediaContentSniffer.UnsupportedContent()
                     }
                     let audioPlayer = try AVAudioPlayer(data: data)

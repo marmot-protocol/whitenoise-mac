@@ -378,7 +378,7 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
             .environment(workspace),
             width: 220
         )
-        assertNonZeroLayout(OfflineNoticeBand(), width: 420)
+        assertNonZeroLayout(OfflineNoticeBubble(), width: 420)
         assertNonZeroLayout(
             BackgroundStatusBannerContent(status: "Relay unavailable", onDismiss: {}),
             width: 420

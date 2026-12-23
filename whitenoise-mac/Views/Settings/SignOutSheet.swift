@@ -36,12 +36,12 @@ struct SignOutSheet: View {
     @State private var confirmationInput = ""
     @State private var stage: Stage?
 
-    private var challenge: String {
-        AccountWipeConfirmation.challenge(for: account, fallback: L10n.string("WIPE"))
+    private var challenge: AccountWipeConfirmation.Challenge {
+        AccountWipeConfirmation.Challenge(for: account, fallback: L10n.string("WIPE"))
     }
 
     private var isConfirmed: Bool {
-        AccountWipeConfirmation.matches(confirmationInput, challenge: challenge)
+        AccountWipeConfirmation.matches(confirmationInput, challenge: challenge.phrase)
     }
 
     /// This account has other linked devices here, so a wipe first hands this device's removal to
@@ -267,19 +267,21 @@ private struct SignOutAccountIdentity: View {
 }
 
 private struct SignOutWipeConfirmationField: View {
-    let challenge: String
+    /// The phrase and which kind it is, so the prompt asks for a profile name only when the
+    /// phrase is one.
+    let challenge: AccountWipeConfirmation.Challenge
     @Binding var confirmationInput: String
     let isDisabled: Bool
 
     var body: some View {
         // The phrase to type is named in the sentence under the field, started over its text
         // (M-146); the field's own prompt stays neutral, so an empty field never looks as though
-        // the name is already typed.
+        // the name is already typed, and asks for a profile name only when that is the phrase.
         VStack(alignment: .leading, spacing: 8) {
             TextField(
                 L10n.string("Erase data from this Mac"),
                 text: $confirmationInput,
-                prompt: Text(L10n.string("Profile name"))
+                prompt: Text(L10n.string(challenge.fieldPlaceholderKey))
             )
             .labelsHidden()
             // The drawn pill at the Sign Out button's height, as Delete Profile's card has it
@@ -293,7 +295,7 @@ private struct SignOutWipeConfirmationField: View {
                 text: String(
                     format: L10n.string(
                         "Type “%@” to confirm permanent removal of this account and its local data."),
-                    challenge)
+                    challenge.phrase)
             )
         }
     }

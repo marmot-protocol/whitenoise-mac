@@ -21,6 +21,7 @@ struct MessengerShellView: View {
 
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
+    var mediaLibrary: MediaLibraryWindowCoordinator? = nil
 
     /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
     private var isCoveredByAddProfile: Bool {
@@ -114,7 +115,7 @@ struct MessengerShellView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
-                            OfflineNoticeBand()
+                            OfflineNoticeBubble()
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }
                     }
@@ -126,11 +127,11 @@ struct MessengerShellView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the band out above its own header.
+                    // The fixed-size standalone card lays the bubble out above its own header.
                     if workspace.isOffline
                         && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
                     {
-                        OfflineNoticeBand()
+                        OfflineNoticeBubble()
                             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -152,6 +153,16 @@ struct MessengerShellView: View {
         // Through the environment rather than each pane's initialiser, so every conversation in this
         // window opens the same viewer however it was built.
         .environment(mediaViewer)
+        .onChange(of: mediaLibrary.map(ObjectIdentifier.init), initial: true) { _, _ in
+            mediaLibrary?.installMainViewerDismisser {
+                mediaViewer.dismiss()
+            }
+        }
+        .onChange(of: workspace.pendingMessageNavigation?.requestId) { _, requestId in
+            if requestId != nil {
+                mediaViewer.dismiss()
+            }
+        }
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
@@ -1113,8 +1124,7 @@ private struct ConversationView: View {
 
     /// Chat Info is asked for: the window's minimum makes room for it from this moment.
     private var wantsInspector: Bool {
-        !workspace.isTimelineSelectionMode
-            && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
+        workspace.wantsChatInfoPane
     }
 
     /// Opens Settings → Preferences, where the Quick Reactions the emoji panel offers are edited.
@@ -1587,6 +1597,8 @@ private struct ConversationView: View {
                         let target = workspace.pendingMessageNavigation,
                         target.groupId == chat.id
                     else { return }
+                    mediaViewer?.dismiss()
+                    imageGallery = nil
                     let outcome = await revealMessage(target.messageId)
                     guard !Task.isCancelled, workspace.pendingMessageNavigation == target else { return }
                     if !hasLanded {
@@ -1763,6 +1775,8 @@ private struct ConversationView: View {
         }
         // The conversation's one translation session, here rather than on the reused rows.
         .background { MessageTranslationHost(translation: model.translation) }
+        // The composer's, for drafts, into the language chosen for them.
+        .background { ComposerTranslationHost(translation: model.composerTranslation) }
         .conversationToolbar(
             messenger: messengerContext,
             chat: chatWithHeaderAvatar,
@@ -3099,6 +3113,15 @@ struct ConversationComposerControls: View {
             VoiceRecordingNoticeView(notice: notice, onDismiss: model.dismissVoiceRecordingNotice)
         }
 
+        // The draft's translation, above the field it would replace the text of.
+        ComposerTranslationCard(
+            model: model.composerTranslation,
+            currentDraft: translationDraft,
+            // As the `+` menu's Translate: not while dictation still writes into the draft.
+            canUse: !model.dictation.isActive && !isFinishingDictation,
+            onUse: { application in useTranslation(application, panels: panels) }
+        )
+
         // Reply, edit and attachments sit inside the field, above the text. A recording bar takes
         // the field's place, so there they stay stacked above it. Dictation keeps the field: its
         // words arrive at the caret as they are heard.
@@ -3171,6 +3194,11 @@ struct ConversationComposerControls: View {
                             isPeerBlocked: isBlockedDirectPeer,
                             isEditing: workspace.editingMessageContext != nil
                         ) ? onCreatePoll : nil,
+                        // Rare enough to live in the menu rather than the field. Choosing it again
+                        // while the card is open translates the draft as it is now.
+                        onTranslate: offersTranslation
+                            ? { model.composerTranslation.translate(translationDraft) }
+                            : nil,
                         menuRequest: $panels.attachmentMenuOptions,
                         chosenOption: $panels.attachmentMenuChoice, closeMenu: panels.closeAttachmentMenu,
                         anchor: panels.attachmentButtonAnchor
@@ -3372,9 +3400,12 @@ struct ConversationComposerControls: View {
                                     }
                                 },
                                 onVoiceMessage: {
-                                    // The microphone would take the spoken passage into the take.
-                                    if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
-                                    Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
+                                    Task {
+                                        // The microphone would take the spoken passage into the take.
+                                        // Paused as the toggle runs, so nothing resumes it in between.
+                                        if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
+                                        model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording())
+                                    }
                                 },
                                 onDictate: {
                                     if model.dictation.isActive {
@@ -3453,6 +3484,11 @@ struct ConversationComposerControls: View {
                 .onChange(of: workspace.selectedComposerDraftKey) { _, _ in
                     panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
                 }
+                // A translation belongs to the exact draft it was made from: an edit to the text or
+                // its mentions, dictated words, another chat or another edited message retire it.
+                .onChange(of: translationDraft, initial: true) { _, draft in
+                    model.composerTranslation.draftDidChange(draft)
+                }
                 .onDisappear {
                     panels.composerEmojiInsertion = nil
                     panels.leaveDictation(in: workspace, model: model)
@@ -3516,11 +3552,52 @@ struct ConversationComposerControls: View {
         panels.isFinishingDictation(in: model)
     }
 
+    /// The draft as the composer holds it now, which a translation is tied to.
+    private var translationDraft: ComposerTranslationDraft? {
+        guard let key = workspace.selectedComposerDraftKey, key.chatId == chat.id else { return nil }
+        return ComposerTranslationDraft(
+            accountId: key.accountId,
+            chatId: key.chatId,
+            editedMessageID: workspace.editingMessageContext?.targetMessageId,
+            text: workspace.draftText,
+            mentions: workspace.composerMentionSelections
+        )
+    }
+
+    /// The `+` menu offers Translate while the field holds words, Apple Translation exists here,
+    /// and no dictation is still writing into the draft.
+    private var offersTranslation: Bool {
+        guard model.composerTranslation.isAvailable, !model.dictation.isActive, !isFinishingDictation else {
+            return false
+        }
+        return !workspace.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Puts the reviewed translation in the field in place of the draft it was made from, as one
+    /// edit the field can undo. The field checks the draft is still that one before writing, so a
+    /// translation never lands in another chat's draft or over newer words.
+    private func useTranslation(_ application: ComposerTranslationApplication, panels: ComposerPanelState) {
+        guard !model.dictation.isActive, !isFinishingDictation,
+            let draft = translationDraft, draft == application.draft
+        else { return }
+        panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
+        var insertion = panels.makeInsertion(
+            emoji: application.text,
+            range: NSRange(location: 0, length: (workspace.draftText as NSString).length),
+            in: workspace
+        )
+        insertion.restoredMentions = application.mentions
+        insertion.requestsFocus = true
+        panels.composerEmojiInsertion = insertion
+    }
+
     /// Sends the composer: a draft using custom emoji goes out with their images, anything else
     /// through the ordinary send.
     private func sendComposer() {
         guard !isFinishingDictation, editHasChanges() else { return }
         panels.cancelDictation(in: workspace, model: model, restoringDraft: false)
+        // Sending the draft as it is chooses it over any translation still showing.
+        model.composerTranslation.dismiss()
         withAnimation(.snappy(duration: 0.22)) { panels.isComposerExpanded = false }
         Task {
             switch await CustomEmojiComposerSend.send(workspace: workspace, conversation: model) {

@@ -19,6 +19,8 @@ final class AccountScope {
     let globalMessageSearch: SidebarGlobalSearchViewModel
     let attentionModel: AccountAttentionViewModel
     let attachmentPolicy: AttachmentPolicyController
+    /// Account-wide retained media & files across every conversation of this profile.
+    let attachmentLibrary: AccountAttachmentLibraryViewModel
     let avatarAssets: AvatarAssetStore
     let blockedUsers: BlockedUsersViewModel
     let onboarding: OnboardingCoordinator
@@ -62,7 +64,6 @@ final class AccountScope {
     /// re-render a surface that rendered before the model existed.
     private(set) var endingGroupIds: Set<String> = []
     @ObservationIgnored private var attachmentPolicyTask: Task<Void, Never>?
-    @ObservationIgnored private var lockdownObserverID: UUID?
     /// Requests for the pictures of invitations the user chose to load, by chat id.
     @ObservationIgnored private var invitationPictureLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellations: [UUID: @MainActor () -> Void] = [:]
@@ -92,6 +93,7 @@ final class AccountScope {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
         self.isRecordingVoiceMessage = isRecordingVoiceMessage
@@ -107,6 +109,11 @@ final class AccountScope {
             blockedUsersModel: blockedUsers
         )
         let avatarAssets = AvatarAssetStore(accountRef: account.accountRef, runtime: runtime)
+        let attachmentLibrary = AccountAttachmentLibraryViewModel(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            onOpenSourceMessage: openAttachmentSource
+        )
         self.account = account
         self.runtime = runtime
         self.groupDisbandHooks = groupDisbandHooks
@@ -119,7 +126,10 @@ final class AccountScope {
             productAnalytics: productAnalytics,
             chatListModel: chatListModel,
             relayListsDidChange: relayListsDidChange,
-            attachmentsDidChange: attachmentsDidChange,
+            attachmentsDidChange: { [attachmentLibrary] in
+                await attachmentsDidChange()
+                await attachmentLibrary.handleAccountHistoryInvalidation()
+            },
             clearAvatarCache: { [avatarAssets, chatListModel] in
                 try await avatarAssets.clearCache()
                 chatListModel.clearAvatarCacheBytes()
@@ -208,7 +218,11 @@ final class AccountScope {
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            onSweep: sweepExpiredRetention
+            onSweep: { [attachmentLibrary] in
+                let hadFailure = await sweepExpiredRetention()
+                await attachmentLibrary.handleAccountHistoryInvalidation()
+                return hadFailure
+            }
         )
         self.productAnalytics = productAnalytics
         self.moderationReporter = ModerationReporter(
@@ -228,6 +242,7 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        self.attachmentLibrary = attachmentLibrary
         self.translationSettings = MessageTranslationSettingsViewModel(
             accountId: account.id,
             store: translationSettingsStore
@@ -292,11 +307,9 @@ final class AccountScope {
                 await attachmentPolicy.refreshForCurrentConnectivity()
             }
         }
-        self.lockdownObserverID = lockdownObserverID
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
-        let accountIdHex = account.accountIdHex
         addCancellation {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
@@ -304,13 +317,13 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, lockdownAvatarReveals
+                translationSettings, attachmentLibrary, lockdownAvatarReveals
             ] in
             LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
             lockdownAvatarReveals.reset()
-            ReceivedMediaProcessor.shared.invalidateAccountScope(accountIdHex)
             translationSettings.stop()
             agentRequests.stop()
+            attachmentLibrary.stop()
             peerPqKeyAlerts.stop()
             retentionSweep.stop()
             chatListModel.stop()

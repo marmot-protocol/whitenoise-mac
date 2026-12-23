@@ -40,6 +40,7 @@ struct whitenoise_macApp: App {
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
+    @State private var mediaLibrary: MediaLibraryWindowCoordinator
     /// Add Profile from a signed-in workspace. App-owned rather than the window's, so a request
     /// made from Settings survives the main window being reopened to show it.
     @State private var addProfile: AddProfileSheetModel
@@ -57,6 +58,7 @@ struct whitenoise_macApp: App {
     private let isUnitTestHost: Bool
 
     static let mainWindowID = "main"
+    static let mediaLibraryWindowID = "media-library"
 
     init() {
         ThinOverlayScroller.installAppWide()
@@ -71,6 +73,11 @@ struct whitenoise_macApp: App {
             if let workspace { addProfile.begin(in: workspace) }
         }
         _settings = State(initialValue: settings)
+        let mediaLibrary = MediaLibraryWindowCoordinator(workspace: workspace)
+        mediaLibrary.installDictationCanceller { [weak session] in
+            session?.accountScope?.selectedConversationModel?.dictation.cancel(restoringDraft: true)
+        }
+        _mediaLibrary = State(initialValue: mediaLibrary)
         _addProfile = State(initialValue: addProfile)
         let notificationResponses = NotificationResponseRouter(
             workspace: workspace,
@@ -99,7 +106,7 @@ struct whitenoise_macApp: App {
     var body: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
-            ContentView(settings: settings, addProfile: addProfile)
+            ContentView(settings: settings, addProfile: addProfile, mediaLibrary: mediaLibrary)
                 .environment(workspace)
                 .environment(session)
                 .task {
@@ -153,6 +160,7 @@ struct whitenoise_macApp: App {
         // window. Both windows use the same scope and observe the same account event streams.
         .onChange(of: workspace.phase) {
             settings.synchronize()
+            mediaLibrary.synchronize()
             addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
             // Launch shows the chats as soon as they are read, but `bootstrap()` only returns once
@@ -169,13 +177,17 @@ struct whitenoise_macApp: App {
                 await synchronizeAccountScope()
             }
         }
-        .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
+        .onChange(of: workspace.showsMessengerChrome, initial: true) {
+            settings.synchronize()
+            mediaLibrary.synchronize()
+        }
         .onChange(of: workspace.isOffline, initial: true) {
             session.updateConnectivity(available: !workspace.isOffline)
         }
         .onChange(of: workspace.developerMode) { settings.synchronize() }
         .onChange(of: workspace.signedInAccounts.map(\.id)) {
             settings.synchronize()
+            mediaLibrary.synchronize()
             addProfile.synchronize(with: workspace)
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
@@ -186,6 +198,7 @@ struct whitenoise_macApp: App {
         }
         .onChange(of: workspace.activeAccountId) { previousAccountId, _ in
             settings.synchronize()
+            mediaLibrary.synchronize()
             // Clear the old account's badge before the replacement scope can publish its total.
             dockBadge.activeAccountDidChange(
                 from: previousAccountId,
@@ -256,6 +269,13 @@ struct whitenoise_macApp: App {
                     coordinator: settings
                 )
             }
+            CommandGroup(after: .sidebar) {
+                MediaLibraryCommandButton(
+                    isEnabled: workspace.showsMessengerChrome,
+                    locale: workspace.preferredLocale,
+                    coordinator: mediaLibrary
+                )
+            }
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
         }
@@ -267,6 +287,18 @@ struct whitenoise_macApp: App {
         // history arrows sit beside the page title (see `SettingsWindowRegistration`).
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: true))
+
+        Window(L10n.string("Media & Files", locale: workspace.preferredLocale), id: Self.mediaLibraryWindowID) {
+            AccountMediaLibraryWindowView(
+                workspace: workspace,
+                session: session,
+                coordinator: mediaLibrary
+            )
+            .environment(\.locale, workspace.preferredLocale)
+        }
+        .defaultSize(width: 720, height: 560)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
     }
 
     private var runtimeIdentity: ObjectIdentifier? {
@@ -368,6 +400,12 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return false }
                 return await workspace.sweepExpiredRetentionBestEffort()
+            },
+            openAttachmentSource: { [weak workspace, weak mediaLibrary] groupIdHex, messageIdHex in
+                guard let workspace, let accountID = activatingAccountID,
+                    workspace.activeAccountId == accountID
+                else { return }
+                _ = mediaLibrary?.openAttachmentSource(groupIdHex: groupIdHex, messageIdHex: messageIdHex)
             },
             // Read Aloud stays silent while the composer records: the recorder is the workspace's.
             isRecordingVoiceMessage: { [weak workspace] in

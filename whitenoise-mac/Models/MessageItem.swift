@@ -41,6 +41,11 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// that name that person is far cheaper than re-projecting the window — see
     /// `applyingMentionLabel(bech32:name:)`.
     var contentMarkdown: MarkdownDisplayDocument?
+    /// The core's parse that `contentMarkdown` was built from, kept so a quote of this message
+    /// (`replyPreviewText`) reads the bubble's words without the syntax. Flattened on demand, with
+    /// the current `mentionNames`, rather than per row on every projection. Nil exactly when
+    /// `contentMarkdown` is, and left out of equality for the same reason.
+    let contentTokens: MarkdownDocumentFfi?
     var mentionNames: MarkdownMentionNames
     let trimmedBody: String
     let sentAt: Date
@@ -162,17 +167,23 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// Relabels this row's mentions of one person — `bech32` is the npub the mention travels as,
     /// `name` the label it should now read as (nil restores the truncated-bech32 fallback).
     ///
-    /// Returns nil when this row does not mention them, so a rename touches only the bubbles that
-    /// actually name the renamed person instead of re-rendering the window. The rewrite works off
-    /// the `nostr:` link the projection put on every mention run, so it also upgrades a mention
-    /// that was rendered before the roster was known and is still showing truncated bech32.
+    /// Returns nil when neither this row nor the message it quotes mentions them, so a rename
+    /// touches only the bubbles that actually name the renamed person instead of re-rendering the
+    /// window. The rewrite works off the `nostr:` link the projection put on every mention run, so
+    /// it also upgrades a mention that was rendered before the roster was known and is still
+    /// showing truncated bech32. A quote is re-flattened from its parse with the new name.
     nonisolated func applyingMentionLabel(bech32: String, name: String?) -> MessageItem? {
-        guard let relabeled = contentMarkdown?.relabelingMention(bech32: bech32, name: name) else { return nil }
+        var mentionNames = mentionNames
+        mentionNames[bech32] = name
+        let relabeledBody = contentMarkdown?.relabelingMention(bech32: bech32, name: name)
+        let relabeledQuote = replyContext?.relabelingMentions(with: mentionNames)
+        guard relabeledBody != nil || relabeledQuote != nil else { return nil }
         var copy = self
-        copy.contentMarkdown = relabeled
+        if let relabeledBody { copy.contentMarkdown = relabeledBody }
+        if let relabeledQuote { copy.replyContext = relabeledQuote }
         // Kept in step with the rendered runs: `mentionNames` is what equality compares, and it is
         // what the next projection of this window will be built from.
-        copy.mentionNames[bech32] = name
+        copy.mentionNames = mentionNames
         return copy
     }
 
@@ -354,6 +365,7 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.contentMarkdown = contentMarkdown.map {
             MarkdownDisplayDocument(document: $0, mentionNames: mentionNames)
         }
+        self.contentTokens = contentMarkdown
         self.mentionNames = mentionNames
         self.trimmedBody = trimmedBody
         self.sentAt = sentAt
@@ -535,9 +547,15 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         !trimmedBody.isEmpty
     }
 
+    /// What a quote of this message says: the composer's "Replying to" card (and the pending
+    /// bubble that copies it) and the forward sheet. It reads the bubble's Markdown without the
+    /// syntax, as the confirmed reply's quote does, so the quote does not change on send.
     var replyPreviewText: String {
         if let label = RemoteGiphyMedia.envelopePreviewText(for: trimmedBody) {
             return label
+        }
+        if let contentTokens, let flattened = MarkdownPlainText.flatten(contentTokens, mentionNames: mentionNames) {
+            return flattened
         }
         if !trimmedBody.isEmpty {
             return trimmedBody
@@ -705,8 +723,14 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty) && !isUndeliveredSend(at: now)
     }
 
+    /// An edit replaces a message's text and nothing else: MDK keeps the original's attachments, so
+    /// on a message with media it is the caption that changes. MDK refuses an edit to empty text,
+    /// so there has to be a caption to start from.
+    ///
+    /// A message drawing custom emoji inline is not editable. Their images are attachments the text
+    /// names by shortcode, so rewording one away would leave its image behind as a photo.
     var canEdit: Bool {
-        isActionableChatBubble && isOutgoing && hasCopyableBody && mediaAttachments.isEmpty
+        isActionableChatBubble && isOutgoing && hasCopyableBody && customEmoji.isEmpty
     }
 
     /// Whether the hover actions offer "download every attachment on this message". Own messages

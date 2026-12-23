@@ -47,7 +47,7 @@ final class LockdownModeMonitor {
         }
     }
 
-    deinit {
+    isolated deinit {
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)
         }

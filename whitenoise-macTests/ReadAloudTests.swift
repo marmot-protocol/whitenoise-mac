@@ -118,16 +118,66 @@ struct ReadAloudTests {
         #expect(sentences == ["A heading", "One.", "Two?", "Three!", "Last line"])
     }
 
-    @Test func linksAreNotSpelledOut() {
+    @Test func linksAreReadAsTheirHost() {
         let text = ReadAloudText.speakable("See https://example.com/a?b=c and nostr:npub1abc now\nwww.example.org")
-        #expect(text == "See and now")
+        #expect(text == "See example.com and now\nexample.org")
+        #expect(ReadAloudText.speakable("See www.example.com now") == "See example.com now")
+        #expect(ReadAloudText.speakable("Open https://WWW.Example.com:8080/x please") == "Open Example.com please")
+        #expect(ReadAloudText.speakable("See https://my_site.example.com/x now") == "See my_site.example.com now")
+        #expect(ReadAloudText.speakable("Try https://192.168.0.1/admin") == "Try 192.168.0.1")
+    }
+
+    @Test func aLinkWithNoHostToNameIsDropped() {
+        #expect(ReadAloudText.speakable("Open file:///Users/me/a.txt now") == "Open now")
+        #expect(ReadAloudText.speakable("Open http://localhost:3000 now") == "Open now")
+    }
+
+    @Test func aMessageThatIsOnlyLinksHasNothingToRead() {
         #expect(ReadAloudText.speakable("https://example.com") == nil)
+        #expect(ReadAloudText.speakable("www.example.com https://example.org/a nostr:npub1abc") == nil)
     }
 
     @Test func wordsRunningIntoALinkAreStillRead() {
-        #expect(ReadAloudText.speakable("このリンクhttps://example.com/aを見て") == "このリンク を見て")
-        #expect(ReadAloudText.speakable("見てwww.example.org") == "見て")
-        #expect(ReadAloudText.speakable("Mira:https://example.com") == "Mira:")
+        #expect(ReadAloudText.speakable("このリンクhttps://example.com/aを見て") == "このリンク example.com を見て")
+        #expect(ReadAloudText.speakable("見てwww.example.org") == "見て example.org")
+        #expect(ReadAloudText.speakable("Mira:https://example.com") == "Mira: example.com")
+    }
+
+    @Test func internationalizedHostsAreReadWhole() {
+        #expect(ReadAloudText.speakable("See https://例え.jp/a?b=c now") == "See 例え.jp now")
+        #expect(ReadAloudText.speakable("Lies https://bücher.de/x heute") == "Lies bücher.de heute")
+        #expect(ReadAloudText.speakable("Смотри www.пример.рф там") == "Смотри пример.рф там")
+        #expect(ReadAloudText.speakable("https://例え.テスト を見て") == "例え.テスト を見て")
+        // The host goes with its link, and the prose it runs into stays.
+        #expect(ReadAloudText.speakable("このリンクhttps://例え.jpを見て") == "このリンク 例え.jp を見て")
+    }
+
+    @Test func punctuationAfterALinkIsKept() {
+        let text = ReadAloudText.speakable("Visit https://example.com. Then go home.")
+        #expect(text.map(ReadAloudText.sentences(in:)) == ["Visit example.com.", "Then go home."])
+        #expect(ReadAloudText.speakable("Seen it (on www.example.com/a?b=c)?") == "Seen it (on example.com)?")
+        #expect(ReadAloudText.speakable("https://example.com.") == nil)
+    }
+
+    @Test func aLinkIsNamedByTheHostItOpensNotItsUserInfo() {
+        #expect(ReadAloudText.speakable("See https://paypal.com@evil.com/x now") == "See evil.com now")
+        #expect(ReadAloudText.speakable("See https://john.doe:secret@example.com/x now") == "See example.com now")
+        #expect(ReadAloudText.speakable("See https://a@paypal.com@evil.com now") == "See evil.com now")
+        // An `@` past the host is not user info.
+        #expect(ReadAloudText.speakable("See https://example.com/@user/x now") == "See example.com now")
+        #expect(ReadAloudText.speakable("See https://evil.com#@paypal.com now") == "See evil.com now")
+        #expect(ReadAloudText.speakable("See https://evil.com?@paypal.com now") == "See evil.com now")
+        #expect(ReadAloudText.speakable(#"See https://evil.com\@paypal.com now"#) == "See evil.com now")
+        // With no host to name, the user info is not read in its place.
+        #expect(ReadAloudText.speakable("See https://paypal.com@localhost/x now") == "See now")
+    }
+
+    @Test func wordsBetweenTwoLinksWithoutSpacesAreRead() {
+        #expect(ReadAloudText.speakable("https://example.comとwww.example.org") == "example.com と example.org")
+        #expect(
+            ReadAloudText.speakable("見てhttps://example.comとwww.example.orgです")
+                == "見て example.com と example.org です")
+        #expect(ReadAloudText.speakable("See https://awww.example.com now") == "See awww.example.com now")
     }
 
     @Test func aLongMessageIsBoundedAtASentence() {
@@ -155,6 +205,33 @@ struct ReadAloudTests {
         model.start(request(text: "ok", language: nil))
         #expect(model.notice == nil)
         #expect(speaker.spoken.first?.voice == "en.voice")
+    }
+
+    @Test func aLinksHostDoesNotDecideTheLanguage() throws {
+        let speakable = try #require(ReadAloudText.speakable(message(body: "Mira www.lanacion.com.ar")))
+        let passage = ReadAloudPassage(
+            messageId: "m1", text: speakable.text, sourceDigest: "d", languageSample: speakable.languageSample)
+        #expect(passage?.language == nil)
+        #expect(passage?.sentences == ["Mira lanacion.com.ar"])
+
+        // The words around a link still tell the language.
+        let spanish = try #require(
+            ReadAloudText.speakable(message(body: "Gracias por todo, nos vemos mañana https://www.nytimes.com/a")))
+        #expect(ReadAloudText.dominantLanguage(of: spanish.languageSample) == "es")
+    }
+
+    @Test func aShortMessageWithALinkIsReadInTheReadersVoice() {
+        // The recognizer calls the first Romanian and the others Portuguese when it sees the host.
+        for body in [
+            "Mira www.lanacion.com.ar", "Guarda https://www.theguardian.com/uk", "See https://www.elpais.com",
+        ] {
+            let (model, speaker, _) = makeModel(voices: [
+                Self.englishVoice, ReadAloudVoice(identifier: "ro.voice", language: "ro-RO"),
+                ReadAloudVoice(identifier: "pt.voice", language: "pt-PT"),
+            ])
+            MessageRowAction.readAloudAction(for: message(body: body), readAloud: model)?.run()
+            #expect(speaker.spoken.first?.voice == "en.voice")
+        }
     }
 
     // MARK: Voices
@@ -525,6 +602,30 @@ struct ReadAloudTests {
         let firstSentence = ReadAloudText.sentences(in: translated).first
         #expect(firstSentence != nil)
         #expect(speaker.spoken.first?.text == firstSentence)
+    }
+
+    @Test func aShownTranslationWithNoWordsOffersNothingToRead() async {
+        let (model, _, _) = makeModel()
+        let translation = MessageTranslationViewModel(
+            target: Locale.Language(identifier: "en"),
+            source: { _ in MessageTranslationSource(plaintext: "Hola. Adiós.", isDeleted: false) }
+        )
+        let message = message(body: "Hola. Adiós.")
+        translation.request(
+            MessageTranslationRequest(
+                messageId: message.id, text: message.trimmedBody,
+                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)))
+        let translator = FakeMessageTranslator()
+        translator.translatedText = { _ in "https://example.com" }
+        await translation.drain(using: translator)
+        guard case .translated = translation.phase(for: message.id) else {
+            Issue.record("expected a translation")
+            return
+        }
+        // The original has words, but the bubble shows the translation, which has none.
+        #expect(MessageRowAction.readAloudAction(for: message, readAloud: model, translation: translation) == nil)
+        translation.showOriginal(messageId: message.id)
+        #expect(MessageRowAction.readAloudAction(for: message, readAloud: model, translation: translation) != nil)
     }
 
     @Test func readAloudSitsWithTheEverydayActions() {

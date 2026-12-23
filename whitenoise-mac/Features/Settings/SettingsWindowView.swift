@@ -45,7 +45,7 @@ struct SettingsWindowView: View {
                         model: scope.settingsModel, deviceLinking: scope.deviceLinking, page: coordinator.page
                     )
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline { OfflineNoticeBand() }
+                        if workspace.isOffline { OfflineNoticeBubble() }
                     }
                     .settingsDetailTopScrollEdge()
                     .toolbar {
