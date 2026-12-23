@@ -172,11 +172,14 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             didSet { if cardSize != oldValue { fitWindow() } }
         }
         private var saved: Saved?
+        /// The window's frame as the card last set it.
+        private var cardFrame = NSRect.zero
         private weak var observedWindow: NSWindow?
 
         private struct Saved {
             weak var window: NSWindow?
             let frame: NSRect
+            let frameAutosaveName: NSWindow.FrameAutosaveName
             let fullScreenBehavior: NSWindow.CollectionBehavior
             let styleMask: NSWindow.StyleMask
             let titlebarAppearsTransparent: Bool
@@ -205,6 +208,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             saved = Saved(
                 window: window,
                 frame: window.frame,
+                frameAutosaveName: window.frameAutosaveName,
                 fullScreenBehavior: window.collectionBehavior.intersection(Self.fullScreenBehaviors),
                 styleMask: window.styleMask,
                 titlebarAppearsTransparent: window.titlebarAppearsTransparent,
@@ -212,10 +216,12 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
                 titlebarSeparatorStyle: window.titlebarSeparatorStyle,
                 isMovableByWindowBackground: window.isMovableByWindowBackground
             )
+            // The next launch centres the card in the saved frame, so saving the card's own frame
+            // would move it further right every time.
+            window.setFrameAutosaveName("")
             window.collectionBehavior = window.collectionBehavior.subtracting(Self.fullScreenBehaviors).union(
                 .fullScreenNone)
             window.styleMask.insert(.fullSizeContentView)
-            window.styleMask.remove(.resizable)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
@@ -246,9 +252,13 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             guard saved != nil, let window, !window.styleMask.contains(.fullScreen),
                 cardSize.width > 0, cardSize.height > 0
             else { return }
+            // On every fit: SwiftUI makes the window resizable again when its content's size limits
+            // change, and a tiling window manager would then fight the card over its size.
+            window.styleMask.remove(.resizable)
             let old = window.frame
             let origin = NSPoint(x: old.midX - cardSize.width / 2, y: old.midY - cardSize.height / 2)
             window.setFrame(NSRect(origin: origin, size: cardSize), display: true, animate: false)
+            cardFrame = window.frame
             window.invalidateShadow()
         }
 
@@ -268,6 +278,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         private func restore() {
             guard let saved, let window = saved.window else { return }
             self.saved = nil
+            let frame = messengerFrame(in: window, before: saved.frame)
             // Restore only the two flags the card owns. AppKit owns Full Screen and its transitions.
             let ownedStyle: NSWindow.StyleMask = [.fullSizeContentView, .resizable]
             window.styleMask = window.styleMask.subtracting(ownedStyle).union(saved.styleMask.intersection(ownedStyle))
@@ -278,11 +289,20 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.titlebarSeparatorStyle = saved.titlebarSeparatorStyle
             window.isMovableByWindowBackground = saved.isMovableByWindowBackground
             setTrafficLightsHidden(false, in: window)
-            // The messenger opens at the size and place the window had before the card.
+            window.setFrameAutosaveName(saved.frameAutosaveName)
             if !window.styleMask.contains(.fullScreen) {
-                window.setFrame(saved.frame, display: true, animate: false)
+                window.setFrame(frame, display: true, animate: false)
             }
             window.invalidateShadow()
+        }
+
+        /// The messenger opens at the size and place the window had before the card, or from the card's
+        /// top-left corner if the user or a window manager has moved the card and it fits there.
+        private func messengerFrame(in window: NSWindow, before old: NSRect) -> NSRect {
+            let card = window.frame
+            if card.minX == cardFrame.minX, card.maxY == cardFrame.maxY { return old }
+            let moved = NSRect(x: card.minX, y: card.maxY - old.height, width: old.width, height: old.height)
+            return window.screen?.visibleFrame.contains(moved) == true ? moved : old
         }
 
         private func setTrafficLightsHidden(_ hidden: Bool, in window: NSWindow) {
