@@ -668,9 +668,9 @@ private struct SelectedMemberChipFlow: View {
 
 struct NameGroupPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The picture Create founds the group with. Held by the drawer rather than here, so going back
-    /// to change the members keeps it, as it keeps the name.
-    @Binding var draftImage: GroupDraftImage?
+    /// The picture Create founds the group with, and why a pick failed. Held by the drawer rather
+    /// than here, so going back to change the members keeps the picture, as it keeps the name.
+    @Binding var draftPicture: GroupDraftPicture
     @FocusState private var isNameFocused: Bool
 
     private var trimmedName: String {
@@ -689,11 +689,10 @@ struct NameGroupPanelView: View {
                 } header: {
                     GroupDraftImagePicker(
                         name: workspace.newChatName,
-                        image: $draftImage,
+                        picture: $draftPicture,
                         searchClient: workspace.groupImageSearchClient,
                         imageSourceLoader: workspace.groupImageSourceLoader,
-                        isEnabled: !workspace.isCreatingChat,
-                        onError: { workspace.reportUserActionError($0) }
+                        isEnabled: !workspace.isCreatingChat
                     )
                 } footer: {
                     Color.clear.frame(height: 1)
@@ -709,7 +708,7 @@ struct NameGroupPanelView: View {
                     .wnRoundedField()
                     .focused($isNameFocused)
                     .onSubmit {
-                        Task { await workspace.createGroupFromDraft(image: draftImage) }
+                        create()
                     }
                     .accessibilityIdentifier("compose.groupName")
 
@@ -726,6 +725,13 @@ struct NameGroupPanelView: View {
                 }
 
                 GroupDraftMembersSection()
+
+                if let pickError = draftPicture.pickError {
+                    Section {
+                        Text(pickError)
+                            .foregroundStyle(WNColor.intentionErrorContent)
+                    }
+                }
 
                 if let lastError = workspace.lastError {
                     Section {
@@ -765,7 +771,7 @@ struct NameGroupPanelView: View {
                 .accessibilityIdentifier("compose.cancel")
 
                 Button {
-                    Task { await workspace.createGroupFromDraft(image: draftImage) }
+                    create()
                 } label: {
                     if workspace.isCreatingChat {
                         HStack(spacing: 6) {
@@ -803,6 +809,10 @@ struct NameGroupPanelView: View {
         }
     }
 
+    private func create() {
+        draftPicture.clearPickError()
+        Task { await workspace.createGroupFromDraft(image: draftPicture.image) }
+    }
 }
 
 // MARK: - Group draft members
@@ -1698,8 +1708,8 @@ nonisolated private struct ChipFlowLayout: Layout {
 }
 
 #Preview("Set Up Group") {
-    @Previewable @State var draftImage: GroupDraftImage?
-    NameGroupPanelView(draftImage: $draftImage)
+    @Previewable @State var draftPicture = GroupDraftPicture()
+    NameGroupPanelView(draftPicture: $draftPicture)
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())

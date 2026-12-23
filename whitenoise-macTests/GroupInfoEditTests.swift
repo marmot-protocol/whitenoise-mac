@@ -350,6 +350,93 @@ struct GroupInfoEditTests {
         #expect(!model.canSave)
     }
 
+    @Test func choosingAPictureClearsAnEarlierPickError() {
+        let (_, model, _, _) = Self.fixture()
+        let image = Self.draftImage()
+        model.reportPickError("x")
+        #expect(model.error == "x")
+
+        model.chooseImage(image)
+
+        #expect(model.imageEdit == .replaced(image))
+        #expect(model.error == nil)
+    }
+
+    @Test func removingThePictureClearsAnEarlierPickError() {
+        let (_, model, _, _) = Self.fixture(
+            published: .init(
+                name: "Design Crew", description: "", hasEncryptedImage: true, hasLegacyURLAvatar: false))
+        model.reportPickError("x")
+        #expect(model.error == "x")
+
+        model.removeImage()
+
+        #expect(model.imageEdit == .removed)
+        #expect(model.error == nil)
+    }
+
+    @Test func choosingAnotherPictureClearsAFailedPictureSave() async {
+        let (runtime, model, _, _) = Self.fixture()
+        model.chooseImage(Self.draftImage(byte: 0x01))
+        runtime.groupImageChangeError = RelayRefused()
+        #expect(!(await model.save()))
+        #expect(model.error != nil)
+
+        model.chooseImage(Self.draftImage(byte: 0x02))
+
+        #expect(model.error == nil)
+        #expect(model.canSave)
+    }
+
+    /// The name is still unsaved, so its reason outlives a picture edit. "Group image saved." does
+    /// not: beside a new picture it would read as being about that one.
+    @Test(arguments: [true, false])
+    func editingThePictureKeepsWhyTheNameDidNotSave(removing: Bool) async {
+        let (runtime, model, _, _) = Self.fixture()
+        model.chooseImage(Self.draftImage(byte: 0x01))
+        model.name = "Design Guild"
+        runtime.updateGroupProfileError = RelayRefused()
+        #expect(!(await model.save()))
+        model.reportPickError("x")
+        #expect(
+            model.error
+                == "x\n" + String(format: L10n.string("Group image saved. %@"), "Relay refused the change."))
+
+        if removing {
+            model.removeImage()
+        } else {
+            model.chooseImage(Self.draftImage(byte: 0x02))
+        }
+
+        #expect(model.pickError == nil)
+        #expect(model.error == "Relay refused the change.")
+        #expect(model.canSave)
+
+        runtime.updateGroupProfileError = nil
+        #expect(await model.save())
+        #expect(model.error == nil)
+    }
+
+    @Test func editingThePictureKeepsOnlyTheNamesReasonWhenBothFailed() async {
+        let (runtime, model, _, groupIdHex) = Self.fixture()
+        model.chooseImage(Self.draftImage(byte: 0x01))
+        model.name = "Design Guild"
+        runtime.groupImageChangeError = RelayRefused()
+        runtime.updateGroupProfileError = MarmotKitError.UnknownGroup(groupIdHex: groupIdHex)
+        #expect(!(await model.save()))
+        let nameReason = UserFacingError.message(for: MarmotKitError.UnknownGroup(groupIdHex: groupIdHex))
+        #expect(model.error == "Relay refused the change.\n" + nameReason)
+
+        model.chooseImage(Self.draftImage(byte: 0x02))
+
+        #expect(model.error == nameReason)
+
+        // With the typed name put back, nothing the reason was about is left unsaved.
+        model.name = "Design Crew"
+        model.chooseImage(Self.draftImage(byte: 0x03))
+        #expect(model.error == nil)
+    }
+
     // MARK: - The name
 
     @Test func aNamedGroupCannotBeRenamedToNothing() async {
