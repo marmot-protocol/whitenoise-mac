@@ -30,8 +30,9 @@ enum OnboardingActionTier {
 ///
 /// **Working is not disabled.** While its action runs, a button keeps its tier, as Apple's filled
 /// buttons stay filled while in progress, with the spinner and a dimmed in-flight title on it. It
-/// takes no clicks and its action does nothing, so it cannot be pressed twice; the caller leaves
-/// it enabled for that time.
+/// takes no clicks and its action does nothing, so it cannot be pressed twice. That holds even when
+/// the caller disables it for that time, as the setup steps disable all their buttons: a disabled
+/// prominent bezel fades to light grey in Light, and the ink fill's white title vanished on it.
 ///
 /// **Not key, a primary draws as the secondary**, as `WNPushButtonBody` does: prominent glass
 /// fades to a light grey capsule in a window that is not key, and its forced fill-content label
@@ -59,6 +60,7 @@ struct OnboardingActionButton: View {
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || isLoading || tier == .plain ? shownTier : .secondary)
         .allowsHitTesting(!isLoading)
+        .environment(\.isEnabled, isEnabled || isLoading)
     }
 }
 

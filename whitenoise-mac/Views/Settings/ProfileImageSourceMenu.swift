@@ -109,17 +109,47 @@ private struct ProfileImageSourcePullDown<Label: View>: View {
         Button {
             anchor.popUp(chooseFile: chooseFile, findOnWeb: findOnWeb)
         } label: {
-            HStack(spacing: 6) {
-                label()
-                // The pull-down indicator, inside the capsule with the title.
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
+            ProfileImageSourcePullDownLabel(title: label)
         }
         .background(ProfileImageSourceMenuAnchorView(anchor: anchor))
         .fixedSize()
     }
+}
+
+/// The pull-down's title and its indicator.
+///
+/// Disabled, it names its own colour on both, inside the button: the system's disabled label is
+/// barely legible on glass in Light, and a colour set outside the button is dimmed again.
+struct ProfileImageSourcePullDownLabel<Title: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @ViewBuilder var title: () -> Title
+
+    var body: some View {
+        HStack(spacing: 6) {
+            title()
+            // The pull-down indicator, inside the capsule with the title.
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(isEnabled ? AnyShapeStyle(.foreground) : AnyShapeStyle(WNColor.fillContentDisabled))
+    }
+}
+
+#Preview("Pull-down label") {
+    HStack {
+        Button {
+        } label: {
+            ProfileImageSourcePullDownLabel { Text(verbatim: "Add Photo") }
+        }
+        Button {
+        } label: {
+            ProfileImageSourcePullDownLabel { Text(verbatim: "Add Photo") }
+        }
+        .disabled(true)
+    }
+    .onboardingActionTier(.secondary)
+    .padding()
 }
 
 /// Holds the AppKit view the source menu is positioned from, and builds and runs the menu.
