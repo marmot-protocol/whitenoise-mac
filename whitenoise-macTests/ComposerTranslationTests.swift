@@ -533,6 +533,82 @@ struct ComposerTranslationTests {
         #expect(model.useTranslation(for: draft) == nil)
     }
 
+    // MARK: Choosing a language
+
+    private static func option(_ identifier: String, installed: Bool?) -> MessageTranslationLanguageOption {
+        MessageTranslationLanguageOption(language: Locale.Language(identifier: identifier), isInstalled: installed)
+    }
+
+    private static func languageList(
+        _ languages: [MessageTranslationLanguageOption], query: String = ""
+    ) -> ComposerTranslationLanguageList {
+        ComposerTranslationLanguageList(languages: languages, query: query, locale: Locale(identifier: "en"))
+    }
+
+    @Test func returnTakesTheFirstMatchOnlyWhileSearching() {
+        let languages = [
+            Self.option("ar", installed: false), Self.option("de", installed: false),
+            Self.option("en", installed: true), Self.option("es", installed: true),
+        ]
+
+        #expect(Self.languageList(languages).bestMatchID == nil)
+        #expect(Self.languageList(languages, query: " ").bestMatchID == nil)
+        // Typed before the languages load, then again once they have.
+        #expect(Self.languageList([], query: "span").bestMatchID == nil)
+        #expect(Self.languageList(languages, query: "span").bestMatchID == "es")
+        // The first row shown, not the first language.
+        #expect(Self.languageList(languages, query: "a").bestMatchID == "es")
+        #expect(Self.languageList(languages, query: "klingon").bestMatchID == nil)
+    }
+
+    @Test func languagesOnThisMacComeFirstAndTheOnesToDownloadApart() {
+        let list = Self.languageList([
+            Self.option("ar", installed: false), Self.option("en", installed: true),
+            Self.option("de", installed: false), Self.option("es", installed: true),
+        ])
+
+        #expect(list.sections.map(\.group) == [.installed, .needsDownload])
+        #expect(list.sections.map { $0.options.map(\.id) } == [["en", "es"], ["ar", "de"]])
+        #expect(list.options.map(\.id) == ["en", "es", "ar", "de"])
+    }
+
+    @Test func languagesAreNotGroupedUntilEveryOneIsChecked() {
+        let list = Self.languageList([
+            Self.option("ar", installed: false), Self.option("en", installed: true), Self.option("de", installed: nil),
+        ])
+
+        #expect(list.sections.map(\.group) == [.unchecked])
+        #expect(list.options.map(\.id) == ["ar", "en", "de"])
+    }
+
+    @Test func aLanguageIsFoundByItsNameInTheAppsLanguageOrItsOwn() {
+        let languages = [
+            Self.option("en", installed: true), Self.option("de", installed: false),
+            Self.option("es", installed: true), Self.option("fr", installed: false),
+        ]
+
+        #expect(Self.languageList(languages, query: " germ ").options.map(\.id) == ["de"])
+        #expect(Self.languageList(languages, query: "DEUTSCH").options.map(\.id) == ["de"])
+        // Accents are optional.
+        #expect(Self.languageList(languages, query: "espanol").options.map(\.id) == ["es"])
+        // A group with no match has no heading.
+        #expect(Self.languageList(languages, query: "french").sections.map(\.group) == [.needsDownload])
+        #expect(Self.languageList(languages, query: "klingon").sections.isEmpty)
+    }
+
+    @Test func theLanguageButtonNamesTheChoiceEvenBeforeTheListLoads() {
+        let picker = ComposerTranslationLanguagePicker.self
+        let locale = Locale(identifier: "en")
+        let offered = [Self.option("en", installed: true), Self.option("es-ES", installed: true)]
+
+        #expect(picker.title(languages: [], target: Self.german, locale: locale) == "German")
+        #expect(
+            picker.title(languages: offered, target: nil, locale: locale)
+                == L10n.string("Choose a Language", locale: locale))
+        #expect(picker.selectedOption(in: offered, target: Self.spanish) == offered[1])
+        #expect(picker.selectedOption(in: offered, target: Self.german) == nil)
+    }
+
     @Test func theChosenLanguageIsRememberedAcrossChatsOfTheAccount() {
         let settings = MessageTranslationSettingsViewModel(
             accountId: "account-1", store: InMemoryMessageTranslationSettingsStore(), catalog: .fixed,
