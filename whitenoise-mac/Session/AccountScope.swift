@@ -194,26 +194,15 @@ final class AccountScope {
             groupSenderLoader: { [blockedUsers] groupIdHex in
                 let details = try await runtime.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
                 let nicknames = globalMessageSearchNicknames()
-                let selfHex = localAccountId.lowercased()
-                return details.members.compactMap { member -> MessageSearchSenderOption? in
-                    let id = member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    guard !id.isEmpty else { return nil }
-                    if id != selfHex, blockedUsers.hidesMessageText(from: id, selfAccountID: localAccountId) {
-                        return nil
-                    }
-                    let name: String
-                    if id == selfHex {
-                        name = PeerDisplayText.sanitize(localDisplayName) ?? id
-                    } else if let nickname = nicknames.nickname(forContactAccountIdHex: id) {
-                        name = nickname
-                    } else if let displayName = PeerDisplayText.sanitize(member.displayName) {
-                        name = displayName
-                    } else if let fallback = PeerDisplayText.sanitize(runtime.displayName(accountIdHex: id)) {
-                        name = fallback
-                    } else {
-                        name = id.count > 12 ? "\(id.prefix(8))…\(id.suffix(4))" : id
-                    }
-                    return MessageSearchSenderOption(accountIdHex: id, displayName: name, isSelf: id == selfHex)
+                return details.members.compactMap { member in
+                    member.messageSearchSenderOption(
+                        localAccountIdHex: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        isBlocked: blockedUsers.hidesMessageText(
+                            from: member.memberIdHex, selfAccountID: localAccountId),
+                        fallbackDisplayName: { runtime.displayName(accountIdHex: $0) }
+                    )
                 }
             }
         )

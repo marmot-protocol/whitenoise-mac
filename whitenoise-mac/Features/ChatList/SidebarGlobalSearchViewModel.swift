@@ -65,6 +65,10 @@ final class SidebarGlobalSearchViewModel {
     /// from the newest matches instead of the same retry.
     private(set) var loadMoreFailureCount = 0
     private(set) var error: String?
+    /// Transient failure while revalidating a clicked result before opening it; keeps the row in
+    /// place so the reader can retry rather than silently dropping a valid match.
+    private(set) var openResultError: String?
+    private(set) var failedOpenResult: GlobalMessageSearchResult?
     /// Each new value asks the sidebar to put focus in its search field (`⇧⌘F`, `⌥⌘F`). `nil`
     /// until one is asked for, so a new account's model never takes focus on its own.
     private(set) var focusRequest: UUID?
@@ -90,16 +94,24 @@ final class SidebarGlobalSearchViewModel {
                 return
             }
             guard filters != oldValue else { return }
-            if filters.normalizedGroupIdHex != oldValue.normalizedGroupIdHex {
-                reloadSelectedChatSenders(for: filters.normalizedGroupIdHex)
-            }
+            let chatFilterChanged = filters.normalizedGroupIdHex != oldValue.normalizedGroupIdHex
             if !isActive {
-                guard !filters.isEmpty else { return }
+                guard !filters.isEmpty else {
+                    if chatFilterChanged { reloadSelectedChatSenders(for: nil) }
+                    return
+                }
                 openResultTask?.cancel()
                 openResultTask = nil
                 searchSessionID = UUID()
                 isActive = true
                 error = nil
+                openResultError = nil
+                failedOpenResult = nil
+            }
+            // Activate and mint `searchSessionID` before launching sender loading so the
+            // completion matches the active session instead of being dropped as stale.
+            if chatFilterChanged {
+                reloadSelectedChatSenders(for: filters.normalizedGroupIdHex)
             }
             scheduleSearch(debounceOverride: .zero)
         }
@@ -146,7 +158,8 @@ final class SidebarGlobalSearchViewModel {
     /// Whether the Messages section has anything to show: progress, a failure or matches.
     var hasSectionContent: Bool {
         hasCriteria
-            && (isSearching || error != nil || !visibleResults.isEmpty || hasMoreResults || loadMoreError != nil)
+            && (isSearching || error != nil || openResultError != nil || !visibleResults.isEmpty
+                || hasMoreResults || loadMoreError != nil)
     }
 
     @ObservationIgnored private let searchRunner: FilteredSearchRunner?
@@ -292,6 +305,8 @@ final class SidebarGlobalSearchViewModel {
         results = []
         isSearching = false
         error = nil
+        openResultError = nil
+        failedOpenResult = nil
         selectedResultID = nil
         lastVisibleGroupIds = nil
     }
@@ -308,6 +323,8 @@ final class SidebarGlobalSearchViewModel {
         results = []
         selectedResultID = nil
         error = nil
+        openResultError = nil
+        failedOpenResult = nil
         isSearching = false
         if clearQuery {
             query = ""
@@ -333,8 +350,9 @@ final class SidebarGlobalSearchViewModel {
     /// Navigates to a selected search result within the originating search session so a slow open
     /// can never touch a newer search started after the user backed out. Revalidates that the
     /// message has not been deleted, hidden, blocked, or retention-expired before switching chats;
-    /// stale rows are dropped without opening. The filtered results stay listed after a successful
-    /// open, beside the chat it opened (M-26).
+    /// confirmed stale rows are dropped without opening, while transient read errors keep the row
+    /// in place with a retryable error. The filtered results stay listed after a successful open,
+    /// beside the chat it opened (M-26).
     func openResult(
         _ result: GlobalMessageSearchResult,
         query: String,
@@ -342,20 +360,34 @@ final class SidebarGlobalSearchViewModel {
         navigate: @escaping @MainActor (GlobalMessageSearchResult, String?) async -> GlobalMessageNavigationTarget?
     ) {
         openResultTask?.cancel()
+        openResultError = nil
+        failedOpenResult = nil
         let originatingSessionID = searchSessionID
-        let originatingRequest = currentRequest
+        // Bind failed-open recovery to the request that produced the listed results, not a newer
+        // in-flight `currentRequest` that has not replaced `results` yet.
+        let originatingRequest = resultsRequest
         let openedOverComposer = coversComposer
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmed.isEmpty ? nil : trimmed
         openResultTask = Task { [weak self] in
             guard let self else { return }
-            let stillAdmissible = await self.verifyResultBeforeOpening(result)
+            let validation = await self.verifyResultBeforeOpening(result)
             guard !Task.isCancelled, self.searchSessionID == originatingSessionID, self.isActive else {
                 return
             }
-            guard stillAdmissible else {
+            switch validation {
+            case .admissible:
+                break
+            case .cancelled:
+                return
+            case .inadmissible:
                 self.openResultTask = nil
                 self.dropStaleResult(result.id)
+                return
+            case .failed(let message):
+                self.openResultTask = nil
+                self.openResultError = message
+                self.failedOpenResult = result
                 return
             }
 
@@ -370,8 +402,13 @@ final class SidebarGlobalSearchViewModel {
                 onOpenFromCoveredComposer()
                 self.releaseComposerCover()
             }
-            // A failed open refreshes the results it came from, never a newer query or filter set.
-            if target == nil, self.currentRequest == originatingRequest, !self.isSearching {
+            // A failed open refreshes only the request whose listed results it came from, never a
+            // newer search or pagination state that landed while navigation was in flight.
+            if target == nil,
+                self.currentRequest == originatingRequest,
+                self.resultsRequest == originatingRequest,
+                !self.isSearching
+            {
                 self.invalidate(clearQuery: false, restartIfActive: true)
             }
         }
@@ -456,20 +493,28 @@ final class SidebarGlobalSearchViewModel {
         loadMore()
     }
 
-    private func verifyResultBeforeOpening(_ result: GlobalMessageSearchResult) async -> Bool {
-        if isBlockedSender(result.senderId) { return false }
+    private enum ResultValidationOutcome {
+        case admissible
+        case inadmissible
+        case cancelled
+        case failed(String)
+    }
+
+    private func verifyResultBeforeOpening(_ result: GlobalMessageSearchResult) async -> ResultValidationOutcome {
+        if isBlockedSender(result.senderId) { return .inadmissible }
         if MessageSearchQuery.isRetentionExpired(expiresAt: result.retentionExpiresAt, now: now()) {
-            return false
+            return .inadmissible
         }
-        guard let validateResult else { return true }
+        guard let validateResult else { return .admissible }
         do {
-            return try await validateResult(result) {
+            let admissible = try await validateResult(result) {
                 try Task.checkCancellation()
             }
+            return admissible ? .admissible : .inadmissible
         } catch is CancellationError {
-            return false
+            return .cancelled
         } catch {
-            return false
+            return .failed(UserFacingError.message(for: error))
         }
     }
 
@@ -523,6 +568,8 @@ final class SidebarGlobalSearchViewModel {
         searchTask = nil
         cancelLoadMore()
         error = nil
+        openResultError = nil
+        failedOpenResult = nil
 
         let request = currentRequest
         let sessionID = searchSessionID

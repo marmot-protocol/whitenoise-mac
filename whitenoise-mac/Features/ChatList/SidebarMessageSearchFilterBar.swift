@@ -482,17 +482,37 @@ nonisolated enum SidebarMessageSearchFilterOptions {
             }
         }
 
+        func insertOption(_ option: MessageSearchSenderOption) {
+            if let existing = byId[option.accountIdHex] {
+                if existing.displayName == abbreviated(option.accountIdHex),
+                    option.displayName != abbreviated(option.accountIdHex)
+                {
+                    byId[option.accountIdHex] = option
+                }
+            } else {
+                byId[option.accountIdHex] = option
+            }
+        }
+
         if let selfHex, !selfHex.isEmpty {
             insert(accountIdHex: selfHex, fallbackName: localDisplayName)
         }
 
         if let groupId = filteredGroupIdHex {
-            for option in selectedChatMembers {
-                insert(accountIdHex: option.accountIdHex, fallbackName: option.displayName)
+            for option in selectedChatMembers where option.isSelf || !blocked.contains(option.accountIdHex) {
+                insertOption(option)
             }
             if let cached = cachedGroupMembers[groupId] {
                 for member in cached {
-                    insert(accountIdHex: member.memberIdHex, fallbackName: member.displayName)
+                    if let option = member.messageSearchSenderOption(
+                        localAccountIdHex: localAccountIdHex,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        isBlocked: blocked.contains(
+                            member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                    ) {
+                        insertOption(option)
+                    }
                 }
             }
             if let chat = chats.first(where: { $0.id == groupId }),
@@ -508,7 +528,15 @@ nonisolated enum SidebarMessageSearchFilterOptions {
             }
             for members in cachedGroupMembers.values {
                 for member in members {
-                    insert(accountIdHex: member.memberIdHex, fallbackName: member.displayName)
+                    if let option = member.messageSearchSenderOption(
+                        localAccountIdHex: localAccountIdHex,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        isBlocked: blocked.contains(
+                            member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                    ) {
+                        insertOption(option)
+                    }
                 }
             }
         }
@@ -569,6 +597,15 @@ nonisolated enum SidebarMessageSearchFilterOptions {
     )
     .padding()
     .frame(width: MessagesLayout.chatListColumnWidth)
+}
+
+#Preview("Sidebar search filter chip") {
+    HStack(spacing: 8) {
+        SidebarMessageSearchFilterChip(title: "Chat", systemImage: "bubble.left.and.bubble.right", isActive: false)
+        SidebarMessageSearchFilterChip(
+            title: "Design Crew", systemImage: "bubble.left.and.bubble.right", isActive: true)
+    }
+    .padding()
 }
 
 #Preview("Sidebar search date popover") {

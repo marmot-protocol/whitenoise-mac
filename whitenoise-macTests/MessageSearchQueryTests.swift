@@ -1182,4 +1182,157 @@ struct SidebarGlobalSearchPagingTests {
         }
         #expect(rendered != nil)
     }
+
+    @Test func marmotMappingProjectsGroupMemberDetailsToMessageSearchSenderOption() {
+        let selfId = String(repeating: "1", count: 64)
+        let peerId = String(repeating: "2", count: 64)
+        let blockedId = String(repeating: "3", count: 64)
+        let nicknames = ContactNicknames(ownerAccountIdHex: selfId, byContactIdHex: [peerId: "Private Nick"])
+
+        let selfMember = GroupMemberDetailsFfi(
+            memberIdHex: selfId.uppercased(), account: nil, local: true, isAdmin: true, isSelf: true,
+            npub: "npub1self", displayName: "Published Self")
+        let selfOption = selfMember.messageSearchSenderOption(
+            localAccountIdHex: selfId, localDisplayName: "My Mac", nicknames: nicknames)
+        #expect(selfOption == MessageSearchSenderOption(accountIdHex: selfId, displayName: "My Mac", isSelf: true))
+
+        let peerMember = GroupMemberDetailsFfi(
+            memberIdHex: peerId.uppercased(), account: nil, local: false, isAdmin: false, isSelf: false,
+            npub: "npub1peer", displayName: "Published Peer")
+        let peerOption = peerMember.messageSearchSenderOption(
+            localAccountIdHex: selfId, localDisplayName: "My Mac", nicknames: nicknames)
+        #expect(
+            peerOption == MessageSearchSenderOption(accountIdHex: peerId, displayName: "Private Nick", isSelf: false))
+
+        let blockedMember = GroupMemberDetailsFfi(
+            memberIdHex: blockedId, account: nil, local: false, isAdmin: false, isSelf: false,
+            npub: "npub1blocked", displayName: "Blocked")
+        let blockedOption = blockedMember.messageSearchSenderOption(
+            localAccountIdHex: selfId, localDisplayName: "My Mac", nicknames: nicknames, isBlocked: true)
+        #expect(blockedOption == nil)
+    }
+
+    @Test func selectingChatFilterFromInactiveSearchLoadsGroupSendersIntoActiveSession() async {
+        let bobId = String(repeating: "b", count: 64)
+        let expected = [MessageSearchSenderOption(accountIdHex: bobId, displayName: "Bob", isSelf: false)]
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { _, _, _ in GlobalMessageSearchPage() },
+            groupSenderLoader: { groupId in
+                groupId == "g-uncached" ? expected : []
+            }
+        )
+        defer { model.dismiss() }
+
+        #expect(!model.isActive)
+        model.setChatFilter("g-uncached")
+        let loaded = await waitFor { model.selectedChatSenderOptions == expected }
+        #expect(loaded)
+        #expect(model.isActive)
+        #expect(model.selectedChatSenderOptions == expected)
+    }
+
+    @Test func transientValidationFailurePreservesRowSurfacesRetryableErrorAndRetriesCleanly() async throws {
+        struct TransientReadError: LocalizedError {
+            var errorDescription: String? { "Temporary storage read error" }
+        }
+        var shouldFailValidation = true
+        var navigatedIds: [String] = []
+        let row = result(0)
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { _, _, _ in GlobalMessageSearchPage(results: [row]) },
+            validateResult: { _, _ in
+                if shouldFailValidation { throw TransientReadError() }
+                return true
+            }
+        )
+        defer { model.dismiss() }
+
+        model.setChatFilter("g")
+        await settle(model)
+        #expect(model.results == [row])
+
+        model.openResult(row, query: "") { hit, _ in
+            navigatedIds.append(hit.messageId)
+            return GlobalMessageNavigationTarget(requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId)
+        }
+        try await #require(model.openResultTask).value
+
+        #expect(navigatedIds.isEmpty)
+        #expect(model.results == [row])
+        #expect(model.openResultError != nil)
+        #expect(model.failedOpenResult == row)
+
+        shouldFailValidation = false
+        model.openResult(row, query: "") { hit, _ in
+            navigatedIds.append(hit.messageId)
+            return GlobalMessageNavigationTarget(requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId)
+        }
+        try await #require(model.openResultTask).value
+
+        #expect(navigatedIds == [row.messageId])
+        #expect(model.openResultError == nil)
+        #expect(model.failedOpenResult == nil)
+        #expect(model.results == [row])
+    }
+
+    @Test func failedOpenFromPreviousResultsDoesNotResetNewerSearchOrPagination() async throws {
+        let searchBGate = AsyncStream<Void>.makeStream()
+        let searchBReached = AsyncStream<Void>.makeStream()
+        let navGate = AsyncStream<Void>.makeStream()
+        let navReached = AsyncStream<Void>.makeStream()
+        var searchBCalls = 0
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] request, _, _ in
+                if request.query == "alpha" {
+                    return GlobalMessageSearchPage(results: [result(0)], nextCursor: nil)
+                }
+                searchBCalls += 1
+                if searchBCalls == 1 {
+                    searchBReached.continuation.yield()
+                    await Task { for await _ in searchBGate.stream { break } }.value
+                }
+                return GlobalMessageSearchPage(results: [result(10), result(11)], nextCursor: self.cursor(11))
+            }
+        )
+        defer { model.dismiss() }
+
+        model.activate(initialQuery: "alpha")
+        await settle(model)
+        let alphaRow = try #require(model.results.first)
+        #expect(model.resultsRequest.query == "alpha")
+
+        // Start a newer search ("beta") while alpha's results remain visible and clickable.
+        model.query = "beta"
+        for await _ in searchBReached.stream { break }
+        #expect(model.resultsRequest.query == "alpha")
+
+        // Click alpha's row while beta is in flight; let navigation suspend and return nil AFTER beta lands.
+        model.openResult(alphaRow, query: model.resultsQuery) { _, _ in
+            navReached.continuation.yield()
+            await Task { for await _ in navGate.stream { break } }.value
+            return nil
+        }
+        let openTask = try #require(model.openResultTask)
+        for await _ in navReached.stream { break }
+
+        searchBGate.continuation.yield()
+        searchBGate.continuation.finish()
+        await settle(model)
+        #expect(model.results.map(\.messageId) == ["m10", "m11"])
+        #expect(model.nextCursor == self.cursor(11))
+
+        navGate.continuation.yield()
+        navGate.continuation.finish()
+        await openTask.value
+
+        // Beta's valid results and pagination cursor must remain untouched and beta must not restart.
+        #expect(searchBCalls == 1)
+        #expect(model.results.map(\.messageId) == ["m10", "m11"])
+        #expect(model.nextCursor == self.cursor(11))
+    }
 }
