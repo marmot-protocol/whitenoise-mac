@@ -330,20 +330,15 @@ final class RemoteSignerSignInModel {
         approveAndConnect(
             adopt: { session in
                 do {
-                    let existingSession: (any Nip46SessionHandle)?
                     if let currentSession {
-                        existingSession = currentSession
+                        try await runtime.nip46Replace(current: currentSession, replacement: session)
                     } else {
                         do {
-                            existingSession = try await runtime.nip46Resume(accountRef: accountRef)
-                        } catch MarmotKitError.ExternalSignerUnavailable {
-                            existingSession = nil
+                            try await runtime.nip46Register(accountRef: accountRef, session: session)
+                        } catch MarmotKitError.Nip46(reason: .AccountBound) {
+                            let existingSession = try await runtime.nip46Resume(accountRef: accountRef)
+                            try await runtime.nip46Replace(current: existingSession, replacement: session)
                         }
-                    }
-                    if let existingSession {
-                        try await runtime.nip46Replace(current: existingSession, replacement: session)
-                    } else {
-                        try await runtime.nip46Register(accountRef: accountRef, session: session)
                     }
                     return .completed
                 } catch {

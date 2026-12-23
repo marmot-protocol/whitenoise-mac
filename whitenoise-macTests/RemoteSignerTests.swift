@@ -837,9 +837,11 @@ import Testing
         #expect(runtime.nip46ReplacedAccountRefs == ["remote-acc", "remote-acc"])
         #expect(runtime.nip46SessionsByAccountRef["remote-acc"] === secondReplacement)
 
-        // 3. After disconnecting (`nip46Remove`), reconnecting attaches via `nip46Register`.
+        // 3. After disconnecting (`nip46Remove`), reconnecting attaches via `nip46Register`
+        //    even when `nip46Resume` reports `.Nip46(reason: .Unavailable)` (MDK's real no-pairing error).
         await settings.disconnectRemoteSigner()
         #expect(settings.activeSession == nil)
+        runtime.nip46ResumeError = MarmotKitError.Nip46(reason: .Unavailable)
 
         let freshSession = FakeNip46SessionHandle(connectedPublicKeyHex: Self.validSignerPubkey)
         runtime.nextNip46Session = freshSession

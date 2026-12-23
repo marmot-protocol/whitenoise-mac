@@ -508,6 +508,8 @@
                     .reinitialized
                 } else if details?.group.disbanded == true {
                     .disbanded
+                } else if details?.group.unrecoverable == true {
+                    .unrecoverable
                 } else {
                     .stable
                 }
@@ -517,7 +519,7 @@
                 lifecycleState: lifecycleState,
                 epoch: 0,
                 memberCount: UInt32(details?.members.count ?? 0),
-                unrecoverable: false,
+                unrecoverable: details?.group.unrecoverable ?? false,
                 requiredAppComponents: [],
                 disbandingEnabled: false,
                 disbanding: false,
