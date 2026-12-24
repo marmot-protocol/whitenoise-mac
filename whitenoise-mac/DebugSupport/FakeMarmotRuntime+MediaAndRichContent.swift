@@ -24,6 +24,24 @@
         }
     }
 
+    /// The fake's default history version: nothing changed since any page. A bare
+    /// `AccountAttachmentVersion(noPointer:)` has no Rust object behind it, so the `changeSince` a
+    /// mounted media library calls on it kills the process.
+    nonisolated final class UnchangedAccountAttachmentVersion: AccountAttachmentVersion, @unchecked Sendable {
+        init() {
+            super.init(noPointer: .init())
+        }
+
+        @available(*, unavailable)
+        required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+            fatalError("UnchangedAccountAttachmentVersion is test-only")
+        }
+
+        override func changeSince(previous: AccountAttachmentVersion) -> AttachmentHistoryChangeFfi {
+            .unchanged
+        }
+    }
+
     nonisolated extension FakeMarmotRuntime {
         func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
             mediaRecordsByGroupId[record.groupIdHex, default: []].append(record)

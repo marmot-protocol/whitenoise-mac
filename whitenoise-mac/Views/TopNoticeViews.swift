@@ -26,7 +26,16 @@ import SwiftUI
 ///
 /// It is not interactive, so it lets clicks through to whatever scrolls beneath it.
 struct OfflineNoticeBubble: View {
+    /// What the bubble stands on.
+    enum Ground {
+        /// A pane whose content can scroll beneath the bubble.
+        case pane
+        /// The onboarding card, which is one flat colour.
+        case card
+    }
+
     @Environment(\.locale) private var locale
+    var ground = Ground.pane
 
     var body: some View {
         HStack(spacing: 6) {
@@ -42,7 +51,7 @@ struct OfflineNoticeBubble: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background { OfflineNoticeBubbleBackground() }
+        .background { OfflineNoticeBubbleBackground(ground: ground) }
         .accessibilityElement(children: .combine)
         // Centred, with room on both sides so a narrow pane truncates the wording instead of
         // running the capsule into the pane's edges.
@@ -54,13 +63,20 @@ struct OfflineNoticeBubble: View {
     }
 }
 
-/// Liquid Glass on macOS 26, like the toolbar controls above it; before that, a material capsule
+/// On a pane, Liquid Glass on macOS 26, like the toolbar controls above it; before that, a material capsule
 /// with a hairline edge and a soft shadow so it still lifts off the transcript.
+///
+/// On the card, a solid system fill. Glass has nothing to refract there, and over the flat Dark card
+/// it comes out a shade darker than the card itself, so the notice read as loose text, not a pill.
 private struct OfflineNoticeBubbleBackground: View {
     @Environment(\.displayScale) private var displayScale
+    let ground: OfflineNoticeBubble.Ground
 
     var body: some View {
-        if #available(macOS 26.0, *) {
+        if ground == .card {
+            Capsule(style: .continuous)
+                .fill(Color(nsColor: .secondarySystemFill))
+        } else if #available(macOS 26.0, *) {
             Color.clear
                 .glassEffect(.regular, in: Capsule(style: .continuous))
         } else {
@@ -145,6 +161,12 @@ struct BackgroundStatusBannerContent: View {
     OfflineNoticeBubble()
         .frame(width: 220)
         .background(Color(nsColor: .textBackgroundColor))
+}
+
+#Preview("Offline notice bubble, card") {
+    OfflineNoticeBubble(ground: .card)
+        .frame(width: OnboardingLayout.cardWidth)
+        .background(Color(nsColor: .windowBackgroundColor))
 }
 
 #Preview("Background status banner") {

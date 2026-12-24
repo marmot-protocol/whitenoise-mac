@@ -353,6 +353,16 @@ nonisolated enum RemoteSignerErrorCopy {
             )
         case .PermissionApprovalRequired:
             L10n.string("Review and approve the requested permissions to connect.", locale: locale)
+        case .AccountBound:
+            L10n.string(
+                "This account is already connected to a remote signer. Replace or disconnect it first.",
+                locale: locale
+            )
+        case .ClientKeyInUse:
+            L10n.string(
+                "This remote-signer key is already in use by another connection. Create a new bunker link and try again.",
+                locale: locale
+            )
         case .Cancelled:
             L10n.string("Connection cancelled.", locale: locale)
         case .ProxyConfig, .Unsupported, .Storage, .RequestNotFound:
