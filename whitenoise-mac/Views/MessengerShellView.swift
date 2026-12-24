@@ -235,6 +235,9 @@ struct MessengerShellView: View {
                 isShowingSettings: isShowingSettings
             )
         }
+        .modifier(
+            SignedOutLaunchWindow(
+                isStarting: workspace.phase == .bootstrapping, isSignedOut: workspace.activeAccountId == nil))
     }
 
     /// An unhandled Escape in either pane clears the sidebar selection. Focused commands in an
@@ -390,8 +393,12 @@ private struct DetailPaneView: View {
 
     /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
     /// chooser it was opened from.
+    ///
+    /// Sign-out empties the account list a moment before the phase becomes `.onboarding`. Both draw
+    /// the same `OnboardingView`: a second one would replace the card, and the window with it.
     private var shownPhase: WorkspaceState.Phase {
-        addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
+        let phase = addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
+        return phase == .ready && workspace.signedInAccounts.isEmpty ? .onboarding : phase
     }
     @Binding var isDeletingMessageSelection: Bool
 
@@ -428,20 +435,6 @@ private struct DetailPaneView: View {
                         },
                         onAddProfile: { addProfile.begin(in: workspace) }
                     )
-                } else if workspace.activeAccount?.signedOut != false {
-                    // Nothing is signed in, so there is nothing to show but the way in. This used
-                    // to be a `SignedOutAccountsView` listing the deactivated identities on this
-                    // Mac, each one a single click from being reactivated — a sign-in that asked
-                    // for no key. Getting into an identity is Sign In or Sign Up now, both of
-                    // which `OnboardingView` already owns, and the core reactivates a matching
-                    // signed-out account on login rather than creating a second one, so the
-                    // stored chats come back with it.
-                    //
-                    // Defensive: the state paths that empty the signed-in list — `bootstrap()`,
-                    // `signOutAccount`, `removeAccount` — all move to `.onboarding` themselves,
-                    // so with no signed-in identity left this branch should be unreachable. It renders the same surface as that
-                    // phase rather than a blank pane if one is ever missed.
-                    OnboardingView(model: session.accountScope?.onboarding)
                 } else {
                     switch workspace.selection {
                     case .chat:
