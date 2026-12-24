@@ -50,17 +50,12 @@ struct SettingsAppPagesTests {
         #expect(removal.message == "Service refused removal")
     }
 
-    @Test func codexPromptPreviewKeepsCopyTextAndLinksOnlyTheTwoGuides() {
-        let prompt = AIAgentConnector.codex.prompt(npub: "npub1test")
+    @Test func setupPromptPreviewKeepsCopyTextAndLinksOnlyTheInstallGuide() {
+        let prompt = AIAgentConnector.setupPrompt(npub: "npub1test")
         let preview = PromptLinks.attributed(prompt)
         #expect(String(preview.characters) == prompt)
         let linkedText = preview.runs.filter { $0.link != nil }.map { String(preview[$0.range].characters) }
-        #expect(linkedText.count == 2)
-        #expect(
-            Set(linkedText) == [
-                "https://github.com/marmot-protocol/mdk/blob/master/integrations/codex/marmot/README.md",
-                "https://github.com/marmot-protocol/mdk/blob/master/crates/agent-connector/README.md",
-            ])
+        #expect(linkedText == ["https://raw.githubusercontent.com/marmot-protocol/marmot-agents/canary/INSTALL.md"])
         #expect(preview.runs.compactMap(\.link).map(\.absoluteString) == linkedText)
     }
 }
