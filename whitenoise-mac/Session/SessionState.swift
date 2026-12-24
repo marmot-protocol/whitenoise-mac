@@ -82,7 +82,8 @@ final class SessionState {
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
-        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
+        isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false },
+        onBackupScheduleNeedsSync: @escaping @MainActor () async -> Void = {}
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -110,7 +111,8 @@ final class SessionState {
             globalMessageSearchNicknames: globalMessageSearchNicknames,
             sweepExpiredRetention: sweepExpiredRetention,
             openAttachmentSource: openAttachmentSource,
-            isRecordingVoiceMessage: isRecordingVoiceMessage
+            isRecordingVoiceMessage: isRecordingVoiceMessage,
+            onBackupScheduleNeedsSync: onBackupScheduleNeedsSync
         )
         accountScope = scope
         let pendingAction = pendingLinkPromptAction

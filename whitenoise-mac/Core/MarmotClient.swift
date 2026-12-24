@@ -655,6 +655,19 @@ nonisolated protocol MarmotRuntime: Sendable {
         durationMs: UInt64,
         outcome: HostPerformanceOutcomeFfi
     )
+    func backupSettings(accountRef: String) async throws -> BackupSettingsFfi
+    func beginRecoveryWords(accountRef: String) async throws -> RecoveryWordsFfi
+    func confirmRecoveryWords(accountRef: String, answers: [String]) async throws
+    func cancelRecoveryWords(accountRef: String) async throws
+    func turnOffBackups(accountRef: String) async throws
+    func runDueBackupPass(accountRef: String) async throws -> BackgroundBackupOutcomeFfi
+    func setRuntimeBackupBackgroundConditions(wifi: Bool, charging: Bool) async throws
+    func backupRestoreStatus(accountRef: String) async throws -> BackupRestoreStatusFfi
+    func beginBackupRestore(accountRef: String, words: String) async throws -> BackupRestoreStatusFfi
+    func cancelBackupRestore(accountRef: String, operation: String) async throws -> Bool
+    func watchBackupRestore(accountRef: String) async throws -> BackupRestoreSubscription
+    func backupRestoreSubscriptionSnapshot(subscription: BackupRestoreSubscription) -> BackupRestoreStatusFfi?
+    func nextBackupRestoreStatus(subscription: BackupRestoreSubscription) async throws -> BackupRestoreStatusFfi?
 }
 
 // `marmot` is a UniFFI handle whose Rust object is internally Send + Sync, and all
@@ -2429,6 +2442,58 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         outcome: HostPerformanceOutcomeFfi
     ) {
         marmot.recordHostPerformance(operation: operation, durationMs: durationMs, outcome: outcome)
+    }
+
+    func backupSettings(accountRef: String) async throws -> BackupSettingsFfi {
+        try await marmot.backupSettings(accountRef: accountRef)
+    }
+
+    func beginRecoveryWords(accountRef: String) async throws -> RecoveryWordsFfi {
+        try await marmot.beginRecoveryWords(accountRef: accountRef)
+    }
+
+    func confirmRecoveryWords(accountRef: String, answers: [String]) async throws {
+        try await marmot.confirmRecoveryWords(accountRef: accountRef, answers: answers)
+    }
+
+    func cancelRecoveryWords(accountRef: String) async throws {
+        try await marmot.cancelRecoveryWords(accountRef: accountRef)
+    }
+
+    func turnOffBackups(accountRef: String) async throws {
+        try await marmot.turnOffBackups(accountRef: accountRef)
+    }
+
+    func runDueBackupPass(accountRef: String) async throws -> BackgroundBackupOutcomeFfi {
+        try await marmot.runDueBackupPass(accountRef: accountRef)
+    }
+
+    func setRuntimeBackupBackgroundConditions(wifi: Bool, charging: Bool) async throws {
+        try await marmot.setRuntimeBackupBackgroundConditions(wifi: wifi, charging: charging)
+    }
+
+    func backupRestoreStatus(accountRef: String) async throws -> BackupRestoreStatusFfi {
+        try await marmot.backupRestoreStatus(accountRef: accountRef)
+    }
+
+    func beginBackupRestore(accountRef: String, words: String) async throws -> BackupRestoreStatusFfi {
+        try await marmot.beginBackupRestore(accountRef: accountRef, words: words)
+    }
+
+    func cancelBackupRestore(accountRef: String, operation: String) async throws -> Bool {
+        try await marmot.cancelBackupRestore(accountRef: accountRef, operation: operation)
+    }
+
+    func watchBackupRestore(accountRef: String) async throws -> BackupRestoreSubscription {
+        try await marmot.watchBackupRestore(accountRef: accountRef)
+    }
+
+    func backupRestoreSubscriptionSnapshot(subscription: BackupRestoreSubscription) -> BackupRestoreStatusFfi? {
+        subscription.snapshot()
+    }
+
+    func nextBackupRestoreStatus(subscription: BackupRestoreSubscription) async throws -> BackupRestoreStatusFfi? {
+        try await subscription.nextCancellable()
     }
 }
 

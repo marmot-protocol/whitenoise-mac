@@ -46,6 +46,7 @@ struct whitenoise_macApp: App {
     @State private var addProfile: AddProfileSheetModel
     @State private var dockBadge = DockBadgeController()
     @State private var conversationProjection = ConversationProjectionCoordinator()
+    @State private var historyBackupScheduler = HistoryBackupScheduler()
     @State private var accountUpdate: Task<Void, Never>?
     @State private var linkRequestsObservation: Task<Void, Never>?
     @State private var unlinksObservation: Task<Void, Never>?
@@ -189,6 +190,14 @@ struct whitenoise_macApp: App {
             settings.synchronize()
             mediaLibrary.synchronize()
             addProfile.synchronize(with: workspace)
+            if !isUnitTestHost && !isUIFixture {
+                Task {
+                    await historyBackupScheduler.synchronizeSchedule(
+                        accounts: workspace.signedInAccounts,
+                        runtime: workspace.client
+                    )
+                }
+            }
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
@@ -216,6 +225,18 @@ struct whitenoise_macApp: App {
                 runtime: workspace.client,
                 accountRef: workspace.activeAccount?.accountRef
             )
+            if !isUnitTestHost && !isUIFixture {
+                historyBackupScheduler.startConditionMonitoring(
+                    runtime: workspace.client,
+                    signedInAccounts: { [weak workspace] in workspace?.signedInAccounts ?? [] }
+                )
+                Task {
+                    await historyBackupScheduler.synchronizeSchedule(
+                        accounts: workspace.signedInAccounts,
+                        runtime: workspace.client
+                    )
+                }
+            }
             unlinksObservation?.cancel()
             guard let client = workspace.client else { return }
             unlinksObservation = Task { [weak workspace, weak session] in
@@ -411,6 +432,13 @@ struct whitenoise_macApp: App {
             isRecordingVoiceMessage: { [weak workspace] in
                 guard let workspace else { return false }
                 return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+            },
+            onBackupScheduleNeedsSync: { [weak workspace] in
+                guard !isUnitTestHost && !isUIFixture, let workspace else { return }
+                await historyBackupScheduler.synchronizeSchedule(
+                    accounts: workspace.signedInAccounts,
+                    runtime: workspace.client
+                )
             }
         )
         guard let scope = session.accountScope else { return }

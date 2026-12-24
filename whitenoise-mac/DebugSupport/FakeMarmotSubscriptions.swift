@@ -468,6 +468,52 @@
         }
     }
 
+    nonisolated final class FakeBackupRestoreSubscription: BackupRestoreSubscription, @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: BackupRestoreStatusFfi?
+        private var updates: [BackupRestoreStatusFfi]
+        private let live = AsyncStream.makeStream(of: BackupRestoreStatusFfi.self)
+
+        required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+            current = nil
+            updates = []
+            super.init(unsafeFromRawPointer: pointer)
+        }
+
+        init(initial: BackupRestoreStatusFfi?, updates: [BackupRestoreStatusFfi] = []) {
+            current = initial
+            self.updates = updates
+            super.init(noPointer: NoPointer())
+        }
+
+        func deliver(_ status: BackupRestoreStatusFfi) {
+            live.continuation.yield(status)
+        }
+
+        func finish() {
+            live.continuation.finish()
+        }
+
+        override func snapshot() -> BackupRestoreStatusFfi? {
+            lock.withLock { current }
+        }
+
+        override func next() async -> BackupRestoreStatusFfi? {
+            let queued: BackupRestoreStatusFfi? = lock.withLock {
+                guard !updates.isEmpty else { return nil }
+                return updates.removeFirst()
+            }
+            if let queued {
+                lock.withLock { current = queued }
+                return queued
+            }
+            var iterator = live.stream.makeAsyncIterator()
+            guard let delivered = await iterator.next() else { return nil }
+            lock.withLock { current = delivered }
+            return delivered
+        }
+    }
+
     nonisolated final class FakeOnboardingSubscription: OnboardingSubscription, @unchecked Sendable {
         private var current: OnboardingSnapshotFfi
         private var updates: [OnboardingSnapshotFfi]

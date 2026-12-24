@@ -85,6 +85,8 @@ struct SettingsPanelView: View {
                     model: model.manageStorage,
                     nicknames: workspace.activeContactNicknames
                 )
+            case .historyBackups:
+                HistoryBackupsSettingsView(model: model.historyBackups)
             case .agents:
                 AIAgentsSettingsView(model: model.agentSettings)
             case .support:
@@ -137,7 +139,8 @@ private extension SettingsPage {
         case .overview, .profile, .identityKeys, .notifications:
             true
         case .preferences, .devices, .relays, .keyPackages, .appearance, .privacySecurity, .blockedUsers, .storage,
-            .manageStorage, .agents, .support, .donate, .developerMode, .quarantinedGroups, .deleteProfile:
+            .manageStorage, .historyBackups, .agents, .support, .donate, .developerMode, .quarantinedGroups,
+            .deleteProfile:
             false
         }
     }
