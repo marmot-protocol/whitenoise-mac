@@ -3105,6 +3105,7 @@ struct ProfileImageAvatarView: View {
     /// Carries the account's blocked people and Lockdown Mode state (set for the whole window in
     /// `ContentView`, and per conversation in each transcript cell).
     @Environment(\.mediaAutoDownloadPolicy) private var policy
+    @Environment(\.locale) private var locale
 
     /// The URL to fetch, or nil for a person who is or may be blocked (the block list has not
     /// loaded): for a person `seed` is their account id, and fetching a picture from the server
@@ -3128,7 +3129,14 @@ struct ProfileImageAvatarView: View {
         } else if isHeldByLockdownMode {
             // Under macOS Lockdown Mode, peer avatars wait for an explicit click before decoding
             // or fetching (#1313).
-            HeldAvatarImageButton(seed: seed, size: size, isSelected: isSelected) {
+            let revealLabel = L10n.string("Load profile photo", locale: locale)
+            HeldAvatarImageButton(
+                seed: seed,
+                size: size,
+                isSelected: isSelected,
+                helpText: revealLabel,
+                accessibilityLabelText: revealLabel
+            ) {
                 lockdownAvatarReveals?.reveal(seed)
             }
         } else {

@@ -25,17 +25,20 @@ final class LockdownModeMonitor {
     private(set) var isEnabled: Bool
 
     @ObservationIgnored private let detect: @MainActor () -> Bool
+    @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var changeHandlers: [UUID: @MainActor (Bool) -> Void] = [:]
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
 
     init(
         detect: @escaping @MainActor () -> Bool = LockdownModeMonitor.systemLockdownModeEnabled,
-        observeAppActivation: Bool = true
+        observeAppActivation: Bool = true,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.detect = detect
+        self.notificationCenter = notificationCenter
         self.isEnabled = detect()
         if observeAppActivation {
-            activationObserver = NotificationCenter.default.addObserver(
+            activationObserver = notificationCenter.addObserver(
                 forName: NSApplication.didBecomeActiveNotification,
                 object: nil,
                 queue: .main
@@ -49,7 +52,7 @@ final class LockdownModeMonitor {
 
     isolated deinit {
         if let activationObserver {
-            NotificationCenter.default.removeObserver(activationObserver)
+            notificationCenter.removeObserver(activationObserver)
         }
     }
 

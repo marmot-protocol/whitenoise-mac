@@ -29,6 +29,8 @@ struct ContentView: View {
     let addProfile: AddProfileSheetModel
     var mediaLibrary: MediaLibraryWindowCoordinator? = nil
     @State private var timestampReferenceDate = Date()
+    /// Session-only Lockdown Mode avatar reveals while signed out (e.g. `ProfileChooserView`).
+    @State private var signedOutLockdownAvatarReveals = LockdownAvatarReveals()
 
     /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
     /// stay as they were underneath (M-13, M-108).
@@ -98,7 +100,14 @@ struct ContentView: View {
             // The account's blocked people, for every avatar in the window and its sheets: none of
             // their pictures is fetched (`ProfileImageAvatarView`), nor anyone's before the list has
             // loaded. A transcript cell is its own hosting view and gets the conversation's policy.
-            .environment(\.mediaAutoDownloadPolicy, currentAccountScope?.blockedUsers.mediaPolicy ?? .unrestricted)
+            // When signed out (e.g. `ProfileChooserView`), preserve Lockdown Mode protection.
+            .environment(
+                \.mediaAutoDownloadPolicy,
+                Self.resolvedMediaAutoDownloadPolicy(
+                    scopePolicy: currentAccountScope?.blockedUsers.mediaPolicy,
+                    lockdownEnabled: LockdownModeMonitor.shared.isEnabled
+                )
+            )
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the
@@ -129,7 +138,15 @@ struct ContentView: View {
             .environment(\.mediaDownloadNotices, session.accountScope?.mediaDownloadNotices)
             // Which invitations' pictures the user loaded, for every avatar in the window.
             .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
-            .environment(\.lockdownAvatarReveals, session.accountScope?.lockdownAvatarReveals)
+            .environment(
+                \.lockdownAvatarReveals,
+                session.accountScope?.lockdownAvatarReveals ?? signedOutLockdownAvatarReveals
+            )
+            .onChange(of: session.accountScope?.account.id) { _, activeAccountID in
+                if activeAccountID != nil {
+                    signedOutLockdownAvatarReveals.reset()
+                }
+            }
             .environment(
                 \.openURL,
                 OpenURLAction { url in
@@ -267,6 +284,13 @@ struct ContentView: View {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
             }
+    }
+
+    static func resolvedMediaAutoDownloadPolicy(
+        scopePolicy: MediaAutoDownloadPolicy?,
+        lockdownEnabled: Bool
+    ) -> MediaAutoDownloadPolicy {
+        scopePolicy ?? MediaAutoDownloadPolicy(isLockdownModeEnabled: lockdownEnabled)
     }
 
     private var currentAccountScope: AccountScope? {
