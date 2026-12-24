@@ -508,21 +508,25 @@
                     .reinitialized
                 } else if details?.group.disbanded == true {
                     .disbanded
+                } else if details?.group.unrecoverable == true {
+                    .unrecoverable
                 } else {
                     .stable
                 }
+            let isActiveMember = (details?.group.selfMembership ?? .member) == .member
             return AppGroupMlsStateFfi(
                 groupIdHex: groupIdHex,
                 protocolProfile: .current,
                 lifecycleState: lifecycleState,
                 epoch: 0,
                 memberCount: UInt32(details?.members.count ?? 0),
-                unrecoverable: false,
+                unrecoverable: details?.group.unrecoverable ?? false,
                 requiredAppComponents: [],
                 disbandingEnabled: false,
                 disbanding: false,
                 disbandingBlockers: [],
-                disbandRequest: nil
+                disbandRequest: nil,
+                encryptionStatus: (lifecycleState == .stable && isActiveMember) ? .classical : .unavailable
             )
         }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each

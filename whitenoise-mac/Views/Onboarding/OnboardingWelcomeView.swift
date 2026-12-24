@@ -57,6 +57,11 @@ struct OnboardingWelcomeView: View {
         return .closeWindow { ConversationWindowIdentity.window?.performClose(nil) }
     }
 
+    /// Both ways in need the network, so offline neither opens a pane that could only fail.
+    private var canStart: Bool {
+        !workspace.isAuthenticating && !workspace.isOffline
+    }
+
     var body: some View {
         OnboardingScaffold(
             exit: exit,
@@ -82,7 +87,7 @@ struct OnboardingWelcomeView: View {
             ) {
                 workspace.showLogin()
             }
-            .disabled(workspace.isAuthenticating)
+            .disabled(!canStart)
             .accessibilityIdentifier("onboarding.log-in")
 
             OnboardingActionButton(
@@ -93,7 +98,7 @@ struct OnboardingWelcomeView: View {
             }
             // Return answers the pane's primary (S08).
             .keyboardShortcut(.defaultAction)
-            .disabled(workspace.isAuthenticating)
+            .disabled(!canStart)
             .accessibilityIdentifier("onboarding.create-identity")
         }
     }

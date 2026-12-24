@@ -21,14 +21,18 @@ nonisolated struct MessageTranslationLanguageOption: Identifiable, Equatable, Se
 /// without it.
 struct MessageTranslationLanguageCatalog {
     var supportedLanguages: @MainActor () async -> [Locale.Language]
-    /// Whether `language` is installed as a translation language (paired with `reference`).
+    /// Whether `language` and `reference` are both installed as translation languages. Apple
+    /// answers for a pair only, so the two must be different languages.
     var isInstalled: @MainActor (_ language: Locale.Language, _ reference: Locale.Language) async -> Bool
+    /// The languages the person reads, likely among the downloaded ones.
+    var preferredLanguages: @MainActor () -> [Locale.Language] = {
+        Locale.preferredLanguages.map(Locale.Language.init(identifier:))
+    }
 
     static let live = MessageTranslationLanguageCatalog(
         supportedLanguages: { await LanguageAvailability().supportedLanguages },
         isInstalled: { language, reference in
-            guard !MessageLanguageDetection.isSameLanguage(language, reference) else { return true }
-            return await LanguageAvailability().status(from: reference, to: language) == .installed
+            await LanguageAvailability().status(from: reference, to: language) == .installed
         }
     )
 
@@ -188,14 +192,62 @@ final class MessageTranslationSettingsViewModel {
                 .localizedStandardCompare(Self.displayName(for: $1.language, locale: locale)) == .orderedAscending
         }
         languages = options
-        let reference = Self.appLanguage()
-        for index in options.indices {
-            let installed = await catalog.isInstalled(options[index].language, reference)
+        let references = installReferences(offered: options.map(\.language))
+        var installed: [Locale.Language] = []
+        var unanswered: [MessageTranslationLanguageOption] = []
+        for option in options {
+            let others = references.filter { !MessageLanguageDetection.isSameLanguage($0, option.language) }
+            let isInstalled = await isInstalled(option.language, withAnyOf: others)
             guard !Task.isCancelled else { return }
-            if languages.indices.contains(index), languages[index].id == options[index].id {
-                languages[index].isInstalled = installed
+            if isInstalled {
+                installed.append(option.language)
+            } else if others.count < references.count {
+                unanswered.append(option)
+                continue
             }
+            setInstalled(isInstalled, for: option.id)
         }
+        // A reference cannot be asked about itself, so the others may not settle it: English on a
+        // Mac that prefers only English. A language now known to be installed does.
+        for option in unanswered {
+            let other = installed.first { !MessageLanguageDetection.isSameLanguage($0, option.language) }
+            let isInstalled = await isInstalled(option.language, withAnyOf: other.map { [$0] } ?? [])
+            guard !Task.isCancelled else { return }
+            setInstalled(isInstalled, for: option.id)
+        }
+    }
+
+    /// The languages to ask about the others with: the app's, English and the person's preferred
+    /// ones. One is not enough, as a pair counts as installed only when both its languages are, and
+    /// every pair is far too slow. Each is the language Apple Translation offers for it, because a
+    /// regional one it does not list (`es-CL`) is never installed even when `es` is.
+    private func installReferences(offered: [Locale.Language]) -> [Locale.Language] {
+        let candidates = [defaultLanguage(), Locale.Language(identifier: "en")] + catalog.preferredLanguages()
+        return Self.uniqued(
+            candidates.compactMap { candidate in
+                let regionless = Locale.Language(
+                    languageCode: candidate.languageCode,
+                    script: Locale.Language(identifier: candidate.maximalIdentifier).script)
+                return offered.first { $0.minimalIdentifier == candidate.minimalIdentifier }
+                    ?? offered.first { $0.minimalIdentifier == regionless.minimalIdentifier }
+                    ?? offered.first { MessageLanguageDetection.isSameLanguage($0, candidate) }
+            })
+    }
+
+    /// Stops at the first reference that says yes.
+    private func isInstalled(
+        _ language: Locale.Language, withAnyOf references: [Locale.Language]
+    ) async -> Bool {
+        for reference in references {
+            guard !Task.isCancelled else { return false }
+            if await catalog.isInstalled(language, reference) { return true }
+        }
+        return false
+    }
+
+    private func setInstalled(_ isInstalled: Bool, for id: String) {
+        guard let index = languages.firstIndex(where: { $0.id == id }) else { return }
+        languages[index].isInstalled = isInstalled
     }
 
     func stop() {

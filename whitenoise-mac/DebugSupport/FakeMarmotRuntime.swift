@@ -99,7 +99,7 @@
             [(accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?)] =
                 []
         var accountAttachmentHistoryPageHook: (@Sendable () async -> Void)?
-        var accountAttachmentHistoryVersionResult = AccountAttachmentVersion(noPointer: .init())
+        var accountAttachmentHistoryVersionResult: AccountAttachmentVersion = UnchangedAccountAttachmentVersion()
         var accountAttachmentHistoryVersionQueue: [AccountAttachmentVersion] = []
         var accountAttachmentHistoryVersionError: Error?
         var accountAttachmentHistoryVersionCallCount = 0
@@ -390,10 +390,13 @@
         var beginNip46OnboardingError: Error?
         var nip46LoginError: Error?
         var nip46RegisterError: Error?
+        var nip46ReplaceError: Error?
         var nip46ResumeError: Error?
         var nip46RemoveError: Error?
         var nip46SessionsByAccountRef: [String: any Nip46SessionHandle] = [:]
         var nip46RegisteredAccountRefs: [String] = []
+        var nip46ReplacedAccountRefs: [String] = []
+        var nip46ReplaceCallCount = 0
         var nip46RemovedAccountRefs: [String] = []
         var nip46BegunOnboardingCount = 0
         var nip46LoginCallCount = 0

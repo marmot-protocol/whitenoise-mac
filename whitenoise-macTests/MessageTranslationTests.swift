@@ -784,6 +784,57 @@ struct MessageTranslationTests {
         await reload.value
     }
 
+    /// Settings whose Mac has `installed` downloaded and answers as Apple does: a pair is installed
+    /// only when both its languages are, by their exact identifiers.
+    private static func settings(
+        appLanguage: String, preferred: [String], offered: [String], installed: Set<String>
+    ) -> MessageTranslationSettingsViewModel {
+        MessageTranslationSettingsViewModel(
+            accountId: "alice",
+            store: InMemoryMessageTranslationSettingsStore(),
+            catalog: MessageTranslationLanguageCatalog(
+                supportedLanguages: { offered.map(Locale.Language.init(identifier:)) },
+                isInstalled: { language, reference in
+                    #expect(!MessageLanguageDetection.isSameLanguage(language, reference))
+                    return installed.isSuperset(of: [language.minimalIdentifier, reference.minimalIdentifier])
+                },
+                preferredLanguages: { preferred.map(Locale.Language.init(identifier:)) }
+            ),
+            defaultLanguage: { Locale.Language(identifier: appLanguage) }
+        )
+    }
+
+    @Test(arguments: [
+        // Apple Translation has no Finnish.
+        ("fi", ["fi-FI"]),
+        // Offered, but not downloaded.
+        ("de", ["de-DE"]),
+        // Every reference is English, which cannot be asked about itself.
+        ("en", ["en-US"]),
+        // A region Apple does not list stands for the language it does.
+        ("es-CL", ["es-CL", "en-CL"]),
+    ])
+    func downloadedLanguagesAreFoundWhateverTheAppLanguage(appLanguage: String, preferred: [String]) async {
+        let settings = Self.settings(
+            appLanguage: appLanguage, preferred: preferred,
+            offered: ["de", "en", "en-GB", "es", "es-MX", "fr"], installed: ["en", "es"])
+
+        await settings.loadLanguages(locale: Locale(identifier: "en"))
+
+        #expect(settings.languages.allSatisfy { $0.isInstalled != nil })
+        #expect(Set(settings.languages.filter { $0.isInstalled == true }.map(\.id)) == ["en", "es"])
+    }
+
+    /// English is not on this Mac, so only the person's own languages can tell.
+    @Test func aPreferredRegionFindsTheLanguagesDownloadedWithoutEnglish() async {
+        let settings = Self.settings(
+            appLanguage: "fi", preferred: ["es-CL"], offered: ["en", "es", "fr"], installed: ["es", "fr"])
+
+        await settings.loadLanguages(locale: Locale(identifier: "en"))
+
+        #expect(Set(settings.languages.filter { $0.isInstalled == true }.map(\.id)) == ["es", "fr"])
+    }
+
     @Test func aScriptlessChineseTargetIsSimplified() {
         let plain = Locale.Language(identifier: "zh")
         #expect(MessageLanguageDetection.isSameLanguage(plain, Locale.Language(identifier: "zh-Hans")))

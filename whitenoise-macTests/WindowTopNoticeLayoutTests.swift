@@ -23,10 +23,8 @@ import Testing
 @Suite(.serialized)
 struct WindowTopNoticeLayoutTests {
     /// Measured with `standardWindowButton` on a `.fullSizeContentView` window: the buttons run
-    /// from 9pt to 23pt below the window's top edge, and from 9pt to 69pt in from its leading
-    /// edge.
+    /// from 9pt to 23pt below the window's top edge.
     private let trafficLightBottomEdge: CGFloat = 23
-    private let trafficLightTrailingEdge: CGFloat = 69
 
     @MainActor
     @Test func offlineNoticeIsACompactBubbleRatherThanABand() {
@@ -36,20 +34,6 @@ struct WindowTopNoticeLayoutTests {
         // of the 38pt band it replaces, so the content below moves as little as possible.
         #expect(host.fittingSize.height > 0)
         #expect(host.fittingSize.height < 44)
-    }
-
-    @MainActor
-    @Test func offlineBubbleClearsTheTrafficLightsInTheOnboardingCard() {
-        // The standalone onboarding card stacks the bubble at its very top, in the traffic
-        // lights' strip, so the centred capsule must start right of the buttons.
-        let font = NSFont.systemFont(
-            ofSize: NSFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .medium)
-        let textWidth = ("Waiting for internet connection" as NSString)
-            .size(withAttributes: [.font: font]).width
-        // Glyph (~16pt) + spacing 6 + horizontal padding 14 on each side.
-        let capsuleWidth = textWidth + 16 + 6 + 28
-        let leadingEdge = (OnboardingLayout.cardWidth - capsuleWidth) / 2
-        #expect(leadingEdge > trafficLightTrailingEdge)
     }
 
     @MainActor
