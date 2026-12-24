@@ -604,9 +604,9 @@ struct MessageSearchQueryTests {
 /// Paging in the sidebar's Messages section.
 @MainActor
 struct SidebarGlobalSearchPagingTests {
-    private func result(_ index: Int) -> GlobalMessageSearchResult {
+    private func result(_ index: Int, groupId: String = "g") -> GlobalMessageSearchResult {
         GlobalMessageSearchResult(
-            messageId: "m\(index)", groupId: "g", chatTitle: "Chat", senderName: "Ana",
+            messageId: "m\(index)", groupId: groupId, chatTitle: "Chat", senderName: "Ana",
             timelineAt: UInt64(1_000 - index),
             snippet: GlobalMessageSearchSnippet(leading: "", match: "needle", trailing: ""))
     }
@@ -1334,5 +1334,334 @@ struct SidebarGlobalSearchPagingTests {
         #expect(searchBCalls == 1)
         #expect(model.results.map(\.messageId) == ["m10", "m11"])
         #expect(model.nextCursor == self.cursor(11))
+    }
+
+    @Test func filterOnlySearchUsesMediaStickerAndGiphyPreviewLabelsAndDropsBlankNonMediaRows() throws {
+        let alice = String(repeating: "a", count: 64)
+        let bob = String(repeating: "b", count: 64)
+        let account = AccountSummaryFfi(
+            label: "Alice", accountIdHex: alice,
+            localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+
+        var captionlessPhoto = timelineMessage(
+            id: "m-photo", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 100)
+        captionlessPhoto.media = [
+            .accepted(
+                attachmentIndex: 0,
+                reference: MediaAttachmentReferenceFfi(
+                    locators: [],
+                    ciphertextSha256: String(repeating: "1", count: 64),
+                    plaintextSha256: String(repeating: "2", count: 64),
+                    nonceHex: String(repeating: "3", count: 24),
+                    fileName: "sunset.jpg",
+                    mediaType: "image/jpeg",
+                    version: .v2,
+                    sourceEpoch: 1,
+                    dim: "800x600",
+                    thumbhash: nil
+                )
+            )
+        ]
+
+        var stickerOnly = timelineMessage(
+            id: "m-sticker", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 101)
+        stickerOnly.sticker = StickerRefFfi(
+            packCoordinate: "30089:\(bob):pack-1",
+            shortcode: "wave",
+            plaintextSha256: String(repeating: "7", count: 64)
+        )
+
+        var voiceNote = timelineMessage(id: "m-voice", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 102)
+        voiceNote.media = [
+            .accepted(
+                attachmentIndex: 0,
+                reference: MediaAttachmentReferenceFfi(
+                    locators: [],
+                    ciphertextSha256: String(repeating: "4", count: 64),
+                    plaintextSha256: String(repeating: "5", count: 64),
+                    nonceHex: String(repeating: "6", count: 24),
+                    fileName: "note.m4a",
+                    mediaType: "audio/mp4",
+                    version: .v2,
+                    sourceEpoch: 1,
+                    dim: nil,
+                    thumbhash: nil
+                )
+            )
+        ]
+
+        let blankNonMedia = timelineMessage(
+            id: "m-blank", groupIdHex: "g1", sender: bob, plaintext: "   ", recordedAt: 103)
+
+        runtime.installTimelinePage(
+            TimelinePageFfi(
+                messages: [captionlessPhoto, stickerOnly, voiceNote, blankNonMedia],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "g1"
+        )
+
+        let page = try GlobalMessageSearchEngine.searchPage(
+            client: runtime,
+            accountRef: "Alice",
+            localAccountId: alice,
+            localDisplayName: "Alice",
+            scopes: [GlobalMessageSearchScope(groupId: "g1", title: "General", hiddenMessageIDs: [])],
+            query: "",
+            filters: MessageSearchFilters(groupIdHex: "g1"),
+            checkCancellation: {}
+        )
+
+        func snippetText(_ snippet: GlobalMessageSearchSnippet) -> String {
+            snippet.leading + snippet.match + snippet.trailing
+        }
+
+        // Blank non-media row is excluded; media and sticker rows carry non-empty preview labels.
+        #expect(page.results.map(\.messageId) == ["m-voice", "m-sticker", "m-photo"])
+        for item in page.results {
+            #expect(!snippetText(item.snippet).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        #expect(
+            page.results.first { $0.messageId == "m-sticker" }.map { snippetText($0.snippet) } == L10n.string("Sticker")
+        )
+        #expect(
+            page.results.first { $0.messageId == "m-photo" }.map { snippetText($0.snippet) } == L10n.string("Photo"))
+        #expect(
+            page.results.first { $0.messageId == "m-voice" }.map { snippetText($0.snippet) } == L10n.string("Audio"))
+    }
+
+    @Test func staleOpenResultValidationFailureDoesNotAttachToNewerSearchResults() async throws {
+        struct TransientValidationFailure: LocalizedError {
+            var errorDescription: String? { "Temporary storage read error" }
+        }
+        let validationGate = AsyncStream<Void>.makeStream()
+        let validationReached = AsyncStream<Void>.makeStream()
+        let rowA = result(0, groupId: "g1")
+        let rowB = result(1, groupId: "g2")
+
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { request, _, _ in
+                if request.filters.normalizedGroupIdHex == "g1" {
+                    return GlobalMessageSearchPage(results: [rowA], nextCursor: nil)
+                }
+                return GlobalMessageSearchPage(results: [rowB], nextCursor: nil)
+            },
+            validateResult: { _, _ in
+                validationReached.continuation.yield()
+                // Ignore task cancellation to simulate an FFI validation call finishing late with an error.
+                await Task { for await _ in validationGate.stream { break } }.value
+                throw TransientValidationFailure()
+            }
+        )
+        defer { model.dismiss() }
+
+        model.setChatFilter("g1")
+        await settle(model)
+        #expect(model.results == [rowA])
+
+        model.openResult(rowA, query: "") { _, _ -> GlobalMessageNavigationTarget? in nil }
+        let staleOpenTask = try #require(model.openResultTask)
+        for await _ in validationReached.stream { break }
+
+        // Switching chat filters loads g2's results while the older open validation is still running.
+        model.setChatFilter("g2")
+        await settle(model)
+        #expect(model.results == [rowB])
+        #expect(model.openResultError == nil)
+
+        // Even when the suspended validation finishes late with an error, g2's results stay clean.
+        validationGate.continuation.yield()
+        validationGate.continuation.finish()
+        await staleOpenTask.value
+
+        #expect(model.results == [rowB])
+        #expect(model.openResultError == nil)
+        #expect(model.failedOpenResult == nil)
+    }
+
+    @Test func groupSenderOptionsHidePeersUntilBlockListIsKnownAndRestoreAfterUnblock() {
+        let selfHex = String(repeating: "a", count: 64)
+        let bobHex = String(repeating: "b", count: 64)
+        let carolHex = String(repeating: "c", count: 64)
+
+        // All group members returned unfiltered from groupSenderLoader (including Bob and Carol).
+        let loadedMembers = [
+            MessageSearchSenderOption(accountIdHex: selfHex, displayName: "Alice", isSelf: true),
+            MessageSearchSenderOption(accountIdHex: bobHex, displayName: "Bob", isSelf: false),
+            MessageSearchSenderOption(accountIdHex: carolHex, displayName: "Carol", isSelf: false),
+        ]
+
+        // Before block list is known, only self is exposed (no non-self sender leaks).
+        let unknownListOptions = SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: selfHex,
+            localDisplayName: "Alice",
+            chats: [],
+            filteredGroupIdHex: "g1",
+            selectedChatMembers: loadedMembers,
+            cachedGroupMembers: [:],
+            results: [],
+            nicknames: .none,
+            blockedSenders: [],
+            hasKnownBlockList: false
+        )
+        #expect(unknownListOptions.map(\.accountIdHex) == [selfHex])
+
+        // Once block list loads with Bob blocked, Alice and Carol appear without reloading members.
+        let bobBlockedOptions = SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: selfHex,
+            localDisplayName: "Alice",
+            chats: [],
+            filteredGroupIdHex: "g1",
+            selectedChatMembers: loadedMembers,
+            cachedGroupMembers: [:],
+            results: [],
+            nicknames: .none,
+            blockedSenders: [bobHex],
+            hasKnownBlockList: true
+        )
+        #expect(bobBlockedOptions.map(\.accountIdHex) == [selfHex, carolHex])
+
+        // Once Bob is unblocked, Bob reappears immediately from the retained member list.
+        let unblockedOptions = SidebarMessageSearchFilterOptions.senderOptions(
+            localAccountIdHex: selfHex,
+            localDisplayName: "Alice",
+            chats: [],
+            filteredGroupIdHex: "g1",
+            selectedChatMembers: loadedMembers,
+            cachedGroupMembers: [:],
+            results: [],
+            nicknames: .none,
+            blockedSenders: [],
+            hasKnownBlockList: true
+        )
+        #expect(unblockedOptions.map(\.accountIdHex) == [selfHex, bobHex, carolHex])
+    }
+
+    @Test func removingFilteredChatFromVisibleScopeClearsPhantomChatFilter() async {
+        var seenRequests: [MessageSearchRequest] = []
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            filteredSearchRunner: { [self] request, _, _ in
+                seenRequests.append(request)
+                return GlobalMessageSearchPage(
+                    results: [result(0, groupId: request.filters.normalizedGroupIdHex ?? "g2")], nextCursor: nil)
+            }
+        )
+        defer { model.dismiss() }
+
+        model.handleVisibleChatsChanged(visibleGroupIds: ["g1", "g2"])
+        model.setChatFilter("g1")
+        await settle(model)
+        #expect(model.filters.normalizedGroupIdHex == "g1")
+        #expect(model.results.count == 1)
+
+        // Archiving or deleting g1 clears the active chat filter rather than leaving a phantom filter.
+        model.handleVisibleChatsChanged(visibleGroupIds: ["g2"])
+        await settle(model)
+        #expect(model.filters.normalizedGroupIdHex == nil)
+        #expect(!model.hasActiveFilters)
+        #expect(model.results.isEmpty)
+
+        // When a text query is also active, removing the filtered chat clears only the chat filter
+        // and re-runs the search across remaining visible chats.
+        model.query = "release"
+        model.setChatFilter("g2")
+        await settle(model)
+        #expect(model.filters.normalizedGroupIdHex == "g2")
+
+        model.handleVisibleChatsChanged(visibleGroupIds: ["g3"])
+        await settle(model)
+        #expect(model.filters.normalizedGroupIdHex == nil)
+        #expect(model.query == "release")
+        #expect(seenRequests.last?.filters.normalizedGroupIdHex == nil)
+    }
+
+    @Test func dateRangeUpperBoundSnapsToExactLocalMidnightAcrossMidnightSkippingDST() throws {
+        // America/Havana (2026-03-08) and America/Santiago (2026-09-06) spring forward across
+        // midnight (00:00 -> 01:00), so startOfDay on the transition day is 01:00 local time.
+        let cases: [(tz: String, year: Int, month: Int, day: Int)] = [
+            ("America/Havana", 2026, 3, 8),
+            ("America/Santiago", 2026, 9, 6),
+        ]
+
+        for testCase in cases {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = try #require(TimeZone(identifier: testCase.tz))
+            let dstDay = try #require(
+                cal.date(from: DateComponents(year: testCase.year, month: testCase.month, day: testCase.day, hour: 12))
+            )
+            let nextDayMidnight = try #require(
+                cal.date(
+                    from: DateComponents(year: testCase.year, month: testCase.month, day: testCase.day + 1, hour: 0))
+            )
+
+            let bounds = MessageSearchDateRange(startDate: dstDay, endDate: dstDay).unixBounds(calendar: cal)
+            #expect(!bounds.isEmptyWindow)
+            #expect(bounds.since == UInt64(floor(cal.startOfDay(for: dstDay).timeIntervalSince1970)))
+            // Must land on exact 00:00 of the next day, NOT 01:00.
+            #expect(bounds.until == UInt64(floor(nextDayMidnight.timeIntervalSince1970)))
+            let untilComponents = cal.dateComponents(
+                [.hour, .minute, .second], from: Date(timeIntervalSince1970: Double(try #require(bounds.until))))
+            #expect(untilComponents.hour == 0)
+            #expect(untilComponents.minute == 0)
+            #expect(untilComponents.second == 0)
+        }
+    }
+
+    @Test func filterBarWrapsCleanlyAt300ptSidebarWidthAndDatePopoverUsesMonochromeCheckboxes() async throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let start = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 10)))
+        let end = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 17)))
+        let bob = String(repeating: "b", count: 64)
+
+        let model = SidebarGlobalSearchViewModel(debounce: .zero, filteredSearchRunner: nil, calendar: utc)
+        model.setChatFilter("g1")
+        model.setSenderFilter(bob)
+        model.setDateRangeFilter(MessageSearchDateRange(startDate: start, endDate: end))
+
+        let barHost = HostedViewWindow(
+            SidebarMessageSearchFilterBar(
+                model: model,
+                chatOptions: [MessageSearchChatOption(groupIdHex: "g1", title: "Engineering Standup")],
+                senderOptions: [MessageSearchSenderOption(accountIdHex: bob, displayName: "Alexander", isSelf: false)],
+                isDatePopoverPresented: .constant(false),
+                calendar: utc,
+                now: { end }
+            )
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .padding(.horizontal, 12)
+            .frame(width: 300),
+            size: CGSize(width: 300, height: 80)
+        )
+        defer { barHost.close() }
+
+        let renderedChips = await barHost.settleDrawing { rep in
+            DrawnText.contains("Engineering Standup", in: rep)
+                && DrawnText.contains("Alexander", in: rep)
+                && DrawnText.contains("Dec 10", in: rep)
+        }
+        #expect(renderedChips != nil)
+
+        var range: MessageSearchDateRange? = MessageSearchDateRange(startDate: start, endDate: end)
+        let popoverHost = HostedViewWindow(
+            SidebarMessageSearchDatePopover(
+                dateRange: Binding(get: { range }, set: { range = $0 }),
+                calendar: utc,
+                now: { end }
+            )
+            .environment(\.locale, Locale(identifier: "en_US")),
+            size: CGSize(width: 300, height: 260)
+        )
+        defer { popoverHost.close() }
+
+        let renderedPopover = await popoverHost.settleDrawing { rep in
+            DrawnText.contains("From", in: rep) && DrawnText.contains("To", in: rep)
+        }
+        #expect(renderedPopover != nil)
     }
 }

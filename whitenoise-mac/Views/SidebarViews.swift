@@ -684,7 +684,8 @@ struct ChatListDrawerView: View {
             cachedGroupMembers: workspace.groupMemberDetailsCache,
             results: globalSearch?.visibleResults ?? [],
             nicknames: workspace.activeContactNicknames,
-            blockedSenders: model?.blockedAccountIDs ?? []
+            blockedSenders: model?.blockedAccountIDs ?? [],
+            hasKnownBlockList: model?.hasKnownBlockList ?? true
         )
     }
 

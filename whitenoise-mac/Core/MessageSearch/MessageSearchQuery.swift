@@ -67,9 +67,12 @@ nonisolated struct MessageSearchDateRange: Equatable, Hashable, Sendable {
         var upperBeforeEpoch = false
         let until: UInt64? = endDate.map { date in
             let dayStart = calendar.startOfDay(for: date)
-            let nextDayStart =
+            let rawNextDay =
                 calendar.date(byAdding: .day, value: 1, to: dayStart)
                 ?? dayStart.addingTimeInterval(86_400)
+            // Snap back to local start-of-day so timezones where DST spring-forward skips midnight
+            // (e.g. America/Havana, America/Santiago) keep `until` on exact local midnight.
+            let nextDayStart = calendar.startOfDay(for: rawNextDay)
             let seconds = floor(nextDayStart.timeIntervalSince1970)
             if seconds <= 0 {
                 upperBeforeEpoch = true
@@ -95,7 +98,8 @@ nonisolated struct MessageSearchDateRange: Equatable, Hashable, Sendable {
     ) -> MessageSearchDateRange {
         let clampedCount = max(1, count)
         let today = calendar.startOfDay(for: now)
-        let start = calendar.date(byAdding: .day, value: -(clampedCount - 1), to: today) ?? today
+        let rawStart = calendar.date(byAdding: .day, value: -(clampedCount - 1), to: today) ?? today
+        let start = calendar.startOfDay(for: rawStart)
         return MessageSearchDateRange(startDate: start, endDate: today)
     }
 }
@@ -139,12 +143,6 @@ nonisolated struct MessageSearchFilters: Equatable, Hashable, Sendable {
 
     var isEmpty: Bool {
         normalizedGroupIdHex == nil && normalizedSenderAccountIdHex == nil && normalizedDateRange == nil
-    }
-
-    var activeCount: Int {
-        (normalizedGroupIdHex == nil ? 0 : 1)
-            + (normalizedSenderAccountIdHex == nil ? 0 : 1)
-            + (normalizedDateRange == nil ? 0 : 1)
     }
 
     func normalized(calendar: Calendar = .autoupdatingCurrent) -> MessageSearchFilters {
@@ -207,10 +205,6 @@ nonisolated enum MessageSearchQuery {
     static func needle(from text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
         return trimmed.isEmpty ? nil : trimmed
-    }
-
-    static func hasCriteria(query: String, filters: MessageSearchFilters) -> Bool {
-        needle(from: query) != nil || !filters.isEmpty
     }
 
     /// One MDK search page. `groupIdHex`, `sender`, inclusive `since`, and exclusive `until` are

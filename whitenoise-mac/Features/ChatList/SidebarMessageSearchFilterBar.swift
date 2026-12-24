@@ -32,7 +32,7 @@ struct SidebarMessageSearchFilterBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        SidebarFilterChipFlowLayout(spacing: 4) {
             Menu {
                 Button {
                     model.setChatFilter(nil)
@@ -59,12 +59,12 @@ struct SidebarMessageSearchFilterBar: View {
                 SidebarMessageSearchFilterChip(
                     title: selectedChatTitle ?? L10n.string("Chat", locale: locale),
                     systemImage: "bubble.left.and.bubble.right",
-                    isActive: model.filters.normalizedGroupIdHex != nil
+                    isActive: selectedChatTitle != nil,
+                    maxWidth: 168
                 )
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
             .help(selectedChatTitle ?? L10n.string("Filter by chat", locale: locale))
             .accessibilityLabel(L10n.string("Filter by chat", locale: locale))
             .accessibilityValue(selectedChatTitle ?? L10n.string("All Chats", locale: locale))
@@ -96,12 +96,12 @@ struct SidebarMessageSearchFilterBar: View {
                 SidebarMessageSearchFilterChip(
                     title: selectedSenderTitle ?? L10n.string("Sender", locale: locale),
                     systemImage: "person",
-                    isActive: model.filters.normalizedSenderAccountIdHex != nil
+                    isActive: model.filters.normalizedSenderAccountIdHex != nil,
+                    maxWidth: 168
                 )
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
             .help(selectedSenderTitle ?? L10n.string("Filter by sender", locale: locale))
             .accessibilityLabel(L10n.string("Filter by sender", locale: locale))
             .accessibilityValue(selectedSenderTitle ?? L10n.string("Anyone", locale: locale))
@@ -117,7 +117,7 @@ struct SidebarMessageSearchFilterBar: View {
                 )
             }
             .buttonStyle(.plain)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: true, vertical: true)
             .help(selectedDateTitle ?? L10n.string("Filter by date", locale: locale))
             .accessibilityLabel(L10n.string("Filter by date", locale: locale))
             .accessibilityValue(selectedDateTitle ?? L10n.string("Any Date", locale: locale))
@@ -135,8 +135,6 @@ struct SidebarMessageSearchFilterBar: View {
                 .environment(\.locale, locale)
             }
 
-            Spacer(minLength: 0)
-
             if model.hasActiveFilters {
                 Button {
                     isDatePopoverPresented = false
@@ -145,11 +143,10 @@ struct SidebarMessageSearchFilterBar: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .layoutPriority(1)
                 .help(L10n.string("Clear Filters", locale: locale))
                 .accessibilityLabel(L10n.string("Clear Filters", locale: locale))
                 .accessibilityIdentifier("message.search.filters.clear")
@@ -199,10 +196,60 @@ struct SidebarMessageSearchFilterBar: View {
     }
 }
 
+/// Left-aligned wrapping layout so Chat, Sender, and Date chips sit on one row when idle and wrap
+/// cleanly inside the 300 pt sidebar when active with long titles, date ranges, or translations.
+nonisolated private struct SidebarFilterChipFlowLayout: Layout {
+    var spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = Self.chipSize(subview, maxWidth: maxWidth)
+            if x > 0, x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = Self.chipSize(subview, maxWidth: bounds.width)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+
+    private static func chipSize(_ subview: LayoutSubview, maxWidth: CGFloat) -> CGSize {
+        let natural = subview.sizeThatFits(.unspecified)
+        guard maxWidth.isFinite, natural.width > maxWidth else { return natural }
+        return subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+    }
+}
+
 private struct SidebarMessageSearchFilterChip: View {
     let title: String
     let systemImage: String
     let isActive: Bool
+    var maxWidth: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 4) {
@@ -216,6 +263,7 @@ private struct SidebarMessageSearchFilterChip: View {
         .font(.caption.weight(.medium))
         .foregroundStyle(isActive ? WNColor.fillContentPrimary : Color.secondary)
         .padding(.horizontal, 8)
+        .frame(maxWidth: maxWidth, alignment: .leading)
         .frame(height: 24)
         .background {
             if isActive {
@@ -318,8 +366,8 @@ struct SidebarMessageSearchDatePopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
                 presetButton(
                     title: L10n.string("Today", locale: locale),
                     range: todayRange,
@@ -341,8 +389,7 @@ struct SidebarMessageSearchDatePopover: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Toggle(L10n.string("From", locale: locale), isOn: hasStartDate)
-                        .toggleStyle(.checkbox)
+                    WNToggle(L10n.string("From", locale: locale), isOn: hasStartDate, presentation: .checkbox)
                         .accessibilityIdentifier("message.search.filter.date.fromToggle")
                     Spacer(minLength: 8)
                     if dateRange?.startDate != nil {
@@ -358,8 +405,7 @@ struct SidebarMessageSearchDatePopover: View {
                 }
 
                 HStack(spacing: 8) {
-                    Toggle(L10n.string("To", locale: locale), isOn: hasEndDate)
-                        .toggleStyle(.checkbox)
+                    WNToggle(L10n.string("To", locale: locale), isOn: hasEndDate, presentation: .checkbox)
                         .accessibilityIdentifier("message.search.filter.date.toToggle")
                     Spacer(minLength: 8)
                     if dateRange?.endDate != nil {
@@ -452,17 +498,22 @@ nonisolated enum SidebarMessageSearchFilterOptions {
         cachedGroupMembers: [String: [GroupMemberDetailsFfi]],
         results: [GlobalMessageSearchResult],
         nicknames: ContactNicknames,
-        blockedSenders: Set<String>
+        blockedSenders: Set<String>,
+        hasKnownBlockList: Bool = true
     ) -> [MessageSearchSenderOption] {
         let selfHex = localAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let blocked = Set(blockedSenders.map { $0.lowercased() })
         var byId: [String: MessageSearchSenderOption] = [:]
 
+        func isHidden(_ id: String, isSelf: Bool) -> Bool {
+            !isSelf && (!hasKnownBlockList || blocked.contains(id))
+        }
+
         func insert(accountIdHex raw: String, fallbackName: String?) {
             let id = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard !id.isEmpty else { return }
             let isSelf = id == selfHex
-            if !isSelf, blocked.contains(id) { return }
+            if isHidden(id, isSelf: isSelf) { return }
             let resolved: String
             if isSelf {
                 resolved = PeerDisplayText.sanitize(localDisplayName) ?? abbreviated(id)
@@ -483,6 +534,7 @@ nonisolated enum SidebarMessageSearchFilterOptions {
         }
 
         func insertOption(_ option: MessageSearchSenderOption) {
+            guard !isHidden(option.accountIdHex, isSelf: option.isSelf) else { return }
             if let existing = byId[option.accountIdHex] {
                 if existing.displayName == abbreviated(option.accountIdHex),
                     option.displayName != abbreviated(option.accountIdHex)
@@ -499,17 +551,17 @@ nonisolated enum SidebarMessageSearchFilterOptions {
         }
 
         if let groupId = filteredGroupIdHex {
-            for option in selectedChatMembers where option.isSelf || !blocked.contains(option.accountIdHex) {
+            for option in selectedChatMembers {
                 insertOption(option)
             }
             if let cached = cachedGroupMembers[groupId] {
                 for member in cached {
+                    let normalizedID = member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     if let option = member.messageSearchSenderOption(
                         localAccountIdHex: localAccountIdHex,
                         localDisplayName: localDisplayName,
                         nicknames: nicknames,
-                        isBlocked: blocked.contains(
-                            member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                        isBlocked: isHidden(normalizedID, isSelf: normalizedID == selfHex)
                     ) {
                         insertOption(option)
                     }
@@ -528,12 +580,12 @@ nonisolated enum SidebarMessageSearchFilterOptions {
             }
             for members in cachedGroupMembers.values {
                 for member in members {
+                    let normalizedID = member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     if let option = member.messageSearchSenderOption(
                         localAccountIdHex: localAccountIdHex,
                         localDisplayName: localDisplayName,
                         nicknames: nicknames,
-                        isBlocked: blocked.contains(
-                            member.memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                        isBlocked: isHidden(normalizedID, isSelf: normalizedID == selfHex)
                     ) {
                         insertOption(option)
                     }

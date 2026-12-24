@@ -191,16 +191,19 @@ final class AccountScope {
                     )
                 }
             },
-            groupSenderLoader: { [blockedUsers] groupIdHex in
+            groupSenderLoader: { groupIdHex in
                 let details = try await runtime.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
                 let nicknames = globalMessageSearchNicknames()
+                // Return all members unfiltered here; `SidebarMessageSearchFilterOptions.senderOptions`
+                // applies block-list visibility (including unknown block-list state) reactively on
+                // render so members are never permanently dropped before the block list loads or
+                // after someone is unblocked.
                 return details.members.compactMap { member in
                     member.messageSearchSenderOption(
                         localAccountIdHex: localAccountId,
                         localDisplayName: localDisplayName,
                         nicknames: nicknames,
-                        isBlocked: blockedUsers.hidesMessageText(
-                            from: member.memberIdHex, selfAccountID: localAccountId),
+                        isBlocked: false,
                         fallbackDisplayName: { runtime.displayName(accountIdHex: $0) }
                     )
                 }

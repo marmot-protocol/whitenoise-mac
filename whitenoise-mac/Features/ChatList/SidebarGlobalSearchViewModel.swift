@@ -342,6 +342,16 @@ final class SidebarGlobalSearchViewModel {
             return
         }
         lastVisibleGroupIds = visibleGroupIds
+        if let filteredGroupId = filters.normalizedGroupIdHex,
+            !visibleGroupIds.contains(filteredGroupId)
+        {
+            results = []
+            selectedResultID = nil
+            var next = filters
+            next.groupIdHex = nil
+            filters = next
+            return
+        }
         if isActive {
             invalidate(clearQuery: false, restartIfActive: true)
         }
@@ -382,10 +392,12 @@ final class SidebarGlobalSearchViewModel {
                 return
             case .inadmissible:
                 self.openResultTask = nil
+                guard self.resultsRequest == originatingRequest else { return }
                 self.dropStaleResult(result.id)
                 return
             case .failed(let message):
                 self.openResultTask = nil
+                guard self.resultsRequest == originatingRequest else { return }
                 self.openResultError = message
                 self.failedOpenResult = result
                 return
@@ -575,6 +587,7 @@ final class SidebarGlobalSearchViewModel {
         let sessionID = searchSessionID
         guard !request.isEmpty else {
             results = []
+            resultsRequest = MessageSearchRequest(query: "", filters: .none)
             selectedResultID = nil
             isSearching = false
             return
@@ -582,6 +595,7 @@ final class SidebarGlobalSearchViewModel {
 
         guard let searchRunner else {
             results = []
+            resultsRequest = MessageSearchRequest(query: "", filters: .none)
             selectedResultID = nil
             isSearching = false
             return
@@ -626,6 +640,7 @@ final class SidebarGlobalSearchViewModel {
                 else { return }
                 self.error = UserFacingError.message(for: error)
                 self.results = []
+                self.resultsRequest = MessageSearchRequest(query: "", filters: .none)
                 self.isSearching = false
                 self.searchTask = nil
                 self.selectedResultID = nil
