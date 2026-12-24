@@ -2,9 +2,9 @@ import Foundation
 import NaturalLanguage
 
 /// What Read Aloud speaks for a message: the words its bubble shows, as `MessageTranslationText`
-/// gives them to the translator (Markdown rendered, mentions named, code and math left out), less
-/// the URLs and `nostr:` references a voice would only spell out, and never more than
-/// `maximumCharacters` of it.
+/// gives them to the translator (Markdown rendered, mentions named, code and math left out), with
+/// each URL shortened to the host that names it and the `nostr:` references a voice would only
+/// spell out left out, and never more than `maximumCharacters` of it.
 nonisolated enum ReadAloudText {
     /// The most a passage holds. A message is bounded by the protocol, not by what is pleasant to
     /// listen to; past this the passage ends at the last sentence that fits.
@@ -12,28 +12,70 @@ nonisolated enum ReadAloudText {
 
     /// The text to speak, or nil when the message has no words to read: a GIF, a single emoji, or a
     /// body that is only links, mentions and symbols.
-    static func speakable(_ message: MessageItem) -> String? {
-        guard let text = MessageTranslationText.translatable(message) else { return nil }
-        return speakable(text)
+    static func speakable(_ message: MessageItem) -> ReadAloudSpeakableText? {
+        guard let source = MessageTranslationText.translatable(message), let text = speakable(source) else {
+            return nil
+        }
+        return ReadAloudSpeakableText(
+            text: text, languageSample: bounded(withoutLinkTokens(source, keepingHosts: false)))
     }
 
-    /// `text` without its link tokens and bounded, or nil when nothing with a letter is left.
+    /// `text` with each link read as its host and bounded, or nil when nothing with a letter is
+    /// left once the links are gone: a message that is only a link has nothing to read.
     static func speakable(_ text: String) -> String? {
-        let spoken = withoutLinkTokens(text)
-        guard spoken.contains(where: \.isLetter) else { return nil }
-        return bounded(spoken)
+        guard withoutLinkTokens(text, keepingHosts: false).contains(where: \.isLetter) else { return nil }
+        return bounded(withoutLinkTokens(text))
     }
 
-    /// Each line with its URLs and `nostr:` references dropped, keeping the line breaks that
-    /// separate paragraphs. A link ends at its first non-ASCII character, so the words of a
-    /// language written without spaces stay when a link runs into them (`このリンクhttps://…を見て`).
-    static func withoutLinkTokens(_ text: String) -> String {
+    /// Each line with its URLs read as their host and its `nostr:` references dropped, keeping the
+    /// line breaks that separate paragraphs. "See www.example.com/a?b=c now" reads "See example.com
+    /// now": the host says what was linked, where dropping the whole link leaves "See now".
+    ///
+    /// The scheme, user info (`https://example.com@other.com` opens other.com), a leading `www.`,
+    /// the port, path and query are dropped. Punctuation that ends the link is kept, so "Visit
+    /// https://example.com. Then go" stays two sentences. A link with no host to name (`file:///…`,
+    /// `localhost`) is dropped whole, and so is every link when `keepingHosts` is false.
+    ///
+    /// An internationalized host goes with its link (`https://例え.jp/a`), but past the host a link
+    /// ends at its first non-ASCII character, so the words of a language written without spaces
+    /// stay when a link runs into them (`このリンクhttps://…を見て`). A non-ASCII top-level domain
+    /// counts as host only when the link breaks off after it.
+    static func withoutLinkTokens(_ text: String, keepingHosts: Bool = true) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { line in
                 // A literal, built where it is used: nothing is stored across isolation domains.
-                line.replacing(#/(?i)(?:[a-z][a-z0-9+.\-]*:\/\/|nostr:|www\.)[!-~]*/#, with: " ")
-                    .split(whereSeparator: \.isWhitespace)
-                    .joined(separator: " ")
+                line.replacing(
+                    #/
+                    (?i)
+                    (?:
+                        (?: [a-z][a-z0-9+.\-]*:\/\/ | www\. )
+                        # User info runs to the last `@` before the path, and is never given back to
+                        # be read as the host.
+                        (?> (?: [!-~&&[^\/?\#\\]]* @ )? )
+                        # The host, whose labels may be any letters, except that a non-ASCII one
+                        # right before `www.` is prose between two links…
+                        (?<host>
+                            (?: (?: [a-z0-9_\-] | [\p{L}\p{N}&&[^a-z0-9]] (?! www\. ) )+ \. )+
+                            # …ending in an ASCII top-level domain, or a non-ASCII one the link
+                            # breaks off after, so prose run into the host stays.
+                            (?: [a-z0-9\-]+ | (?: [a-z0-9\-] | [\p{L}\p{N}&&[^a-z0-9]] (?! www\. ) )+
+                                (?= [\/?\#:] | \s | $ ) )
+                        )?
+                        | nostr:
+                    )
+                    [!-~]*
+                    /#
+                ) { match in
+                    guard keepingHosts, let host = match.output.host else { return " " }
+                    let named = host.lowercased().hasPrefix("www.") ? host.dropFirst(4) : host
+                    // The match takes everything written against the link, so it also holds the
+                    // punctuation that closes the sentence or bracket around it.
+                    let link = match.output.0
+                    let linkEnd = link.lastIndex { !".,;:!?)".contains($0) }.map(link.index(after:))
+                    return " \(named)\(link[(linkEnd ?? link.endIndex)...]) "
+                }
+                .split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
             }
             .joined(separator: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,6 +147,14 @@ nonisolated enum ReadAloudText {
     }
 }
 
+/// A message's words for Read Aloud, and the same words without its links to tell their language by.
+nonisolated struct ReadAloudSpeakableText: Equatable, Sendable {
+    let text: String
+    /// `text` with no hosts in it. It has to be taken before hosts replace the links: a bare host
+    /// can no longer be told from a word.
+    let languageSample: String
+}
+
 /// One message's words as Read Aloud plays them: split into sentences, with the revision they
 /// came from, so an edit or a deletion can tell the transport its passage is gone.
 nonisolated struct ReadAloudPassage: Equatable, Sendable {
@@ -115,14 +165,19 @@ nonisolated struct ReadAloudPassage: Equatable, Sendable {
     /// The language the voice is chosen for, as a BCP 47 code; nil when it could not be told.
     let language: String?
 
-    /// Nil when `text` has no sentence to read.
-    init?(messageId: String, text: String, sourceDigest: String, language: String? = nil) {
+    /// Nil when `text` has no sentence to read. Without a `language`, it is guessed from
+    /// `languageSample`, or from `text` when there is no sample. A sample too short to tell stays
+    /// nil: the hosts in `text` would only have the recognizer guess from a domain name.
+    init?(
+        messageId: String, text: String, sourceDigest: String, language: String? = nil,
+        languageSample: String? = nil
+    ) {
         let sentences = ReadAloudText.sentences(in: text)
         guard !sentences.isEmpty else { return nil }
         self.messageId = messageId
         self.sourceDigest = sourceDigest
         self.sentences = sentences
-        self.language = language ?? ReadAloudText.dominantLanguage(of: text)
+        self.language = language ?? ReadAloudText.dominantLanguage(of: languageSample ?? text)
     }
 }
 
@@ -134,6 +189,8 @@ nonisolated struct ReadAloudRequest: Equatable, Sendable {
     let sourceDigest: String
     /// The language of `text` when it is known without guessing (a translation's target).
     var language: String?
+    /// What to guess the language from when `language` is nil: `text` without its links' hosts.
+    var languageSample: String?
     /// When a disappearing message expires. A menu opened just before then and clicked just after
     /// must not start reading a message that is no longer shown; a passage already playing when
     /// the message expires plays on.

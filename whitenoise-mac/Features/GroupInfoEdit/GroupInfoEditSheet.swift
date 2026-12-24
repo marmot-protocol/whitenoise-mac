@@ -71,6 +71,7 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
                     TextField(L10n.string("Group name"), text: $model.name)
                         .labelsHidden()
                         .wnRoundedField()
+                    SettingsErrorView(error: model.nameValidationMessage)
                 }
                 // The label stays "Description"; the prompt only fills an empty field (M-12). Three
                 // lines high whatever it holds, so there is room to write before it scrolls.
@@ -250,6 +251,25 @@ private struct GroupInfoEditFooter: View {
             imageSourceLoader: SecureGroupImageSourceLoader()
         ) { size in
             AvatarView(seed: "teal", initials: "DC", size: size, isSelected: false)
+        }
+    }
+
+    #Preview("Named, name cleared") {
+        let model = GroupInfoEditViewModel(
+            accountRef: "preview",
+            groupIdHex: "design-crew",
+            published: .init(
+                name: "Design Crew", description: "", hasEncryptedImage: false, hasLegacyURLAvatar: false),
+            runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
+        )
+        model.name = ""
+        return GroupInfoEditSheet(
+            model: model,
+            avatarSeed: "design-crew",
+            searchClient: OpenverseGroupImageSearchClient(),
+            imageSourceLoader: SecureGroupImageSourceLoader()
+        ) { _ in
+            EmptyView()
         }
     }
 

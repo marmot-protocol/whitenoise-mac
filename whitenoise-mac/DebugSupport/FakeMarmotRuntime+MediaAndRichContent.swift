@@ -46,6 +46,28 @@
             attachmentPermissionUpdates.append(permission)
             return true
         }
+        func accountAttachmentHistoryPage(
+            accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+        ) async throws -> AccountAttachmentPageReadFfi {
+            accountAttachmentHistoryPageCalls.append((accountRef, query, limit, cursor))
+            if let hook = accountAttachmentHistoryPageHook {
+                await hook()
+            }
+            try Task.checkCancellation()
+            if let error = accountAttachmentHistoryPageError { throw error }
+            if !accountAttachmentHistoryPageQueue.isEmpty {
+                return accountAttachmentHistoryPageQueue.removeFirst()
+            }
+            return accountAttachmentHistoryPageResult
+        }
+        func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion {
+            accountAttachmentHistoryVersionCallCount += 1
+            if let error = accountAttachmentHistoryVersionError { throw error }
+            if !accountAttachmentHistoryVersionQueue.isEmpty {
+                return accountAttachmentHistoryVersionQueue.removeFirst()
+            }
+            return accountAttachmentHistoryVersionResult
+        }
         func attachmentHistoryPage(
             accountRef: String, groupIdHex: String, limit: UInt32, cursor: AttachmentHistoryCursor?
         ) async throws -> AttachmentPageReadFfi {
@@ -59,8 +81,12 @@
         func attachmentLocalAssets(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> [AttachmentLocalAssetFfi] {
+            attachmentLocalAssetGroupCalls.append(groupIdHex)
             if let hook = attachmentLocalAssetsHook {
                 await hook()
+            }
+            if let groupResults = attachmentLocalAssetsByGroupIdHex[groupIdHex] {
+                return groupResults
             }
             if attachmentLocalAssetResults.isEmpty {
                 return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0, verification: nil) }
@@ -70,14 +96,17 @@
         func attachmentTransferSnapshot(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSnapshotFfi {
-            attachmentTransferSnapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
+            let snapshots = attachmentTransferSnapshotsByGroupIdHex[groupIdHex] ?? attachmentTransferSnapshots
+            return snapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
         }
         func subscribeAttachmentTransfers(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSubscription {
             attachmentTransferSubscriptionCount += 1
+            attachmentTransferSubscriptionCalls.append((accountRef, groupIdHex, targets))
+            let snapshots = attachmentTransferSnapshotsByGroupIdHex[groupIdHex] ?? attachmentTransferSnapshots
             return FakeAttachmentTransferSubscription(
-                snapshots: attachmentTransferSnapshots,
+                snapshots: snapshots,
                 updateDelayNanoseconds: attachmentTransferDelayNanoseconds
             )
         }

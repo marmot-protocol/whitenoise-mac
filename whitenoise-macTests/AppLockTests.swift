@@ -702,6 +702,71 @@ struct AppLockTests: WorkspaceTestSupport {
         #expect(!controller.isLocked)
     }
 
+    @Test func lockingCoversMediaLibraryWindowAndBlocksOpenUntilUnlockSucceeds() async throws {
+        let seed = Self.makeAccount(label: "Desktop", hexChar: "a")
+        let runtime = FakeMarmotRuntime(accounts: [seed])
+        let chat = Self.makeNamedGroup(
+            groupIdHex: String(repeating: "8", count: 64),
+            name: "Private Vault Chat"
+        )
+        runtime.installGroup(chat)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+
+        let pref = workspace.preferences.appLock
+        pref.setEnabled(true)
+        let auth = ScriptedDeviceOwnerAuthenticator(results: [.authenticated])
+        let controller = AppLockController(
+            preference: pref,
+            authenticator: auth,
+            startsLockedIfEnabled: false
+        )
+        let mediaLibrary = MediaLibraryWindowCoordinator(workspace: workspace)
+        mediaLibrary.installAppLockGuard { controller.isLocked }
+        var showLibraryCalls = 0
+        mediaLibrary.installPresentationActions(showLibrary: { showLibraryCalls += 1 }, showMain: {})
+
+        let libraryHost = HostedViewWindow(
+            AccountMediaLibraryWindowView(
+                workspace: workspace,
+                session: session,
+                coordinator: mediaLibrary,
+                appLock: controller
+            ),
+            size: CGSize(width: 600, height: 460)
+        )
+        defer { libraryHost.close() }
+
+        let initiallyVisible = await libraryHost.settleDrawing { rep in
+            DrawnText.contains("All Chats", in: rep) && !DrawnText.contains("White Noise is locked", in: rep)
+        }
+        #expect(initiallyVisible != nil)
+
+        controller.lockNow()
+
+        // While locked, Media & Files window unmounts private content and blocks programmatic open/jump.
+        let libraryLocked = await libraryHost.settleDrawing { rep in
+            DrawnText.contains("White Noise is locked", in: rep) && !DrawnText.contains("Private Vault Chat", in: rep)
+        }
+        #expect(libraryLocked != nil)
+        #expect(libraryHost.window.title == "Locked")
+
+        mediaLibrary.open()
+        #expect(showLibraryCalls == 0)
+        #expect(mediaLibrary.openAttachmentSource(groupIdHex: chat.groupIdHex, messageIdHex: "m1") == nil)
+
+        // Unlocking restores the Media & Files window and re-enables opening it.
+        #expect(await controller.unlock() == true)
+        let libraryUnlocked = await libraryHost.settleDrawing { rep in
+            DrawnText.contains("All Chats", in: rep) && !DrawnText.contains("White Noise is locked", in: rep)
+        }
+        #expect(libraryUnlocked != nil)
+        mediaLibrary.open()
+        #expect(showLibraryCalls == 1)
+    }
+
     @Test func settingsSearchFindsAppLockInPrivacyAndSecurity() {
         let context = SettingsSearchContext(
             devicesAvailable: true,

@@ -15,8 +15,9 @@ import SwiftUI
 
 struct SharedMediaViewerOverlay: View {
     let presentation: SharedMediaViewerPresentation
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
     let senders: [String: SharedMediaViewerSender]
+    var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     let onClose: () -> Void
     @State private var selectedIndex: Int
     @State private var initialPlayback: SharedMediaViewerPresentation.VideoPlayback?
@@ -30,13 +31,15 @@ struct SharedMediaViewerOverlay: View {
 
     init(
         presentation: SharedMediaViewerPresentation,
-        model: AttachmentViewModel,
+        model: any RetainedAttachmentProviding,
         senders: [String: SharedMediaViewerSender],
+        onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         self.presentation = presentation
         self.model = model
         self.senders = senders
+        self.onShowInChat = onShowInChat
         self.onClose = onClose
         _selectedIndex = State(initialValue: presentation.initialIndex)
         _initialPlayback = State(initialValue: presentation.initialPlayback)
@@ -86,7 +89,12 @@ struct SharedMediaViewerOverlay: View {
                 )
                 .frame(
                     maxWidth: max(
-                        0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.trailingControlsWidth),
+                        0,
+                        geometry.size.width - mediaRect.minX
+                            - (onShowInChat != nil
+                                ? SharedMediaViewerLayout.trailingControlsWidthWithJump
+                                : SharedMediaViewerLayout.trailingControlsWidth)
+                    ),
                     alignment: .leading
                 )
                 .alignmentGuide(.leading) { _ in -mediaRect.minX }
@@ -100,12 +108,24 @@ struct SharedMediaViewerOverlay: View {
                     .keyboardShortcut(.cancelAction)
                     .padding(SharedMediaViewerLayout.edgeInset)
 
-                if selectedItem.target != nil {
-                    SharedMediaViewerSaveButton(
-                        download: SharedMediaViewerDownload(isInFlight: isSaving, perform: save)
-                    )
-                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topTrailing)
+                HStack(spacing: 8) {
+                    if let onShowInChat, selectedItem.groupIdHex != nil {
+                        SharedMediaViewerCircleButton(
+                            systemName: "bubble.left.and.text.bubble.right",
+                            label: L10n.string("Show in Chat")
+                        ) {
+                            onShowInChat(selectedItem)
+                        }
+                        .keyboardShortcut(.return, modifiers: .command)
+                    }
+                    if selectedItem.target != nil {
+                        SharedMediaViewerSaveButton(
+                            download: SharedMediaViewerDownload(isInFlight: isSaving, perform: save)
+                        )
+                    }
                 }
+                .padding(SharedMediaViewerLayout.edgeInset)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topTrailing)
 
                 if canNavigate {
                     HStack {
@@ -190,6 +210,8 @@ private enum SharedMediaViewerLayout {
     static let mediaMargin: CGFloat = edgeInset + buttonSide + controlClearance
     /// The top-right width the caption leaves to Save.
     static let trailingControlsWidth: CGFloat = edgeInset + buttonSide + 16
+    /// Width left for Show in Chat beside Save As in cross-chat browsing.
+    static let trailingControlsWidthWithJump: CGFloat = edgeInset + (buttonSide * 2) + 24
 
     /// Where the page is laid out: the window less the margin on every side.
     static func mediaBox(in size: CGSize) -> CGRect {
@@ -270,7 +292,6 @@ private struct SharedMediaViewerSaveButton: View {
             action: download.perform
         )
         .disabled(download.isInFlight)
-        .padding(SharedMediaViewerLayout.edgeInset)
     }
 }
 
@@ -326,7 +347,7 @@ private struct SharedMediaViewerNavigationButton: View {
 /// automatic policy left alone is downloaded here; the page waits for that item's retained bytes.
 private struct SharedMediaViewerPage: View {
     let item: RetainedAttachmentItem
-    let model: AttachmentViewModel
+    let model: any RetainedAttachmentProviding
     let transcriptDownload: MessageMediaDownload?
     let initialPlayback: SharedMediaViewerPresentation.VideoPlayback?
     @Binding var zoom: ImageZoomState
@@ -351,7 +372,7 @@ private struct SharedMediaViewerPage: View {
     }
 
     private var retainedReference: String? {
-        item.target.flatMap { model.localAssetsByTarget[$0]?.reference }
+        model.localAsset(for: item)?.reference
     }
 
     var body: some View {
@@ -445,12 +466,12 @@ private struct SharedMediaViewerPage: View {
         }
         do {
             let asset: AttachmentLocalAssetFfi
-            if let cached = model.localAssetsByTarget[target], cached.reference != nil {
+            if let cached = model.localAsset(for: item), cached.reference != nil {
                 asset = cached
             } else {
                 phase = .loading
                 onMediaSize(nil)
-                asset = try await model.assetForViewer(target)
+                asset = try await model.assetForViewer(for: item)
             }
             try Task.checkCancellation()
             guard let retained = asset.reference else { throw AttachmentFeatureError.assetBecameUnavailable }

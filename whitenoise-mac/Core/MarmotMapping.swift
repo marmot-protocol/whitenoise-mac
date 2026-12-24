@@ -888,7 +888,8 @@ nonisolated extension MessageItem {
                 omittedReactionKinds: prepared?.omittedKinds ?? 0,
                 replyContext: MessageItem.replyContext(
                     for: record.replyPreview,
-                    senderProfiles: senderProfiles
+                    senderProfiles: senderProfiles,
+                    mentionNames: mentionNames
                 )
             )
         }
@@ -1612,7 +1613,8 @@ nonisolated extension MessageItem {
 
     private static func replyContext(
         for preview: TimelineReplyPreviewFfi?,
-        senderProfiles: [String: ChatPeerProfile]
+        senderProfiles: [String: ChatPeerProfile],
+        mentionNames: MarkdownMentionNames
     ) -> MessageReplyContext? {
         guard let preview else { return nil }
         let mediaAttachments = MessageMediaParser.attachments(
@@ -1622,8 +1624,9 @@ nonisolated extension MessageItem {
             messageIdHex: preview.messageIdHex
         )
         let hasSticker = preview.sticker != nil && !preview.deleted
-        let body = displayText(
-            presentation: presentation(for: preview.kind, thread: preview.thread),
+        let previewPresentation = presentation(for: preview.kind, thread: preview.thread)
+        let rawBody = displayText(
+            presentation: previewPresentation,
             plaintext: preview.plaintext,
             tags: [],
             deleted: preview.deleted,
@@ -1633,6 +1636,23 @@ nonisolated extension MessageItem {
         let giphyLabel =
             preview.deleted || !mediaAttachments.isEmpty
             ? nil : RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext)
+        // The quoted bubble renders the core's Markdown parse, so the quote reads the same words
+        // without the syntax, as the chat-list row does. Deleted, poll, GIF and caption-less
+        // sticker/media previews keep their labels; no parse (or one that is all syntax) keeps
+        // the plaintext, with canonical mentions still named.
+        let isQuotedText = previewPresentation.isChatBubble && !preview.deleted && giphyLabel == nil
+        let body: String
+        var bodyTokens: MarkdownDocumentFfi?
+        if isQuotedText, !rawBody.isEmpty,
+            let flattened = MarkdownPlainText.flatten(preview.contentTokens, mentionNames: mentionNames)
+        {
+            body = flattened
+            bodyTokens = preview.contentTokens
+        } else if isQuotedText {
+            body = MentionDisplayResolver.resolve(in: rawBody, mentionNames: mentionNames)
+        } else {
+            body = rawBody
+        }
         let emptyBodyLabel =
             hasSticker && mediaAttachments.isEmpty
             ? L10n.string("Sticker") : MessageMediaAttachment.previewText(for: mediaAttachments)
@@ -1640,7 +1660,8 @@ nonisolated extension MessageItem {
             targetMessageId: preview.messageIdHex,
             senderName: MessageItem.displayName(for: preview.sender, profile: senderProfiles[preview.sender]),
             body: giphyLabel ?? (body.isEmpty ? emptyBodyLabel : body),
-            senderAccountIdHex: preview.sender
+            senderAccountIdHex: preview.sender,
+            bodyTokens: giphyLabel == nil ? bodyTokens : nil
         )
     }
 

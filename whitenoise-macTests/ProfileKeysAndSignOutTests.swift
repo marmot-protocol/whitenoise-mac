@@ -86,6 +86,54 @@ struct AccountWipeConfirmationTests {
         #expect(AccountWipeConfirmation.challenge(for: account, fallback: "WIPE") == "WIPE")
     }
 
+    /// The fields' placeholder asks for a profile name only when the name is the phrase, so the
+    /// views need to know which challenge they got without comparing it to the localized word.
+    @Test func theFallbackFlagSaysWhenTheWordIsAskedFor() {
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        #expect(AccountWipeConfirmation.usesFallback(for: unnamed))
+        #expect(AccountWipeConfirmation.challenge(for: unnamed, fallback: "WIPE") == "WIPE")
+
+        let named = AccountItem(id: hex, accountRef: hex, displayName: "Pepi", accountIdHex: hex, npub: npub)
+        #expect(!AccountWipeConfirmation.usesFallback(for: named))
+        #expect(AccountWipeConfirmation.challenge(for: named, fallback: "WIPE") == "Pepi")
+
+        // A label short enough to equal its own "shortened" form is still a name.
+        let labelled = AccountItem(id: hex, accountRef: "Pepi", displayName: "Pepi", accountIdHex: hex, npub: nil)
+        #expect(!AccountWipeConfirmation.usesFallback(for: labelled))
+    }
+
+    /// A profile actually named "WIPE" is asked for the same text as an unnamed one, but it is a
+    /// name: the wording must come from how the phrase was chosen, never from the phrase itself,
+    /// or this profile would be asked for a "confirmation phrase" and the unnamed one could slip
+    /// back to "profile name".
+    @Test func aProfileNamedLikeTheFallbackIsStillAskedForItsName() {
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        let named = AccountItem(id: hex, accountRef: "WIPE", displayName: "WIPE", accountIdHex: hex, npub: npub)
+
+        let unnamedChallenge = AccountWipeConfirmation.Challenge(for: unnamed, fallback: "WIPE")
+        let namedChallenge = AccountWipeConfirmation.Challenge(for: named, fallback: "WIPE")
+
+        #expect(unnamedChallenge.phrase == namedChallenge.phrase)
+        #expect(unnamedChallenge.usesFallback)
+        #expect(!namedChallenge.usesFallback)
+        #expect(unnamedChallenge.fieldPlaceholderKey == "Confirmation phrase")
+        #expect(namedChallenge.fieldPlaceholderKey == "Profile name")
+        #expect(unnamedChallenge.whitespaceHintKey == "Remove extra spaces before or after the confirmation phrase.")
+        #expect(namedChallenge.whitespaceHintKey == "Remove extra spaces before or after the profile name.")
+    }
+
     @Test func theChallengeFallsBackWhenTheNameIsAFullKey() {
         for name in [hex, npub] {
             #expect(
@@ -132,6 +180,45 @@ struct AccountWipeConfirmationTests {
         #expect(AccountWipeConfirmation.matches("  marmota ", challenge: "Marmota"))
         #expect(AccountWipeConfirmation.matches("WIPE", challenge: "WIPE"))
         #expect(AccountWipeConfirmation.matches("wipe", challenge: "WIPE"))
+    }
+
+    /// The word is translated, so each language's reader types a word they can read and type. Exact
+    /// on purpose: a language falling back to the English token is the regression.
+    @Test(arguments: [
+        ("en", "WIPE"), ("de", "LÖSCHEN"), ("es", "BORRAR"), ("fi", "TYHJENNÄ"), ("fr", "EFFACER"),
+        ("it", "CANCELLA"), ("pt", "APAGAR"), ("ru", "СТЕРЕТЬ"), ("tr", "SİL"), ("zh-Hans", "抹掉"),
+        ("zh-Hant", "清除"),
+    ])
+    func theFallbackWordIsLocalizedAndTypeable(language: String, word: String) {
+        let locale = Locale(identifier: language)
+        let unnamed = AccountItem(
+            id: hex,
+            accountRef: hex,
+            displayName: AccountDisplayName.shortKey(accountIdHex: hex, npub: npub),
+            accountIdHex: hex,
+            npub: npub
+        )
+        let phrase = AccountWipeConfirmation.Challenge(
+            for: unnamed, fallback: L10n.string("WIPE", locale: locale)
+        ).phrase
+        #expect(phrase == word)
+
+        // The sign-out gate takes it in the language's own lowercase; Delete Profile takes it exactly.
+        #expect(AccountWipeConfirmation.matches(phrase.lowercased(with: locale), challenge: phrase, locale: locale))
+        #expect(ProfileDeletionConfirmation.canDelete(input: word, challenge: phrase, busy: false))
+        if language != "en" {
+            #expect(!AccountWipeConfirmation.matches("WIPE", challenge: phrase, locale: locale))
+            #expect(!ProfileDeletionConfirmation.canDelete(input: "WIPE", challenge: phrase, busy: false))
+        }
+    }
+
+    /// Turkish case rules are added to the neutral ones, not swapped in: "I" and "i" are different
+    /// letters in Turkish, so a name typed in plain lowercase must still match there.
+    @Test func matchingKeepsTheNeutralCaseRulesInTurkish() {
+        let turkish = Locale(identifier: "tr")
+        #expect(AccountWipeConfirmation.matches("sil", challenge: "SİL", locale: turkish))
+        #expect(AccountWipeConfirmation.matches("pepi", challenge: "PEPI", locale: turkish))
+        #expect(!AccountWipeConfirmation.matches("si", challenge: "SİL", locale: turkish))
     }
 
     @Test func matchingRejectsAnythingElse() {
@@ -332,10 +419,12 @@ struct ProfileKeysSourceContractTests {
     /// `WNButtonMetrics` rather than custom button chrome.
     @Test func theDestructiveTierUsesNativeProminentDestructiveChrome() throws {
         let chrome = try SourceContract.declaration("WNDestructiveButtonChrome", in: .buttonMetrics)
-        #expect(chrome.contains("WNColor.statusError"))
-        #expect(chrome.contains(".buttonStyle(.borderedProminent)"))
+        #expect(chrome.contains("WNPushButtonStyle(tier: .destructive)"))
         #expect(chrome.contains("WNButtonMetrics.borderShape("))
         #expect(!chrome.contains("cornerRadius:"))
+        let body = try SourceContract.declaration("WNPushButtonBody", in: .buttonMetrics)
+        #expect(body.contains(".tint(WNColor.statusError)"))
+        #expect(body.contains(".buttonStyle(.borderedProminent)"))
         for removed in ["WNSecondaryButtonStyle.swift", "WNDestructiveButtonStyle.swift"] {
             #expect(!SourceContract.viewFileExists(removed), "\(removed) is back")
         }

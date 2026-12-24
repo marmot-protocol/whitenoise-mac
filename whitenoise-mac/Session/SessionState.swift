@@ -81,6 +81,7 @@ final class SessionState {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
+        openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) async {
         guard let account, let runtime else {
@@ -108,6 +109,7 @@ final class SessionState {
             globalMessageSearchScopes: globalMessageSearchScopes,
             globalMessageSearchNicknames: globalMessageSearchNicknames,
             sweepExpiredRetention: sweepExpiredRetention,
+            openAttachmentSource: openAttachmentSource,
             isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         accountScope = scope

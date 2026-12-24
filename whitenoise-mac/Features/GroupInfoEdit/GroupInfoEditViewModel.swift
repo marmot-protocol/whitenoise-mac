@@ -113,6 +113,12 @@ final class GroupInfoEditViewModel: Identifiable {
     /// field empty: `nil` tells MDK to keep the name as it is.
     var isNameMissing: Bool { trimmedName.isEmpty && !published.name.isEmpty }
 
+    /// Shown under the name field while `isNameMissing` holds Save back, so a disabled Save has a
+    /// reason beside it. `nil` for an unnamed group whose field is still empty.
+    var nameValidationMessage: String? {
+        isNameMissing ? L10n.string("Group name cannot be empty.") : nil
+    }
+
     /// Also waits out another group commit. The hook reads observable state, so Save comes back
     /// on its own once that commit ends.
     var canSave: Bool { hasChanges && !isSaving && !isNameMissing && !hooks.isOtherGroupCommitInFlight() }

@@ -69,25 +69,19 @@ promote-without-rebuild**:
 4. CI (`MarmotKit release channel`) fails any PR into `master` that pins anything but Stable.
 5. **Merge into `master` with a regular merge commit** (not squash or rebase) so `master` keeps a
    clean 1st-parent release history and back-merges to `develop` stay conflict-free.
-6. Merging to `master` triggers `.github/workflows/mac-production-release.yml`:
-   - First verifies `scripts/ci/check-marmotkit-channel.sh master` without touching credentials.
-   - Then (after `apple-production-signing` reviewer approval) builds `whitenoise-mac (Production)`
-     (`Release`) ONCE with the committed version/build and uploads to **Production TestFlight**
-     for a 2–4 day internal soak (no App Store submission).
-   - If QA finds a bug during soak, land a fix PR on `master` with `CURRENT_PROJECT_VERSION + 1`;
-     merging it uploads the updated TestFlight build.
-7. Once internal soak passes, check out `origin/master` and run `just tag-release`:
+6. Merging to `master` prepares the release commit. (`.github/workflows/mac-production-release.yml`
+   is currently manual `workflow_dispatch`-only against `master` while macOS distributes via Direct
+   DMG rather than the Mac App Store; trigger it manually if a Production TestFlight upload is
+   needed.)
+7. Check out `origin/master` and run `just tag-release`:
    - Verifies `HEAD == origin/master` and Stable MarmotKit, reads `MARKETING_VERSION` and
      `CURRENT_PROJECT_VERSION`, creates an immutable annotated `vYYYY.MM.DD` tag (or
-     `vYYYY.MM.DD-build.<N>` for a same-day rebuild before App Store release), and prints the
-     `git push origin <tag>` command.
-8. Push the tag (`git push origin <tag>`). This triggers `.github/workflows/mac-appstore-publish.yml`:
-   - Verifies the tag is annotated, its commit is an ancestor of `origin/master`, MarmotKit is
-     Stable, and the tag matches `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`.
-   - **Does NOT rebuild:** uses `scripts/ci/asc-promote.py` to locate that exact already-uploaded
-     TestFlight build in App Store Connect, attaches it + release notes to the App Store version,
-     and creates the GitHub Release for the tag. Final submission for App Store Review remains a
-     manual click in App Store Connect.
+     `vYYYY.MM.DD-build.<N>` for a same-day rebuild), and prints the `git push origin <tag>`
+     command.
+8. Push the tag (`git push origin <tag>`). This triggers `.github/workflows/mac-dmg-release.yml`
+   (Direct DMG build, Developer ID signing, notarization, GitHub Release upload, and GitHub Pages
+   `appcast.xml` deployment). `.github/workflows/mac-appstore-publish.yml` is manual
+   `workflow_dispatch`-only for now.
 9. Merge `master` back into `develop` (regular merge commit), keeping `develop`'s RC pin (the next
    daily RC bump or `just sync-rc` moves `develop` onto the latest RC).
 

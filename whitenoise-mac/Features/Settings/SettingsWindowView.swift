@@ -53,7 +53,7 @@ struct SettingsWindowView: View {
                         page: coordinator.page
                     )
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline { OfflineNoticeBand() }
+                        if workspace.isOffline { OfflineNoticeBubble() }
                     }
                     .settingsDetailTopScrollEdge()
                     .toolbar {
@@ -66,12 +66,10 @@ struct SettingsWindowView: View {
                 // draws people's avatars, and none of a blocked person's is fetched.
                 .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
                 .navigationTitle(
-                    isAppLocked
-                        ? L10n.string("Locked", locale: workspace.preferredLocale)
-                        : coordinator.title(in: workspace.preferredLocale) { groupIdHex in
-                            scope.settingsModel.manageStorage.chat(
-                                for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
-                        }
+                    coordinator.title(in: workspace.preferredLocale) { groupIdHex in
+                        scope.settingsModel.manageStorage.chat(
+                            for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
+                    }
                 )
                 .deviceLinkSheet(
                     !isAppLocked && coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,

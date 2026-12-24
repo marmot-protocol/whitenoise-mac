@@ -11,6 +11,10 @@ enum AttachmentFeatureError: Error, Equatable {
 
 nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
     let id: String
+    /// Set for account-wide media entries (`AccountAttachmentEntryFfi`); `nil` when constructed from
+    /// a conversation-scoped `AttachmentEntryFfi`.
+    let groupIdHex: String?
+    let metadataLimited: Bool
     let messageIdHex: String
     let sourceMessageIdHex: String
     /// The account that sent the owning message, as hex.
@@ -23,6 +27,20 @@ nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
     let rejection: MediaAttachmentRejectionFfi?
 
     init(entry: AttachmentEntryFfi) {
+        self.init(groupIdHex: nil, metadataLimited: false, entry: entry)
+    }
+
+    init(accountEntry: AccountAttachmentEntryFfi) {
+        self.init(
+            groupIdHex: accountEntry.groupIdHex,
+            metadataLimited: accountEntry.metadataLimited,
+            entry: accountEntry.entry
+        )
+    }
+
+    private init(groupIdHex: String?, metadataLimited: Bool, entry: AttachmentEntryFfi) {
+        self.groupIdHex = groupIdHex
+        self.metadataLimited = metadataLimited
         messageIdHex = entry.messageIdHex
         sourceMessageIdHex = entry.sourceMessageIdHex
         sender = entry.sender
@@ -38,7 +56,8 @@ nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
             reference = nil
             self.rejection = rejection
         }
-        id = "\(entry.messageIdHex)|\(entry.sourceMessageIdHex)|\(attachmentIndex)"
+        let scopePrefix = groupIdHex.map { "\($0)|" } ?? ""
+        id = "\(scopePrefix)\(entry.messageIdHex)|\(entry.sourceMessageIdHex)|\(attachmentIndex)"
     }
 
     var target: AttachmentLocalTargetFfi? {
@@ -59,7 +78,7 @@ nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
 /// consumed as MarmotKit projections; the host never invents transfer state from cache files.
 @MainActor
 @Observable
-final class AttachmentViewModel {
+final class AttachmentViewModel: RetainedAttachmentProviding {
     let groupIdHex: String
     private(set) var entries: [AttachmentEntryFfi] = []
     private(set) var transfers = AttachmentTransferSnapshotFfi(items: [])
@@ -176,59 +195,25 @@ final class AttachmentViewModel {
     }
 
     private func requestExplicitDownload(_ target: AttachmentLocalTargetFfi) async throws -> String? {
-        if await currentTransferState(of: target)?.needsRearmToDownload ?? true {
-            return try await runtime.downloadAttachmentAgain(
-                accountRef: accountRef, groupIdHex: groupIdHex, target: target)
-        }
-        return try await runtime.requestExplicitAttachment(
-            accountRef: accountRef, groupIdHex: groupIdHex, target: target)
+        try await RetainedAttachmentOperations.requestExplicitDownload(
+            runtime: runtime,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            target: target,
+            cachedState: transfersByTarget[target]?.state
+        )
     }
 
     /// The viewer can outlive Chat Info. Follow only the item the person opened, for the
     /// lifetime of its page task. A successful request acknowledges demand before bytes exist.
     func assetForViewer(_ target: AttachmentLocalTargetFfi) async throws -> AttachmentLocalAssetFfi {
-        let assets = try await localAssets(for: [target])
-        try Task.checkCancellation()
-        if let asset = assets.first, asset.reference != nil { return asset }
-        guard try await requestExplicitDownload(target) != nil else {
-            throw AttachmentFeatureError.assetBecameUnavailable
-        }
-        try Task.checkCancellation()
-        let subscription = try await runtime.subscribeAttachmentTransfers(
-            accountRef: accountRef, groupIdHex: groupIdHex, targets: [target])
-        defer { runtime.cancelAttachmentTransfers(subscription: subscription) }
-        while let snapshot = try await runtime.nextAttachmentTransferSnapshot(subscription: subscription) {
-            try Task.checkCancellation()
-            guard snapshot.items.count == 1, let state = snapshot.items.first?.state else {
-                throw AttachmentFeatureError.invalidPage
-            }
-            if state == .ready {
-                let assets = try await localAssets(for: [target])
-                guard let asset = assets.first, asset.reference != nil else {
-                    throw AttachmentFeatureError.assetBecameUnavailable
-                }
-                return asset
-            }
-            if state.needsRearmToDownload || state == .unavailable || state == .notRequested {
-                throw AttachmentFeatureError.assetBecameUnavailable
-            }
-        }
-        throw AttachmentFeatureError.assetBecameUnavailable
-    }
-
-    /// The target's state read from the core at tap time. The observed `transfersByTarget` cannot
-    /// answer this: it covers only the first 64 loaded targets and is empty until the first
-    /// snapshot arrives, and an absent row says nothing about terminal work. Falls back to the
-    /// observed row when the read fails; `nil` (unknown) is treated as needing a rearm, the
-    /// behavior every tap had before explicit requests existed.
-    private func currentTransferState(of target: AttachmentLocalTargetFfi) async -> AttachmentTransferStateFfi? {
-        if let snapshot = try? await runtime.attachmentTransferSnapshot(
-            accountRef: accountRef, groupIdHex: groupIdHex, targets: [target]),
-            snapshot.items.count == 1
-        {
-            return snapshot.items[0].state
-        }
-        return transfersByTarget[target]?.state
+        try await RetainedAttachmentOperations.assetForViewer(
+            runtime: runtime,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            target: target,
+            cachedState: transfersByTarget[target]?.state
+        )
     }
 
     @discardableResult
@@ -314,30 +299,56 @@ final class AttachmentViewModel {
     /// Reads one retained plaintext asset without allowing an unbounded FFI allocation.
     /// If the locator becomes unavailable mid-read, all partially assembled bytes are discarded.
     func readRetainedAsset(reference: String, byteCount: UInt64) async throws -> Data {
-        let chunkSize: UInt32 = 1_048_576
-        var result = Data()
-        if byteCount <= UInt64(Int.max) {
-            result.reserveCapacity(Int(byteCount))
-        }
-        var offset: UInt64 = 0
-        repeat {
-            try Task.checkCancellation()
-            let remaining = byteCount - offset
-            let requested = UInt32(min(UInt64(chunkSize), max(remaining, 1)))
-            let chunk = try await runtime.readAttachmentAsset(
-                accountRef: accountRef, reference: reference, offset: offset, limit: requested
-            )
-            guard chunk.available else { throw AttachmentFeatureError.assetBecameUnavailable }
-            if chunk.bytes.isEmpty {
-                guard offset == byteCount else { throw AttachmentFeatureError.truncatedAsset }
-                break
-            }
-            guard UInt64(chunk.bytes.count) <= remaining else { throw AttachmentFeatureError.truncatedAsset }
-            result.append(chunk.bytes)
-            offset += UInt64(chunk.bytes.count)
-        } while offset < byteCount
-        guard offset == byteCount else { throw AttachmentFeatureError.truncatedAsset }
-        return result
+        try await RetainedAttachmentOperations.readRetainedAsset(
+            runtime: runtime,
+            accountRef: accountRef,
+            reference: reference,
+            byteCount: byteCount
+        )
+    }
+
+    // MARK: - RetainedAttachmentProviding
+
+    func localAsset(for item: RetainedAttachmentItem) -> AttachmentLocalAssetFfi? {
+        item.target.flatMap { localAssetsByTarget[$0] }
+    }
+
+    func transferStatus(for item: RetainedAttachmentItem) -> AttachmentTransferStatusFfi? {
+        item.target.flatMap { transfersByTarget[$0] }
+    }
+
+    func assetForViewer(for item: RetainedAttachmentItem) async throws -> AttachmentLocalAssetFfi {
+        guard let target = item.target else { throw AttachmentFeatureError.assetBecameUnavailable }
+        return try await assetForViewer(target)
+    }
+
+    @discardableResult
+    func requestAutomatically(for item: RetainedAttachmentItem) async throws -> AutomaticAttachmentRequestFfi {
+        guard let target = item.target else { throw AttachmentFeatureError.assetBecameUnavailable }
+        return try await requestAutomatically(target)
+    }
+
+    @discardableResult
+    func downloadExplicitly(for item: RetainedAttachmentItem) async throws -> String? {
+        guard let target = item.target else { throw AttachmentFeatureError.assetBecameUnavailable }
+        return try await downloadExplicitly(target)
+    }
+
+    @discardableResult
+    func control(
+        for item: RetainedAttachmentItem,
+        reference: String,
+        _ control: AttachmentControlFfi
+    ) async throws -> Bool {
+        try await self.control(reference: reference, control)
+    }
+
+    func openHandoff(
+        for item: RetainedAttachmentItem,
+        control: MediaFileTransferControlFfi
+    ) async throws -> AttachmentHandoffLease? {
+        guard let target = item.target else { return nil }
+        return try await openHandoff(target, control: control)
     }
 
     /// Bounds how many custom-emoji-only pages one load skips past before handing control back,

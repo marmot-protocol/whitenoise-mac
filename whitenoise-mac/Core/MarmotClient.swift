@@ -107,6 +107,10 @@ nonisolated protocol MarmotRuntime: Sendable {
     func setAttachmentAutomaticPermission(
         accountRef: String, generation: String, permission: AttachmentAutomaticPermissionFfi
     ) async throws -> Bool
+    func accountAttachmentHistoryPage(
+        accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+    ) async throws -> AccountAttachmentPageReadFfi
+    func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion
     func attachmentHistoryPage(
         accountRef: String, groupIdHex: String, limit: UInt32, cursor: AttachmentHistoryCursor?
     ) async throws -> AttachmentPageReadFfi
@@ -999,6 +1003,18 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.setAttachmentAutomaticPermission(
             accountRef: accountRef, generation: generation, permission: permission
         )
+    }
+
+    func accountAttachmentHistoryPage(
+        accountRef: String, query: AccountAttachmentQueryFfi, limit: UInt32, cursor: AccountAttachmentCursor?
+    ) async throws -> AccountAttachmentPageReadFfi {
+        try await marmot.accountAttachmentHistoryPage(
+            accountRef: accountRef, query: query, limit: limit, cursor: cursor
+        )
+    }
+
+    func accountAttachmentHistoryVersion(accountRef: String) async throws -> AccountAttachmentVersion {
+        try await marmot.accountAttachmentHistoryVersion(accountRef: accountRef)
     }
 
     func attachmentHistoryPage(

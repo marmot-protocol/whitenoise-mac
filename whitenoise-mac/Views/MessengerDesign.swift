@@ -407,11 +407,10 @@ enum MessagesLayout {
     /// traffic lights, so a header below it needs only its own breathing room — keeping the full
     /// clearance would open 42pt of dead air under the band.
     nonisolated static let sidebarTitlebarPaddingBelowNoticeBand: CGFloat = 12
-    /// Least height at which a full-width top notice still covers the traffic lights rather than
-    /// being crossed by them: measured with `standardWindowButton`, the buttons run from 9pt to
-    /// 23pt below the window's top edge, so this leaves 15pt under them. A *minimum* — the
-    /// notice's own padding wins when its content is taller.
-    static let windowTopNoticeBandMinimumHeight: CGFloat = 38
+    /// Between the pane's title or conversation header and the offline bubble under it.
+    static let offlineNoticeBubbleTopPadding: CGFloat = 8
+    /// Between the offline bubble and the content that starts below it.
+    static let offlineNoticeBubbleBottomPadding: CGFloat = 4
     /// Horizontal strip the traffic lights own: they end 69pt in, plus their own 9pt margin
     /// again on the far side. Centred notice content is held out of it so a narrow window
     /// slides the text right rather than under the buttons.
