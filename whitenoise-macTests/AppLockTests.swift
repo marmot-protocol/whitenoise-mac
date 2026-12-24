@@ -686,8 +686,9 @@ struct AppLockTests: WorkspaceTestSupport {
         #expect(audioStopped)
         focus.release(claim)
 
-        // DistributedNotificationCenter observer unregisters cleanly on deinit without firing again.
-        let distributed = DistributedNotificationCenter()
+        // Isolated local NotificationCenter avoids broadcasting real system-wide screen-lock
+        // events via `distnoted` while deterministically verifying live delivery and deinit cleanup.
+        let distributed = NotificationCenter()
         let lockNotification = Notification.Name("com.apple.screenIsLocked")
         var observer: AppLockLifecycleObserver? = AppLockLifecycleObserver(
             controller: controller,
@@ -696,9 +697,22 @@ struct AppLockTests: WorkspaceTestSupport {
             distributedCenter: distributed
         )
         #expect(await controller.unlock() == true)
+        #expect(!controller.isLocked)
+
+        // While observer is alive, screen-lock notification locks the controller asynchronously.
+        distributed.post(name: lockNotification, object: nil)
+        let lockedWhileAlive = await Self.waitForCondition { controller.isLocked }
+        #expect(lockedWhileAlive)
+
+        // After unlocking and tearing down the observer, posting again must not re-lock.
+        #expect(await controller.unlock() == true)
         #expect(observer != nil)
         observer = nil
         distributed.post(name: lockNotification, object: nil)
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        try? await Task.sleep(for: .milliseconds(50))
         #expect(!controller.isLocked)
     }
 
@@ -755,7 +769,9 @@ struct AppLockTests: WorkspaceTestSupport {
 
         mediaLibrary.open()
         #expect(showLibraryCalls == 0)
+        workspace.lastError = nil
         #expect(mediaLibrary.openAttachmentSource(groupIdHex: chat.groupIdHex, messageIdHex: "m1") == nil)
+        #expect(workspace.lastError == nil)
 
         // Unlocking restores the Media & Files window and re-enables opening it.
         #expect(await controller.unlock() == true)

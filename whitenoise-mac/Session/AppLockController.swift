@@ -473,14 +473,14 @@ final class AppLockController: AppLockPresenting {
 @MainActor
 final class AppLockLifecycleObserver {
     private var cancellables: Set<AnyCancellable> = []
-    private let distributedCenter: DistributedNotificationCenter?
+    private let distributedCenter: NotificationCenter?
     private var distributedObserver: NSObjectProtocol?
 
     init(
         controller: AppLockController,
         appCenter: NotificationCenter = .default,
         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
-        distributedCenter: DistributedNotificationCenter? = .default()
+        distributedCenter: NotificationCenter? = DistributedNotificationCenter.default()
     ) {
         self.distributedCenter = distributedCenter
         appCenter.publisher(for: NSApplication.didResignActiveNotification)

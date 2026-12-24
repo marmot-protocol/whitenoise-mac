@@ -114,8 +114,8 @@ final class MediaLibraryWindowCoordinator {
     /// expanding frozen `WorkspaceState`.
     @discardableResult
     func openAttachmentSource(groupIdHex: String, messageIdHex: String) -> GlobalMessageNavigationTarget? {
-        guard isAppLocked?() != true,
-            let workspace,
+        guard isAppLocked?() != true else { return nil }
+        guard let workspace,
             let account = workspace.activeAccount,
             let chat = workspace.activeChats.first(where: { $0.id == groupIdHex })
                 ?? workspace.archivedChats.first(where: { $0.id == groupIdHex })

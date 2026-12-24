@@ -72,7 +72,7 @@ struct SettingsWindowView: View {
                     }
                 )
                 .deviceLinkSheet(
-                    !isAppLocked && coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
+                    coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,
                     locale: workspace.preferredLocale,
                     suggestionAllowed: scope.onboarding.canEnterChats && scope.onboarding.hasShownIncompleteSetup,
