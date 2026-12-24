@@ -32,8 +32,9 @@ struct OnboardingSignInView: View {
         BunkerLinkDraft.looksLikeBunkerLink(workspace.loginIdentity)
     }
 
+    /// Offline, the key can still be pasted, but nothing is sent until the connection is back.
     private var canSubmit: Bool {
-        draft.isSubmittable || bunkerDraft.isSubmittable
+        !workspace.isOffline && (draft.isSubmittable || bunkerDraft.isSubmittable)
     }
 
     private var isLoggingIn: Bool {
@@ -119,7 +120,7 @@ struct OnboardingSignInView: View {
             ) {
                 workspace.showRemoteSigner()
             }
-            .disabled(workspace.isAuthenticating)
+            .disabled(workspace.isAuthenticating || workspace.isOffline)
             .accessibilityIdentifier("onboarding.use-remote-signer")
         }
         .onExitCommand {

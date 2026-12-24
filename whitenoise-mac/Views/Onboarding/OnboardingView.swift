@@ -31,16 +31,11 @@ struct OnboardingView: View {
         // in the window otherwise.
         switch presentation {
         case .sheet:
-            OnboardingCard { panes }
+            OnboardingNoticeCard(isOffline: workspace.isOffline) { panes }
         case .window:
             if workspace.signedInAccounts.count <= 1 {
-                OnboardingCard {
-                    VStack(spacing: 0) {
-                        if workspace.isOffline { OfflineNoticeBubble() }
-                        panes
-                    }
-                }
-                .onboardingCardWindow()
+                OnboardingNoticeCard(isOffline: workspace.isOffline) { panes }
+                    .onboardingCardWindow()
             } else {
                 OnboardingCardOverlay { panes }
                     .modifier(OnboardingWindowChrome())
@@ -58,7 +53,7 @@ struct OnboardingView: View {
                 AccountSetupView(model: model)
             } else if expectsSetup && model?.hasReadCheckpoint != true {
                 // The new account owns the sheet while its existing checkpoint loads.
-                ProgressView()
+                OnboardingLoadingPane()
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
@@ -110,6 +105,33 @@ struct OnboardingView: View {
     }
 }
 
+/// The onboarding card with the offline notice under its header row, which each pane draws
+/// (`OnboardingCardHeader`). The card covers whatever else would
+/// say the network is down: as the window it is all there is, and under the Add Profile sheet the
+/// shell holds its own notice back.
+private struct OnboardingNoticeCard<Content: View>: View {
+    let isOffline: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        OnboardingCard { content }
+            .environment(\.onboardingCardIsOffline, isOffline)
+    }
+}
+
+/// The card while a new account's checkpoint loads. It keeps the header row, with no way out yet,
+/// because that row is what carries the offline notice.
+struct OnboardingLoadingPane: View {
+    var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                OnboardingCardHeader(exit: nil)
+                    .padding(OnboardingLayout.cardEdgeInset)
+            }
+    }
+}
+
 /// A new profile's setup over the window runs under a clean titlebar: no window title and no
 /// toolbar hairline, only the traffic lights over the dimmed window.
 private struct OnboardingWindowChrome: ViewModifier {
@@ -125,4 +147,13 @@ private struct OnboardingWindowChrome: ViewModifier {
     OnboardingView(model: nil)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
+}
+
+#Preview("Loading, offline") {
+    OnboardingNoticeCard(isOffline: true) { OnboardingLoadingPane() }
+}
+
+#Preview("Offline card") {
+    OnboardingNoticeCard(isOffline: true) { OnboardingWelcomeView() }
+        .environment(WorkspaceState.preview())
 }
