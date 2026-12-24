@@ -458,6 +458,11 @@
             return blockedUsersByAccountRef[accountRef] ?? blockedUsers
         }
         func subscribeBlockedUsers(accountRef: String) throws -> BlockListSubscription {
+            let callIndex = recordedStateLock.withLock {
+                _subscribeBlockedUsersCallCount += 1
+                return _subscribeBlockedUsersCallCount
+            }
+            if let subscribeBlockedUsersHandler { return try subscribeBlockedUsersHandler(callIndex) }
             let initial = blockedUserSnapshots.first ?? BlockListSnapshotFfi(revision: 0, users: blockedUsers)
             return FakeBlockListSubscription(initial: initial, updates: Array(blockedUserSnapshots.dropFirst()))
         }

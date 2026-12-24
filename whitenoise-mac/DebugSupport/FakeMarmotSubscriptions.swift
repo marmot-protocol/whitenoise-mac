@@ -318,6 +318,12 @@
             pushedContinuation?.yield(snapshot)
         }
 
+        /// Ends the stream as MarmotKit does when it replaces the worker behind the window: `next()`
+        /// returns nil, and only another open continues.
+        func close() {
+            pushedContinuation?.finish()
+        }
+
         override func cancel() async {
             cancelled = true
             pushedContinuation?.finish()
@@ -445,23 +451,29 @@
     nonisolated final class FakeBlockListSubscription: BlockListSubscription, @unchecked Sendable {
         private var current: BlockListSnapshotFfi?
         private var updates: [BlockListSnapshotFfi]
+        /// Ends the stream after `updates`, as MarmotKit does when it replaces the worker behind it.
+        private let endsAfterUpdates: Bool
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
             updates = []
+            endsAfterUpdates = false
             super.init(unsafeFromRawPointer: pointer)
         }
 
-        init(initial: BlockListSnapshotFfi, updates: [BlockListSnapshotFfi]) {
+        init(initial: BlockListSnapshotFfi, updates: [BlockListSnapshotFfi], endsAfterUpdates: Bool = false) {
             current = initial
             self.updates = updates
+            self.endsAfterUpdates = endsAfterUpdates
             super.init(noPointer: NoPointer())
         }
 
         override func snapshot() -> BlockListSnapshotFfi? { current }
 
         override func next() async -> BlockListSnapshotFfi? {
-            guard !updates.isEmpty else { return await awaitSubscriptionCancellation() }
+            guard !updates.isEmpty else {
+                return endsAfterUpdates ? nil : await awaitSubscriptionCancellation()
+            }
             let replacement = updates.removeFirst()
             current = replacement
             return replacement

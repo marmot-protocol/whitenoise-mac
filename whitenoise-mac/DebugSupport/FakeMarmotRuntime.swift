@@ -210,6 +210,10 @@
         var blockedUsersByAccountRef: [String: [BlockedUserFfi]] = [:]
         var getBlockedUsersError: Error?
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
+        /// Answers each `subscribeBlockedUsers` call, given its number from 1, in place of the snapshots above.
+        var subscribeBlockedUsersHandler: (@Sendable (Int) throws -> BlockListSubscription)?
+        var subscribeBlockedUsersCallCount: Int { recordedStateLock.withLock { _subscribeBlockedUsersCallCount } }
+        var _subscribeBlockedUsersCallCount = 0
         var blockUserError: Error?
         var unblockUserError: Error?
         var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?

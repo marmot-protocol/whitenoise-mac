@@ -767,55 +767,100 @@ final class ConversationViewModel {
         }
     }
 
+    /// Follows MarmotKit's window for as long as the conversation is open. MarmotKit ends a window for
+    /// good when it replaces the worker behind it, and an open can fail, so this keeps opening another.
+    /// The rows already shown stay on screen meanwhile.
     private func runSubscription(
         mode: ConversationOpenModeFfi,
         messageIdHex: String?,
         timing: ProductAnalyticsRecorder.Timing?
     ) async {
-        do {
-            let subscription = try await runtime.openConversationWindow(
-                accountRef: account.accountRef,
-                groupIdHex: groupIdHex,
-                mode: mode,
-                messageIdHex: messageIdHex,
-                initialRows: 50,
-                timeoutMs: 0
-            )
-            // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.
-            guard !Task.isCancelled else {
-                await runtime.cancelConversationWindow(subscription: subscription)
-                return
+        var target = (mode: mode, messageIdHex: messageIdHex)
+        // Times the wait for the chat to open, so only the first attempt counts.
+        var timing = timing
+        var retry = StreamRetryDelay()
+        while !Task.isCancelled {
+            var isTargetMissing = false
+            do {
+                try await followWindow(mode: target.mode, messageIdHex: target.messageIdHex) {
+                    productAnalytics?.recordTiming(.timelineWindow, since: timing)
+                    timing = nil
+                    retry.reset()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
+                timing = nil
+                self.error = .unavailable(UserFacingError.message(for: error))
+                isLoading = false
+                isTargetMissing = Self.isMissingTarget(error)
             }
-            self.subscription = subscription
-            guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
-                throw CancellationError()
+            guard !Task.isCancelled else { return }
+            if let ended = subscription {
+                subscription = nil
+                await runtime.cancelConversationWindow(subscription: ended)
             }
-            let streamGeneration = initial.revision.generation
+            try? await retry.wait()
+            if isTargetMissing {
+                target = (.latest, nil)
+            } else if let readerPlace {
+                target = readerPlace
+            }
+        }
+    }
+
+    /// Where to reopen the window so the rows on screen are in the new one too: the newest messages
+    /// when the reader is at the foot, else around a message they can see. Nil until rows are on
+    /// screen, when the window opens where it was first asked to.
+    private var readerPlace: (mode: ConversationOpenModeFfi, messageIdHex: String?)? {
+        guard let snapshot else { return nil }
+        let messageIds = snapshot.messages.map(\.timeline.messageIdHex)
+        let onScreen = messageIds.filter(visibleMessageIds.contains)
+        guard !onScreen.isEmpty else { return nil }
+        if !snapshot.hasMoreAfter, onScreen.last == messageIds.last { return (.latest, nil) }
+        return (.message, onScreen[onScreen.count / 2])
+    }
+
+    /// Opens one window and installs its snapshots until MarmotKit ends it. `didOpen` runs once the
+    /// first one is installed; a window that closed before it could be read has none.
+    private func followWindow(
+        mode: ConversationOpenModeFfi,
+        messageIdHex: String?,
+        didOpen: () -> Void
+    ) async throws {
+        let subscription = try await runtime.openConversationWindow(
+            accountRef: account.accountRef,
+            groupIdHex: groupIdHex,
+            mode: mode,
+            messageIdHex: messageIdHex,
+            initialRows: 50,
+            timeoutMs: 0
+        )
+        // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.
+        guard !Task.isCancelled else {
+            await runtime.cancelConversationWindow(subscription: subscription)
+            return
+        }
+        self.subscription = subscription
+        guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else { return }
+        let streamGeneration = initial.revision.generation
+        await install(
+            initial,
+            for: subscription,
+            expectedStreamGeneration: streamGeneration
+        )
+        guard !Task.isCancelled, self.subscription === subscription else { return }
+        didOpen()
+
+        while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
+            guard !Task.isCancelled, self.subscription === subscription else { return }
+            guard replacement.revision.generation == streamGeneration else { return }
             await install(
-                initial,
+                replacement,
                 for: subscription,
                 expectedStreamGeneration: streamGeneration
             )
             guard !Task.isCancelled, self.subscription === subscription else { return }
-            productAnalytics?.recordTiming(.timelineWindow, since: timing)
-
-            while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
-                guard !Task.isCancelled, self.subscription === subscription else { return }
-                guard replacement.revision.generation == streamGeneration else { break }
-                await install(
-                    replacement,
-                    for: subscription,
-                    expectedStreamGeneration: streamGeneration
-                )
-                guard !Task.isCancelled, self.subscription === subscription else { return }
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
-            self.error = .unavailable(UserFacingError.message(for: error))
-            isLoading = false
         }
     }
 
