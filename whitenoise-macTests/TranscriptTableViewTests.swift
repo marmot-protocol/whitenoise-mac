@@ -541,7 +541,10 @@ struct TranscriptTableViewTests {
         let accessory = try #require(harness.accessoryHost)
         let lineHeight = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .body))
 
-        for draftHeight: CGFloat in [20, 37, 54] {
+        #expect(accessory.contentCompressionResistancePriority(for: .vertical) == .required)
+        #expect(accessory.contentHuggingPriority(for: .vertical) == .required)
+
+        for draftHeight: CGFloat in [20, 37, 54, 20] {
             harness.model.draftHeight = draftHeight
             harness.settle()
             #expect(harness.model.quoteHeight > 1.5 * lineHeight, "The quote should wrap at the pane's width.")
@@ -609,6 +612,9 @@ struct TranscriptFooterHarnessView: View {
             onLiveScrollChanged: { _ in },
             onScrollRequestApplied: { _ in },
             bottomBar: AnyView(TranscriptFooterHarnessFooter(model: model)),
+            // Feed the measured height back into `TranscriptTableView`, as `ConversationView` does
+            // with `floatingComposerHeight`, so `updateNSViewController` runs when the draft wraps.
+            bottomObscuredHeight: model.neededHeight,
             anchorsPosition: { _ in true },
             onTopRowChanged: { _, _ in },
             holdsTop: { _, _ in false },

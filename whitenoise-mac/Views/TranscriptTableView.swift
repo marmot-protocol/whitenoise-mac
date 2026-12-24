@@ -224,6 +224,11 @@ where Row.ID == String {
             let footerHost = NSHostingView(
                 rootView: Self.footer(bottomBar, environment: context.environment, width: host.footerWidth))
             footerHost.sizingOptions = [.intrinsicContentSize]
+            // Keep the accessory's height pinned to the footer's intrinsic height so AppKit never
+            // compresses or stretches it away from the composer's content while width still tracks
+            // the split pane.
+            footerHost.setContentCompressionResistancePriority(.required, for: .vertical)
+            footerHost.setContentHuggingPriority(.required, for: .vertical)
             accessory.view = footerHost
             if #available(macOS 26.1, *) {
                 accessory.preferredScrollEdgeEffectStyle = .soft
@@ -248,8 +253,9 @@ where Row.ID == String {
 
     func updateNSViewController(_ controller: NSViewController, context: Context) {
         let host = context.coordinator
-        if let bottomBar, let footerHost = host.bottomBarHost {
-            footerHost.rootView = Self.footer(bottomBar, environment: context.environment, width: host.footerWidth)
+        if let bottomBar, host.bottomBarHost != nil {
+            host.scheduleFooterUpdate(
+                Self.footer(bottomBar, environment: context.environment, width: host.footerWidth))
         }
         if let container = host.container as? TranscriptEdgeFadeContainer {
             applyFade(to: container, host: host)
@@ -602,10 +608,37 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     var footerFrameObserver: NSObjectProtocol?
     /// The footer host's width, which the footer is measured at (`TranscriptFooterWidthPin`).
     let footerWidth = TranscriptFooterWidth()
+    private var pendingFooterRootView: AnyView?
+    private var footerUpdateScheduled = false
+
+    /// Applies the updated footer `rootView` on the next main-queue turn so `updateNSViewController`
+    /// never mutates the accessory's `NSHostingView` synchronously inside the outer SwiftUI render
+    /// pass (which can trigger reentrant layout via `_bottomAccessoryViewHeight`).
+    func scheduleFooterUpdate(_ rootView: AnyView) {
+        pendingFooterRootView = rootView
+        guard !footerUpdateScheduled else { return }
+        footerUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.footerUpdateScheduled = false
+            guard let rootView = self.pendingFooterRootView,
+                let footerHost = self.bottomBarHost
+            else { return }
+            self.pendingFooterRootView = nil
+            footerHost.rootView = rootView
+        }
+    }
 
     func footerFrameChanged() {
         if let width = bottomBarHost?.frame.width, width > 0, width != footerWidth.value {
-            footerWidth.value = width
+            // Defer out of AppKit's synchronous frame-change notification so mutating `@Observable`
+            // width state never reenters `footerHost` while it is being laid out.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let current = self.bottomBarHost?.frame.width,
+                    current > 0, current != self.footerWidth.value
+                else { return }
+                self.footerWidth.value = current
+            }
         }
         updateScrollerBand()
     }
@@ -626,6 +659,7 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     }
 
     func stopObservingFooter() {
+        pendingFooterRootView = nil
         if let footerFrameObserver {
             NotificationCenter.default.removeObserver(footerFrameObserver)
         }
