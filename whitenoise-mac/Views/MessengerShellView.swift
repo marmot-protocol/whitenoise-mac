@@ -3454,10 +3454,8 @@ struct ConversationComposerControls: View {
                     }
                 }
                 // The field's margins and controls; the text view inside reports its own hover.
-                // Set without `withAnimation`: SwiftUI delivers `.onHover` while the footer is
-                // laid out (e.g. when the draft wraps to a second line), and an animated change
-                // asks the hosting view for a reentrant layout pass that SwiftUI skips. The flag
-                // only restarts the expand pill's `.task(id:)`, which animates on its own.
+                // Set without `withAnimation`: the flag only restarts the expand pill's `.task(id:)`,
+                // which animates on its own, and animating here triggers reentrant footer layout.
                 .onHover { hovering in
                     panels.isHoveringComposerField = hovering
                 }
