@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 
-# Serialize per ref so develop never consumes more than one macOS runner at a
+# Serialize per ref so develop never consumes more than two macOS runners at a
 # time (rapid merges coalesce). Keep master pushes running to completion.
 concurrency:
   group: mac-ci-${{ github.workflow }}-${{ github.ref }}
@@ -35,15 +35,16 @@ env:
 #
 # 2. `full` (PRs targeting master, the daily `automation/marmotkit-rc` bump PR,
 #    pushes to develop/master, daily schedule, manual dispatch): runs the
-#    entire verification pipeline serially in a single lane on ONE macOS runner
-#    so post-merge develop CI and bot PRs catch build/test regressions without
-#    fanning out across multiple runners.
+#    entire verification pipeline as two parallel jobs on TWO macOS runners,
+#    `full-tests` (static checks, then unit tests) and `full-build` (Release
+#    build, then static analysis), so post-merge develop CI and bot PRs catch
+#    build/test regressions in roughly the time of the slower job.
 #
 # `PR Checks` at the bottom is the aggregate gate. Keep that name: it is what
 # branch protection requires, and it is the only status that has to be green.
 jobs:
-  # Single source of truth for which lane runs, so `checks`, `full`, and
-  # `pr-checks` cannot drift.
+  # Single source of truth for which lane runs, so `checks`, `full-tests`,
+  # `full-build`, and `pr-checks` cannot drift.
   classify:
     name: Select CI lane
     runs-on: ubuntu-latest
@@ -124,12 +125,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh
 
-  full:
-    name: Full CI
+  full-tests:
+    name: Full CI (tests)
     needs: classify
     if: ${{ needs.classify.outputs.lane == 'full' }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Check out
@@ -173,8 +174,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh
 
-      # Heavy steps below use the default `success()` condition so a static
-      # check failure fails fast without spending runner time compiling.
+      # The unit tests use the default `success()` condition so a static
+      # check failure fails fast without spending this runner's time compiling.
       - name: Unit tests
         run: |
           set -o pipefail
@@ -196,6 +197,22 @@ jobs:
           path: TestResults.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+  full-build:
+    name: Full CI (build)
+    needs: classify
+    if: ${{ needs.classify.outputs.lane == 'full' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache MarmotKit binary artifact
+        uses: ./.github/actions/marmotkit-cache
 
       - name: Release build smoke (arm64)
         run: |
@@ -225,20 +242,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ always() }}
-    needs: [classify, checks, full]
+    needs: [classify, checks, full-tests, full-build]
 
     steps:
       - name: Report job results
         run: |
           printf 'selected lane : %s\n' "${{ needs.classify.outputs.lane }}"
           printf 'static checks : %s\n' "${{ needs.checks.result }}"
-          printf 'full ci       : %s\n' "${{ needs.full.result }}"
+          printf 'full ci tests : %s\n' "${{ needs.full-tests.result }}"
+          printf 'full ci build : %s\n' "${{ needs.full-build.result }}"
 
       - name: Fail if required lane did not succeed
         if: >-
           ${{ needs.classify.result != 'success'
            || (needs.classify.outputs.lane == 'checks' && needs.checks.result != 'success')
-           || (needs.classify.outputs.lane == 'full' && needs.full.result != 'success')
+           || (needs.classify.outputs.lane == 'full' && needs.full-tests.result != 'success')
+           || (needs.classify.outputs.lane == 'full' && needs.full-build.result != 'success')
            || (needs.classify.outputs.lane != 'checks' && needs.classify.outputs.lane != 'full') }}
         run: |
           echo "::error::Required Mac CI job did not succeed."

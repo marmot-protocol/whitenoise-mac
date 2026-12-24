@@ -39,9 +39,10 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
     **PR CI on `develop` does not run unit tests, Release builds, or `xcodebuild analyze`**
     (except the automated `automation/marmotkit-rc` bump PR, which runs `Full CI`).
   - **Post-merge `develop`/`master` pushes, PRs targeting `master`, `automation/marmotkit-rc`
-    bump PRs, daily schedule, and manual dispatch**: single-lane `Full CI` on 1 macOS runner
-    (serial: static checks → unit tests → Release build → static analysis; `develop` coalesces
-    concurrent pushes so it never takes more than one runner at a time).
+    bump PRs, daily schedule, and manual dispatch**: `Full CI` as two parallel jobs on 2 macOS
+    runners (`Full CI (tests)`: static checks → unit tests; `Full CI (build)`: Release build →
+    static analysis; `develop` coalesces concurrent pushes so it never takes more than two
+    runners at a time).
 - **Verification workflow (mandatory for agents and developers):**
   1. **While iterating — targeted + dependent tests:** Run `just checks` and use
      `just test-only <Suite...>` to run the test suites for the files you changed *plus* the

@@ -3,12 +3,13 @@
 # stays a faithful predictor of the full CI lane.
 #
 # Pull requests into `develop` run only `Static checks` (`just checks`) on CI
-# so macOS runners stay unblocked; the full single-lane pipeline runs on
+# so macOS runners stay unblocked; the full two-job pipeline runs on
 # `develop` / `master` pushes and PRs targeting `master`. That makes local
 # `just precommit` the real pre-merge gate:
 #
 #   CI job "Static checks" -> just checks        (lint, locales, sanity, channel-check)
-#   CI job "Full CI"       -> just precommit     (checks, test, build-release, analyze)
+#   CI job "Full CI (tests)" -> just checks test
+#   CI job "Full CI (build)" -> just build-release analyze
 #
 # While iterating, run `just checks` and `just test-only <Suite...>` for the
 # changed area and its dependent suites, then run `just precommit` once reviews
