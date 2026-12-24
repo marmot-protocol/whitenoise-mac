@@ -165,6 +165,135 @@ import Testing
         #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
     }
 
+    // MARK: - Offline
+
+    /// The shell holds its own offline notice back under the sheet, so the card has to carry one: without it,
+    /// adding a profile offline fails with nothing on screen saying why.
+    @Test(arguments: [OnboardingPresentation.sheet, .window])
+    func theCardSaysWhenTheNetworkIsDown(presentation: OnboardingPresentation) async {
+        let notice = "Waiting for internet connection"
+        // No profile signed in: with several, `.window` is the overlay card, not the window itself.
+        let workspace = WorkspaceState(
+            appActivityProvider: { false },
+            conversationWindowVisibilityProvider: { false }
+        )
+        let hosted = HostedViewWindow(
+            OnboardingView(model: nil)
+                .environment(\.onboardingPresentation, presentation)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(workspace)
+                .environment(SessionState()),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        )
+        defer { hosted.close() }
+
+        // The pane itself is drawn before the notice's absence means anything.
+        let online = await hosted.settleDrawing { DrawnText.contains("White Noise", in: $0) }
+        #expect(online.map { DrawnText.contains(notice, in: $0) } == false)
+
+        workspace.isOffline = true
+        let offline = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(offline != nil, "the offline notice is missing from the card")
+        #expect(offline.map { DrawnText.contains("White Noise", in: $0) } == true)
+    }
+
+    /// The notice shipped above the header row, which pushed the ✕ out of its corner and hung the
+    /// notice over it.
+    @Test(arguments: [WorkspaceState.AuthenticationMode.landing, .login, .remoteSigner, .signUp])
+    func theOfflineNoticeSitsUnderTheHeaderRow(mode: WorkspaceState.AuthenticationMode) async throws {
+        let workspace = WorkspaceState(
+            appActivityProvider: { false },
+            conversationWindowVisibilityProvider: { false }
+        )
+        workspace.authenticationMode = mode
+        workspace.isOffline = true
+        try await Self.expectNoticeUnderHeaderRow(
+            OnboardingView(model: nil)
+                .environment(\.onboardingPresentation, .sheet)
+                .environment(workspace)
+                .environment(SessionState())
+        )
+    }
+
+    /// On glass, the notice came out a shade darker than the Dark card and lost its capsule. The
+    /// probe is the capsule's inside, left of the glyph, against the card beside it.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func theCardsOfflineNoticeStandsOutAsAPill(appearance: NSAppearance.Name) throws {
+        let rep = try Self.rasterize(appearance: appearance) {
+            OfflineNoticeBubble(ground: .card)
+                .environment(\.locale, Locale(identifier: "en"))
+                .frame(width: OnboardingLayout.cardWidth)
+                .background(Color(nsColor: .windowBackgroundColor))
+        }
+        let row = rep.pixelsHigh / 2
+        let card = try #require(rep.colorAt(x: 4, y: row)?.usingColorSpace(.sRGB))
+        let edge = try #require(
+            (4..<rep.pixelsWide / 2).first { x in
+                rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB).map { Self.channelDistance($0, card) > 0.01 } == true
+            })
+        // 6pt in: past the antialiased edge, short of the glyph's 14pt.
+        let inside = try #require(
+            rep.colorAt(x: edge + Int(6 * Self.renderScale), y: row)?.usingColorSpace(.sRGB))
+        #expect(Self.channelDistance(inside, card) > 0.05, "the notice has no visible capsule on the card")
+        if appearance == .darkAqua {
+            #expect(inside.redComponent > card.redComponent, "the notice is darker than the Dark card")
+        }
+    }
+
+    /// The loading card has no way out to draw, but still has to say why it is taking so long.
+    @Test func theLoadingCardCarriesTheOfflineNotice() async throws {
+        try await Self.expectNoticeUnderHeaderRow(
+            OnboardingCard { OnboardingLoadingPane() }
+                .environment(\.onboardingCardIsOffline, true)
+        )
+    }
+
+    private static func expectNoticeUnderHeaderRow(_ card: some View) async throws {
+        let hosted = HostedViewWindow(
+            card.environment(\.locale, Locale(identifier: "en")),
+            size: CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        )
+        defer { hosted.close() }
+
+        var noticeCenter: CGPoint?
+        _ = await hosted.settleDrawing {
+            noticeCenter = DrawnText.center(of: "Waiting for internet connection", in: $0)
+            return noticeCenter != nil
+        }
+        let center = try #require(noticeCenter, "the offline notice is missing from the card")
+        let headerBottom = OnboardingLayout.cardEdgeInset + MessagesLayout.circleControlSize
+        #expect(center.y > headerBottom, "the notice is level with or above the header row")
+        #expect(center.y < headerBottom + 40, "the notice has left the header")
+    }
+
+    /// The sheet's card says the network is down, so the window under it does not say so again.
+    @Test func theWindowUnderAddProfileDoesNotRepeatTheOfflineNotice() async {
+        let notice = "Waiting for internet connection"
+        let workspace = WorkspaceState.preview()
+        let addProfile = AddProfileSheetModel()
+        workspace.isOffline = true
+        let hosted = HostedViewWindow(
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace), addProfile: addProfile)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(workspace)
+                .environment(SessionState()),
+            size: CGSize(width: 1000, height: 640)
+        )
+        defer { hosted.close() }
+
+        let before = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(before != nil, "the window's own notice is missing")
+
+        addProfile.begin(in: workspace)
+        #expect(addProfile.isPresented(in: workspace))
+        let covered = await hosted.settleDrawing { !DrawnText.contains(notice, in: $0) }
+        #expect(covered != nil, "the window repeats the notice under the sheet")
+
+        workspace.leaveAccountOnboarding()
+        let after = await hosted.settleDrawing { DrawnText.contains(notice, in: $0) }
+        #expect(after != nil, "the window's notice did not come back")
+    }
+
     // MARK: - The mark cannot drift half a pane above the actions
 
     /// Two bare `Spacer`s split a pane's spare height evenly, which on a tall window puts the mark

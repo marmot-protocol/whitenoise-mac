@@ -55,10 +55,10 @@ struct ChatListDrawerView: View {
     let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
     let onOpenGlobalSearchResult: (GlobalMessageSearchResult, String) -> Void
-    /// The New group draft's picture. Kept between the members and name panes, and dropped once
-    /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
+    /// The New group draft's picture, with its pick error. The picture is kept between the members
+    /// and name panes, the error only until the pane changes. Both are dropped once the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
-    @State private var groupDraftImage: GroupDraftImage?
+    @State private var groupDraftPicture = GroupDraftPicture()
     /// The sidebar's one search field, in its row under the toolbar (M-26).
     @FocusState private var isSearchFocused: Bool
     /// The chat result ↓ / ↑ have reached from the search field. Only marked, never opened, until
@@ -121,7 +121,7 @@ struct ChatListDrawerView: View {
                 case .chooseMembers:
                     ChooseMembersPanelView()
                 case .nameGroup:
-                    NameGroupPanelView(draftImage: $groupDraftImage)
+                    NameGroupPanelView(draftPicture: $groupDraftPicture)
                 }
             } else {
                 let filter = workspace.chatListFilter
@@ -509,7 +509,7 @@ struct ChatListDrawerView: View {
             if isVisible {
                 globalSearch?.dismiss()
             } else {
-                groupDraftImage = nil
+                groupDraftPicture = GroupDraftPicture()
                 // A chat or result opened from the search closed the composer it covered.
                 globalSearch?.releaseComposerCover()
                 syncMessageSearch()
@@ -523,7 +523,11 @@ struct ChatListDrawerView: View {
             SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
         }
         .onChange(of: workspace.composePane) { _, pane in
-            if pane == .newChat { groupDraftImage = nil }
+            if pane == .newChat {
+                groupDraftPicture = GroupDraftPicture()
+            } else {
+                groupDraftPicture.clearPickError()
+            }
         }
         .modifier(ChatListSelectionDialogs(model: selection))
     }

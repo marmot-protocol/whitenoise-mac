@@ -63,9 +63,16 @@ final class GroupInfoEditViewModel: Identifiable {
     private(set) var imageEdit: ImageEdit = .unchanged
     private(set) var published: Published
     private(set) var isSaving = false
-    /// Why the last save, or the last picture pick, stopped. A partial save names what did go
-    /// through ahead of what did not.
-    private(set) var error: String?
+    /// Why the last picture pick failed. Gone once a picture is chosen or removed, or on Save.
+    private(set) var pickError: String?
+    /// Why the last save stopped. A partial save names what did go through ahead of what did not.
+    /// Changing the picture drops the picture's part of it and keeps the rest.
+    private(set) var saveError: String?
+    /// What the sheet shows: the failed pick, and what the last save left unsaved.
+    var error: String? {
+        let messages = [pickError, saveError].compactMap(\.self)
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
+    }
     /// The sheet is the surface on top while a save runs, so it hosts its own advisory alert.
     let advisory = GroupChangeAdvisoryPrompter()
 
@@ -75,6 +82,9 @@ final class GroupInfoEditViewModel: Identifiable {
     /// The `.replaced` picture is already the group's image, and only the legacy URL clear after it
     /// is left. A retry then sends just that clear instead of uploading the picture again.
     @ObservationIgnored private var isReplacementPublished = false
+    /// The part of `saveError` that still holds once the picture is edited again: why the name and
+    /// description did not save, or why the save never started. `nil` when only the picture failed.
+    @ObservationIgnored private var saveErrorBesidesImage: String?
 
     init(
         accountRef: String,
@@ -134,19 +144,34 @@ final class GroupInfoEditViewModel: Identifiable {
 
     func chooseImage(_ image: GroupDraftImage) {
         guard !isSaving else { return }
+        clearImageErrors()
         imageEdit = .replaced(image)
         isReplacementPublished = false
     }
 
     func removeImage() {
         guard !isSaving else { return }
+        clearImageErrors()
         imageEdit = published.hasImage ? .removed : .unchanged
         isReplacementPublished = false
     }
 
     /// A file pick that failed before the crop editor could open.
     func reportPickError(_ message: String) {
-        error = message
+        pickError = message
+    }
+
+    /// The picture was edited again, so what was said about the last one no longer applies. What
+    /// was said about the name and description stays only while one of them is still unsaved.
+    private func clearImageErrors() {
+        pickError = nil
+        saveError = profileChanged ? saveErrorBesidesImage : nil
+    }
+
+    /// `besidesImage` is what stays once the picture is edited again.
+    private func setSaveError(_ message: String?, besidesImage: String?) {
+        saveError = message
+        saveErrorBesidesImage = besidesImage
     }
 
     /// The sheet went away, possibly under a running save (an account or chat switch). Declines the
@@ -161,18 +186,21 @@ final class GroupInfoEditViewModel: Identifiable {
     /// closes only then; otherwise `error` says what is still unsaved and why.
     func save() async -> Bool {
         guard hasChanges, !isSaving else { return false }
+        pickError = nil
         guard !isNameMissing else {
-            error = L10n.string("Group name cannot be empty.")
+            let message = L10n.string("Group name cannot be empty.")
+            setSaveError(message, besidesImage: message)
             return false
         }
         guard !hooks.isOtherGroupCommitInFlight() else {
             // `canSave` already holds Save back; this covers a press that raced the other commit.
-            error = L10n.string("Another change is still saving. Try again in a moment.")
+            let message = L10n.string("Another change is still saving. Try again in a moment.")
+            setSaveError(message, besidesImage: message)
             return false
         }
         setSaving(true)
         defer { setSaving(false) }
-        error = nil
+        setSaveError(nil, besidesImage: nil)
 
         // One consent covers the whole save: the user agreed to this edit, not to each commit.
         let consents = GroupChangeAdvisoryConsents()
@@ -180,14 +208,15 @@ final class GroupInfoEditViewModel: Identifiable {
         // published, the legacy URL clear after it refused) still has the result read back.
         var imageCommitted = false
         var profileCommitted = false
-        var failures: [String] = []
+        var imageFailure: String?
+        var profileFailure: String?
         var stopped = false
 
         if imageChanged {
             do {
                 try await saveImage(consents: consents, committed: &imageCommitted)
             } catch {
-                stopped = record(error, into: &failures)
+                stopped = record(error, into: &imageFailure)
             }
         }
         if profileChanged, !stopped {
@@ -195,7 +224,7 @@ final class GroupInfoEditViewModel: Identifiable {
                 try await saveProfile(consents: consents)
                 profileCommitted = true
             } catch {
-                stopped = record(error, into: &failures)
+                stopped = record(error, into: &profileFailure)
             }
         }
 
@@ -203,20 +232,23 @@ final class GroupInfoEditViewModel: Identifiable {
             await hooks.groupDidChange(imageCommitted)
         }
 
+        let failures = [imageFailure, profileFailure].compactMap(\.self)
         guard !failures.isEmpty else { return !stopped }
         let reason = failures.joined(separator: "\n")
         // Named by what reached the group, so a picture that published before a later step of its
         // own failed (the legacy URL clear) still reads as saved.
-        switch (imageCommitted, profileCommitted) {
-        case (true, true):
-            error = String(format: L10n.string("Group image, name and description saved. %@"), reason)
-        case (true, false):
-            error = String(format: L10n.string("Group image saved. %@"), reason)
-        case (false, true):
-            error = String(format: L10n.string("Name and description saved. %@"), reason)
-        case (false, false):
-            error = reason
-        }
+        let message =
+            switch (imageCommitted, profileCommitted) {
+            case (true, true):
+                String(format: L10n.string("Group image, name and description saved. %@"), reason)
+            case (true, false):
+                String(format: L10n.string("Group image saved. %@"), reason)
+            case (false, true):
+                String(format: L10n.string("Name and description saved. %@"), reason)
+            case (false, false):
+                reason
+            }
+        setSaveError(message, besidesImage: profileFailure)
         return false
     }
 
@@ -225,17 +257,17 @@ final class GroupInfoEditViewModel: Identifiable {
         hooks.savingDidChange(saving)
     }
 
-    /// Adds a failure's message, and answers whether the save should stop: the user chose Wait,
+    /// Notes a part's failure message, and answers whether the save should stop: the user chose Wait,
     /// or the sheet went away.
-    private func record(_ error: Error, into failures: inout [String]) -> Bool {
+    private func record(_ error: Error, into failure: inout String?) -> Bool {
         switch error {
         case let declined as GroupChangeAdvisoryDeclined:
-            failures.append(declined.advisory.declinedMessage)
+            failure = declined.advisory.declinedMessage
             return true
         case is CancellationError:
             return true
         default:
-            failures.append(UserFacingError.message(for: error))
+            failure = UserFacingError.message(for: error)
             return false
         }
     }

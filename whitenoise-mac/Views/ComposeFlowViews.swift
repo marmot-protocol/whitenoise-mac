@@ -668,9 +668,9 @@ private struct SelectedMemberChipFlow: View {
 
 struct NameGroupPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The picture Create founds the group with. Held by the drawer rather than here, so going back
-    /// to change the members keeps it, as it keeps the name.
-    @Binding var draftImage: GroupDraftImage?
+    /// The picture Create founds the group with, and why a pick failed. Held by the drawer rather
+    /// than here, so going back to change the members keeps the picture, as it keeps the name.
+    @Binding var draftPicture: GroupDraftPicture
     @FocusState private var isNameFocused: Bool
 
     private var trimmedName: String {
@@ -689,11 +689,10 @@ struct NameGroupPanelView: View {
                 } header: {
                     GroupDraftImagePicker(
                         name: workspace.newChatName,
-                        image: $draftImage,
+                        picture: $draftPicture,
                         searchClient: workspace.groupImageSearchClient,
                         imageSourceLoader: workspace.groupImageSourceLoader,
-                        isEnabled: !workspace.isCreatingChat,
-                        onError: { workspace.reportUserActionError($0) }
+                        isEnabled: !workspace.isCreatingChat
                     )
                 } footer: {
                     Color.clear.frame(height: 1)
@@ -709,7 +708,7 @@ struct NameGroupPanelView: View {
                     .wnRoundedField()
                     .focused($isNameFocused)
                     .onSubmit {
-                        Task { await workspace.createGroupFromDraft(image: draftImage) }
+                        create()
                     }
                     .accessibilityIdentifier("compose.groupName")
 
@@ -726,6 +725,13 @@ struct NameGroupPanelView: View {
                 }
 
                 GroupDraftMembersSection()
+
+                if let pickError = draftPicture.pickError {
+                    Section {
+                        Text(pickError)
+                            .foregroundStyle(WNColor.intentionErrorContent)
+                    }
+                }
 
                 if let lastError = workspace.lastError {
                     Section {
@@ -765,7 +771,7 @@ struct NameGroupPanelView: View {
                 .accessibilityIdentifier("compose.cancel")
 
                 Button {
-                    Task { await workspace.createGroupFromDraft(image: draftImage) }
+                    create()
                 } label: {
                     if workspace.isCreatingChat {
                         HStack(spacing: 6) {
@@ -803,6 +809,10 @@ struct NameGroupPanelView: View {
         }
     }
 
+    private func create() {
+        draftPicture.clearPickError()
+        Task { await workspace.createGroupFromDraft(image: draftPicture.image) }
+    }
 }
 
 // MARK: - Group draft members
@@ -1280,50 +1290,6 @@ private struct ComposeSectionHeader: View {
     }
 }
 
-/// A key the compose field hands to its results while it has focus.
-enum ComposeKeyboardKey {
-    case up
-    case down
-    case enter
-}
-
-/// One row the compose field's ↑ / ↓ can reach, in on-screen order, with the action a click on
-/// it runs.
-struct ComposeKeyboardEntry {
-    let id: String
-    let action: () -> Void
-}
-
-/// ↑ / ↓ / Return from the compose field ("Name or npub") through its results, the way the
-/// sidebar search moves through its matches: ↓ from the field reaches the first row, ↑ from the
-/// first row gives the highlight back to the field, Return runs the reached row's own action. A key
-/// with nothing to act on goes on to the field.
-enum ComposeKeyboardNavigation {
-    static func handle(
-        _ key: ComposeKeyboardKey,
-        entries: [ComposeKeyboardEntry],
-        highlighted: inout String?
-    ) -> Bool {
-        let index = highlighted.flatMap { id in entries.firstIndex { $0.id == id } }
-        if index == nil { highlighted = nil }
-        switch key {
-        case .down:
-            guard !entries.isEmpty else { return false }
-            let next = index.map { min($0 + 1, entries.count - 1) } ?? 0
-            highlighted = entries[next].id
-            return true
-        case .up:
-            guard let index else { return false }
-            highlighted = index == 0 ? nil : entries[index - 1].id
-            return true
-        case .enter:
-            guard let index else { return false }
-            entries[index].action()
-            return true
-        }
-    }
-}
-
 extension View {
     @ViewBuilder
     fileprivate func composeFooterFade(height: CGFloat?) -> some View {
@@ -1339,23 +1305,6 @@ extension View {
             self
         }
     }
-
-    /// Let the field editor submit Return and keypad Enter, including after IME composition.
-    /// Modified arrows and an input method’s candidate list keep their native key handling.
-    fileprivate func composeKeyboardKeys(_ handle: @escaping (ComposeKeyboardKey) -> Bool) -> some View {
-        onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
-            guard press.modifiers.intersection([.shift, .control, .option, .command]).isEmpty,
-                (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true
-            else { return .ignored }
-            return handle(press.key == .upArrow ? .up : .down) ? .handled : .ignored
-        }
-        .onSubmit { _ = handle(.enter) }
-    }
-}
-
-extension EnvironmentValues {
-    /// The compose row the field's ↑ / ↓ reached; it wears a thin outline.
-    @Entry var composeKeyboardHighlightID: String?
 }
 
 private struct ComposeActionRow: View {
@@ -1759,8 +1708,8 @@ nonisolated private struct ChipFlowLayout: Layout {
 }
 
 #Preview("Set Up Group") {
-    @Previewable @State var draftImage: GroupDraftImage?
-    NameGroupPanelView(draftImage: $draftImage)
+    @Previewable @State var draftPicture = GroupDraftPicture()
+    NameGroupPanelView(draftPicture: $draftPicture)
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())

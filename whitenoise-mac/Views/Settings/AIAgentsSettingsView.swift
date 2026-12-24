@@ -76,7 +76,7 @@ private struct AIAgentConnectorSettingsRow: View {
     @State private var isShowingPrompt = false
 
     var body: some View {
-        let prompt = npub.map { connector.prompt(npub: $0) } ?? ""
+        let prompt = npub.map { AIAgentConnector.setupPrompt(npub: $0) } ?? ""
 
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
@@ -230,7 +230,7 @@ private struct AIAgentPublicKeyField: View {
 #Preview("Prompt sheet") {
     AIAgentPromptSheet(
         title: AIAgentConnector.allCases[0].name,
-        prompt: AIAgentConnector.allCases[0].prompt(npub: "npub1example")
+        prompt: AIAgentConnector.setupPrompt(npub: "npub1example")
     )
 }
 

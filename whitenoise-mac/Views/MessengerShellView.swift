@@ -28,6 +28,12 @@ struct MessengerShellView: View {
         addProfile.isPresented(in: workspace)
     }
 
+    /// The Add Profile sheet carries its own offline notice, so this window's steps aside while the
+    /// sheet is up: two at once read as a duplicate.
+    private var showsOfflineNotice: Bool {
+        workspace.isOffline && !isCoveredByAddProfile
+    }
+
     private var showsChatsUnderAddProfile: Bool {
         addProfile.coversOrigin(in: workspace) && workspace.activeAccount?.signedOut == false
     }
@@ -114,7 +120,7 @@ struct MessengerShellView: View {
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline {
+                        if showsOfflineNotice {
                             OfflineNoticeBubble()
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }
@@ -127,8 +133,8 @@ struct MessengerShellView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // The fixed-size standalone card lays the bubble out above its own header.
-                    if workspace.isOffline
+                    // The fixed-size standalone card lays the bubble out under its own header.
+                    if showsOfflineNotice
                         && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
                     {
                         OfflineNoticeBubble()
@@ -172,7 +178,7 @@ struct MessengerShellView: View {
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
         .onExitCommand(perform: batchEscape.map { action in { action.perform() } })
-        .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
+        .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: showsOfflineNotice)
         // Above the conversation pane rather than inside it, so a notice shows over the image
         // gallery, which is an overlay on the transcript, and a download that finishes after the
         // user has moved to another chat still reports.
@@ -229,6 +235,9 @@ struct MessengerShellView: View {
                 isShowingSettings: isShowingSettings
             )
         }
+        .modifier(
+            SignedOutLaunchWindow(
+                isStarting: workspace.phase == .bootstrapping, isSignedOut: workspace.activeAccountId == nil))
     }
 
     /// An unhandled Escape in either pane clears the sidebar selection. Focused commands in an
@@ -384,8 +393,12 @@ private struct DetailPaneView: View {
 
     /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
     /// chooser it was opened from.
+    ///
+    /// Sign-out empties the account list a moment before the phase becomes `.onboarding`. Both draw
+    /// the same `OnboardingView`: a second one would replace the card, and the window with it.
     private var shownPhase: WorkspaceState.Phase {
-        addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
+        let phase = addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
+        return phase == .ready && workspace.signedInAccounts.isEmpty ? .onboarding : phase
     }
     @Binding var isDeletingMessageSelection: Bool
 
@@ -422,20 +435,6 @@ private struct DetailPaneView: View {
                         },
                         onAddProfile: { addProfile.begin(in: workspace) }
                     )
-                } else if workspace.activeAccount?.signedOut != false {
-                    // Nothing is signed in, so there is nothing to show but the way in. This used
-                    // to be a `SignedOutAccountsView` listing the deactivated identities on this
-                    // Mac, each one a single click from being reactivated — a sign-in that asked
-                    // for no key. Getting into an identity is Sign In or Sign Up now, both of
-                    // which `OnboardingView` already owns, and the core reactivates a matching
-                    // signed-out account on login rather than creating a second one, so the
-                    // stored chats come back with it.
-                    //
-                    // Defensive: the state paths that empty the signed-in list — `bootstrap()`,
-                    // `signOutAccount`, `removeAccount` — all move to `.onboarding` themselves,
-                    // so with no signed-in identity left this branch should be unreachable. It renders the same surface as that
-                    // phase rather than a blank pane if one is ever missed.
-                    OnboardingView(model: session.accountScope?.onboarding)
                 } else {
                     switch workspace.selection {
                     case .chat:
@@ -3361,9 +3360,9 @@ struct ConversationComposerControls: View {
                             // would take their own hover washes away.
                             .background {
                                 ComposerHoverTracker { hovering in
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        panels.isHoveringComposerText = hovering
-                                    }
+                                    // Set without `withAnimation`: the flag only restarts the
+                                    // expand pill's `.task(id:)`, which animates on its own.
+                                    panels.isHoveringComposerText = hovering
                                 }
                             }
                             // Centred on the controls while it is one line; grows upward past them
@@ -3457,8 +3456,10 @@ struct ConversationComposerControls: View {
                     }
                 }
                 // The field's margins and controls; the text view inside reports its own hover.
+                // Set without `withAnimation`: the flag only restarts the expand pill's `.task(id:)`,
+                // which animates on its own, and animating here triggers reentrant footer layout.
                 .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.15)) { panels.isHoveringComposerField = hovering }
+                    panels.isHoveringComposerField = hovering
                 }
                 // Dictated words reach the field as they are heard.
                 .onChange(of: model.dictation.transcript) { _, transcript in

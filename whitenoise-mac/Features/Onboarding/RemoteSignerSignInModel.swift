@@ -319,7 +319,8 @@ final class RemoteSignerSignInModel {
         step = .enterLink
     }
 
-    /// Re-pairs an existing account via `nip46Register(accountRef:session:)`.
+    /// Re-pairs an existing account: registers the pairing directly when unbound, or resumes and
+    /// calls `nip46Replace` if MDK reports `.AccountBound`.
     func approveAndReconnect(
         accountRef: String,
         runtime: any MarmotRuntime,
@@ -328,7 +329,12 @@ final class RemoteSignerSignInModel {
         approveAndConnect(
             adopt: { session in
                 do {
-                    try await runtime.nip46Register(accountRef: accountRef, session: session)
+                    do {
+                        try await runtime.nip46Register(accountRef: accountRef, session: session)
+                    } catch MarmotKitError.Nip46(reason: .AccountBound) {
+                        let existingSession = try await runtime.nip46Resume(accountRef: accountRef)
+                        try await runtime.nip46Replace(current: existingSession, replacement: session)
+                    }
                     return .completed
                 } catch {
                     return .failed(RemoteSignerErrorCopy.message(for: error))

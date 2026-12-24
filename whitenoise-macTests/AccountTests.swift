@@ -3240,11 +3240,7 @@ struct AccountTests: WorkspaceTestSupport {
             .map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : String($0) }
             .joined(separator: "\n")
             .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(
-            normalized.contains(
-                "}elseifworkspace.activeAccount?.signedOut!=false{OnboardingView(model:session.accountScope?.onboarding)}else{"
-            )
-        )
+        #expect(normalized.contains("phase==.ready&&workspace.signedInAccounts.isEmpty?.onboarding:phase"))
     }
 
     @MainActor

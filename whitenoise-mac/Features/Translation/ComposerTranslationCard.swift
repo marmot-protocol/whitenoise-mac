@@ -61,59 +61,6 @@ struct ComposerTranslationCard: View {
     }
 }
 
-/// The language the draft is translated into. Changing it retires the translation showing or on
-/// its way and translates the draft afresh.
-private struct ComposerTranslationLanguagePicker: View {
-    let model: ComposerTranslationViewModel
-    let currentDraft: ComposerTranslationDraft?
-
-    @Environment(\.locale) private var locale
-
-    /// Tag of the "no language yet" row.
-    private static let noneTag = ""
-
-    var body: some View {
-        let options = Self.options(languages: model.languages, target: model.displayedTarget)
-        Picker(
-            L10n.string("Translate To", locale: locale),
-            selection: Binding(
-                get: { Self.selectedTag(in: options, target: model.displayedTarget) },
-                set: { tag in
-                    guard let option = options.first(where: { $0.id == tag }) else { return }
-                    model.selectTarget(option.language, for: currentDraft)
-                }
-            )
-        ) {
-            if model.displayedTarget == nil {
-                Text(L10n.string("Choose a Language", locale: locale)).tag(Self.noneTag)
-            }
-            ForEach(options) { option in
-                Text(MessageTranslationSettingsViewModel.displayName(for: option.language, locale: locale))
-                    .tag(option.id)
-            }
-        }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityIdentifier("composer.translation.language")
-    }
-
-    /// The languages Apple Translation offers, plus the chosen one while the list is still loading.
-    static func options(
-        languages: [MessageTranslationLanguageOption], target: Locale.Language?
-    ) -> [MessageTranslationLanguageOption] {
-        guard let target, !languages.contains(where: { MessageLanguageDetection.isSameLanguage($0.language, target) })
-        else { return languages }
-        return [MessageTranslationLanguageOption(language: target)] + languages
-    }
-
-    static func selectedTag(in options: [MessageTranslationLanguageOption], target: Locale.Language?) -> String {
-        guard let target else { return noneTag }
-        if let exact = options.first(where: { $0.id == target.minimalIdentifier }) { return exact.id }
-        return options.first { MessageLanguageDetection.isSameLanguage($0.language, target) }?.id ?? noneTag
-    }
-}
-
 /// What the card shows under the language: the editable translation and its two choices, or
 /// progress, or why there is none.
 private struct ComposerTranslationPhaseContent: View {
