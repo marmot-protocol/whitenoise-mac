@@ -298,8 +298,9 @@
             super.init(unsafeFromRawPointer: pointer)
         }
 
+        /// `initial` is nil for a window that closed before its first snapshot was read.
         init(
-            initial: ConversationWindowSnapshotFfi,
+            initial: ConversationWindowSnapshotFfi?,
             updates: [ConversationWindowSnapshotFfi] = [],
             updateDelayNanoseconds: UInt64 = 0
         ) {

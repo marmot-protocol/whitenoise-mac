@@ -128,6 +128,9 @@ final class ConversationViewModel {
     /// The messages the transcript currently reports on screen, for paging. Ignored by
     /// observation: the transcript writes it as it scrolls and no view renders from it.
     @ObservationIgnored private(set) var visibleMessageIds: Set<String> = []
+    /// Whether the transcript is scrolled to its end, as the transcript measures it: neither a tall last
+    /// message partly on screen nor a hidden row after the last one shown can be told from the ids.
+    @ObservationIgnored private var isAtBottom = false
     /// The visible messages the reader has actually reached (`timelineReadableMessageIds`), empty
     /// until the open has landed. Read marking, including when the app regains focus, uses these.
     @ObservationIgnored private(set) var readableMessageIds: Set<String> = []
@@ -380,8 +383,9 @@ final class ConversationViewModel {
         }
     }
 
-    func setVisibleMessageIds(_ ids: Set<String>) {
+    func setVisibleMessageIds(_ ids: Set<String>, isAtBottom: Bool) {
         visibleMessageIds = ids
+        self.isAtBottom = isAtBottom
     }
 
     /// Whether MarmotKit's window follows the tail. An unread open, a jump and any page that
@@ -778,13 +782,14 @@ final class ConversationViewModel {
         var target = (mode: mode, messageIdHex: messageIdHex)
         // Times the wait for the chat to open, so only the first attempt counts.
         var timing = timing
+        var isTargetMissing = false
         var retry = StreamRetryDelay()
         while !Task.isCancelled {
-            var isTargetMissing = false
             do {
                 try await followWindow(mode: target.mode, messageIdHex: target.messageIdHex) {
                     productAnalytics?.recordTiming(.timelineWindow, since: timing)
                     timing = nil
+                    isTargetMissing = false
                     retry.reset()
                 }
             } catch {
@@ -793,7 +798,7 @@ final class ConversationViewModel {
                 timing = nil
                 self.error = .unavailable(UserFacingError.message(for: error))
                 isLoading = false
-                isTargetMissing = Self.isMissingTarget(error)
+                isTargetMissing = isTargetMissing || Self.isMissingTarget(error)
             }
             guard !Task.isCancelled else { return }
             if let ended = subscription {
@@ -810,19 +815,17 @@ final class ConversationViewModel {
     }
 
     /// Where to reopen the window so the rows on screen are in the new one too: the newest messages
-    /// when the reader is at the foot, else around a message they can see. Nil until rows are on
-    /// screen, when the window opens where it was first asked to.
+    /// when the reader is at the end of the chat, else around a message they can see. Nil until rows
+    /// are on screen, when the window opens where it was first asked to.
     private var readerPlace: (mode: ConversationOpenModeFfi, messageIdHex: String?)? {
         guard let snapshot else { return nil }
-        let messageIds = snapshot.messages.map(\.timeline.messageIdHex)
-        let onScreen = messageIds.filter(visibleMessageIds.contains)
-        guard !onScreen.isEmpty else { return nil }
-        if !snapshot.hasMoreAfter, onScreen.last == messageIds.last { return (.latest, nil) }
-        return (.message, onScreen[onScreen.count / 2])
+        if isAtBottom, !snapshot.hasMoreAfter { return (.latest, nil) }
+        let onScreen = snapshot.messages.map(\.timeline.messageIdHex).filter(visibleMessageIds.contains)
+        return onScreen.isEmpty ? nil : (.message, onScreen[onScreen.count / 2])
     }
 
     /// Opens one window and installs its snapshots until MarmotKit ends it. `didOpen` runs once the
-    /// first one is installed; a window that closed before it could be read has none.
+    /// first one is installed.
     private func followWindow(
         mode: ConversationOpenModeFfi,
         messageIdHex: String?,
@@ -842,7 +845,10 @@ final class ConversationViewModel {
             return
         }
         self.subscription = subscription
-        guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else { return }
+        guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
+            // It closed before it could be read.
+            throw MarmotKitError.ConversationWindowClosed
+        }
         let streamGeneration = initial.revision.generation
         await install(
             initial,

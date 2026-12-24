@@ -2340,7 +2340,10 @@ private struct ConversationView: View {
     /// The table's visible rows or foot changed.
     private func viewportChanged(_ viewport: TranscriptViewport) {
         let ids = Set(viewport.visibleRowIds)
-        model.setVisibleMessageIds(ids.filter(workspace.selectedTimelineContainsMessage))
+        model.setVisibleMessageIds(
+            ids.filter(workspace.selectedTimelineContainsMessage),
+            isAtBottom: viewport.isAtBottom && !isShowingThread
+        )
         if isShowingThread {
             isThreadAtBottom = viewport.isAtBottom
         } else {
