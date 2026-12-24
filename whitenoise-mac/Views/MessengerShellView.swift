@@ -3358,9 +3358,9 @@ struct ConversationComposerControls: View {
                             // would take their own hover washes away.
                             .background {
                                 ComposerHoverTracker { hovering in
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        panels.isHoveringComposerText = hovering
-                                    }
+                                    // Set without `withAnimation`: the flag only restarts the
+                                    // expand pill's `.task(id:)`, which animates on its own.
+                                    panels.isHoveringComposerText = hovering
                                 }
                             }
                             // Centred on the controls while it is one line; grows upward past them
@@ -3454,8 +3454,10 @@ struct ConversationComposerControls: View {
                     }
                 }
                 // The field's margins and controls; the text view inside reports its own hover.
+                // Set without `withAnimation`: the flag only restarts the expand pill's `.task(id:)`,
+                // which animates on its own, and animating here triggers reentrant footer layout.
                 .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.15)) { panels.isHoveringComposerField = hovering }
+                    panels.isHoveringComposerField = hovering
                 }
                 // Dictated words reach the field as they are heard.
                 .onChange(of: model.dictation.transcript) { _, transcript in
