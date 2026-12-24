@@ -62,6 +62,10 @@ extension WorkspaceState {
             guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
                 return .ignored
             }
+            guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
+                newChatRecipient = nil
+                return .invalid(ChatCreationFailure.ownAccountMessage)
+            }
             newChatRecipient = recipient
             return .resolved(recipient)
         } catch {
@@ -717,6 +721,10 @@ extension WorkspaceState {
         expectedAccountId: String? = nil,
         presentResult: Bool = true
     ) async -> String? {
+        guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
+            if presentResult { lastError = ChatCreationFailure.ownAccountMessage }
+            return nil
+        }
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
             // Support keeps an existing conversation in its current list and presents it itself.
             if !presentResult { return existing.id }
