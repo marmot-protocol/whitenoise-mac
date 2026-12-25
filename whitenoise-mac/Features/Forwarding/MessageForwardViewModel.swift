@@ -321,7 +321,7 @@ extension MessageForwardDependencies {
     ) -> MessageForwardDependencies {
         MessageForwardDependencies(
             fetchAttachment: { [weak workspace] attachment, message in
-                await workspace?.resolvedMediaDownload(attachment, for: message)
+                await workspace?.resolvedMediaDownload(attachment, for: message, accountId: account.id)
             },
             send: { [weak workspace] message, chat in
                 // A profile switched away or signed out takes its unsent messages with it. It is

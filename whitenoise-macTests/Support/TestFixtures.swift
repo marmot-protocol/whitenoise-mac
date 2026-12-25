@@ -1355,7 +1355,8 @@ final class FakeMediaDownloadDestination: MediaDownloadDestinationStoring {
 func mediaDownloadFixture(
     attachments: [(fileName: String, mediaType: String, data: Data, isAvailable: Bool)],
     body: String = "",
-    destination: FakeMediaDownloadDestination
+    destination: FakeMediaDownloadDestination,
+    otherAccounts: [AccountSummaryFfi] = []
 ) async -> (state: WorkspaceState, message: MessageItem, runtime: FakeMarmotRuntime) {
     let account = AccountSummaryFfi(
         label: "Desktop Account",
@@ -1366,21 +1367,14 @@ func mediaDownloadFixture(
         running: false,
         unlinked: false
     )
-    let runtime = FakeMarmotRuntime(accounts: [account])
+    let runtime = FakeMarmotRuntime(accounts: [account] + otherAccounts)
     runtime.installGroup(messageGroup())
 
     var messageAttachments: [MessageMediaAttachment] = []
     for (index, attachment) in attachments.enumerated() {
         let ciphertextSha256 = String(repeating: "a", count: 63) + "\(index)"
         let plaintextSha256 = String(repeating: "b", count: 63) + "\(index)"
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: attachment.mediaType,
-            fileName: attachment.fileName,
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256
-        )
-        let fullReference = mediaAttachmentReference(
+        let reference = mediaAttachmentReference(
             sourceEpoch: 7,
             mediaType: attachment.mediaType,
             fileName: attachment.fileName,
@@ -1395,7 +1389,7 @@ func mediaDownloadFixture(
                     direction: "inbound",
                     groupIdHex: "group",
                     sender: "alice",
-                    reference: fullReference,
+                    reference: reference,
                     caption: nil,
                     recordedAt: 1_700_000_000,
                     receivedAt: 1_700_000_000
@@ -1415,7 +1409,7 @@ func mediaDownloadFixture(
         messageAttachments.append(
             MessageMediaAttachment(
                 id: "media-message#\(index)#\(plaintextSha256)",
-                reference: timelineReference
+                reference: reference
             )
         )
     }

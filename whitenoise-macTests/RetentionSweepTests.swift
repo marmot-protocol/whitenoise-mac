@@ -225,16 +225,14 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         let (workspace, runtime, cache) = await launched()
         let account = try #require(workspace.activeAccount)
         let (photo, load) = try await startDownload(in: workspace, on: runtime)
-        let download = try #require(workspace.mediaAttachmentDownloadTasks[photo.cacheID]).task
 
         runtime.retentionSweepReports[account.accountRef] = pruned([photo])
         _ = await workspace.sweepExpiredRetention(of: account)
         runtime.releaseMediaDownloadGate()
         await load.value
-        _ = await download.result
         #expect(
             await waitFor {
-                workspace.mediaDiskStoreTasks.isEmpty && workspace.mediaAttachmentDownloadTasks.isEmpty
+                workspace.mediaDiskStoreTasks.isEmpty && !workspace.mediaAttachmentDownloads.contains(photo)
             })
 
         #expect(await cache.cachedDownload(for: photo) == nil)

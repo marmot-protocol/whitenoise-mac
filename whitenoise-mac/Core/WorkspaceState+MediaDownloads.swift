@@ -23,16 +23,6 @@ nonisolated struct MediaDownloadResult: Equatable {
 
 @MainActor
 extension WorkspaceState {
-    /// Bounded retry for the two gaps in which a load has published `.loading` but has registered
-    /// neither task `resolvedMediaDownload(_:for:)` could await: before reference resolution
-    /// starts, and between it finishing and the download being registered. The first covers a
-    /// disk-cache read that verifies the plaintext hash of a file that may be several megabytes,
-    /// so the budget is half a second rather than the handful of milliseconds the second needs.
-    ///
-    /// It does not bound the waits themselves — those are awaited. See `resolvedMediaDownload`.
-    private static let mediaDownloadResolutionAttempts = 10
-    private static let mediaDownloadResolutionPollInterval: Duration = .milliseconds(50)
-
     /// Re-read the stored folder for the Storage settings row. Mirrors `refreshMediaCacheFootprint()`:
     /// the value is only needed while that pane is open.
     func refreshMediaDownloadDestinationPath() {
@@ -86,10 +76,12 @@ extension WorkspaceState {
         guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
+        let accountId = activeAccountId
         var savedFileURLs: [URL] = []
         var failedCount = 0
         for attachment in attachments {
-            guard let download = await resolvedMediaDownload(attachment, for: message) else {
+            guard let download = await resolvedMediaDownload(attachment, for: message, accountId: accountId)
+            else {
                 mediaDownloadLogger.error(
                     """
                     Attachment could not be fetched for download: \
@@ -196,67 +188,5 @@ extension WorkspaceState {
             return "none"
         }
         return reason
-    }
-
-    /// The decrypted bytes for `attachment`, downloading them first if the timeline has not.
-    ///
-    /// `loadMediaAttachment` returns immediately when a tile's automatic download is already in
-    /// flight, so a click that lands mid-download would otherwise read a `.loading` store and
-    /// report a failure for a file that is seconds from arriving. The tracked task is that value,
-    /// though, so it is awaited directly rather than watched for through the published store.
-    ///
-    /// The loop covers one window and no more: `loadMediaAttachment` publishes `.loading` before
-    /// `resolvedMediaReference` has registered the download it is about to start, so a click that
-    /// lands inside it sees `.loading` with nothing to await yet. Every other state is terminal.
-    func resolvedMediaDownload(
-        _ attachment: MessageMediaAttachment,
-        for message: MessageItem
-    ) async -> MessageMediaDownload? {
-        let stateStore = mediaDownloadStateStore(for: message, attachment: attachment)
-        for _ in 0..<Self.mediaDownloadResolutionAttempts {
-            if case .loaded(let download) = stateStore.state {
-                return download
-            }
-            if let task = inFlightMediaAttachmentDownloadTask(attachment, for: message) {
-                // The task itself carries no deadline — every other waiter on it supplies one, and
-                // this one must too. An FFI download that never returns would otherwise hold
-                // `mediaDownloadingMessageIds` for the rest of the session: no notice, and the
-                // download control disabled on a message the user can still see.
-                //
-                // A download that fails or runs out of time is reported rather than started again
-                // here: the retry would be a second wait of the same length on the same gesture,
-                // and the control comes back enabled for the user to ask again.
-                return try? await withMediaAttachmentDownloadTimeout { [task] in
-                    try await task.value
-                }
-            }
-            // `.loading` with no download task is a load still resolving the attachment's
-            // reference — a `listMedia` FFI call with a 60-second ceiling of its own. That wait is
-            // awaited, not polled past: sleeping a few times and giving up would report a failure
-            // for a download that had not been started yet, which is the case this whole method
-            // exists to avoid.
-            //
-            // Deliberately falls through to the poll below rather than looping straight back: a
-            // task that has already finished but is still registered would otherwise return at
-            // once, and spend every attempt doing it before anything had a chance to change.
-            if case .loading = stateStore.state,
-                let resolution = inFlightMediaReferenceIndexTask(for: message)
-            {
-                _ = try? await withMediaAttachmentDownloadTimeout { [resolution] in
-                    try await resolution.value
-                }
-            }
-
-            await loadMediaAttachment(attachment, for: message)
-            if case .loaded(let download) = stateStore.state {
-                return download
-            }
-            guard case .loading = stateStore.state else { return nil }
-            try? await Task.sleep(for: Self.mediaDownloadResolutionPollInterval)
-        }
-        if case .loaded(let download) = stateStore.state {
-            return download
-        }
-        return nil
     }
 }
