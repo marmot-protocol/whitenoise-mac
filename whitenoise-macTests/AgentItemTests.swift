@@ -1741,8 +1741,7 @@ struct AgentItemTests {
                 sender: other, at: 3),
         ])
         #expect(transcript.agents.count == 2)
-        #expect(transcript.canInterrupt(agentAccountIdHex: F.agent) == true)
-        #expect(transcript.canInterrupt(agentAccountIdHex: other) == false)
+        #expect(transcript.uninterruptibleAgents == [other])
         let otherParticipant = try #require(transcript.agents.first { $0.agentAccountIdHex == other })
         #expect(otherParticipant.runningTurn?.firstEventIdHex == F.eventId(3))
         #expect(otherParticipant.canInterrupt == false)

@@ -19,9 +19,24 @@ final class HostedConversation {
 
     private struct NotOpened: Error {}
 
-    init(
+    /// Opens the chat, runs `body` and closes the chat again, also when `body` throws.
+    static func with(
         _ row: ChatListRowFfi, showing snapshot: ConversationWindowSnapshotFfi,
-        size: CGSize = CGSize(width: 1000, height: 640)
+        size: CGSize = CGSize(width: 1000, height: 640),
+        _ body: @MainActor (HostedConversation) async throws -> Void
+    ) async throws {
+        let chat = try await HostedConversation(row, showing: snapshot, size: size)
+        do {
+            try await body(chat)
+        } catch {
+            await chat.close()
+            throw error
+        }
+        await chat.close()
+    }
+
+    private init(
+        _ row: ChatListRowFfi, showing snapshot: ConversationWindowSnapshotFfi, size: CGSize
     ) async throws {
         runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.conversationWindowInitialSnapshots[row.groupIdHex] = snapshot
@@ -53,7 +68,7 @@ final class HostedConversation {
         await model.returnToLatest()
     }
 
-    func close() async {
+    private func close() async {
         host.close()
         await scope.cancelAll()
     }

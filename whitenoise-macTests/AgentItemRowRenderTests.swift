@@ -469,72 +469,6 @@ import Vision
         #expect(DrawnText.contains("Claude", in: drawing))
     }
 
-    @Test func transcriptTaskRowHidesStopWhenAgentActionsForbidInterrupt() async throws {
-        let taskId = F.eventId(2)
-        let records = [
-            F.record(
-                id: F.eventId(1),
-                event: [
-                    "type": "session", "state": "running", "title": "Session",
-                    "body": ["capabilities": ["interrupt": false]],
-                ]),
-            F.record(
-                id: taskId,
-                event: [
-                    "type": "task", "state": "running", "title": "Subagent job", "text": "Checking diff",
-                    "body": [:],
-                ]),
-        ]
-        let messages = MessageItem.timeline(
-            from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            activeAccountIdHex: F.person
-        )
-        let transcript = AgentTranscript.build(
-            displayItems: TimelineMessageDisplayItem.make(from: messages),
-            localAccountIdHex: F.person,
-            sends: { _ in [] },
-            requestSender: { _ in nil }
-        )
-        let taskMessage = try #require(transcript.mainItems.first { $0.id == taskId }?.message)
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let workspace = WorkspaceState.preview()
-        let conversationModel = ConversationViewModel(
-            account: AccountItem.samples[0],
-            groupIdHex: F.groupIdHex,
-            runtime: runtime
-        )
-        let safetyModel = GroupSafetyViewModel(
-            accountRef: AccountItem.samples[0].accountRef,
-            groupIdHex: F.groupIdHex,
-            runtime: runtime
-        )
-        let actions = conversationModel.agents.actions(
-            memberCount: 2,
-            isDirect: true,
-            localAccountIdHex: F.person,
-            canInterrupt: { transcript.canInterrupt(agentAccountIdHex: $0) },
-            copyText: { _ in }
-        )
-        let window = Self.host(
-            ConversationMessageRow(
-                message: taskMessage,
-                safetyModel: safetyModel,
-                conversationModel: conversationModel,
-                isDirect: true,
-                agentActions: actions,
-                onOpenImageGallery: { _ in },
-                onNavigateToMessage: { _ in }
-            )
-            .environment(workspace)
-        )
-        defer { window.close() }
-        let drawing = try #require(
-            await window.settleDrawing { rep in
-                DrawnText.contains("Subagent job", in: rep)
-            })
-        #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
-    }
-
     /// What an agent's row offers depends on the chat as well as on the row, so a change there has to
     /// reach the rows already on screen: Stop goes when the agent takes no interrupts, and the field
     /// for a secret once a third person reads the chat.
@@ -548,29 +482,77 @@ import Vision
                 ],
                 version: sequence)
             let rows = F.records.filter { [F.eventId(9), F.eventId(10)].contains($0.messageIdHex) }
-            var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: sequence, title: "Codex")
-            snapshot.header.memberCount = memberCount
-            snapshot.messages = ([session] + rows).map { ProjectionMigrationTests.conversationMessage($0) }
-            return snapshot
+            return Self.snapshot(sequence: sequence, records: [session] + rows, memberCount: memberCount)
         }
-        var row = chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1)
-        row.conversationKind = .direct
-        let chat = try await HostedConversation(
-            row, showing: snapshot(sequence: 1, takesInterrupts: true, memberCount: 2))
-        let host = chat.host
-        let content = try #require(host.window.contentView)
-        let takesASecret = { !Self.descendants(of: content, as: NSSecureTextField.self).isEmpty }
-        let offersBoth = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == true } != nil
-        #expect(offersBoth)
+        try await HostedConversation.with(
+            Self.agentChat, showing: snapshot(sequence: 1, takesInterrupts: true, memberCount: 2)
+        ) { chat in
+            let host = chat.host
+            let content = try #require(host.window.contentView)
+            let takesASecret = { !Self.descendants(of: content, as: NSSecureTextField.self).isEmpty }
+            let offersBoth = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == true } != nil
+            #expect(offersBoth)
 
-        await chat.show(snapshot(sequence: 2, takesInterrupts: false, memberCount: 2))
-        let offersNoStop = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == false } != nil
-        #expect(offersNoStop)
+            await chat.show(snapshot(sequence: 2, takesInterrupts: false, memberCount: 2))
+            let offersNoStop = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == false } != nil
+            #expect(offersNoStop)
 
-        await chat.show(snapshot(sequence: 3, takesInterrupts: false, memberCount: 3))
-        let asksForNoSecret = await host.settle { !takesASecret() }
-        #expect(asksForNoSecret)
-        await chat.close()
+            await chat.show(snapshot(sequence: 3, takesInterrupts: false, memberCount: 3))
+            let asksForNoSecret = await host.settle { !takesASecret() }
+            #expect(asksForNoSecret)
+        }
+    }
+
+    /// A half-typed answer outlives the messages that arrive meanwhile. An agent can also edit its
+    /// question, and what was typed as a secret must not turn up in the open field that takes its place.
+    @Test func aTypedSecretStaysOutOfTheOpenQuestionThatReplacesIt() async throws {
+        func question(isSecret: Bool, version: UInt64) -> TimelineMessageRecordFfi {
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "question", "state": "waiting", "title": "Question", "text": "Which token?",
+                    "body": [
+                        "answer_via": "request",
+                        "questions": [["id": "q1", "text": "Which token?", "secret": isSecret]],
+                    ],
+                ],
+                version: version)
+        }
+        func arrival(_ number: Int) -> TimelineMessageRecordFfi {
+            F.words(id: F.eventId(1 + number), text: "Still waiting, \(number)")
+        }
+        try await HostedConversation.with(
+            Self.agentChat, showing: Self.snapshot(sequence: 1, records: [question(isSecret: true, version: 1)])
+        ) { chat in
+            let host = chat.host
+            let content = try #require(host.window.contentView)
+            let answers = { Self.descendants(of: content, as: NSTextField.self).filter(\.isEditable) }
+            let secretField = { answers().first { $0 is NSSecureTextField } }
+            let asksForASecret = await host.settle { secretField() != nil }
+            #expect(asksForASecret)
+            let field = try #require(secretField())
+            host.window.makeFirstResponder(field)
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
+            let isTyped = await host.settle { secretField()?.stringValue == "hunter2" }
+            #expect(isTyped)
+
+            await chat.show(
+                Self.snapshot(sequence: 2, records: [question(isSecret: true, version: 1), arrival(1)]))
+            _ = await host.steadyDrawing()
+            #expect(secretField()?.stringValue == "hunter2")
+
+            await chat.show(
+                Self.snapshot(
+                    sequence: 3, records: [question(isSecret: false, version: 2), arrival(1), arrival(2)]))
+            let asksOpenly = await host.settle { secretField() == nil && !answers().isEmpty }
+            #expect(asksOpenly)
+            _ = await host.steadyDrawing()
+            #expect(answers().map(\.stringValue) == [""])
+            _ = await host.clickLabel(L10n.string("Send Answer"))
+            try? await Task.sleep(for: .milliseconds(50))
+            #expect(chat.runtime.sentCustomEvents.isEmpty)
+        }
     }
 
     @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {
@@ -644,6 +626,21 @@ import Vision
         #expect(DrawnText.contains("Model: grok-4.7", in: controlsDrawing))
         #expect(DrawnText.contains("context=256k", in: controlsDrawing))
         #expect(!DrawnText.contains("[context=", in: controlsDrawing))
+    }
+
+    private static var agentChat: ChatListRowFfi {
+        var row = chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1)
+        row.conversationKind = .direct
+        return row
+    }
+
+    private static func snapshot(
+        sequence: UInt64, records: [TimelineMessageRecordFfi], memberCount: UInt64 = 2
+    ) -> ConversationWindowSnapshotFfi {
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: sequence, title: "Codex")
+        snapshot.header.memberCount = memberCount
+        snapshot.messages = records.map { ProjectionMigrationTests.conversationMessage($0) }
+        return snapshot
     }
 
     /// Whether the round Stop button is drawn beside a task row's Open Thread, nil without that row.

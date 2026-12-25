@@ -811,8 +811,10 @@ extension MessageItem {
     /// make this a different row.
     nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
         mentionNames == other.mentionNames
-            || Set(mentionNames.keys).union(other.mentionNames.keys).allSatisfy { bech32 in
-                mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+            || [mentionNames, other.mentionNames].allSatisfy { names in
+                names.keys.allSatisfy { bech32 in
+                    mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+                }
             }
     }
 

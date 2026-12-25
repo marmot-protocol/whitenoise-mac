@@ -1230,7 +1230,7 @@ private struct ConversationView: View {
             memberCount: model.snapshot?.header.memberCount,
             isDirect: chat.isDirect,
             localAccountIdHex: model.account.accountIdHex,
-            canInterrupt: { agentId in agentTranscript.canInterrupt(agentAccountIdHex: agentId) },
+            uninterruptibleAgents: agentTranscript.uninterruptibleAgents,
             navigateToMessage: { targetMessageId in
                 Task { await revealMessage(targetMessageId) }
             },
@@ -1249,7 +1249,7 @@ private struct ConversationView: View {
             conversationModel: ObjectIdentifier(model),
             mediaAutoDownloadPolicy: mediaAutoDownloadPolicy,
             canAnswerSecret: agentActions.canAnswerSecret,
-            uninterruptibleAgents: Set(agentTranscript.agents.filter { !$0.canInterrupt }.map(\.id))
+            uninterruptibleAgents: agentActions.uninterruptibleAgents
         )
         let messageIDs = workspace.selectedMessageIDs
         let paging = workspace.selectedTimelinePaging

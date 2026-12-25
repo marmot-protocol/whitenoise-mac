@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import MarmotKit
 import SwiftUI
 import Testing
 
@@ -110,6 +111,56 @@ struct TranscriptTableViewTests {
             #expect(harness.cellsMatchRows)
         }
         #expect(harness.tableRows == TranscriptTableHarness(rows: rows, followsBottom: true).tableRows)
+    }
+
+    /// Measuring a message lays it out off screen, so a conversation with many of them loaded must
+    /// measure only the ones that changed.
+    @Test func aConversationMeasuresOnlyTheMessagesThatChanged() async throws {
+        let newcomer = String(repeating: "c", count: 64)
+        func snapshot(messages count: Int, mentionIn mentioning: Int? = nil) -> ConversationWindowSnapshotFfi {
+            var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: UInt64(count), title: "Team")
+            snapshot.messages = (1...count).map { number in
+                ProjectionMigrationTests.conversationMessage(
+                    timelineMessage(
+                        id: "message-\(number)", groupIdHex: "group", sender: number.isMultiple(of: 2) ? "a" : "b",
+                        plaintext: number == mentioning ? "Ask nostr:npub1\(newcomer.prefix(12))" : "Message \(number)",
+                        recordedAt: UInt64(number)),
+                    mentions: number == mentioning ? [newcomer] : [])
+            }
+            snapshot.identities = [
+                ConversationIdentityFfi(
+                    accountIdHex: newcomer, displayName: "Sam",
+                    avatar: .placeholder(stableSeed: newcomer, source: .groupFallback), hasCachedProfile: true,
+                    avatarAsset: nil)
+            ]
+            return snapshot
+        }
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "a", timelineAt: 1),
+            showing: snapshot(messages: 30)
+        ) { chat in
+            _ = await chat.host.steadyDrawing()
+            let table = try #require(HeightRequests.table(in: chat.host.window.contentView))
+            let requests = try #require(HeightRequests(of: table))
+            _ = await chat.host.steadyDrawing()
+            requests.rows = []
+
+            chat.model.search.activate()
+            _ = await chat.host.steadyDrawing()
+            #expect(requests.rows == [])
+            chat.model.search.end()
+            _ = await chat.host.steadyDrawing()
+            #expect(requests.rows == [])
+
+            await chat.show(snapshot(messages: 31))
+            _ = await chat.host.steadyDrawing()
+            #expect(requests.rows == [31])
+            requests.rows = []
+
+            await chat.show(snapshot(messages: 32, mentionIn: 32))
+            _ = await chat.host.steadyDrawing()
+            #expect(requests.rows == [32])
+        }
     }
 
     /// An older page lands below the loading row at the top. Holding that row still would move
@@ -701,6 +752,36 @@ final class TranscriptFooterHarness {
         }
         return nil
     }
+}
+
+/// Stands in front of a table's delegate and notes the message rows whose height the table asks for:
+/// the ones that have to be measured. Row 0 is the filler above the messages.
+@MainActor
+private final class HeightRequests: NSObject, NSTableViewDelegate {
+    var rows: Set<Int> = []
+    private let delegate: any NSTableViewDelegate
+
+    init?(of table: NSTableView) {
+        guard let delegate = table.delegate else { return nil }
+        self.delegate = delegate
+        super.init()
+        table.delegate = self
+    }
+
+    static func table(in view: NSView?) -> NSTableView? {
+        view as? NSTableView ?? view?.subviews.lazy.compactMap { table(in: $0) }.first
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if row > 0 { rows.insert(row) }
+        return delegate.tableView?(tableView, heightOfRow: row) ?? tableView.rowHeight
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || delegate.responds(to: selector)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? { delegate }
 }
 
 /// What can happen to the messages around the ones on screen, for a reader at the foot.

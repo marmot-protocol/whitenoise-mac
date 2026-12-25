@@ -8,8 +8,8 @@ struct AgentRowActions {
     var isDirectChat: Bool
     /// The signed-in user's account id, used only for display-only rights/owner hints (`D-182`).
     var localAccountIdHex: String = ""
-    /// Whether the named agent advertises interrupt support (`D-196`).
-    var canInterrupt: @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true }
+    /// The agents (lowercased account ids) that take no interrupts (`D-196`).
+    var uninterruptibleAgents: Set<String> = []
     var send: @MainActor (AgentRequest) -> Void
     var isSending: @MainActor (AgentRequest) -> Bool
     var openThread: @MainActor (_ taskFirstEventIdHex: String) -> Void
@@ -17,6 +17,10 @@ struct AgentRowActions {
     var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
     /// Copies an item's text the way the app copies any message: concealed from clipboard history.
     var copyText: @MainActor @Sendable (String) -> Void
+
+    func canInterrupt(_ agentAccountIdHex: String) -> Bool {
+        !uninterruptibleAgents.contains(agentAccountIdHex.lowercased())
+    }
 
     static let inert = AgentRowActions(
         canAnswerSecret: true, isDirectChat: true, send: { _ in }, isSending: { _ in false }, openThread: { _ in },
@@ -648,7 +652,19 @@ private struct AgentQuestionForm: View {
     let actions: AgentRowActions
     let isDisabled: Bool
     @State private var picked: [String: Set<String>] = [:]
-    @State private var typed: [String: String] = [:]
+    @State private var typed: [AnswerField: String] = [:]
+
+    /// An agent can edit its question while the answer is being typed. What was typed as a secret
+    /// belongs to the secret question only, never to the open field that takes its place.
+    private struct AnswerField: Hashable {
+        let question: String
+        let isSecret: Bool
+
+        init(_ asked: AgentAsked) {
+            question = asked.id
+            isSecret = asked.isSecret
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -673,10 +689,10 @@ private struct AgentQuestionForm: View {
                     if asked.takesText {
                         Group {
                             if asked.isSecret {
-                                SecureField(L10n.string("Answer"), text: textBinding(asked.id))
+                                SecureField(L10n.string("Answer"), text: textBinding(asked))
                                     .wnRoundedField()
                             } else {
-                                TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
+                                TextField(L10n.string("Answer"), text: textBinding(asked), axis: .vertical)
                                     .lineLimit(1...5)
                                     .wnRoundedField()
                             }
@@ -696,8 +712,8 @@ private struct AgentQuestionForm: View {
     private var replies: [AgentQuestionReply] {
         question.questions.compactMap { asked in
             let options = asked.offered.map(\.id).filter { picked[asked.id]?.contains($0) == true }
-            let text = typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let answerText = (text?.isEmpty ?? true) ? nil : typed[asked.id]
+            let text = typed[AnswerField(asked)]
+            let answerText = text?.nilIfBlank == nil ? nil : text
             guard !options.isEmpty || answerText != nil else { return nil }
             return AgentQuestionReply(question: asked.id, options: options, text: answerText)
         }
@@ -725,8 +741,9 @@ private struct AgentQuestionForm: View {
         )
     }
 
-    private func textBinding(_ id: String) -> Binding<String> {
-        Binding(get: { typed[id] ?? "" }, set: { typed[id] = $0 })
+    private func textBinding(_ asked: AgentAsked) -> Binding<String> {
+        let field = AnswerField(asked)
+        return Binding(get: { typed[field] ?? "" }, set: { typed[field] = $0 })
     }
 }
 

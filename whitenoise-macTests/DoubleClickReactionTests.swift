@@ -400,28 +400,29 @@ struct DoubleClickReactionTests {
             ProjectionMigrationTests.conversationMessage(
                 timelineMessage(id: "message", groupIdHex: "group", sender: "peer", plaintext: text, recordedAt: 10))
         ]
-        let chat = try await HostedConversation(
+        try await HostedConversation.with(
             chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "peer", timelineAt: 1),
-            showing: snapshot, size: size)
-        func doubleClickMessage() async throws {
-            let drawing = try #require(await chat.host.settleDrawing { DrawnText.contains(text, in: $0) })
-            let box = try #require(DrawnText.bounds(of: text, in: drawing))
-            Self.sendDoubleClick(
-                to: chat.host, size: size, at: CGPoint(x: box.midX * size.width, y: (1 - box.midY) * size.height))
+            showing: snapshot, size: size
+        ) { chat in
+            @MainActor func doubleClickMessage() async throws {
+                let drawing = try #require(await chat.host.settleDrawing { DrawnText.contains(text, in: $0) })
+                let box = try #require(DrawnText.bounds(of: text, in: drawing))
+                Self.sendDoubleClick(
+                    to: chat.host, size: size, at: CGPoint(x: box.midX * size.width, y: (1 - box.midY) * size.height))
+            }
+
+            _ = await chat.host.steadyDrawing()
+            chat.model.search.activate()
+            try await doubleClickMessage()
+            try? await Task.sleep(for: .milliseconds(50))
+            let reactionsWhileFinding = chat.runtime.reactToMessageCallCount
+            #expect(reactionsWhileFinding == 0)
+
+            chat.model.search.end()
+            try await doubleClickMessage()
+            let reacted = await chat.host.settle { chat.runtime.reactToMessageCallCount == 1 }
+            #expect(reacted)
         }
-
-        _ = await chat.host.steadyDrawing()
-        chat.model.search.activate()
-        try await doubleClickMessage()
-        try? await Task.sleep(for: .milliseconds(50))
-        let reactionsWhileFinding = chat.runtime.reactToMessageCallCount
-        #expect(reactionsWhileFinding == 0)
-
-        chat.model.search.end()
-        try await doubleClickMessage()
-        let reacted = await chat.host.settle { chat.runtime.reactToMessageCallCount == 1 }
-        #expect(reacted)
-        await chat.close()
     }
 
     @Test func doubleClickingCodeBlockCopyButtonDoesNotReactAndTruncatedBlocksHideCopy() async {
