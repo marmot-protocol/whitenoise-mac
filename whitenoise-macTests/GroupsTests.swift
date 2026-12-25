@@ -6266,12 +6266,11 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func nip05ResolverStreamingCapRejectsOversizedBodyWithoutContentLength() async {
         // No advertised length, so the streaming cap (not the pre-check) is what must fire.
-        NIP05URLProtocolStub.configure(body: Data(repeating: 0x20, count: 512 * 1024), sendContentLength: false)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "streamed.example.com", body: Data(repeating: 0x20, count: 512 * 1024),
+            contentLength: nil)
         do {
-            _ = try await resolver.accountReference(for: "alyce@relay.example.com")
+            _ = try await resolver.accountReference(for: "alyce@streamed.example.com")
             Issue.record("expected responseTooLarge")
         } catch NIP05ResolutionError.responseTooLarge {
         } catch {
@@ -6281,12 +6280,12 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func nip05ResolverPreCheckRejectsOversizedContentLength() async {
-        NIP05URLProtocolStub.configure(body: Data(repeating: 0x20, count: 512 * 1024), sendContentLength: true)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
+        // A body the streaming cap would let through, so only the pre-check can refuse it.
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "announced.example.com", body: Data("{\"names\":{\"alyce\":\"abc\"}}".utf8),
+            contentLength: 512 * 1024)
         do {
-            _ = try await resolver.accountReference(for: "alyce@relay.example.com")
+            _ = try await resolver.accountReference(for: "alyce@announced.example.com")
             Issue.record("expected responseTooLarge")
         } catch NIP05ResolutionError.responseTooLarge {
         } catch {
@@ -6297,11 +6296,10 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func nip05ResolverStreamsAndDecodesSmallBody() async throws {
         let hex = String(repeating: "a", count: 64)
-        NIP05URLProtocolStub.configure(body: Data("{\"names\":{\"alyce\":\"\(hex)\"}}".utf8), sendContentLength: true)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
-        let reference = try await resolver.accountReference(for: "alyce@relay.example.com")
+        let body = Data("{\"names\":{\"alyce\":\"\(hex)\"}}".utf8)
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "small.example.com", body: body, contentLength: body.count)
+        let reference = try await resolver.accountReference(for: "alyce@small.example.com")
         #expect(reference == hex)
     }
 
