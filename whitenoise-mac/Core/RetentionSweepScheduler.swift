@@ -5,8 +5,8 @@ import MarmotKit
 ///
 /// MDK decides what has expired and when to look next (`nextRetentionSweepDue`). Each profile is swept
 /// once at the start and then at the time MDK gave, which is asked for again after anything that can
-/// add or free an expiry. Owned by `SessionState`, which replaces it when the runtime or the set of
-/// signed-in profiles changes.
+/// add or free an expiry, or after `longestGap` if that is sooner. Owned by `SessionState`, which
+/// replaces it when the runtime or the set of signed-in profiles changes.
 @MainActor
 final class RetentionSweepScheduler {
     private struct Wake {
@@ -19,11 +19,12 @@ final class RetentionSweepScheduler {
     private let runtime: any MarmotRuntime
     private let minimumGap: Duration
     private let failureBackoff: Duration
-    private let fallbackDelay: Duration
+    private let longestGap: Duration
     private let onSweep: @MainActor (AccountItem) async -> Bool
 
     private var wakes: [AccountItem.ID: Wake] = [:]
     /// The earliest each profile may be swept again, so messages MDK cannot remove yet never spin.
+    /// Missing while a sweep of the profile runs: how it ends decides the gap.
     private var earliestSweeps: [AccountItem.ID: ContinuousClock.Instant] = [:]
     private var eventsTask: Task<Void, Never>?
     private var isStopped = false
@@ -34,7 +35,7 @@ final class RetentionSweepScheduler {
         runtime: any MarmotRuntime,
         minimumGap: Duration = .seconds(5),
         failureBackoff: Duration = .seconds(60),
-        fallbackDelay: Duration = .seconds(5 * 60),
+        longestGap: Duration = .seconds(5 * 60),
         onSweep: @escaping @MainActor (AccountItem) async -> Bool
     ) {
         self.accounts = Dictionary(
@@ -42,7 +43,7 @@ final class RetentionSweepScheduler {
         self.runtime = runtime
         self.minimumGap = minimumGap
         self.failureBackoff = failureBackoff
-        self.fallbackDelay = fallbackDelay
+        self.longestGap = longestGap
         self.onSweep = onSweep
     }
 
@@ -63,10 +64,9 @@ final class RetentionSweepScheduler {
     private func sweep(_ account: AccountItem) async {
         guard !isStopped else { return }
         wakes[account.id] = nil
-        earliestSweeps[account.id] = .now + minimumGap
-        if await onSweep(account) {
-            earliestSweeps[account.id] = .now + failureBackoff
-        }
+        earliestSweeps[account.id] = nil
+        let failed = await onSweep(account)
+        earliestSweeps[account.id] = .now + (failed ? failureBackoff : minimumGap)
         await scheduleNext(for: account)
     }
 
@@ -74,18 +74,15 @@ final class RetentionSweepScheduler {
     private func scheduleNext(for account: AccountItem) async {
         guard !isStopped else { return }
         let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-        let delay: Duration
-        do {
-            let due = try await runtime.nextRetentionSweepDue(accountRef: account.accountRef, nowMs: nowMs)
-            guard let dueAtMs = due.dueAtMs else { return }
-            delay = .milliseconds(Int64(clamping: dueAtMs > nowMs ? dueAtMs - nowMs : 0))
-        } catch {
-            delay = fallbackDelay
-        }
-        guard !isStopped else { return }
+        let due = try? await runtime.nextRetentionSweepDue(accountRef: account.accountRef, nowMs: nowMs)
+        let untilDue = due?.dueAtMs.map { Duration.milliseconds(Int64(clamping: $0 > nowMs ? $0 - nowMs : 0)) }
+        // Never later than the longest gap: the ask can fail, and MDK skips events when many arrive at
+        // once, so the one that would have moved this up may never come.
+        let delay = min(untilDue ?? longestGap, longestGap)
+        // A sweep that is still running asks again when it ends.
+        guard !isStopped, let earliest = earliestSweeps[account.id] else { return }
 
-        let now = ContinuousClock.now
-        let next = max(now + delay, earliestSweeps[account.id] ?? now)
+        let next = max(ContinuousClock.now + delay, earliest)
         // An armed wake only ever moves earlier. Moving it back on each event let a busy profile put
         // its sweep off for good, and a sweep that finds nothing due costs little.
         if let armed = wakes[account.id], armed.at <= next { return }

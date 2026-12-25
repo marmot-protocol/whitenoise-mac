@@ -67,6 +67,46 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         #expect(sweeps.count == 1)
     }
 
+    /// Only its end tells whether it failed, so nothing that happens meanwhile may arrange the next one.
+    @Test func activityDuringAFailingSweepDoesNotBringItsRetryForward() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: 1)
+        let sweeps = SweepCount()
+        let gate = AsyncFfiGate()
+        gate.isEnabled = true
+        let scheduler = scheduler(runtime, minimumGap: .zero) {
+            let failed = sweeps.record(failed: true)
+            await gate.passIfArmed()
+            return failed
+        }
+        scheduler.start()
+        defer { scheduler.stop() }
+        #expect(await waitFor { gate.didReach })
+
+        Self.emitActivity(on: runtime)
+        #expect(await waitFor { runtime.nextRetentionSweepDueCallCount == 1 })
+        gate.release()
+        #expect(await waitFor { runtime.nextRetentionSweepDueCallCount == 2 })
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(sweeps.count == 1)
+    }
+
+    /// MDK skips events when many arrive at once, and the skipped one may be all a quiet profile gets.
+    @Test(arguments: [nil, UInt64.max])
+    func aProfileIsSweptAgainWithoutAnyEvent(dueAtMs: UInt64?) async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: dueAtMs)
+        let sweeps = SweepCount()
+        let scheduler = RetentionSweepScheduler(
+            accounts: [AccountItem.samples[0]], runtime: runtime, minimumGap: .zero, longestGap: .milliseconds(50)
+        ) { _ in sweeps.record(failed: false) }
+        scheduler.start()
+        defer { scheduler.stop() }
+
+        #expect(await waitFor { sweeps.count >= 2 })
+    }
+
     @Test func everySignedInProfileIsSweptWhicheverOneIsOpen() async throws {
         let (workspace, runtime, cache) = await launched()
         let other = try #require(workspace.signedInAccounts.first { $0.id != workspace.activeAccountId })
@@ -78,8 +118,20 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         session.startRetentionSweeps(in: workspace)
 
         #expect(await waitFor { Set(runtime.sweptRetentionAccountRefs) == Set(workspace.accounts.map(\.accountRef)) })
-        #expect(await waitUntilRemoved(expired, from: cache))
+        #expect(await eventually { await cache.cachedDownload(for: expired) == nil })
         #expect(await cache.cachedDownload(for: kept) != nil)
+        withExtendedLifetime(session) {}
+    }
+
+    /// Adding a profile takes over the window for as long as the user likes.
+    @Test func profilesAreSweptWhileAnotherIsBeingAdded() async {
+        let (workspace, runtime, _) = await launched()
+        workspace.showAccountOnboarding()
+
+        let session = SessionState()
+        session.startRetentionSweeps(in: workspace)
+
+        #expect(await waitFor { Set(runtime.sweptRetentionAccountRefs) == Set(workspace.accounts.map(\.accountRef)) })
         withExtendedLifetime(session) {}
     }
 
@@ -112,28 +164,10 @@ struct RetentionSweepTests: WorkspaceTestSupport {
     @Test func aDownloadStillRunningDoesNotPutAnExpiredPhotoBack() async throws {
         let (workspace, runtime, cache) = await launched()
         let account = try #require(workspace.activeAccount)
-        let plaintext = Data("photo".utf8)
-        let reference = mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: 0xab)
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "expiring", attachmentIndex: 0, direction: "inbound", groupIdHex: "group",
-                sender: "peer", reference: reference, caption: nil, recordedAt: 1, receivedAt: 1),
-            download: MediaDownloadResultFfi(
-                plaintext: plaintext, fileName: "photo.bin", mediaType: "application/octet-stream",
-                sizeBytes: UInt64(plaintext.count)))
-        let attachment = MessageMediaAttachment(id: "expiring#0", reference: reference)
-        let message = MessageItem(
-            id: "expiring", groupIdHex: "group", senderName: "Peer", body: "", sentAt: .now, isOutgoing: false,
-            mediaAttachments: [attachment])
-        workspace.selection = .chat("group")
-        workspace.replaceMessages([message], groupIdHex: "group")
-        let key = MessageMediaDiskCacheKey(accountId: account.id, groupIdHex: "group", reference: reference)
-        runtime.mediaDownloadGateEnabled = true
-        let load = Task { await workspace.loadMediaAttachment(attachment, for: message) }
-        #expect(await waitFor { runtime.didReachMediaDownloadGate })
-        let download = try #require(workspace.mediaAttachmentDownloadTasks[key.cacheID]).task
+        let (photo, load) = try await startDownload(in: workspace, on: runtime)
+        let download = try #require(workspace.mediaAttachmentDownloadTasks[photo.cacheID]).task
 
-        runtime.retentionSweepReports[account.accountRef] = pruned([key])
+        runtime.retentionSweepReports[account.accountRef] = pruned([photo])
         _ = await workspace.sweepExpiredRetention(of: account)
         runtime.releaseMediaDownloadGate()
         await load.value
@@ -143,7 +177,21 @@ struct RetentionSweepTests: WorkspaceTestSupport {
                 workspace.mediaDiskStoreTasks.isEmpty && workspace.mediaAttachmentDownloadTasks.isEmpty
             })
 
-        #expect(await cache.cachedDownload(for: key) == nil)
+        #expect(await cache.cachedDownload(for: photo) == nil)
+    }
+
+    /// Two profiles in one group get the same encrypted photo, so its hash alone does not say whose it is.
+    @Test func anotherProfilesDownloadOfTheSamePhotoGoesOn() async throws {
+        let (workspace, runtime, cache) = await launched()
+        let other = try #require(workspace.signedInAccounts.first { $0.id != workspace.activeAccountId })
+        let (photo, load) = try await startDownload(in: workspace, on: runtime)
+
+        runtime.retentionSweepReports[other.accountRef] = pruned([photo])
+        _ = await workspace.sweepExpiredRetention(of: other)
+        runtime.releaseMediaDownloadGate()
+        await load.value
+
+        #expect(await eventually { await cache.cachedDownload(for: photo) != nil })
     }
 
     /// Clearing every photo because one expired made the whole open chat load its pictures again.
@@ -164,10 +212,11 @@ struct RetentionSweepTests: WorkspaceTestSupport {
     }
 
     private func scheduler(
-        _ runtime: FakeMarmotRuntime, minimumGap: Duration, sweep: @escaping @MainActor () -> Bool
+        _ runtime: FakeMarmotRuntime, minimumGap: Duration, sweep: @escaping @MainActor () async -> Bool
     ) -> RetentionSweepScheduler {
         RetentionSweepScheduler(
-            accounts: [AccountItem.samples[0]], runtime: runtime, minimumGap: minimumGap, onSweep: { _ in sweep() })
+            accounts: [AccountItem.samples[0]], runtime: runtime, minimumGap: minimumGap
+        ) { _ in await sweep() }
     }
 
     private static func emitActivity(on runtime: FakeMarmotRuntime) {
@@ -202,6 +251,32 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         return key
     }
 
+    /// Starts the open profile's download of a photo and holds it at the media download gate.
+    private func startDownload(
+        in workspace: WorkspaceState, on runtime: FakeMarmotRuntime
+    ) async throws -> (photo: MessageMediaDiskCacheKey, load: Task<Void, Never>) {
+        let account = try #require(workspace.activeAccount)
+        let plaintext = Data("photo".utf8)
+        let reference = mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: 0xab)
+        runtime.installMediaRecord(
+            MediaRecordFfi(
+                messageIdHex: "expiring", attachmentIndex: 0, direction: "inbound", groupIdHex: "group",
+                sender: "peer", reference: reference, caption: nil, recordedAt: 1, receivedAt: 1),
+            download: MediaDownloadResultFfi(
+                plaintext: plaintext, fileName: "photo.bin", mediaType: "application/octet-stream",
+                sizeBytes: UInt64(plaintext.count)))
+        let attachment = MessageMediaAttachment(id: "expiring#0", reference: reference)
+        let message = MessageItem(
+            id: "expiring", groupIdHex: "group", senderName: "Peer", body: "", sentAt: .now, isOutgoing: false,
+            mediaAttachments: [attachment])
+        workspace.selection = .chat("group")
+        workspace.replaceMessages([message], groupIdHex: "group")
+        runtime.mediaDownloadGateEnabled = true
+        let load = Task { await workspace.loadMediaAttachment(attachment, for: message) }
+        #expect(await waitFor { runtime.didReachMediaDownloadGate })
+        return (MessageMediaDiskCacheKey(accountId: account.id, groupIdHex: "group", reference: reference), load)
+    }
+
     private func pruned(_ photos: [MessageMediaDiskCacheKey]) -> RetentionSweepReportFfi {
         RetentionSweepReportFfi(groups: [
             RetentionSweepGroupOutcomeFfi(
@@ -210,9 +285,9 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         ])
     }
 
-    private func waitUntilRemoved(_ key: MessageMediaDiskCacheKey, from cache: MessageMediaDiskCache) async -> Bool {
+    private func eventually(_ condition: () async -> Bool) async -> Bool {
         for _ in 0..<100 {
-            if await cache.cachedDownload(for: key) == nil { return true }
+            if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false

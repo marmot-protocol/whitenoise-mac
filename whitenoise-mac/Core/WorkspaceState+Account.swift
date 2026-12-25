@@ -264,7 +264,9 @@ extension WorkspaceState {
         if !expiredMedia.isEmpty {
             // One still downloading, or still being written, would put its file back after the purge.
             for (cacheID, download) in mediaAttachmentDownloadTasks
-            where expiredMedia.contains(download.ciphertextSha256) {
+            where download.cacheKey.accountId == account.id
+                && expiredMedia.contains(download.cacheKey.ciphertextSha256)
+            {
                 mediaAttachmentDownloadTasks[cacheID] = nil
                 download.task.cancel()
                 mediaDiskStoreTasks.removeValue(forKey: cacheID)?.task.cancel()

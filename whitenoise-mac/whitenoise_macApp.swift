@@ -225,11 +225,9 @@ struct whitenoise_macApp: App {
                 }
             }
         }
-        // Not before `.ready`: launch reads the chats first.
         .onChange(
             of: ProfilesKey(
-                runtime: runtimeIdentity,
-                signedIn: workspace.phase == .ready ? workspace.signedInAccounts.map(\.id) : [])
+                runtime: runtimeIdentity, signedIn: SessionState.profilesToSweep(in: workspace).map(\.id))
         ) {
             session.startRetentionSweeps(in: workspace)
         }
