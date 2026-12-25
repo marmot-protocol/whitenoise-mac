@@ -85,9 +85,9 @@ struct RealCoreStartupTests {
 
         if let client = createdClient {
             if testError != nil {
-                try? await client.marmot.shutdownAndClose()
+                try? await client.shutdownAndClose()
             } else {
-                try await client.marmot.shutdownAndClose()
+                try await client.shutdownAndClose()
             }
         }
         if let testError {
