@@ -480,6 +480,22 @@ struct ContactNicknameValueTests {
         #expect(relabeled.senderName == "Bob")
     }
 
+    /// The transcript draws rows that were grouped by day beforehand, so the name has to reach those.
+    @MainActor
+    @Test func aNicknameReachesThePersonsRowsAndTheRepliesQuotingThem() {
+        let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
+        let store = MessageTimelineStore.loaded(with: [
+            messageItem(senderAccountIdHex: "alice", senderName: "Alice"),
+            messageItem(id: "reply", senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote),
+        ])
+
+        store.relabelSender(accountIdHex: "alice", nickname: "Mum")
+
+        let shown = store.displayItems.map(\.message)
+        #expect(shown.map(\.senderName) == ["Mum", "Bob"])
+        #expect(shown.last?.replyContext?.senderName == "Mum")
+    }
+
     @Test func composeContactIsSearchableByBothNames() {
         let nicknamed = composeContact(displayName: "Mum", publishedDisplayName: "Alice")
         #expect(nicknamed.searchableNames == ["Mum", "Alice"])
@@ -575,12 +591,13 @@ struct ContactNicknameValueTests {
     }
 
     private func messageItem(
+        id: String = "message-1",
         senderAccountIdHex: String,
         senderName: String,
         replyContext: MessageReplyContext? = nil
     ) -> MessageItem {
         MessageItem(
-            id: "message-1",
+            id: id,
             groupIdHex: "chat",
             senderAccountIdHex: senderAccountIdHex,
             senderName: senderName,
