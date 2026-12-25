@@ -206,6 +206,14 @@ extension WorkspaceState {
         }
     }
 
+    /// Ends the downloads `isDropped` picks, and the writing of their files, before those files are
+    /// removed from the cache. Either would put one back.
+    func cancelMediaDownloads(where isDropped: (MessageMediaDiskCacheKey) -> Bool) {
+        for key in mediaAttachmentDownloads.cancel(where: isDropped) {
+            mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
+        }
+    }
+
     func cancelAllMediaDiskStoreTasks() {
         for tracked in mediaDiskStoreTasks.values {
             tracked.task.cancel()

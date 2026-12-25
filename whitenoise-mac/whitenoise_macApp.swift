@@ -382,6 +382,11 @@ struct whitenoise_macApp: App {
                 }
                 await workspace.reloadChats(forceFreshSnapshot: true)
             },
+            // Runs also when another profile was opened meanwhile: the chat is gone either way.
+            chatWasDeleted: { [weak workspace] groupIdHex in
+                guard let workspace, let accountID = activatingAccountID else { return }
+                await ChatDeletion.removeMedia(of: groupIdHex, accountId: accountID, in: workspace)
+            },
             globalMessageSearchScopes: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID

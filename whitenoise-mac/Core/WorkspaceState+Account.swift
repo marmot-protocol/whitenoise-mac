@@ -261,12 +261,8 @@ extension WorkspaceState {
 
         let expiredMedia = Set(report.groups.flatMap(\.mediaCiphertextSha256).map { $0.lowercased() })
         if !expiredMedia.isEmpty {
-            // One still downloading, or still being written, would put its file back after the purge.
-            let dropped = mediaAttachmentDownloads.cancel {
+            cancelMediaDownloads {
                 $0.accountId == account.id && expiredMedia.contains($0.ciphertextSha256)
-            }
-            for key in dropped {
-                mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
             }
             await mediaDiskCache.purgeEntries(accountId: account.id, ciphertextSha256s: Array(expiredMedia))
             await refreshMediaCacheFootprint()
