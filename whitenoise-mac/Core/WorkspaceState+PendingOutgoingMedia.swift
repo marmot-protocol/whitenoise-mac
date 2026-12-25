@@ -202,7 +202,6 @@ extension WorkspaceState {
             return
         }
 
-        clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: draftKey.chatId)
         pendingOutgoingMediaMessageWasAdmitted(id)
     }
 

@@ -203,13 +203,6 @@ struct StubNIP05Resolver: NIP05Resolving {
     }
 }
 
-struct MediaResolutionFixture {
-    let message: MessageItem
-    let attachment: MessageMediaAttachment
-    let plaintext: Data
-    let expectedSourceEpoch: UInt64
-}
-
 // Models the runtime's authoritative, bounded, materialized timeline window: a sliding
 // [lo, hi) window over the full ordered message set, capped at `windowCap`, extended by
 // `paginateBackwards`/`paginateForwards` and mutated by live `next()` updates. Mirrors the

@@ -130,8 +130,6 @@ final class WorkspaceState {
     @ObservationIgnored let quickReactionStore: any QuickReactionStoring
     /// Holds the one folder grant the user gave for downloads, so the panel appears once.
     @ObservationIgnored let mediaDownloadDestinationStore: any MediaDownloadDestinationStoring
-    @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
-    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
     @ObservationIgnored let mediaAttachmentDownloads = MediaAttachmentDownloads()
     @ObservationIgnored var isMediaDiskStoreGloballySuppressed = false
@@ -945,57 +943,6 @@ final class WorkspaceState {
     struct MediaDiskStoreGuard: Equatable {
         var globalGeneration: UInt64
         var accountGeneration: UInt64
-    }
-
-    struct MediaReferenceCacheKey: Hashable, Sendable {
-        var accountId: String
-        var groupIdHex: String
-    }
-
-    nonisolated struct MediaReferenceIndex: Sendable {
-        private struct Entry: Sendable {
-            var order: Int
-            var reference: MediaAttachmentReferenceFfi
-        }
-
-        private let referencesBySHA: [String: Entry]
-
-        init(records: [MediaRecordFfi]) {
-            var referencesBySHA: [String: Entry] = [:]
-            referencesBySHA.reserveCapacity(records.count * 2)
-            for (order, record) in records.enumerated() {
-                // Preserve `first(where:)` semantics from the old linear scan when duplicate
-                // hashes appear: the oldest record in list order wins for either SHA key.
-                if referencesBySHA[record.reference.plaintextSha256] == nil {
-                    referencesBySHA[record.reference.plaintextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-                if referencesBySHA[record.reference.ciphertextSha256] == nil {
-                    referencesBySHA[record.reference.ciphertextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-            }
-            self.referencesBySHA = referencesBySHA
-        }
-
-        func resolvedReference(matching reference: MediaAttachmentReferenceFfi) -> MediaAttachmentReferenceFfi? {
-            let plaintextEntry = referencesBySHA[reference.plaintextSha256]
-            let ciphertextEntry = referencesBySHA[reference.ciphertextSha256]
-            switch (plaintextEntry, ciphertextEntry) {
-            case (let plaintext?, let ciphertext?):
-                return plaintext.order <= ciphertext.order ? plaintext.reference : ciphertext.reference
-            case (let plaintext?, nil):
-                return plaintext.reference
-            case (nil, let ciphertext?):
-                return ciphertext.reference
-            case (nil, nil):
-                return nil
-            }
-        }
     }
 
     struct MediaDiskStoreTask {

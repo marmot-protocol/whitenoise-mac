@@ -370,9 +370,6 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return }
                 let removed = changes.removedGroupIds
-                for groupIdHex in removed {
-                    workspace.clearMediaReferenceResolutionCache(forAccountId: accountID, groupIdHex: groupIdHex)
-                }
                 if let open = workspace.groupDetailsSnapshot?.groupIdHex, removed.contains(open) {
                     workspace.closeGroupDetails()
                 }

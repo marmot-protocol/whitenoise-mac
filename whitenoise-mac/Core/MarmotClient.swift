@@ -519,7 +519,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     ) async throws -> AttachmentHandoffFfi?
     func clearMessageDraftIfRevision(accountRef: String, revision: MessageDraftRevisionFfi) throws
         -> SelectedMessageDraftFfi
-    func listMedia(accountRef: String, groupIdHex: String, limit: UInt32?) throws -> [MediaRecordFfi]
     func downloadMedia(
         accountRef: String,
         groupIdHex: String,

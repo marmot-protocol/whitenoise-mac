@@ -2785,8 +2785,7 @@ struct MediaTests: WorkspaceTestSupport {
             running: false,
             unlinked: false
         )
-        let timelineReference = mediaAttachmentReference(sourceEpoch: 0, mediaType: "audio/mp4", fileName: "voice.m4a")
-        let fullReference = mediaAttachmentReference(sourceEpoch: 7, mediaType: "audio/mp4", fileName: "voice.m4a")
+        let reference = mediaAttachmentReference(sourceEpoch: 7, mediaType: "audio/mp4", fileName: "voice.m4a")
         let download = MediaDownloadResultFfi(
             plaintext: Data([0x00, 0x01, 0x02, 0x03]),
             fileName: "voice.m4a",
@@ -2802,7 +2801,7 @@ struct MediaTests: WorkspaceTestSupport {
                 direction: "inbound",
                 groupIdHex: "group",
                 sender: "alice",
-                reference: fullReference,
+                reference: reference,
                 caption: nil,
                 recordedAt: 1_700_000_000,
                 receivedAt: 1_700_000_000
@@ -2821,8 +2820,8 @@ struct MediaTests: WorkspaceTestSupport {
             isOutgoing: false,
             mediaAttachments: [
                 MessageMediaAttachment(
-                    id: "media-message#0#\(timelineReference.plaintextSha256)",
-                    reference: timelineReference
+                    id: "media-message#0#\(reference.plaintextSha256)",
+                    reference: reference
                 )
             ]
         )
@@ -2837,12 +2836,10 @@ struct MediaTests: WorkspaceTestSupport {
             return
         }
         #expect(loaded.data == download.plaintext)
-        #expect(runtime.listMediaCallCount == 1)
-        #expect(runtime.downloadMediaCallCount == 1)
+        #expect(runtime.downloadedMediaReferences == [reference])
 
         await state.loadMediaAttachment(attachment, for: message)
 
-        #expect(runtime.listMediaCallCount == 1)
         #expect(runtime.downloadMediaCallCount == 1)
     }
 
@@ -3368,6 +3365,30 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
     }
 
+    /// It is not a failed photo: it loads once its tile is shown again.
+    @MainActor
+    @Test func aTileThatScrolledAwayWhileItsPhotoWaitedIsReadyToLoadAgain() async throws {
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(alwaysAsks: true)
+        )
+        let photo = try #require(message.mediaAttachments.first)
+        let tile = state.mediaDownloadStateStore(for: message, attachment: photo)
+
+        let load = Task { await state.loadMediaAttachment(photo, for: message) }
+        load.cancel()
+        await load.value
+        #expect(tile.state == .idle)
+        #expect(runtime.downloadMediaCallCount == 0)
+
+        await state.loadMediaAttachment(photo, for: message)
+        guard case .loaded(let download) = tile.state else {
+            Issue.record("Expected the photo to load when its tile is shown again")
+            return
+        }
+        #expect(download.data == Data([0x01]))
+    }
+
     /// Each photo is loaded for the account that is active when its turn comes, which may be another
     /// one than the message was read in.
     @MainActor
@@ -3393,43 +3414,6 @@ struct MediaTests: WorkspaceTestSupport {
         runtime.releaseMediaDownloadGate()
         _ = await save.value
 
-        #expect(runtime.downloadMediaCallCount == 1)
-    }
-
-    /// The app used to give up after a minute, counting the wait in line, while MDK went on with the
-    /// download. A limit of 20 ms stands in for that minute.
-    @MainActor
-    @Test func aSlowPhotoIsShownAndSavedOnceItArrives() async throws {
-        let folder = try uniqueTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let (state, message, runtime) = await mediaDownloadFixture(
-            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
-            destination: FakeMediaDownloadDestination(storedURL: folder)
-        )
-        let photo = try #require(message.mediaAttachments.first)
-        let tile = state.mediaDownloadStateStore(for: message, attachment: photo)
-        runtime.mediaDownloadGateEnabled = true
-        let (load, save) = MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
-            (
-                Task { await state.loadMediaAttachment(photo, for: message) },
-                Task { await state.downloadMediaAttachments([photo], for: message) }
-            )
-        }
-        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(tile.state == .loading)
-
-        runtime.releaseMediaDownloadGate()
-        await load.value
-        let saved = await save.value
-
-        if case .loaded(let download) = tile.state {
-            #expect(download.data == Data([0x01]))
-        } else {
-            Issue.record("Expected the photo to be shown once it arrived")
-        }
-        #expect(saved?.failedCount == 0)
-        #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
         #expect(runtime.downloadMediaCallCount == 1)
     }
 
@@ -3712,666 +3696,6 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func workspaceCachesSourceEpochZeroMediaReferenceMissesUntilInvalidated() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: false,
-            unlinked: false
-        )
-        let accountItem = AccountItem(summary: account)
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "missing-then-present.png",
-            ciphertextSha256: String(repeating: "c", count: 64),
-            plaintextSha256: String(repeating: "d", count: 64)
-        )
-
-        let firstMiss = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(firstMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        let secondMiss = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(secondMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        let fullReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "missing-then-present.png",
-            ciphertextSha256: timelineReference.ciphertextSha256,
-            plaintextSha256: timelineReference.plaintextSha256
-        )
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: fullReference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: Data([0x01, 0x02, 0x03, 0x04]),
-                fileName: "missing-then-present.png",
-                mediaType: "image/png",
-                sizeBytes: 4
-            )
-        )
-
-        let cachedMiss = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(cachedMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        state.clearMediaReferenceResolutionCache(forAccountId: accountItem.id, groupIdHex: "group")
-        let refreshed = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-
-        #expect(refreshed.sourceEpoch == fullReference.sourceEpoch)
-        #expect(runtime.listMediaCallCount == 2)
-    }
-
-    @MainActor
-    @Test func timelineMediaProjectionInvalidatesMediaReferenceMissCache() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountItem = AccountItem(summary: account)
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let chat = ChatItem(
-            id: "group",
-            title: "Test Group",
-            subtitle: "Group message",
-            preview: "Attachment",
-            updatedAt: nil,
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        let state = WorkspaceState(
-            accounts: [accountItem],
-            chatsByAccount: [accountItem.id: [chat]],
-            messagesByChat: ["group": []],
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = accountItem.id
-        state.selection = .chat("group")
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: String(repeating: "e", count: 64),
-            plaintextSha256: String(repeating: "f", count: 64)
-        )
-        let initial = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(initial.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        let fullReference = mediaAttachmentReference(
-            sourceEpoch: 11,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: timelineReference.ciphertextSha256,
-            plaintextSha256: timelineReference.plaintextSha256
-        )
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "inbound-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: fullReference,
-                caption: nil,
-                recordedAt: 1_700_000_001,
-                receivedAt: 1_700_000_001
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: Data([0x05, 0x06, 0x07, 0x08]),
-                fileName: "inbound.png",
-                mediaType: "image/png",
-                sizeBytes: 4
-            )
-        )
-        let stillCachedMiss = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(stillCachedMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "inbound-media-message",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "",
-                        recordedAt: 1_700_000_001,
-                        media: [timelineReference]
-                    )
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-
-        let refreshed = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(refreshed.sourceEpoch == fullReference.sourceEpoch)
-        #expect(runtime.listMediaCallCount == 2)
-    }
-
-    @MainActor
-    @Test func timelineMediaProjectionKeepsMediaReferenceCacheForUnchangedMediaTick() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountItem = AccountItem(summary: account)
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let chat = ChatItem(
-            id: "group",
-            title: "Test Group",
-            subtitle: "Group message",
-            preview: "Attachment",
-            updatedAt: nil,
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        let state = WorkspaceState(
-            accounts: [accountItem],
-            chatsByAccount: [accountItem.id: [chat]],
-            messagesByChat: ["group": []],
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = accountItem.id
-        state.selection = .chat("group")
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: String(repeating: "e", count: 64),
-            plaintextSha256: String(repeating: "f", count: 64)
-        )
-
-        // Seed the store with the media message. This first window is a genuine new-media
-        // event, so it is *expected* to invalidate the (empty) cache.
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "inbound-media-message",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "",
-                        recordedAt: 1_700_000_001,
-                        media: [timelineReference]
-                    )
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-
-        // Prime the resolution cache with a miss for the unresolved (sourceEpoch == 0) ref.
-        let initial = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(initial.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        // Install a now-resolvable record: if the delivery-state tick were to wrongly clear the
-        // cache, the follow-up resolve would rebuild the index and surface this full reference.
-        let fullReference = mediaAttachmentReference(
-            sourceEpoch: 11,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: timelineReference.ciphertextSha256,
-            plaintextSha256: timelineReference.plaintextSha256
-        )
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "inbound-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: fullReference,
-                caption: nil,
-                recordedAt: 1_700_000_001,
-                receivedAt: 1_700_000_001
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: Data([0x05, 0x06, 0x07, 0x08]),
-                fileName: "inbound.png",
-                mediaType: "image/png",
-                sizeBytes: 4
-            )
-        )
-
-        // A pure delivery-state tick for the same message re-carries the identical media
-        // fields, so the mapped `mediaAttachments` are unchanged and the cache must be kept.
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "inbound-media-message",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "",
-                        recordedAt: 1_700_000_001,
-                        media: [timelineReference]
-                    )
-                ],
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-
-        let stillCachedMiss = try await state.resolvedMediaReference(
-            timelineReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(stillCachedMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-    }
-
-    @MainActor
-    @Test func timelineWindowInvalidatesMediaReferenceMissCacheOnlyOnceMediaArrives() async throws {
-        // Regression for whitenoise-mac#631: replacing a window without the new media row keeps
-        // the cached miss, then invalidates it once a window retains the newer media row.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountItem = AccountItem(summary: account)
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let chat = ChatItem(
-            id: "group",
-            title: "Test Group",
-            subtitle: "Group message",
-            preview: "Attachment",
-            updatedAt: nil,
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        let historicalMessage = MessageItem(
-            id: "historical-text-message",
-            groupIdHex: "group",
-            senderName: "alice",
-            body: "historical",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            timelineAt: 1_700_000_000,
-            isOutgoing: false
-        )
-        let inboundReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: String(repeating: "c", count: 64),
-            plaintextSha256: String(repeating: "d", count: 64)
-        )
-        let state = WorkspaceState(
-            accounts: [accountItem],
-            chatsByAccount: [accountItem.id: [chat]],
-            messagesByChat: ["group": [historicalMessage]],
-            appActivityProvider: { true },
-            conversationWindowVisibilityProvider: { true },
-            clientFactory: { runtime }
-        )
-        state.activeAccountId = accountItem.id
-        state.selection = .chat("group")
-        state.timelinePagingByChat["group"] = TimelinePagingState(
-            hasMoreBefore: true,
-            hasMoreAfter: true,
-            isLoadingBefore: false,
-            isLoadingAfter: false
-        )
-
-        let initial = try await state.resolvedMediaReference(
-            inboundReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(initial.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        let fullReference = mediaAttachmentReference(
-            sourceEpoch: 11,
-            mediaType: "image/png",
-            fileName: "inbound.png",
-            ciphertextSha256: inboundReference.ciphertextSha256,
-            plaintextSha256: inboundReference.plaintextSha256
-        )
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "inbound-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: fullReference,
-                caption: nil,
-                recordedAt: 1_700_000_100,
-                receivedAt: 1_700_000_100
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: Data([0x01, 0x02, 0x03, 0x04]),
-                fileName: "inbound.png",
-                mediaType: "image/png",
-                sizeBytes: 4
-            )
-        )
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: [
-                    timelineMessage(
-                        id: "historical-text-message",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "historical",
-                        recordedAt: 1_700_000_000
-                    )
-                ],
-                hasMoreBefore: true,
-                hasMoreAfter: true
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-
-        #expect(state.messagesByChat["group"]?.map(\.id) == ["historical-text-message"])
-
-        let stillCachedMiss = try await state.resolvedMediaReference(
-            inboundReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(stillCachedMiss.sourceEpoch == 0)
-        #expect(runtime.listMediaCallCount == 1)
-
-        let acceptedRecords = [
-            timelineMessage(
-                id: "historical-text-message",
-                groupIdHex: "group",
-                sender: "alice",
-                plaintext: "historical",
-                recordedAt: 1_700_000_000
-            ),
-            timelineMessage(
-                id: "inbound-media-message",
-                groupIdHex: "group",
-                sender: "alice",
-                plaintext: "",
-                recordedAt: 1_700_000_100,
-                media: [inboundReference]
-            ),
-        ]
-        await state.applyTimelineWindow(
-            TimelinePageFfi(
-                messages: acceptedRecords,
-                hasMoreBefore: false,
-                hasMoreAfter: false
-            ),
-            groupIdHex: "group",
-            account: accountItem,
-            client: runtime
-        )
-        #expect(
-            state.messagesByChat["group"]?.map(\.id) == [
-                "historical-text-message",
-                "inbound-media-message",
-            ])
-
-        let refreshed = try await state.resolvedMediaReference(
-            inboundReference,
-            accountId: accountItem.id,
-            accountRef: accountItem.accountRef,
-            groupIdHex: "group",
-            client: runtime
-        )
-        #expect(refreshed.sourceEpoch == fullReference.sourceEpoch)
-        #expect(runtime.listMediaCallCount == 2)
-    }
-
-    @MainActor
-    @Test func workspaceCoalescesAndCachesSourceEpochZeroMediaReferenceResolution() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: false,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-
-        var fixtures: [MediaResolutionFixture] = []
-        for index in 0..<4 {
-            let plaintextSHA = String(repeating: String(index + 1), count: 64)
-            let ciphertextSHA = String(repeating: String(index + 5), count: 64)
-            let timelineReference = mediaAttachmentReference(
-                sourceEpoch: 0,
-                mediaType: "image/png",
-                fileName: "coalesced-\(index).png",
-                ciphertextSha256: ciphertextSHA,
-                plaintextSha256: plaintextSHA
-            )
-            let fullReference = mediaAttachmentReference(
-                sourceEpoch: UInt64(index + 10),
-                mediaType: "image/png",
-                fileName: "coalesced-\(index).png",
-                ciphertextSha256: ciphertextSHA,
-                plaintextSha256: plaintextSHA
-            )
-            let plaintext = Data([UInt8(index + 1), 0xaa, 0xbb, 0xcc])
-            runtime.installMediaRecord(
-                MediaRecordFfi(
-                    messageIdHex: "coalesced-media-message-\(index)",
-                    attachmentIndex: 0,
-                    direction: "inbound",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    reference: fullReference,
-                    caption: nil,
-                    recordedAt: UInt64(1_700_000_000 + index),
-                    receivedAt: UInt64(1_700_000_000 + index)
-                ),
-                download: MediaDownloadResultFfi(
-                    plaintext: plaintext,
-                    fileName: "coalesced-\(index).png",
-                    mediaType: "image/png",
-                    sizeBytes: UInt64(plaintext.count)
-                )
-            )
-            let attachment = MessageMediaAttachment(
-                id: "coalesced-media-message-\(index)#0#\(timelineReference.plaintextSha256)",
-                reference: timelineReference
-            )
-            let message = MessageItem(
-                id: "coalesced-media-message-\(index)",
-                groupIdHex: "group",
-                senderName: "Alice",
-                body: "",
-                sentAt: Date(timeIntervalSince1970: TimeInterval(1_700_000_000 + index)),
-                isOutgoing: false,
-                mediaAttachments: [attachment]
-            )
-            fixtures.append(
-                MediaResolutionFixture(
-                    message: message,
-                    attachment: attachment,
-                    plaintext: plaintext,
-                    expectedSourceEpoch: fullReference.sourceEpoch
-                )
-            )
-        }
-
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-
-        runtime.listMediaGateEnabled = true
-        let firstFixture = fixtures[0]
-        let secondFixture = fixtures[1]
-        let thirdFixture = fixtures[2]
-        async let firstLoad: Void = state.loadMediaAttachment(firstFixture.attachment, for: firstFixture.message)
-        while !runtime.didReachListMediaGate {
-            await Task.yield()
-        }
-
-        async let secondLoad: Void = state.loadMediaAttachment(secondFixture.attachment, for: secondFixture.message)
-        async let thirdLoad: Void = state.loadMediaAttachment(thirdFixture.attachment, for: thirdFixture.message)
-        for _ in 0..<20 {
-            await Task.yield()
-        }
-        #expect(runtime.listMediaCallCount == 1)
-
-        runtime.releaseListMediaGate()
-        await firstLoad
-        await secondLoad
-        await thirdLoad
-
-        #expect(runtime.listMediaCallCount == 1)
-        #expect(runtime.downloadMediaCallCount == 3)
-        let firstDownloadEpochsByPlaintext = runtime.downloadedMediaReferences.reduce(
-            into: [String: UInt64]()
-        ) { result, reference in
-            result[reference.plaintextSha256] = reference.sourceEpoch
-        }
-        for fixture in fixtures.prefix(3) {
-            guard
-                case .loaded(let loaded) = state.mediaDownloadState(
-                    for: fixture.message,
-                    attachment: fixture.attachment
-                )
-            else {
-                Issue.record("Expected coalesced media download to load")
-                return
-            }
-            #expect(loaded.data == fixture.plaintext)
-            #expect(
-                firstDownloadEpochsByPlaintext[fixture.attachment.reference.plaintextSha256]
-                    == fixture.expectedSourceEpoch)
-        }
-
-        await state.loadMediaAttachment(fixtures[3].attachment, for: fixtures[3].message)
-
-        #expect(runtime.listMediaCallCount == 1)
-        #expect(runtime.downloadMediaCallCount == 4)
-        let allDownloadEpochsByPlaintext = runtime.downloadedMediaReferences.reduce(
-            into: [String: UInt64]()
-        ) { result, reference in
-            result[reference.plaintextSha256] = reference.sourceEpoch
-        }
-        #expect(
-            allDownloadEpochsByPlaintext[fixtures[3].attachment.reference.plaintextSha256]
-                == fixtures[3].expectedSourceEpoch)
-        guard
-            case .loaded(let loaded) = state.mediaDownloadState(
-                for: fixtures[3].message,
-                attachment: fixtures[3].attachment
-            )
-        else {
-            Issue.record("Expected cached-index media download to load")
-            return
-        }
-        #expect(loaded.data == fixtures[3].plaintext)
-    }
-
-    @MainActor
     @Test func workspaceLoadsMediaAttachmentFromDurableCacheWithoutRuntimeDownload() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -4441,7 +3765,6 @@ struct MediaTests: WorkspaceTestSupport {
         }
         #expect(loaded.data == plaintext)
         #expect(loaded.payload.id == cacheKey.payloadID)
-        #expect(runtime.listMediaCallCount == 0)
         #expect(runtime.downloadMediaCallCount == 0)
     }
 
@@ -4520,7 +3843,6 @@ struct MediaTests: WorkspaceTestSupport {
             return
         }
         #expect(loaded.data == plaintext)
-        #expect(runtime.listMediaCallCount == 0)
         #expect(runtime.downloadMediaCallCount == 0)
     }
 
@@ -5550,259 +4872,6 @@ struct MediaTests: WorkspaceTestSupport {
         _ = await nextTask.result
     }
 
-    @MainActor
-    @Test func mediaReferenceResolutionDoesNotConsumeDownloadLimiterSlot() async throws {
-
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: false,
-            unlinked: false
-        )
-        let plaintext = Data([0x51, 0x52, 0x53])
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "resolve-before-slot.png",
-            plaintextSha256: hexSHA256(plaintext)
-        )
-        let resolvedReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "resolve-before-slot.png",
-            plaintextSha256: timelineReference.plaintextSha256
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "resolve-before-slot-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: resolvedReference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: plaintext,
-                fileName: "resolve-before-slot.png",
-                mediaType: "image/png",
-                sizeBytes: UInt64(plaintext.count)
-            )
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let message = MessageItem(
-            id: "resolve-before-slot-message",
-            groupIdHex: "group",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false,
-            mediaAttachments: [
-                MessageMediaAttachment(
-                    id: "resolve-before-slot-message#0#\(timelineReference.plaintextSha256)",
-                    reference: timelineReference
-                )
-            ]
-        )
-        let attachment = try #require(message.mediaAttachments.first)
-
-        for _ in 0..<MediaAttachmentDownloadConcurrency.maxConcurrentDownloads {
-            try await MediaAttachmentDownloadLimiter.shared.acquire()
-        }
-        runtime.listMediaGateEnabled = true
-        let load = Task { await state.loadMediaAttachment(attachment, for: message) }
-        for _ in 0..<100 {
-            if runtime.didReachListMediaGate {
-                break
-            }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-
-        #expect(runtime.didReachListMediaGate)
-
-        runtime.releaseListMediaGate()
-        for _ in 0..<MediaAttachmentDownloadConcurrency.maxConcurrentDownloads {
-            await MediaAttachmentDownloadLimiter.shared.release()
-        }
-        await load.value
-
-        // `loadMediaAttachment` releases its actor-isolated slot from a deferred task. Reacquiring
-        // every slot waits for that deferred release before this serialized test yields the shared
-        // limiter to the next test.
-        for _ in 0..<MediaAttachmentDownloadConcurrency.maxConcurrentDownloads {
-            try await MediaAttachmentDownloadLimiter.shared.acquire()
-        }
-        for _ in 0..<MediaAttachmentDownloadConcurrency.maxConcurrentDownloads {
-            await MediaAttachmentDownloadLimiter.shared.release()
-        }
-
-        guard case .loaded(let download) = state.mediaDownloadState(for: message, attachment: attachment) else {
-            Issue.record("Expected attachment download to complete after reference resolution")
-            return
-        }
-        #expect(download.data == plaintext)
-        #expect(runtime.listMediaCallCount == 1)
-        #expect(runtime.downloadMediaCallCount == 1)
-    }
-
-    @MainActor
-    @Test func cancelledMediaReferenceResolutionAllowsAttachmentRetry() async throws {
-
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: false,
-            unlinked: false
-        )
-        let fixtureID = UUID().uuidString
-        let plaintext = Data(fixtureID.utf8)
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: "image/png",
-            fileName: "cancelled-resolution-\(fixtureID).png",
-            plaintextSha256: hexSHA256(plaintext)
-        )
-        let resolvedReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: timelineReference.fileName,
-            plaintextSha256: timelineReference.plaintextSha256
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "cancelled-resolution-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: resolvedReference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: MediaDownloadResultFfi(
-                plaintext: plaintext,
-                fileName: resolvedReference.fileName,
-                mediaType: resolvedReference.mediaType,
-                sizeBytes: UInt64(plaintext.count)
-            )
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let message = MessageItem(
-            id: "cancelled-resolution-message",
-            groupIdHex: "group",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false,
-            mediaAttachments: [
-                MessageMediaAttachment(
-                    id: "cancelled-resolution-message#0#\(timelineReference.plaintextSha256)",
-                    reference: timelineReference
-                )
-            ]
-        )
-        let attachment = try #require(message.mediaAttachments.first)
-        let stateStore = state.mediaDownloadStateStore(for: message, attachment: attachment)
-
-        func waitForCompletion(of task: Task<Void, Never>, description: String) async -> Bool {
-            do {
-                try await withMediaAttachmentDownloadTimeout(nanoseconds: 1_000_000_000) {
-                    await task.value
-                }
-                return true
-            } catch {
-                Issue.record("Expected \(description) to finish, got \(error)")
-                return false
-            }
-        }
-
-        runtime.listMediaGateEnabled = true
-        let firstLoad = Task { await state.loadMediaAttachment(attachment, for: message) }
-        var retryLoad: Task<Void, Never>?
-        defer {
-            firstLoad.cancel()
-            retryLoad?.cancel()
-            runtime.listMediaGateEnabled = false
-            runtime.releaseListMediaGate()
-        }
-
-        for _ in 0..<100 {
-            if runtime.didReachListMediaGate {
-                break
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard runtime.didReachListMediaGate else {
-            firstLoad.cancel()
-            runtime.releaseListMediaGate()
-            _ = await waitForCompletion(of: firstLoad, description: "the first attachment load")
-            Issue.record("Expected media reference resolution to reach the fake listMedia gate")
-            return
-        }
-
-        firstLoad.cancel()
-        for _ in 0..<100 {
-            if case .idle = stateStore.state {
-                break
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard case .idle = stateStore.state else {
-            runtime.releaseListMediaGate()
-            _ = await waitForCompletion(of: firstLoad, description: "the cancelled first attachment load")
-            Issue.record("Expected cancellation to clear the attachment loading state")
-            return
-        }
-
-        let retry = Task { await state.loadMediaAttachment(attachment, for: message) }
-        retryLoad = retry
-        for _ in 0..<100 {
-            if case .loading = stateStore.state {
-                break
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard case .loading = stateStore.state else {
-            retry.cancel()
-            runtime.releaseListMediaGate()
-            _ = await waitForCompletion(of: firstLoad, description: "the cancelled first attachment load")
-            _ = await waitForCompletion(of: retry, description: "the retried attachment load")
-            Issue.record("Expected a later attachment load to retry reference resolution")
-            return
-        }
-
-        runtime.releaseListMediaGate()
-        let firstLoadFinished = await waitForCompletion(
-            of: firstLoad,
-            description: "the cancelled first attachment load"
-        )
-        let retryFinished = await waitForCompletion(of: retry, description: "the retried attachment load")
-        guard firstLoadFinished, retryFinished else { return }
-
-        guard case .loaded(let download) = stateStore.state else {
-            Issue.record("Expected the retried attachment load to complete")
-            return
-        }
-        #expect(download.data == plaintext)
-        #expect(runtime.listMediaCallCount == 1)
-        #expect(runtime.downloadMediaCallCount == 1)
-    }
-
     @Test func messageAudioMetadataCacheHitPerformanceGuard() async throws {
         let analysisCount = AtomicCounter()
         let expected = MediaWaveformAnalyzer.Metadata(
@@ -5840,32 +4909,18 @@ struct MediaTests: WorkspaceTestSupport {
             unlinked: false
         )
         let firstReference = mediaAttachmentReference(
-            sourceEpoch: 0,
+            sourceEpoch: 7,
             mediaType: "image/png",
             fileName: "first.png",
             ciphertextSha256: String(repeating: "1", count: 64),
             plaintextSha256: String(repeating: "2", count: 64)
         )
-        let firstDownloadReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "first.png",
-            ciphertextSha256: firstReference.ciphertextSha256,
-            plaintextSha256: firstReference.plaintextSha256
-        )
         let secondReference = mediaAttachmentReference(
-            sourceEpoch: 0,
+            sourceEpoch: 7,
             mediaType: "image/png",
             fileName: "second.png",
             ciphertextSha256: String(repeating: "3", count: 64),
             plaintextSha256: String(repeating: "4", count: 64)
-        )
-        let secondDownloadReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "second.png",
-            ciphertextSha256: secondReference.ciphertextSha256,
-            plaintextSha256: secondReference.plaintextSha256
         )
         let secondDownload = MediaDownloadResultFfi(
             plaintext: Data([0x10, 0x20, 0x30, 0x40]),
@@ -5894,7 +4949,7 @@ struct MediaTests: WorkspaceTestSupport {
         runtime.installMediaRecord(
             mediaRecord(
                 messageId: "first-media-message",
-                reference: firstDownloadReference,
+                reference: firstReference,
                 recordedAt: 1_700_000_000
             ),
             download: MediaDownloadResultFfi(
@@ -5907,7 +4962,7 @@ struct MediaTests: WorkspaceTestSupport {
         runtime.installMediaRecord(
             mediaRecord(
                 messageId: "second-media-message",
-                reference: secondDownloadReference,
+                reference: secondReference,
                 recordedAt: 1_700_000_001
             ),
             download: secondDownload
@@ -5970,7 +5025,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(!workspaceInvalidated.value)
         #expect(!firstStoreInvalidated.value)
         #expect(firstStore.state == .idle)
-        #expect(runtime.listMediaCallCount == 1)
         #expect(runtime.downloadMediaCallCount == 1)
         guard case .loaded(let loaded) = secondStore.state else {
             Issue.record("Expected the unrelated download store to receive the loaded state")

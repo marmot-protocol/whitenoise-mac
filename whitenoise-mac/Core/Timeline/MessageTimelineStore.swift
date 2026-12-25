@@ -17,7 +17,6 @@ final class MessageTimelineStore {
         let didChange: Bool
         let didRemoveMessages: Bool
         let didTrimOlderMessages: Bool
-        let didChangeMediaAttachments: Bool
     }
 
     private(set) var messages: [MessageItem]
@@ -53,9 +52,6 @@ final class MessageTimelineStore {
     @ObservationIgnored private var editCandidatesByTargetId: [String: [MessageEditOverlay]] = [:]
     /// Candidates inspected by the most recent full render pass. Diagnostic / test helper.
     @ObservationIgnored private(set) var lastRenderEditCandidateVisitCount = 0
-    /// Earliest sort key of a media-changing upsert suppressed from a detached window.
-    /// Consumed when an authoritative replace first retains media at/after this key.
-    @ObservationIgnored private var pendingSuppressedMediaSortKey: TimelineSortKey?
     private(set) var isLoaded: Bool
 
     init(
@@ -97,14 +93,11 @@ final class MessageTimelineStore {
         MessageTimelineStore(messages: messages, isLoaded: true)
     }
 
-    @discardableResult
     func replace(
         with messages: [MessageItem],
         editMutations: [MessageEditMutation] = [],
         windowLimit: Int? = nil
-    ) -> Bool {
-        let priorLookup = lookup
-        let priorOldestKey = self.messages.first.map(TimelineSortKey.init)
+    ) {
         let bases = Self.deduplicatedMessages(messages)
         self.messages = bases
         baseMessagesById = Dictionary(bases.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
@@ -115,11 +108,6 @@ final class MessageTimelineStore {
         _ = recomputeAllRenderedMessages()
         rebuildDisplayItems()
         self.isLoaded = true
-        return consumeMediaAttachmentInvalidation(
-            afterAuthoritativeReplace: bases,
-            priorLookup: priorLookup,
-            priorOldestKey: priorOldestKey
-        )
     }
 
     func clear() {
@@ -130,7 +118,6 @@ final class MessageTimelineStore {
         indexById = [:]
         baseMessagesById = [:]
         replaceEditCandidates(with: [:])
-        pendingSuppressedMediaSortKey = nil
         isLoaded = false
     }
 
@@ -147,16 +134,6 @@ final class MessageTimelineStore {
     ) -> ProjectionApplyResult {
         var didChange = false
         var didRemoveMessages = false
-
-        // Compare media-relevant upserts with the final lookup after trimming so suppressed or
-        // immediately-evicted rows do not trigger cache invalidation.
-        var mediaAttachmentsBeforeUpserts: [String: [MessageMediaAttachment]] = [:]
-        for item in upserts {
-            guard mediaAttachmentsBeforeUpserts[item.id] == nil else { continue }
-            let previous = lookup[item.id]?.mediaAttachments ?? []
-            guard !previous.isEmpty || !item.mediaAttachments.isEmpty else { continue }
-            mediaAttachmentsBeforeUpserts[item.id] = previous
-        }
 
         if !removalIds.isEmpty {
             let originalCount = messages.count
@@ -220,26 +197,10 @@ final class MessageTimelineStore {
             rebuildDisplayItems()
             isLoaded = true
         }
-        let didChangeMediaAttachments = mediaAttachmentsBeforeUpserts.contains { id, previous in
-            guard let retained = lookup[id] else { return false }
-            return previous != retained.mediaAttachments
-        }
-        if didChangeMediaAttachments {
-            pendingSuppressedMediaSortKey = nil
-        } else {
-            for item in upserts {
-                guard let previous = mediaAttachmentsBeforeUpserts[item.id] else { continue }
-                guard lookup[item.id] == nil else { continue }
-                guard !previous.isEmpty || !item.mediaAttachments.isEmpty else { continue }
-                guard previous != item.mediaAttachments else { continue }
-                recordPendingSuppressedMediaSortKey(for: item)
-            }
-        }
         return ProjectionApplyResult(
             didChange: didChange,
             didRemoveMessages: didRemoveMessages,
-            didTrimOlderMessages: didTrimOlderMessages,
-            didChangeMediaAttachments: didChangeMediaAttachments
+            didTrimOlderMessages: didTrimOlderMessages
         )
     }
 
@@ -623,50 +584,6 @@ final class MessageTimelineStore {
         for index in startIndex..<messages.endIndex {
             indexById[messages[index].id] = index
         }
-    }
-
-    private func recordPendingSuppressedMediaSortKey(for item: MessageItem) {
-        guard !item.mediaAttachments.isEmpty else { return }
-        let key = TimelineSortKey(item)
-        if let existing = pendingSuppressedMediaSortKey, key >= existing {
-            return
-        }
-        pendingSuppressedMediaSortKey = key
-    }
-
-    private func consumeMediaAttachmentInvalidation(
-        afterAuthoritativeReplace bases: [MessageItem],
-        priorLookup: [String: MessageItem],
-        priorOldestKey: TimelineSortKey?
-    ) -> Bool {
-        let didChangeMediaAttachments = bases.contains { item in
-            let nextAttachments = item.mediaAttachments
-            if let previous = priorLookup[item.id] {
-                let previousAttachments = previous.mediaAttachments
-                guard !previousAttachments.isEmpty || !nextAttachments.isEmpty else { return false }
-                return previousAttachments != nextAttachments
-            }
-            // Newly materialized media at or above the prior window floor (tail arrivals as well as
-            // out-of-order relay deliveries or history imports inside the current window) may now
-            // have a matching `listMedia` record, so invalidate any cached miss. Older media paged
-            // into view strictly below the prior floor stays non-invalidating (#631).
-            guard !nextAttachments.isEmpty else { return false }
-            return priorOldestKey.map { TimelineSortKey(item) >= $0 } ?? true
-        }
-        if didChangeMediaAttachments {
-            pendingSuppressedMediaSortKey = nil
-            return true
-        }
-        guard let watermark = pendingSuppressedMediaSortKey else { return false }
-        guard
-            bases.contains(where: { item in
-                !item.mediaAttachments.isEmpty && TimelineSortKey(item) >= watermark
-            })
-        else {
-            return false
-        }
-        pendingSuppressedMediaSortKey = nil
-        return true
     }
 
     private func insertionIndex(for item: MessageItem) -> Int {

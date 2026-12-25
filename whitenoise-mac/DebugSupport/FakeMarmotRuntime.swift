@@ -448,7 +448,6 @@
         var pendingLeaveGroupIds: Set<String> = []
         var messagesByGroupId: [String: [AppMessageRecordFfi]] = [:]
         var timelinePagesByGroupId: [String: TimelinePageFfi] = [:]
-        var mediaRecordsByGroupId: [String: [MediaRecordFfi]] = [:]
         var mediaDownloadsByPlaintextSha256: [String: MediaDownloadResultFfi] = [:]
         var chatListUpdates: [ChatListSubscriptionUpdateFfi] = []
         var presentedChatListSnapshot: PresentedChatListSnapshotFfi?
@@ -735,10 +734,6 @@
             recordedStateLock.withLock { _uploadMediaCallCount }
         }
         var _uploadMediaCallCount = 0
-        var listMediaCallCount: Int {
-            recordedStateLock.withLock { _listMediaCallCount }
-        }
-        var _listMediaCallCount = 0
         var downloadMediaCallCount: Int {
             recordedStateLock.withLock { _downloadMediaCallCount }
         }
@@ -967,16 +962,6 @@
         }
         var didReachMediaDownloadGate: Bool {
             mediaDownloadGate.didReach
-        }
-        /// Issue #286 reference-resolution cache-test support: when armed, the first synchronous
-        /// `listMedia` call blocks on the FFI queue so overlapping attachment loads can join it.
-        let listMediaGate = BlockingFfiGate()
-        var listMediaGateEnabled: Bool {
-            get { listMediaGate.isEnabled }
-            set { listMediaGate.isEnabled = newValue }
-        }
-        var didReachListMediaGate: Bool {
-            listMediaGate.didReach
         }
         let markTimelineMessageReadGate = BlockingFfiGate()
         var markTimelineMessageReadGateEnabled: Bool {
@@ -1326,7 +1311,6 @@
             groups = []
             messagesByGroupId = [:]
             timelinePagesByGroupId = [:]
-            mediaRecordsByGroupId = [:]
             mediaDownloadsByPlaintextSha256 = [:]
             chatListUpdates = []
             storedAuditLogFiles = []
