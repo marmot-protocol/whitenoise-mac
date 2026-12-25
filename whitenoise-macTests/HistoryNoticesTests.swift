@@ -43,9 +43,12 @@ struct HistoryNoticesTests: WorkspaceTestSupport {
         runtime.inboxCatchingUp = true
         await history.refresh()
         await recovery.refresh()
+        let chats = ChatListViewModel(account: Self.account, runtime: runtime)
+        chats.start()
+        defer { chats.stop() }
 
         let host = HostedViewWindow(
-            ChatListDrawerView(historyNotices: history, recoveryStatus: recovery)
+            ChatListDrawerView(model: chats, historyNotices: history, recoveryStatus: recovery)
                 .environment(workspace),
             size: CGSize(width: 300, height: 260))
         defer { host.close() }

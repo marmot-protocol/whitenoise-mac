@@ -2,10 +2,6 @@ import Foundation
 import MarmotKit
 import Observation
 
-enum ChatListFeatureError: Equatable {
-    case unavailable(String)
-}
-
 /// Screen projection for one account's chat list. MarmotKit owns title/avatar/preview
 /// selection; the host applies only private, device-local nickname overlays.
 @MainActor
@@ -15,9 +11,13 @@ final class ChatListViewModel {
     private(set) var presentedRows: [PresentedChatRowFfi] = []
     private(set) var avatarBytesByReference: [String: AvatarBytesFfi] = [:]
     private(set) var windowSnapshot: ChatListWindowSnapshotFfi?
-    private(set) var isLoading = false
     private(set) var isPaging = false
-    private(set) var error: ChatListFeatureError?
+    /// Whether the whole list has been read. Until then an empty one says nothing about the account.
+    private(set) var hasLoaded = false
+    /// Why the list could not be read yet. The model keeps trying, so this goes away by itself.
+    private(set) var loadFailure: String?
+    /// Whether the account has no chat at all, archived and left ones included.
+    var hasNoChats: Bool { hasLoaded && presentedRows.isEmpty }
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     private let blockedUsersModel: BlockedUsersViewModel?
@@ -61,7 +61,6 @@ final class ChatListViewModel {
 
     func start() {
         guard subscriptionTask == nil, windowTask == nil else { return }
-        isLoading = presentedRows.isEmpty
         subscriptionTask = Task { [weak self] in
             await self?.runSubscription()
         }
@@ -301,13 +300,8 @@ final class ChatListViewModel {
                 let replacement = try await operation(subscription, sequence)
                 guard !Task.isCancelled, self.windowSubscription === subscription else { return }
                 await self.installWindow(replacement, for: subscription)
-            } catch is CancellationError {
-                return
-            } catch MarmotKitError.ChatWindowStale {
-                return
             } catch {
-                guard !Task.isCancelled, self.windowSubscription === subscription else { return }
-                self.error = .unavailable(UserFacingError.message(for: error))
+                // The window stays where it was, and the next scroll asks again.
             }
         }
         activeWindowCommands[commandID] = command
@@ -316,7 +310,7 @@ final class ChatListViewModel {
     }
 
     private func runSubscription() async {
-        var retryNanoseconds: UInt64 = 250_000_000
+        var retry = StreamRetryDelay()
         while !Task.isCancelled {
             do {
                 let subscription = try await runtime.openPresentedChatList(
@@ -329,49 +323,36 @@ final class ChatListViewModel {
                 }
                 try Task.checkCancellation()
                 guard let initial = initialSnapshot else {
-                    throw CancellationError()
+                    // It closed before it could be read.
+                    throw MarmotKitError.ChatWindowClosed
                 }
                 await install(initial.snapshot)
-                var generation = initial.subscriptionGeneration
+                let generation = initial.subscriptionGeneration
                 var sequence = initial.sequence
-                var storeEpoch = initial.snapshot.presentationVersion.accountStoreEpoch
-                retryNanoseconds = 250_000_000
+                let storeEpoch = initial.snapshot.presentationVersion.accountStoreEpoch
+                retry.reset()
 
                 while let update = try await runtime.nextPresentedChatListUpdate(subscription: subscription) {
                     try Task.checkCancellation()
                     guard update.subscriptionGeneration == generation,
                         update.snapshot.presentationVersion.accountStoreEpoch == storeEpoch
-                    else {
-                        generation = update.subscriptionGeneration
-                        storeEpoch = update.snapshot.presentationVersion.accountStoreEpoch
-                        break
-                    }
+                    else { break }
                     guard update.sequence > sequence else { continue }
                     sequence = update.sequence
                     await install(update.snapshot)
                 }
-            } catch is CancellationError {
-                return
             } catch {
                 guard !Task.isCancelled else { return }
-                if presentedRows.isEmpty {
-                    self.error = .unavailable(UserFacingError.message(for: error))
+                if !hasLoaded {
+                    loadFailure = UserFacingError.message(for: error)
                 }
-                isLoading = false
             }
-
-            guard !Task.isCancelled else { return }
-            do {
-                try await Task.sleep(nanoseconds: retryNanoseconds)
-            } catch {
-                return
-            }
-            retryNanoseconds = min(retryNanoseconds * 2, 4_000_000_000)
+            try? await retry.wait()
         }
     }
 
     private func runWindowSubscription() async {
-        var retryNanoseconds: UInt64 = 250_000_000
+        var retry = StreamRetryDelay()
         while !Task.isCancelled {
             var activeSubscription: ChatListWindowSubscription?
             do {
@@ -383,23 +364,17 @@ final class ChatListViewModel {
                 try Task.checkCancellation()
                 activeSubscription = subscription
                 guard let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
-                    throw CancellationError()
+                    throw MarmotKitError.ChatWindowClosed
                 }
                 await installWindow(initial, for: subscription, reopening: true)
                 try Task.checkCancellation()
-                retryNanoseconds = 250_000_000
+                retry.reset()
                 let generation = initial.subscriptionGeneration
                 while let replacement = try await runtime.nextChatListWindowSnapshot(subscription: subscription) {
                     try Task.checkCancellation()
                     guard replacement.subscriptionGeneration == generation else { break }
                     await installWindow(replacement, for: subscription)
                 }
-            } catch is CancellationError {
-                if let activeSubscription, windowSubscription === activeSubscription {
-                    cancelWindowCommands()
-                    windowSubscription = nil
-                }
-                return
             } catch {
                 // The complete presented list remains an authoritative fallback while a bounded
                 // handle is reopening, so a window transport failure does not blank the inbox.
@@ -408,13 +383,7 @@ final class ChatListViewModel {
                 cancelWindowCommands()
                 windowSubscription = nil
             }
-            guard !Task.isCancelled else { return }
-            do {
-                try await Task.sleep(nanoseconds: retryNanoseconds)
-            } catch {
-                return
-            }
-            retryNanoseconds = min(retryNanoseconds * 2, 4_000_000_000)
+            try? await retry.wait()
         }
     }
 
@@ -502,8 +471,6 @@ final class ChatListViewModel {
         }
         windowSnapshot = replacement
         mergeAndPruneAvatarBytes(fetchedPayloads)
-        isLoading = false
-        error = nil
     }
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
@@ -531,8 +498,8 @@ final class ChatListViewModel {
         latestSnapshot = snapshot
         presentedRows = snapshot.rows
         mergeAndPruneAvatarBytes(payloads)
-        error = nil
-        isLoading = false
+        hasLoaded = true
+        loadFailure = nil
         if let snapshotObserver {
             await snapshotObserver(snapshot)
         }

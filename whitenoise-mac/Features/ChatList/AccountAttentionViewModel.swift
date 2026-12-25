@@ -11,11 +11,10 @@ enum AccountAttentionValue: Equatable {
 @Observable
 final class AccountAttentionViewModel {
     private(set) var valuesByAccountId: [String: AccountAttentionValue] = [:]
-    private(set) var error: ChatListFeatureError?
     /// The app-icon badge across every signed-in account, or `nil` while it is not known:
     /// before the first snapshot, or while an account is unavailable with no earlier total.
-    /// A subscription error sets `error` but keeps the last known total while the subscription
-    /// retries (backoff capped at 4s), so the Dock does not blank on a transient MDK failure.
+    /// A subscription error keeps the last known total while the subscription is opened again, so the
+    /// Dock does not blank on a transient MDK failure.
     private(set) var applicationBadgeCount: Int?
 
     /// An account that turns unavailable keeps counting its last ready total, so a transient
@@ -52,39 +51,29 @@ final class AccountAttentionViewModel {
     }
 
     private func runSubscription() async {
-        var retryNanoseconds: UInt64 = 250_000_000
+        var retry = StreamRetryDelay()
         while !Task.isCancelled {
             do {
                 let subscription = try await runtime.subscribeAccountAttention()
                 try Task.checkCancellation()
-                guard let initial = runtime.accountAttentionSnapshot(subscription: subscription) else {
-                    throw CancellationError()
-                }
-                install(initial)
-                let generation = initial.subscriptionGeneration
-                var sequence = initial.sequence
-                retryNanoseconds = 250_000_000
+                if let initial = runtime.accountAttentionSnapshot(subscription: subscription) {
+                    install(initial)
+                    let generation = initial.subscriptionGeneration
+                    var sequence = initial.sequence
+                    retry.reset()
 
-                while let update = try await runtime.nextAccountAttentionSnapshot(subscription: subscription) {
-                    try Task.checkCancellation()
-                    guard update.subscriptionGeneration == generation else { break }
-                    guard update.sequence > sequence else { continue }
-                    sequence = update.sequence
-                    install(update)
+                    while let update = try await runtime.nextAccountAttentionSnapshot(subscription: subscription) {
+                        try Task.checkCancellation()
+                        guard update.subscriptionGeneration == generation else { break }
+                        guard update.sequence > sequence else { continue }
+                        sequence = update.sequence
+                        install(update)
+                    }
                 }
-            } catch is CancellationError {
-                return
             } catch {
-                self.error = .unavailable(UserFacingError.message(for: error))
+                // The last totals stay until a stream opens again.
             }
-
-            guard !Task.isCancelled else { return }
-            do {
-                try await Task.sleep(nanoseconds: retryNanoseconds)
-            } catch {
-                return
-            }
-            retryNanoseconds = min(retryNanoseconds * 2, 4_000_000_000)
+            try? await retry.wait()
         }
     }
 
@@ -109,7 +98,6 @@ final class AccountAttentionViewModel {
                 totals[entry.key] = lastReadyTotalsByAccountId[entry.key]
             }
         }
-        error = nil
         applicationBadgeCount = projectApplicationBadgeCount()
     }
 

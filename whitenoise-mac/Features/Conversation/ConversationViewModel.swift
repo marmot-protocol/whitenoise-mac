@@ -123,6 +123,12 @@ final class ConversationViewModel {
 
     private var windowCommandsInFlightBySubscription: [ObjectIdentifier: Int] = [:]
     private(set) var error: ConversationFeatureError?
+    /// Why a chat that has shown nothing yet could not be opened. The model keeps trying, so this
+    /// goes away by itself.
+    var openingFailure: String? {
+        guard !hasPresentedWindow, case .unavailable(let reason) = error else { return nil }
+        return reason
+    }
     /// Set from the first snapshot of an open that MarmotKit anchored on the first unread row.
     private(set) var unreadDivider: ConversationUnreadDivider?
     /// True once a snapshot has been handed to the snapshot observer, i.e. the transcript renders

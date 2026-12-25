@@ -3473,28 +3473,25 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.backgroundStatus == L10n.string("Couldn't archive chat"))
     }
 
+    /// An account whose only chats are archived still has something to select, which keeps the empty
+    /// detail pane on "No Chat Selected" instead of inviting a first conversation it has already had.
     @MainActor
-    @Test func hasNoChatsSeparatesAnEmptyActiveDrawerFromAnAccountWithNothingInIt() async throws {
+    @Test(arguments: [true, false])
+    func anAccountHasNoChatsOnlyWhenNotEvenAnArchivedOneIsLeft(hasArchivedChat: Bool) async {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
+        if hasArchivedChat {
+            var archived = messageGroup()
+            archived.archived = true
+            runtime.installGroups([archived])
+        }
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        #expect(!model.hasNoChats)
 
-        let chat = try #require(state.activeChats.first)
-        #expect(!state.hasNoChats)
-
-        // Archiving can empty the active drawer while leaving something to select, which is
-        // what keeps the empty detail pane on "No Chat Selected" instead of inviting a first
-        // conversation the account has already had.
-        await state.setChatArchived(chat, archived: true)
-        #expect(!state.archivedChats.isEmpty)
-        #expect(!state.hasNoChats)
-
-        let accountId = try #require(state.activeAccountId)
-        state.chatsByAccount[accountId] = []
-        state.archivedChatsByAccount[accountId] = []
-        #expect(state.hasNoChats)
+        model.start()
+        defer { model.stop() }
+        #expect(await waitFor { model.hasLoaded })
+        #expect(model.hasNoChats == !hasArchivedChat)
     }
 
     @MainActor

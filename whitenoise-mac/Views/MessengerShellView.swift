@@ -472,12 +472,14 @@ private struct DetailPaneView: View {
                             }
                         } else {
                             EmptyDetailView(
+                                chatListModel: session.accountScope?.chatListModel,
                                 deviceLinking: session.accountScope?.deviceLinking,
                                 onOpenDevicesSettings: { settings.open(at: .devices) }
                             )
                         }
                     case .settings, nil:
                         EmptyDetailView(
+                            chatListModel: session.accountScope?.chatListModel,
                             deviceLinking: session.accountScope?.deviceLinking,
                             onOpenDevicesSettings: { settings.open(at: .devices) }
                         )
@@ -1399,7 +1401,8 @@ private struct ConversationView: View {
                             // pickers draw over it, and centred in the space above the footer.
                             if !hasTranscriptMessages {
                                 ConversationPlaceholder(
-                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation
+                                    failure: model.openingFailure, isLoading: isLoadingInitialPage,
+                                    isAwaitingInvitation: chat.pendingConfirmation
                                 )
                                 .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
                                 .allowsHitTesting(false)
@@ -1530,7 +1533,8 @@ private struct ConversationView: View {
                         }
                     } else {
                         ConversationPlaceholder(
-                            isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
+                            failure: model.openingFailure, isLoading: isLoadingInitialPage,
+                            isAwaitingInvitation: chat.pendingConfirmation)
                     }
                 }
                 .accessibilityIdentifier("conversation.transcript")
@@ -3985,8 +3989,12 @@ private struct ConversationFooter<Composer: View>: View {
     }
 }
 
-/// What an open chat shows before it has messages: its first page loading, or nothing yet.
+/// What an open chat shows before it has messages: why it could not be opened, its first page
+/// loading, or nothing yet.
 private struct ConversationPlaceholder: View {
+    @Environment(\.locale) private var locale
+    /// There is no button to try again: the chat is opened again and again until it does.
+    var failure: String? = nil
     let isLoading: Bool
     /// An invitation not yet answered has no history to show, and the footer already says what it
     /// is and how to answer it, so the pane stays empty rather than saying "No Messages" above it.
@@ -3994,7 +4002,15 @@ private struct ConversationPlaceholder: View {
 
     var body: some View {
         VStack {
-            if isLoading {
+            if let failure {
+                ContentUnavailableView {
+                    Label(
+                        L10n.string("Couldn't load conversation", locale: locale),
+                        systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                }
+            } else if isLoading {
                 TimelineInitialLoadingView()
             } else if !isAwaitingInvitation {
                 EmptyConversationView()
@@ -4022,10 +4038,12 @@ private struct EmptyConversationView: View {
 /// nothing to select, so "No Chat Selected" would be pointing at an empty list. In that
 /// case the invitation to start one takes this pane — the widest, most legible space
 /// in the window — and `ChatListDrawerView` leaves its own copy of the notice off so
-/// the window carries the message once instead of twice.
+/// the window carries the message once instead of twice. While the list has not been read, the rail
+/// says so and this pane claims nothing about it.
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    let chatListModel: ChatListViewModel?
     var deviceLinking: DeviceLinkingViewModel? = nil
     var onOpenDevicesSettings: () -> Void = {}
 
@@ -4037,7 +4055,7 @@ private struct EmptyDetailView: View {
                 ContentUnavailableView {
                     Text(L10n.string("No Profiles", locale: locale))
                 }
-            } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
+            } else if chatListModel?.hasNoChats == true, let linkedEmptyState = deviceLinking?.linkedEmptyState {
                 let progress =
                     linkedEmptyState == .syncingOrWaiting ? deviceLinking?.newDeviceChatProgress : nil
                 ContentUnavailableView {
@@ -4081,7 +4099,7 @@ private struct EmptyDetailView: View {
                         .disabled(workspace.isNewChatComposerVisible)
                     }
                 }
-            } else if workspace.hasNoChats {
+            } else if chatListModel?.hasNoChats == true {
                 NoChatsDetailState(offersNewChat: !workspace.isNewChatComposerVisible) {
                     workspace.showNewChat()
                 }
@@ -4174,6 +4192,11 @@ private struct NewChatPillButton: View {
         .frame(width: 480, height: 360)
 }
 
+#Preview("Conversation placeholder — failed") {
+    ConversationPlaceholder(failure: "This chat took too long to load. Please try again.", isLoading: true)
+        .frame(width: 480, height: 360)
+}
+
 #Preview("Conversation placeholder — empty") {
     ConversationPlaceholder(isLoading: false)
         .frame(width: 480, height: 360)
@@ -4218,7 +4241,7 @@ private struct NewChatPillButton: View {
 }
 
 #Preview("Empty detail") {
-    EmptyDetailView()
+    EmptyDetailView(chatListModel: nil)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
         .frame(width: 480, height: 360)
