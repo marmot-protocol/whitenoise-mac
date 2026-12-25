@@ -9511,6 +9511,43 @@ struct TimelineTests: WorkspaceTestSupport {
                 ))
     }
 
+    /// One text forwarded to two chats in the same second has the same message id in both. A draft
+    /// that finishes loading after the user moved to the other chat keeps waiting for its own.
+    @MainActor
+    @Test func aRestoredReplyIsNotQuotedFromAnotherChat() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        var other = messageGroup()
+        other.groupIdHex = "other"
+        runtime.installGroup(other)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        state.composerDraftRestores.removeAll()
+        runtime.installMessageDraft(
+            MessageDraftFfi(
+                groupIdHex: "group", content: "", replyToMessageIdHex: "forwarded", mediaAttachments: [],
+                createdAtMs: 1, updatedAtMs: 1),
+            accountRef: account.label)
+
+        state.selection = .chat("other")
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "forwarded", groupIdHex: "other", sender: "alice", plaintext: "Edited here",
+                        recordedAt: 1)
+                ], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "other", account: activeAccount, client: runtime, marksLatestRowRead: false)
+        #expect(state.transcript.lookup["forwarded"] != nil)
+        await state.restoreComposerDraftIfNeeded(accountId: activeAccount.id, groupIdHex: "group")
+
+        state.selection = .chat("group")
+        #expect(state.replyDraftContext?.targetMessageId == "forwarded")
+        #expect(state.replyDraftContext?.senderName == L10n.string("Reply"))
+    }
+
     @MainActor
     @Test func resetToNewInstallStateStopsInProgressVoiceRecording() throws {
         // #311: the full local-data teardown must also release the recorder so a wipe cannot
