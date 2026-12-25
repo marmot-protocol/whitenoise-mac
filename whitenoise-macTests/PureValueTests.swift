@@ -3976,20 +3976,6 @@ struct PureValueTests {
             WorkspaceState.nostrAddressVerdict(reference: npub, accountIdHex: hex, npub: nil) == .unverified)
     }
 
-    /// `OnboardingLayout` forwards its field metrics to `WNInput`, which now owns them. Asserted
-    /// because the sign-up pane budgets a 620pt window against these numbers by the *old* names —
-    /// a forward that silently stopped forwarding would be a pane measured against a fiction.
-    @MainActor
-    @Test func theOnboardingFieldMetricsAreTheOnesWNInputDraws() {
-        #expect(OnboardingLayout.fieldLabelSpacing == WNInputMetrics.labelSpacing)
-        #expect(OnboardingLayout.fieldHorizontalPadding == WNInputMetrics.horizontalPadding)
-        #expect(OnboardingLayout.fieldVerticalPadding == WNInputMetrics.verticalPadding)
-        #expect(OnboardingLayout.singleLineFieldHeight == WNInputMetrics.singleLineHeight)
-        #expect(OnboardingLayout.multilineFieldCornerRadius == WNInputMetrics.multilineCornerRadius)
-        #expect(
-            OnboardingLayout.fieldHeight(forLineLimit: 3) == WNInputMetrics.height(forLineLimit: 3))
-    }
-
     @Test func downsampledImageSizingCeilsAndBucketsRequestedPixels() async throws {
         #expect(DownsampledImageSizing.requestedPixelSize(0) == 1)
         #expect(DownsampledImageSizing.requestedPixelSize(63.1) == 64)

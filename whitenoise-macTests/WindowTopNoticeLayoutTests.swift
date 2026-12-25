@@ -22,10 +22,6 @@ import Testing
 
 @Suite(.serialized)
 struct WindowTopNoticeLayoutTests {
-    /// Measured with `standardWindowButton` on a `.fullSizeContentView` window: the buttons run
-    /// from 9pt to 23pt below the window's top edge.
-    private let trafficLightBottomEdge: CGFloat = 23
-
     @MainActor
     @Test func offlineNoticeIsACompactBubbleRatherThanABand() {
         let host = NSHostingView(rootView: OfflineNoticeBubble().frame(width: 600))
@@ -34,27 +30,6 @@ struct WindowTopNoticeLayoutTests {
         // of the 38pt band it replaces, so the content below moves as little as possible.
         #expect(host.fittingSize.height > 0)
         #expect(host.fittingSize.height < 44)
-    }
-
-    @MainActor
-    @Test func headersDropTheirTitlebarClearanceUnderTheNoticeBand() {
-        // Without the band, a header on the window's top edge pads itself past the buttons.
-        #expect(
-            MessagesLayout.sidebarTitlebarPadding(hasWindowTopNoticeBand: false)
-                == MessagesLayout.sidebarTitlebarTopPadding
-        )
-        #expect(MessagesLayout.sidebarTitlebarTopPadding > trafficLightBottomEdge)
-
-        // With it, the band already holds them, and keeping the full clearance would open a
-        // hole between the band and the pane title.
-        #expect(
-            MessagesLayout.sidebarTitlebarPadding(hasWindowTopNoticeBand: true)
-                == MessagesLayout.sidebarTitlebarPaddingBelowNoticeBand
-        )
-        #expect(
-            MessagesLayout.sidebarTitlebarPaddingBelowNoticeBand
-                < MessagesLayout.sidebarTitlebarTopPadding
-        )
     }
 
     @Test func shellLaysTheOfflineNoticeAboveItsContentRatherThanOverIt() throws {
@@ -70,9 +45,5 @@ struct WindowTopNoticeLayoutTests {
         // indentation level.
         let normalized = body.components(separatedBy: .whitespacesAndNewlines).joined()
         #expect(!normalized.contains(".overlay(alignment:.top){OfflineNoticeBubble()"))
-
-        // The unified native titlebar owns the traffic-light strip unconditionally, so headers
-        // never reserve hidden-titlebar clearance below the titlebar or the offline band.
-        #expect(body.contains(".environment(\\.hasWindowTopNoticeBand, true)"))
     }
 }

@@ -628,14 +628,6 @@ nonisolated final class MessageAudioMetadataCache: @unchecked Sendable {
         tasks.forEach { $0.cancel() }
     }
 
-    #if DEBUG
-        var cachedEntryCount: Int {
-            lock.lock()
-            defer { lock.unlock() }
-            return cached.count
-        }
-    #endif
-
     private func markRecentlyUsed(_ key: String) {
         accessOrder.removeAll { $0 == key }
         accessOrder.append(key)

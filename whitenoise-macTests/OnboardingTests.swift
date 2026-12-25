@@ -294,24 +294,6 @@ import Testing
         #expect(after != nil, "the window's notice did not come back")
     }
 
-    // MARK: - The mark cannot drift half a pane above the actions
-
-    /// Two bare `Spacer`s split a pane's spare height evenly, which on a tall window puts the mark
-    /// in the middle and the actions on the bottom edge with a void between them. The lower one is
-    /// capped so the slack collects above the mark instead. A regression here looks fine on a short
-    /// window and only opens up as the window grows, which is why the bound is asserted rather than
-    /// looked at.
-    @Test func theGapUnderTheMarkIsBounded() {
-        #expect(OnboardingLayout.markToActionsMaximumSpacing > OnboardingLayout.actionSpacing)
-        // Bounded well under what an even split would hand it. A 800pt pane has roughly 520pt to
-        // give away, so an uncapped lower spacer takes ~260.
-        #expect(OnboardingLayout.markToActionsMaximumSpacing <= 120)
-
-        // The cap has to survive the `minLength` the scaffold also asks for, or the frame clamps
-        // below the minimum and the two fight.
-        #expect(OnboardingLayout.markToActionsMaximumSpacing > OnboardingLayout.edgePadding)
-    }
-
     // MARK: - The secondary tier uses native neutral bordered chrome, never a dark outline
 
     /// The secondary push button uses native `.bordered` rather than a custom black outline.
@@ -782,11 +764,11 @@ import Testing
             rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
 
-    /// The multi-line field's height comes out of `fieldHeight(forLineLimit:)`, which multiplies a
+    /// The multi-line field's height comes out of `WNInputMetrics.height(forLineLimit:)`, which multiplies a
     /// *named* line height — a number that is right until the type ramp moves under it. Measured
     /// against what three lines of `medium14` actually draw, with the single-line case as the
     /// control: that one is pinned to `OnboardingKeyField`'s 40pt and must not be computed at all.
-    @Test func aFieldIsAsTallAsTheLayoutSaysItIs() throws {
+    @Test func aFieldIsAsTallAsItsMetricsSay() throws {
         for lineLimit in [1, OnboardingLayout.aboutFieldLineLimit] {
             let field = WNInput(
                 label: "About",
@@ -800,20 +782,20 @@ import Testing
             let drawn = try #require(ImageRenderer(content: field).nsImage?.size.height)
             // The label and the gap above the field are the view's, not the metric's.
             let box = drawn - Self.measuredFieldLabelBlockHeight
-            let expected = OnboardingLayout.fieldHeight(forLineLimit: lineLimit)
+            let expected = WNInputMetrics.height(forLineLimit: lineLimit)
             #expect(
                 abs(box - expected) <= 1,
-                "a \(lineLimit)-line field drew a \(box)pt box; the layout says \(expected)pt")
+                "a \(lineLimit)-line field drew a \(box)pt box; the metrics say \(expected)pt")
         }
     }
 
-    /// The label plus `fieldLabelSpacing`, measured once so the field test can subtract it.
+    /// The label plus the gap under it, measured once so the field test can subtract it.
     private static var measuredFieldLabelBlockHeight: CGFloat {
         let label = Text("About")
             .font(.subheadline.weight(.semibold))
             .frame(width: OnboardingLayout.contentWidth, alignment: .leading)
         let height = ImageRenderer(content: label).nsImage?.size.height ?? 0
-        return height + OnboardingLayout.fieldLabelSpacing
+        return height + WNInputMetrics.labelSpacing
     }
 
     /// A capsule field and the rounded box under it agree on their corner. Asserted on the metric
@@ -821,8 +803,7 @@ import Testing
     /// reads the capsule's radius from the single-line height, and the two only look like one
     /// family while that stays true.
     @Test func bothSignUpFieldsShareOneCorner() {
-        #expect(
-            OnboardingLayout.multilineFieldCornerRadius == OnboardingLayout.singleLineFieldHeight / 2)
+        #expect(WNInputMetrics.multilineCornerRadius == WNInputMetrics.singleLineHeight / 2)
     }
 
     // MARK: - What the sign-up draft makes of what is in it
@@ -914,7 +895,7 @@ import Testing
             }
             .frame(width: 360)
             .frame(width: 400, height: 84)
-            .background { MessagesTranscriptBackground() }
+            .background { MessagesWindowBackground() }
 
         let rep = try rasterize(appearance: .aqua) { pane }
         let midY = rep.pixelsHigh / 2

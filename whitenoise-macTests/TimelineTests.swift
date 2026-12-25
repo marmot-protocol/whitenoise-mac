@@ -554,47 +554,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(pending.deliverySignature != confirmed.deliverySignature)
     }
 
-    @MainActor
-    @Test func messageMetadataCanShareTheFinalLineOfSimpleText() async throws {
-        let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
-        let plain = MessageItem(
-            id: "plain-inline",
-            senderName: "Alice",
-            body: "Short",
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let paragraph = MessageItem(
-            id: "paragraph-inline",
-            senderName: "Alice",
-            body: "Styled",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [.paragraph(inlines: [.strong(children: [.text(content: "Styled")])])],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let structured = MessageItem(
-            id: "structured-blocks",
-            senderName: "Alice",
-            body: "Heading\nBody",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [
-                    .heading(level: 2, inlines: [.text(content: "Heading")]),
-                    .paragraph(inlines: [.text(content: "Body")]),
-                ],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-
-        #expect(plain.supportsInlineMetadata)
-        #expect(paragraph.supportsInlineMetadata)
-        #expect(!structured.supportsInlineMetadata)
-    }
-
     /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
     @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
@@ -8078,7 +8037,7 @@ struct TimelineTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-hidden-message-tests-\(UUID().uuidString)", isDirectory: true)
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
         state.clearAllHiddenMessages()
         let message = MessageItem(
@@ -8123,7 +8082,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let preferences = AppPreferencesStore.makeEphemeral()
         let scope = HiddenMessageScope(accountId: account.accountIdHex, groupIdHex: "group")
         preferences.defaults.set(

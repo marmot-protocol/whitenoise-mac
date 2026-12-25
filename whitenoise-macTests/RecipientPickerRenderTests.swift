@@ -24,7 +24,6 @@ import Testing
             ChatListDrawerView()
                 .environment(state)
                 .environment(SessionState())
-                .environment(\.hasWindowTopNoticeBand, true)
                 .frame(width: size.width, height: size.height),
             size: size)
         defer { host.close() }

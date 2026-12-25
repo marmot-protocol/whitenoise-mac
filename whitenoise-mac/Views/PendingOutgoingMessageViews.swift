@@ -283,7 +283,7 @@ private struct PendingOutgoingMessageCaption: View {
     var body: some View {
         Text(caption)
             .font(MessageTypography.body)
-            .foregroundStyle(MessagesPalette.sentBubbleContent)
+            .foregroundStyle(MessageBubblePolarity.sent.content)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12 - MessageReplyMediaLayout.outerInset)
@@ -510,7 +510,7 @@ private struct PendingOutgoingMediaAttachmentRow: View {
 /// The bubble a text message wears while the core cannot speak for it: queued behind an earlier send,
 /// or rolled back after its publish failed.
 ///
-/// Shaped by the same `MessageBubbleShape`/`sentBubble` pair as a media caption and a committed own
+/// Drawn on the same `BubbleBackground` in the sent polarity as a media caption and a committed own
 /// row, so the swap to the real row does not change the row's shape. Deliberately *not* dimmed the
 /// way a pending media bubble is: there is no preview here whose readiness is in question, only the
 /// user's own sentence, and the footer marker already says it is on its way.
@@ -567,7 +567,7 @@ struct PendingOutgoingTextBubble: View {
     private var bubble: some View {
         Text(displayText)
             .font(MessageTypography.body)
-            .foregroundStyle(MessagesPalette.sentBubbleContent)
+            .foregroundStyle(MessageBubblePolarity.sent.content)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)

@@ -44,10 +44,6 @@ enum GroupInviteOutcome: Equatable {
     case failed(String)
     case ignored
 
-    var didInvite: Bool {
-        self == .invited
-    }
-
     var errorMessage: String? {
         if case .failed(let message) = self { return message }
         return nil

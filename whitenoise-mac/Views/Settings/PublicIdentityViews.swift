@@ -192,7 +192,7 @@ struct PublicIdentityQRCodeSheet: View {
                 .padding(20)
         }
         .frame(width: 420)
-        // Flat, not `LiquidGlassBackground()`. The prototype draws this screen on the grouped
+        // Flat rather than glass. The prototype draws this screen on the grouped
         // background, and glass resolves near `fillSecondary` in light — which left the npub
         // capsule sitting on its own colour with nothing to separate them.
         .background(WNColor.backgroundSecondary)

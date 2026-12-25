@@ -495,10 +495,6 @@ final class AccountScope {
         return model
     }
 
-    /// Whether any group's End Group run is in flight. Joins the shell's `hasInFlightGroupCommit`
-    /// on every surface that would start another group commit.
-    var isEndingAnyGroup: Bool { !endingGroupIds.isEmpty }
-
     func cancelAll() async {
         attachmentPolicyTask?.cancel()
         attachmentPolicyTask = nil

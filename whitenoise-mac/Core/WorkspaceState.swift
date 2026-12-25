@@ -839,11 +839,6 @@ final class WorkspaceState {
     /// from the Rust store. Incomplete lookups ignore the TTL and re-resolve every pass.
     static let peerProfileCacheTTL: TimeInterval = 300
 
-    static let activeAccountKey = AppPreferencesStore.Key.activeAccount
-    static let developerModeKey = AppPreferencesStore.Key.developerMode
-    static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
-    static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
-    static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
     static let deliveredNotificationKeyLimit = 256
     /// Upper bound on the materialized live window, matching the runtime's
     /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap

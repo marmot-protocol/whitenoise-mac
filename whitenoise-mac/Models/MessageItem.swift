@@ -114,9 +114,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         return String(format: L10n.string("Disappearing messages: %@", locale: locale), expiration)
     }
 
-    /// Whether the bubble should render the parsed Markdown AST instead of plain text.
-    var rendersMarkdown: Bool { contentMarkdown != nil }
-
     /// Group-system changes MarmotKit promotes to chat activity. Mirrors MDK's
     /// `CHAT_LIST_GROUP_ACTIVITY_TYPES`; other system rows (renames, timer changes) are not.
     nonisolated static let readActivityGroupSystemTypes: Set<String> = [
@@ -211,13 +208,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
 
     /// The sender's avatar URL, passed through the remote-image policy for incoming-bubble avatars.
     var senderSanitizedPictureURL: URL? { RemoteImageURLPolicy.sanitizedURL(from: senderPictureURL) }
-
-    /// Plain text and a single Markdown paragraph reserve the metadata slot at the
-    /// end of the final text line (under the bottom-trailing overlay). Structured
-    /// Markdown reserves a separate row so its block semantics remain intact.
-    var supportsInlineMetadata: Bool {
-        contentMarkdown == nil || contentMarkdown?.inlineParagraph != nil
-    }
 
     /// Body text shown when the bubble uses the plain `Text` fallback instead of the
     /// pre-rendered Markdown AST. Strips bidi embedding/override/isolate controls while
