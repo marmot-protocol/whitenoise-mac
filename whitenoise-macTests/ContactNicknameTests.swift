@@ -355,6 +355,18 @@ struct ContactNicknameValueTests {
         #expect(renamed.publishedTitle == nil)
     }
 
+    /// A stand-in is no name, so a nickname that happens to read the same still names the chat, and
+    /// the questions about it may quote it.
+    @Test func aNicknameThatReadsLikeTheStandInStillNamesTheChat() {
+        let nameless = ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: nil, pictureURL: nil)
+        let unnamed = ChatItem(row: directChatRow(title: ""), activeAccountIdHex: "self", directPeer: nameless)
+        #expect(unnamed.name == nil)
+
+        let named = unnamed.applyingNickname(unnamed.title)
+        #expect(named.name == unnamed.title)
+        #expect(named.applyingNickname(nil) == unnamed)
+    }
+
     /// Someone who published no name, or one the sanitizer strips to nothing, must still leave the
     /// row a baseline title. `applyingNickname(nil)` restores `publishedTitle ?? title`, so without
     /// one, clearing the nickname promotes the nickname itself to the contact's published name.

@@ -326,7 +326,9 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         var copy = self
         if let nickname {
             copy.title = nickname
-            copy.publishedTitle = nickname == published ? nil : published
+            // One that reads like the name it covers changes nothing. Over a stand-in it still
+            // does: the chat has a name now.
+            copy.publishedTitle = nickname == published && !hasPlaceholderTitle ? nil : published
         } else {
             copy.title = published
             copy.publishedTitle = nil

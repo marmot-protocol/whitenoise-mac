@@ -3841,6 +3841,10 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let title = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
         #expect(title == nickname ?? L10n.string("Unnamed group"))
+
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
+        let cleared = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
+        #expect(cleared == L10n.string("Unnamed group"))
     }
 
     @MainActor

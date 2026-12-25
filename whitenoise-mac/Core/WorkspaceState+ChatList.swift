@@ -777,14 +777,16 @@ extension WorkspaceState {
     }
 
     private func enrichedChatItemPreservingCurrentRowState(_ enrichedItem: ChatItem, current: ChatItem) -> ChatItem {
-        // A pass that found no name has only a shortened id to offer, which is no better than the
-        // placeholder the chat already shows.
-        let titled = enrichedItem.name == nil && current.hasPlaceholderTitle ? current : enrichedItem
+        // A pass that found no published name has only a shortened id to offer, which is no better
+        // than the placeholder the chat already has. A nickname goes over whichever it is.
+        let hasNickname = enrichedItem.publishedTitle != nil
+        let titled = enrichedItem.hasPlaceholderTitle && current.hasPlaceholderTitle ? current : enrichedItem
+        let ownTitle = titled.publishedTitle ?? titled.title
         return ChatItem(
             id: current.id,
-            title: titled.title,
-            publishedTitle: titled.publishedTitle,
-            hasPlaceholderTitle: titled.hasPlaceholderTitle,
+            title: hasNickname ? enrichedItem.title : ownTitle,
+            publishedTitle: hasNickname ? ownTitle : nil,
+            hasPlaceholderTitle: enrichedItem.hasPlaceholderTitle,
             subtitle: enrichedItem.subtitle,
             preview: current.preview,
             previewAttachmentKind: current.previewAttachmentKind,
