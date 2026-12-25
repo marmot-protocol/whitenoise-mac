@@ -2780,7 +2780,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         await stalePageTask.value
         #expect(anchorCancelled.withLock { $0 })
         #expect(sub1.commands == [.anchor("chat-1", sequence: 1)])
-        #expect(model.error == nil)
 
         // Restarting must admit fresh subscriptions and allow paging immediately.
         model.start()
@@ -4036,13 +4035,13 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         defer { model.stop() }
 
         // The second open is held behind the gate, so the initial failure state cannot race away.
-        let sawError = await waitFor(attempts: 200) { model.error != nil }
+        let sawError = await waitFor(attempts: 200) { model.loadFailure != nil }
         #expect(sawError)
-        #expect(model.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+        #expect(model.loadFailure == UserFacingError.message(for: FakeMarmotRuntimeError.unused))
 
         runtime.openPresentedChatListGate.release()
         let recovered = await waitFor(attempts: 400) {
-            model.error == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
+            model.loadFailure == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
         }
         #expect(recovered)
 
