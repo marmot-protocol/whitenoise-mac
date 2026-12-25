@@ -378,6 +378,30 @@
             }
             return relayHealthRecord
         }
+        func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws
+            -> RelayRepairProposalFfi
+        {
+            recordedStateLock.withLock { _relayRepairScopes.append(scope) }
+            if let relayRepairError { throw relayRepairError }
+            return relayRepair
+                ?? RelayRepairProposalFfi(
+                    scope: scope, mode: .noChanges, proposalId: "none", baseInboxEventId: nil,
+                    baseNip65EventId: nil, baseInboxCreatedAt: nil, baseNip65CreatedAt: nil, inboxChanges: [],
+                    nip65Changes: [], adding: [], removing: [], retaining: [])
+        }
+        func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
+            -> RelayRepairApplyOutcomeFfi
+        {
+            guard proposal == relayRepair else { throw MarmotKitError.StaleRelayRepairProposal }
+            if let relayRepairError { throw relayRepairError }
+            relayLists.inbox = RelayListFfi(
+                kind: relayLists.inbox.kind, relays: (proposal.retaining + proposal.adding).map(\.url))
+            relayHealthRecord.warnings = []
+            relayRepair = nil
+            return RelayRepairApplyOutcomeFfi(
+                inboxPublished: true, nip65Published: false, inboxEventId: nil, nip65EventId: nil, inboxError: nil,
+                nip65Error: nil, health: relayHealthRecord)
+        }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1
             return keyPackages.map {

@@ -67,6 +67,11 @@ struct RelaySettingsView: View {
     }
 }
 
+private struct RelayRepairSelection: Identifiable {
+    let repair: RelayRepairProposalFfi
+    var id: String { repair.proposalId }
+}
+
 /// The overview: what needs attention, every endpoint, and the two set-level actions.
 struct RelayListSettingsView: View {
     @Environment(\.locale) private var locale
@@ -74,6 +79,7 @@ struct RelayListSettingsView: View {
     var relayHealth: RelayHealthViewModel?
     @State private var isAddRelayPresented = false
     @State private var isRestoreDefaultsPresented = false
+    @State private var repairToConfirm: RelayRepairSelection?
     let openRelay: (RelayEndpointItem) -> Void
 
     private var endpoints: [RelayEndpointItem] {
@@ -90,7 +96,7 @@ struct RelayListSettingsView: View {
 
             // Every warning, those dismissed from the sidebar included: this is where they are fixed.
             if let relayHealth, !relayHealth.warnings.isEmpty {
-                SettingsSection {
+                SettingsSection(showsFooterActions: relayHealth.inboxRepair != nil) {
                     ForEach(relayHealth.warnings, id: \.self) { warning in
                         RelayAttentionRow(
                             title: RelayWarningPresentation.title(for: warning.kind, locale: locale),
@@ -100,6 +106,13 @@ struct RelayListSettingsView: View {
                                 ? "info.circle.fill" : "exclamationmark.triangle.fill"
                         )
                     }
+                } footerActions: {
+                    Button {
+                        repairToConfirm = relayHealth.inboxRepair.map(RelayRepairSelection.init)
+                    } label: {
+                        Text(L10n.string("Suggest a Fix…", locale: locale))
+                    }
+                    .disabled(model.isLoading || model.isSaving || model.settings == nil)
                 }
             }
 
@@ -170,6 +183,12 @@ struct RelayListSettingsView: View {
         .sheet(isPresented: $isAddRelayPresented) {
             AddRelaySheet(model: model)
                 .id(ObjectIdentifier(model))
+        }
+        .sheet(item: $repairToConfirm) { selection in
+            if let relayHealth {
+                RelayRepairSheet(model: model, relayHealth: relayHealth, repair: selection.repair)
+                    .id(ObjectIdentifier(model))
+            }
         }
         .confirmationDialog(
             L10n.string("Restore default relays?"),

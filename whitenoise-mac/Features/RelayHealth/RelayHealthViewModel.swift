@@ -12,6 +12,12 @@ import Observation
 @Observable
 final class RelayHealthViewModel {
     private(set) var health: AccountRelayHealthFfi?
+    /// The fix MDK proposes for the inbox list, nil when it has none it can make safely. It changes
+    /// nothing until the reader confirms it (`RelaySettingsViewModel.applyRepair`).
+    ///
+    /// Inbox only: for the other list MDK would remove two working relays every new account starts
+    /// with (mdk#4947).
+    private(set) var inboxRepair: RelayRepairProposalFfi?
     private(set) var isDismissing = false
 
     @ObservationIgnored private let accountRef: String
@@ -76,11 +82,18 @@ final class RelayHealthViewModel {
         guard let runtime, !isStopped else { return }
         startedReads += 1
         let read = startedReads
-        guard let next = try? await runtime.accountRelayHealth(accountRef: accountRef),
-            !isStopped, read > shownRead
-        else { return }
+        guard let next = try? await runtime.accountRelayHealth(accountRef: accountRef) else { return }
+        // Worked out on this Mac from what MDK already holds: nothing is sent or published.
+        var repair = inboxRepair
+        if next.warnings.isEmpty {
+            repair = nil
+        } else if let proposal = try? await runtime.proposeRelayRepair(accountRef: accountRef, scope: .inboxOnly) {
+            repair = proposal.mode == .applicable ? proposal : nil
+        }
+        guard !isStopped, read > shownRead else { return }
         shownRead = read
         health = next
+        inboxRepair = repair
     }
 
     /// Hides the warning from the sidebar until MDK raises it again. If MDK refuses, it stays shown.

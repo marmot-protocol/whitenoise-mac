@@ -72,6 +72,13 @@ nonisolated protocol MarmotRuntime: Sendable {
     func dismissRelayWarning(
         accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
     ) async throws -> AccountRelayHealthFfi
+    /// The changes MDK proposes for relay lists that need fixing. A local read that never dials,
+    /// signs or publishes.
+    func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws -> RelayRepairProposalFfi
+    /// Publishes a proposal the reader confirmed. Refused as stale once the lists, MDK's rules or the
+    /// relays' health have changed.
+    func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
+        -> RelayRepairApplyOutcomeFfi
     func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi]
     func refreshAccountKeyPackages(accountRef: String, bootstrapRelays: [String]) async throws
         -> [AccountKeyPackageInventoryEntryFfi]
@@ -887,6 +894,16 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
     ) async throws -> AccountRelayHealthFfi {
         try await marmot.dismissRelayWarning(
             accountRef: accountRef, kind: kind, affectedRelaysFingerprint: affectedRelaysFingerprint)
+    }
+
+    func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws -> RelayRepairProposalFfi {
+        try await marmot.proposeRelayRepair(accountRef: accountRef, scope: scope)
+    }
+
+    func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
+        -> RelayRepairApplyOutcomeFfi
+    {
+        try await marmot.applyRelayRepair(accountRef: accountRef, proposal: proposal)
     }
 
     func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {

@@ -89,6 +89,24 @@ nonisolated enum RelayWarningPresentation {
         }
     }
 
+    /// Why a proposed fix removes or adds a relay.
+    static func reason(_ reason: RelayRepairReasonFfi, locale: Locale) -> String {
+        switch reason {
+        case .retired: L10n.string("This relay is no longer supported.", locale: locale)
+        case .invalid: L10n.string("This isn’t a valid relay address.", locale: locale)
+        case .unsafe: L10n.string("This relay isn’t safe to connect to.", locale: locale)
+        case .failing: L10n.string("This relay refused to serve your account.", locale: locale)
+        case .persistentlyUnreachable:
+            L10n.string("This relay has been persistently unreachable.", locale: locale)
+        case .eventLimitTooSmall: L10n.string("This relay’s message size limit is too small.", locale: locale)
+        case .restrictsSenders: L10n.string("This relay restricts who can send you invitations.", locale: locale)
+        case .requiresHighPow: L10n.string("This relay requires high proof of work.", locale: locale)
+        case .excessCount: L10n.string("Reduces your relay list to the recommended count.", locale: locale)
+        case .restoresMinimumRedundancy:
+            L10n.string("Added to restore reliable relay coverage.", locale: locale)
+        }
+    }
+
     /// The message with the relays it is about, for Settings → Relays. Too many relays names none:
     /// it is about the whole list under it.
     static func detail(for warning: AccountRelayWarningFfi, affectsInbox: Bool, locale: Locale) -> String {

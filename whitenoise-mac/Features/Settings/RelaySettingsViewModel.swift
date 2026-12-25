@@ -150,6 +150,43 @@ final class RelaySettingsViewModel {
         await publish(lists)
     }
 
+    /// Publishes a fix the reader confirmed. MDK refuses one that no longer matches the lists or the
+    /// relays' health. True once published.
+    func applyRepair(
+        _ repair: RelayRepairProposalFfi, onFailure: (RelaySettingsError) -> Void
+    ) async -> Bool {
+        // Not while the lists are being read: that answer could land last and bring the old ones back.
+        guard isActive, settings != nil, let runtime, !isLoading, !isSaving else { return false }
+        error = nil
+        isSaving = true
+        defer { isSaving = false }
+
+        let fallback = L10n.string("Relay update failed")
+        var failure: RelaySettingsError?
+        do {
+            let outcome = try await runtime.applyRelayRepair(accountRef: accountRef, proposal: repair)
+            if !outcome.inboxPublished { failure = .unavailable(fallback) }
+        } catch {
+            failure = .unavailable(UserFacingError.message(for: error, fallback: fallback))
+        }
+        // Read again after a refusal too, since that can mean another device changed the lists. An edit
+        // publishes a whole list, so lists that may be out of date are not left to edit.
+        do {
+            let lists = try await FFIExecutor.run { [accountRef] in
+                try runtime.accountRelayLists(accountRef: accountRef)
+            }
+            guard isActive else { return failure == nil }
+            settings = RelaySettingsSnapshot(lists: lists)
+        } catch {
+            guard isActive else { return failure == nil }
+            settings = nil
+            self.error = .unavailable(UserFacingError.message(for: error))
+        }
+        relayListsDidChange()
+        if let failure { onFailure(failure) }
+        return failure == nil
+    }
+
     /// True when every list was published.
     @discardableResult
     private func publish(
