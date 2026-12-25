@@ -195,10 +195,10 @@ extension WorkspaceState {
                     refusedNewMembers = true
                 }
             }
-            lastError = UserFacingError.message(for: error)
             setPendingOutgoingMediaMessageState(
                 .failed,
                 for: id,
+                failureReason: UserFacingError.message(for: error),
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
@@ -224,6 +224,7 @@ extension WorkspaceState {
     private func setPendingOutgoingMediaMessageState(
         _ state: PendingOutgoingMediaMessageState,
         for id: PendingOutgoingMediaMessage.ID,
+        failureReason: String? = nil,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let draftKey = pendingOutgoingMediaMessagesByConversation.key(holding: id),
@@ -231,6 +232,7 @@ extension WorkspaceState {
         else { return }
         if state == .failed {
             pendingOutgoingMediaMessagesByConversation[draftKey]?[index].markFailed(
+                reason: failureReason,
                 needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
             )
         } else {

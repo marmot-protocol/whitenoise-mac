@@ -5418,7 +5418,8 @@ struct TimelineTests: WorkspaceTestSupport {
         state.appendPendingMediaAttachment(attachment, for: draftKey)
 
         state.draftText = "Project notes"
-        runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
+        runtime.sendMediaAttachmentsError = NSError(
+            domain: "test.upload", code: 1, userInfo: [NSLocalizedDescriptionKey: "relay unreachable"])
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -5431,6 +5432,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(failed.state == .failed)
         #expect(failed.attachments == [attachment])
         #expect(failed.caption == "Project notes")
+        #expect(failed.failureReason == "relay unreachable")
+        #expect(state.lastError == nil)
 
         runtime.sendMediaAttachmentsError = nil
         let size = CGSize(width: 480, height: 180)
@@ -5448,8 +5451,10 @@ struct TimelineTests: WorkspaceTestSupport {
         state.selectedTimelineMessageIds.removeAll()
         let footer = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
         #expect(DrawnText.contains("Not delivered", in: footer))
-        // The footer ends with Retry, just inside the bubble's trailing inset.
-        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
+        #expect(DrawnText.contains("relay unreachable", in: footer))
+        // The footer's first line ends with Retry, just inside the bubble's trailing inset.
+        let status = try #require(DrawnText.center(of: "Not delivered", in: footer))
+        host.click(at: CGPoint(x: size.width - 24, y: status.y))
         await Self.settlePendingOutgoingMediaSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
@@ -5457,6 +5462,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.tokenizedMediaSubmissions.map(\.clientToken) == [clientToken, clientToken])
         #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedPendingOutgoingMediaMessages.first?.failureReason == nil)
     }
 
     @MainActor
@@ -5634,6 +5640,44 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(dismissed)
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
         #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+    }
+
+    @MainActor
+    @Test func failedFileKeepsItsHoverControlsBesideTheBubble() async throws {
+        // Why it failed is wider than a small file's bubble and stands below it.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+        state.appendPendingMediaAttachment(
+            PendingMediaAttachment(
+                fileName: "notes.txt", mediaType: "text/plain", data: Data("hello media".utf8), dim: nil),
+            for: draftKey)
+        runtime.sendMediaAttachmentsError = MarmotKitError.AccountUnlinked(accountRef: account.label)
+        await state.sendDraft()
+        await Self.settlePendingOutgoingMediaSends(state)
+        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+
+        let size = CGSize(width: 620, height: 160)
+        let row = PendingOutgoingMessageBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("notes.txt", in: $0) })
+        let name = try #require(DrawnText.center(of: "notes.txt", in: drawing))
+        host.hover(at: name)
+        _ = await host.steadyDrawing()
+        // Remove ends the strip: a 32 pt disc, 8 pt off the bubble's open side.
+        let bubbleWidth =
+            MessageBubbleMedia.fileCardWidth(fileName: "notes.txt") + 2 * MessageReplyMediaLayout.outerInset
+        host.click(at: CGPoint(x: size.width - bubbleWidth - 8 - 16, y: name.y))
+
+        #expect(await waitFor { state.selectedPendingOutgoingMediaMessages.isEmpty })
     }
 
     @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
@@ -6265,7 +6309,9 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(failed.text == "@npub1alyce ping")
         // Carried so the retry re-sends it as the reply it was, not as a loose message.
         #expect(failed.replyContext?.targetMessageId == "parent")
-        #expect(state.lastError == "relay unreachable")
+        // Said on the row alone: Chat Info would draw `lastError` as a failure of its own.
+        #expect(failed.failureReason == "relay unreachable")
+        #expect(state.lastError == nil)
         // The composer stays free: the failure has a home of its own now, so nothing is pushed back
         // into an input the user may already be typing their next message into.
         #expect(state.draftText.isEmpty)
@@ -6287,10 +6333,13 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(DrawnText.contains("Alice", in: drawing))
         #expect(!DrawnText.contains("npub1alyce", in: drawing))
         #expect(DrawnText.contains("Not delivered", in: drawing))
-        // The footer ends with Retry, just inside the bubble's trailing inset.
-        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
+        #expect(DrawnText.contains("relay unreachable", in: drawing))
+        // The footer's first line ends with Retry, just inside the bubble's trailing inset.
+        let status = try #require(DrawnText.center(of: "Not delivered", in: drawing))
+        host.click(at: CGPoint(x: size.width - 24, y: status.y))
         await Self.settlePendingOutgoingTextSends(state)
         #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
+        #expect(state.selectedPendingOutgoingTextMessages.first?.failureReason == nil)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
         #expect(runtime.repliedMessage?.text == "@npub1alyce ping")
     }
@@ -6543,7 +6592,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 == ["first message", "second message", "third message"]
         )
         #expect(state.selectedPendingOutgoingTextMessages.allSatisfy { $0.state == .failed })
-        #expect(state.lastError == "relay unreachable")
+        #expect(state.selectedPendingOutgoingTextMessages.allSatisfy { $0.failureReason == "relay unreachable" })
     }
 
     @MainActor

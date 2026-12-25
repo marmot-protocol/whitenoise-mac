@@ -171,6 +171,23 @@ final class HostedViewWindow {
         }
     }
 
+    /// Moves the pointer onto `point`, in points from the window's top-left corner, for controls
+    /// that a view shows only under the pointer.
+    func hover(at point: CGPoint) {
+        guard let content = window.contentView else { return }
+        // SwiftUI answers only an event that names one of its tracking areas: by address, as AppKit does.
+        for area in content.trackingAreas {
+            guard
+                let entered = NSEvent.enterExitEvent(
+                    with: .mouseEntered, location: NSPoint(x: point.x, y: content.bounds.height - point.y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil)
+            else { continue }
+            content.mouseEntered(with: entered)
+        }
+    }
+
     /// Click the center of a visible label, including labels drawn by SwiftUI rather than AppKit.
     func clickLabel(_ label: String) async -> Bool {
         var point: CGPoint?

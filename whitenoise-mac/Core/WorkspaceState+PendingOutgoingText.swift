@@ -157,10 +157,10 @@ extension WorkspaceState {
                     refusedNewMembers = true
                 }
             }
-            lastError = UserFacingError.message(for: error)
             setPendingOutgoingTextMessageState(
                 .failed,
                 for: id,
+                failureReason: UserFacingError.message(for: error),
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
@@ -182,6 +182,7 @@ extension WorkspaceState {
     private func setPendingOutgoingTextMessageState(
         _ state: PendingOutgoingTextMessageState,
         for id: PendingOutgoingTextMessage.ID,
+        failureReason: String? = nil,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let draftKey = pendingOutgoingTextMessagesByConversation.key(holding: id),
@@ -189,6 +190,7 @@ extension WorkspaceState {
         else { return }
         if state == .failed {
             pendingOutgoingTextMessagesByConversation[draftKey]?[index].markFailed(
+                reason: failureReason,
                 needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
             )
         } else {
