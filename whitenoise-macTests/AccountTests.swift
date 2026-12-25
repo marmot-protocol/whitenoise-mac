@@ -65,17 +65,24 @@ struct AccountTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        await state.signUp()
+        await Self.signUp(state, name: "Pepi")
 
         #expect(state.phase == .ready)
         #expect(state.showsMessengerChrome)
-        #expect(state.accounts.map(\.displayName) == ["Desktop Account"])
-        #expect(state.accounts.first?.pictureURL == "https://example.com/avatar.png")
+        #expect(state.accounts.map(\.displayName) == ["Pepi"])
         #expect(state.accounts.first?.isRunning == true)
         #expect(state.activeAccountId == "Desktop Account")
         #expect(runtime.didStart)
         #expect(runtime.startCallCount == 1)
         #expect(runtime.accountRelayArguments == [Self.newAccountRelayArguments])
+    }
+
+    /// Creates a profile the way the sign-up pane does: a name in the draft, then its button.
+    @MainActor
+    private static func signUp(_ state: WorkspaceState, name: String = "Pepi") async {
+        state.showSignUp()
+        state.signUpDraft.displayName = name
+        await state.completeSignUp()
     }
 
     /// A new account's NIP-65 list adds general-purpose relays so other Nostr clients can use it,
@@ -229,7 +236,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(!state.isAuthenticating)
 
         runtime.createIdentityGateEnabled = true
-        async let pendingSignUp: Void = state.signUp()
+        async let pendingSignUp: Void = Self.signUp(state)
         while !runtime.didReachCreateIdentityGate {
             await Task.yield()
         }
@@ -301,20 +308,6 @@ struct AccountTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [], createdAccount: created)
         let state = WorkspaceState(clientFactory: { runtime })
         return (state, runtime)
-    }
-
-    @MainActor
-    @Test func signingUpOffersTheImprovementsPromptOverAReadyChatsScreen() async throws {
-        let (state, _) = Self.improvementsPromptWorkspace()
-
-        await state.bootstrap()
-        await state.signUp()
-
-        // `wn-ios-prototype` presents this over Chats rather than as a step inside the onboarding
-        // panes, precisely so the account is already usable if it is dismissed without a decision.
-        #expect(state.phase == .ready)
-        #expect(state.showsMessengerChrome)
-        #expect(state.isImprovementsPromptPresented)
     }
 
     /// `login()` holds the field's rule itself, so a public key cannot sign in by any route that
@@ -405,7 +398,7 @@ struct AccountTests: WorkspaceTestSupport {
         runtime.usageDiagnosticsSettingsError = MarmotKitError.Io(details: "busy")
 
         await state.bootstrap()
-        await state.signUp()
+        await Self.signUp(state)
 
         #expect(state.phase == .ready)
         #expect(!state.isImprovementsPromptPresented)
@@ -420,7 +413,7 @@ struct AccountTests: WorkspaceTestSupport {
         let diagnostics = DiagnosticsSettingsViewModel(runtime: runtime)
 
         await state.bootstrap()
-        await state.signUp()
+        await Self.signUp(state)
         #expect(state.isImprovementsPromptPresented)
 
         await diagnostics.load()
@@ -451,23 +444,18 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.usageSettings.decision == .granted)
     }
 
-    /// The regression that shipped: the hook went on `signUp()`, which **no view calls**. The
-    /// sign-up pane's button runs `completeSignUp()`, in a different file, so a real sign-up
-    /// reached Chats with no prompt while `signUpOffers…` above passed against a dead path.
-    ///
-    /// Driven exactly as `OnboardingSignUpView` drives it — set the draft, press the button —
-    /// rather than through `signUp()`, so it keeps failing if the pane is ever repointed again.
+    /// `wn-ios-prototype` presents this over Chats rather than as a step inside the onboarding
+    /// panes, precisely so the account is already usable if it is dismissed without a decision.
     @MainActor
     @Test func completingSignUpFromThePaneOffersTheImprovementsPrompt() async throws {
         let (state, runtime) = Self.improvementsPromptWorkspace()
 
         await state.bootstrap()
-        state.showSignUp()
-        state.signUpDraft.displayName = "Pepi"
-        await state.completeSignUp()
+        await Self.signUp(state, name: "Pepi")
 
         #expect(state.lastError == nil)
         #expect(state.phase == .ready)
+        #expect(state.showsMessengerChrome)
         #expect(runtime.accountRelayArguments == [Self.newAccountRelayArguments])
         // The typed name is identity creation's first kind 0, so nothing publishes after it.
         #expect(runtime.initialProfileArguments.map(\.displayName) == ["Pepi"])
@@ -875,8 +863,8 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func addingSecondAccountViaLoginBringsItOnlineWithoutRelaunch() async throws {
-        // Regression for #74: the Settings → Add Account flow reuses login()/
-        // signUp() while the runtime is already running. The new account must be
+        // Regression for #74: the Settings → Add Account flow signs in or signs up
+        // while the runtime is already running. The new account must be
         // brought online immediately (its worker started, transport subscribed)
         // rather than staying offline until the next app launch.
         let primary = AccountSummaryFfi(
@@ -966,7 +954,7 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         runtime.createdAccount = secondary
-        await state.signUp()
+        await Self.signUp(state)
 
         #expect(runtime.startCallCount == 2)
         #expect(state.accounts.count == 2)
@@ -1061,7 +1049,7 @@ struct AccountTests: WorkspaceTestSupport {
         )
         runtime.createdAccount = secondary
         runtime.startError = FakeMarmotRuntimeError.unused
-        await state.signUp()
+        await Self.signUp(state)
 
         #expect(state.lastError != nil)
         #expect(runtime.startCallCount == 2)
@@ -2574,7 +2562,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.client == nil)
         #expect(state.lastError == "Unused fake runtime error.")
 
-        await state.signUp()
+        await Self.signUp(state)
 
         #expect((state.client as? FakeMarmotRuntime) === freshRuntime)
         #expect(state.phase == .ready)
@@ -2594,7 +2582,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         #expect(state.phase == .onboarding)
-        await state.signUp()
+        await Self.signUp(state)
 
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == account.label)

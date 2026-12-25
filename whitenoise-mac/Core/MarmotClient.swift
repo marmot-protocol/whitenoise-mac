@@ -29,9 +29,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func userProfile(accountIdHex: String) throws -> UserProfileMetadataFfi?
     func normalizeMemberRef(memberRef: String) throws -> MemberRefFfi
     func refreshProfile(accountIdHex: String, relays: [String]) async throws
-    func createIdentityWithProfile(
-        defaultRelays: [String], bootstrapRelays: [String], inboxRelays: [String]
-    ) async throws -> IdentityCreationResultFfi
     func createIdentityWithInitialProfile(
         profile: UserProfileMetadataFfi, defaultRelays: [String], bootstrapRelays: [String], inboxRelays: [String]
     ) async throws -> IdentityCreationResultFfi
@@ -752,13 +749,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func refreshProfile(accountIdHex: String, relays: [String]) async throws {
         try await marmot.refreshProfile(accountIdHex: accountIdHex, relays: relays)
-    }
-
-    func createIdentityWithProfile(
-        defaultRelays: [String], bootstrapRelays: [String], inboxRelays: [String]
-    ) async throws -> IdentityCreationResultFfi {
-        try await marmot.createIdentityWithProfile(
-            defaultRelays: defaultRelays, bootstrapRelays: bootstrapRelays, inboxRelays: inboxRelays)
     }
 
     func createIdentityWithInitialProfile(

@@ -21,7 +21,7 @@
         // extensions can access it; it is guarded by `recordedStateLock`, and tests should use the
         // unprefixed accessors.
         var storedAccounts: [AccountSummaryFfi]
-        /// The account that `login` / `createIdentityWithProfile` will materialise. `var` so a
+        /// The account that `login` / `createIdentityWithInitialProfile` will materialise. `var` so a
         /// test can point the next add at a different account (multi-account flows).
         var createdAccount: AccountSummaryFfi?
         var startCallCount = 0
@@ -1063,8 +1063,8 @@
         var didReachCreateGroupGate: Bool {
             createGroupGate.didReach
         }
-        /// Hold `createIdentityWithProfile` / `login` in flight so a test can observe which authentication
-        /// path is running while it runs — the state a progress label reads.
+        /// Hold `createIdentityWithInitialProfile` / `login` in flight so a test can observe which
+        /// authentication path is running while it runs — the state a progress label reads.
         let createIdentityGate = AsyncFfiGate()
         var createIdentityGateEnabled: Bool {
             get { createIdentityGate.isEnabled }
