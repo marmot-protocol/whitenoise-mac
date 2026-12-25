@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MarmotKit
 import Testing
@@ -67,6 +68,38 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         #expect(sweeps.count == 1)
     }
 
+    /// MDK may not be able to say when to look next either, for the same reason that the sweep failed.
+    @Test func aFailedSweepIsRetriedAfterItsBackoffAlsoWithoutADueTime() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nextRetentionSweepDueError = FakeMarmotRuntimeError.unused
+        let sweeps = SweepCount()
+        let scheduler = RetentionSweepScheduler(
+            accounts: [AccountItem.samples[0]], runtime: runtime, failureBackoff: .milliseconds(50)
+        ) { _ in sweeps.record(failed: true) }
+        scheduler.start()
+        defer { scheduler.stop() }
+
+        #expect(await waitFor { sweeps.count >= 2 })
+    }
+
+    /// The time left counts from when MDK was asked, not from when it answered.
+    @Test func aSlowAnswerDoesNotPutTheSweepOff() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.nextRetentionSweepDueGate.isEnabled = true
+        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(
+            dueAtMs: UInt64(Date.now.timeIntervalSince1970 * 1_000) + 1_000)
+        let sweeps = SweepCount()
+        let scheduler = scheduler(runtime, minimumGap: .zero) { sweeps.record(failed: false) }
+        scheduler.start()
+        defer { scheduler.stop() }
+        #expect(await waitFor { runtime.nextRetentionSweepDueGate.didReach })
+
+        try await Task.sleep(for: .seconds(1))
+        runtime.nextRetentionSweepDueGate.release()
+
+        #expect(await waitFor(attempts: 50) { sweeps.count >= 2 })
+    }
+
     /// Only its end tells whether it failed, so nothing that happens meanwhile may arrange the next one.
     @Test func activityDuringAFailingSweepDoesNotBringItsRetryForward() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
@@ -105,6 +138,18 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         defer { scheduler.stop() }
 
         #expect(await waitFor { sweeps.count >= 2 })
+    }
+
+    @Test func aSweeperEndsWithTheSessionThatOwnsIt() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var owned: RetentionSweepScheduler? = scheduler(runtime, minimumGap: .zero) { false }
+        weak let sweeper = owned
+        owned?.start()
+        #expect(await waitFor { runtime.nextRetentionSweepDueCallCount == 1 })
+
+        owned = nil
+
+        #expect(await waitFor { sweeper == nil })
     }
 
     @Test func everySignedInProfileIsSweptWhicheverOneIsOpen() async throws {
@@ -158,6 +203,21 @@ struct RetentionSweepTests: WorkspaceTestSupport {
 
         #expect(await cache.cachedDownload(for: expired) == nil)
         conversation.stop()
+    }
+
+    /// The cache cannot tell its files apart without its key, and MDK names an expired photo only once.
+    @Test func anExpiredPhotoLeavesACacheThatCannotReadItsKey() async throws {
+        let account = AccountItem.samples[0]
+        let directory = MessageMediaDiskCache.isolatedDirectoryURL()
+        let cache = MessageMediaDiskCache.makeIsolated()
+        let expired = await cachePhoto(0xab, of: account, in: cache)
+        #expect(await cache.cachedDownload(for: expired) != nil)
+
+        let withoutKey = MessageMediaDiskCache(
+            directoryResolver: { directory }, keyProvider: { throw FakeMarmotRuntimeError.unused }, keyDeleter: {})
+        await withoutKey.purgeEntries(accountId: account.id, ciphertextSha256s: [expired.ciphertextSha256])
+
+        #expect(await cache.cachedDownload(for: expired) == nil)
     }
 
     /// A download that was still running would write the photo back after the purge.

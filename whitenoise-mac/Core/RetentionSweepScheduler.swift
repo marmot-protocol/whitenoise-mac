@@ -51,8 +51,15 @@ final class RetentionSweepScheduler {
         for account in accounts.values {
             Task { [weak self] in await self?.sweep(account) }
         }
-        eventsTask = Task { [weak self] in await self?.followEvents() }
+        eventsTask = Task { [weak self, runtime] in
+            let subscription = runtime.subscribeEvents()
+            while !Task.isCancelled, let event = try? await runtime.nextEvent(subscription: subscription) {
+                await self?.handle(event)
+            }
+        }
     }
+
+    isolated deinit { stop() }
 
     func stop() {
         isStopped = true
@@ -73,16 +80,21 @@ final class RetentionSweepScheduler {
     /// Asks MDK when `account` next has something to remove and arms a wake for then.
     private func scheduleNext(for account: AccountItem) async {
         guard !isStopped else { return }
+        let asked = ContinuousClock.now
         let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-        let due = try? await runtime.nextRetentionSweepDue(accountRef: account.accountRef, nowMs: nowMs)
-        let untilDue = due?.dueAtMs.map { Duration.milliseconds(Int64(clamping: $0 > nowMs ? $0 - nowMs : 0)) }
-        // Never later than the longest gap: the ask can fail, and MDK skips events when many arrive at
-        // once, so the one that would have moved this up may never come.
-        let delay = min(untilDue ?? longestGap, longestGap)
+        let delay: Duration
+        if let due = try? await runtime.nextRetentionSweepDue(accountRef: account.accountRef, nowMs: nowMs) {
+            let untilDue = due.dueAtMs.map { Duration.milliseconds(Int64(clamping: $0 > nowMs ? $0 - nowMs : 0)) }
+            // Never later than the longest gap: MDK skips events when many arrive at once, so the one
+            // that would have moved this up may never come.
+            delay = min(untilDue ?? longestGap, longestGap)
+        } else {
+            delay = failureBackoff
+        }
         // A sweep that is still running asks again when it ends.
         guard !isStopped, let earliest = earliestSweeps[account.id] else { return }
 
-        let next = max(ContinuousClock.now + delay, earliest)
+        let next = max(asked + delay, earliest)
         // An armed wake only ever moves earlier. Moving it back on each event let a busy profile put
         // its sweep off for good, and a sweep that finds nothing due costs little.
         if let armed = wakes[account.id], armed.at <= next { return }
@@ -98,14 +110,11 @@ final class RetentionSweepScheduler {
 
     /// Asks again whenever an event may have added or freed an expiry: a new or sent message, a sync,
     /// a retention change, a read marker or a block-list change.
-    private func followEvents() async {
-        let subscription = runtime.subscribeEvents()
-        while !Task.isCancelled, let event = try? await runtime.nextEvent(subscription: subscription) {
-            guard let accountIdHex = Self.accountId(changedBy: event),
-                let account = accounts[accountIdHex.lowercased()]
-            else { continue }
-            await scheduleNext(for: account)
-        }
+    private func handle(_ event: MarmotEventFfi) async {
+        guard let accountIdHex = Self.accountId(changedBy: event),
+            let account = accounts[accountIdHex.lowercased()]
+        else { return }
+        await scheduleNext(for: account)
     }
 
     private static func accountId(changedBy event: MarmotEventFfi) -> String? {

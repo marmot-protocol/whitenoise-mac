@@ -831,6 +831,7 @@
         var dismissReinitSuccessorError: Error?
         var nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
         var nextRetentionSweepDueError: Error?
+        let nextRetentionSweepDueGate = AsyncFfiGate()
         var nextRetentionSweepDueCallCount: Int {
             recordedStateLock.withLock { _nextRetentionSweepDueCallCount }
         }
