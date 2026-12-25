@@ -67,18 +67,19 @@ struct ChatDeletionTests: CachedMediaTestSupport {
         let send = try #require(workspace.pendingOutgoingMediaSendTasks.values.first)
         #expect(await waitFor { runtime.uploadMediaCallCount == 1 })
 
-        await ChatDeletion.removeMedia(of: "group", accountId: account.id, in: workspace)
+        await ChatDeletion.cleanUp(after: "group", accountId: account.id, in: workspace)
         await runtime.uploadReleaseGate.release("photo.png")
         await send.value
 
-        let sent = try #require(runtime.sentMediaAttachments.first?.attachments.first)
-        let photo = MessageMediaDiskCacheKey(accountId: account.id, groupIdHex: "group", reference: sent)
-        #expect(await cache.cachedDownload(for: photo) == nil)
+        #expect(await cache.footprint().entryCount == 0)
     }
 
-    /// MarmotKit's calls throw when what they were sending is cancelled, as it is when its chat goes.
-    @Test(arguments: ["text", "photo"]) func aSendCancelledWithItsChatIsNoError(_ sending: String) async throws {
+    /// Its row is gone with the chat, so there is nothing to say about a send that MarmotKit refuses or
+    /// that was cancelled.
+    @Test(arguments: ["text", "photo"])
+    func aSendThatFailsAfterItsChatIsDeletedIsNoError(_ sending: String) async throws {
         let (workspace, runtime, _) = await launched()
+        let account = try #require(workspace.activeAccount)
         workspace.selection = .chat("group")
         let draftKey = try #require(workspace.selectedComposerDraftKey)
         runtime.sendTextError = CancellationError()
@@ -97,11 +98,10 @@ struct ChatDeletionTests: CachedMediaTestSupport {
         let send = try #require(tasks.first)
         await runtime.messageActionGate.waitUntilReached()
 
-        await workspace.deleteGroupLocally(groupIdHex: "group")
+        await ChatDeletion.cleanUp(after: "group", accountId: account.id, in: workspace)
         runtime.messageActionGate.release()
         await send.value
 
-        #expect(runtime.locallyDeletedGroupIds == ["group"])
         #expect(workspace.lastError == nil)
     }
 
