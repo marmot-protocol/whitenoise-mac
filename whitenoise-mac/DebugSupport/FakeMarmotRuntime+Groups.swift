@@ -437,6 +437,7 @@
         func acceptGroupInvite(accountRef: String, groupIdHex: String) async throws -> AppGroupRecordFfi {
             acceptGroupInviteCallCount += 1
             await groupInviteGate.passIfArmed()
+            if let groupInviteAnswerError { throw groupInviteAnswerError }
             acceptedInviteGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else {
                 throw FakeMarmotRuntimeError.unused
@@ -452,6 +453,7 @@
         func declineGroupInvite(accountRef: String, groupIdHex: String) async throws -> GroupInviteDeclineResultFfi {
             declineGroupInviteCallCount += 1
             await groupInviteGate.passIfArmed()
+            if let groupInviteAnswerError { throw groupInviteAnswerError }
             declinedInviteGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else {
                 throw FakeMarmotRuntimeError.unused

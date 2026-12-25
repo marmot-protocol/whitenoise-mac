@@ -261,7 +261,12 @@ struct MessengerShellView: View {
                     return true
                 }
                 if workspace.isRecordingVoiceMessage {
-                    Task { await workspace.finishVoiceRecording() }
+                    let conversation = scope.selectedConversationModel
+                    Task {
+                        if let failure = await workspace.finishVoiceRecording() {
+                            conversation?.actionFailure = failure
+                        }
+                    }
                     return true
                 }
             }
@@ -1284,8 +1289,10 @@ private struct ConversationView: View {
             moderationReporter: session.accountScope?.moderationReporter,
             isSelectionMode: workspace.isTimelineSelectionMode,
             isBlockedDirectPeer: isBlockedDirectPeer,
-            declineInvite: { [workspace, chat, advisory = session.accountScope?.groupChangeAdvisory] confirm in
-                await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+            declineInvite: { [workspace, chat, model, advisory = session.accountScope?.groupChangeAdvisory] confirm in
+                await model.attempt {
+                    await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+                }
             },
             isDecliningInvite: workspace.isDecliningGroupInvite,
             isAcceptingInvite: workspace.isAcceptingGroupInvite,
@@ -1730,7 +1737,7 @@ private struct ConversationView: View {
                 case .success(let urls):
                     Task { await stageMediaAttachments { await workspace.addMediaAttachments(from: urls) } }
                 case .failure(let error):
-                    workspace.reportUserActionError(UserFacingError.message(for: error))
+                    model.actionFailure = UserFacingError.message(for: error)
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
@@ -2153,12 +2160,15 @@ private struct ConversationView: View {
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.
     private func stageMediaAttachments(_ stage: () async -> AttachmentStagingResult) async {
         let chatId = chat.id
-        let result = await stage()
-        // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
-        // batch whose chat was switched away must not put its tiles over the new chat's.
-        guard workspace.selectedChat?.id == chatId else { return }
-        attachmentRejections = ComposerAttachmentRejections.merging(
-            result, forChat: chatId, into: attachmentRejections)
+        await model.attempt {
+            let result = await stage()
+            // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
+            // batch whose chat was switched away must not put its tiles over the new chat's.
+            guard workspace.selectedChat?.id == chatId else { return nil }
+            attachmentRejections = ComposerAttachmentRejections.merging(
+                result, forChat: chatId, into: attachmentRejections)
+            return result.failure
+        }
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2192,7 +2202,7 @@ private struct ConversationView: View {
             return { workspace.cancelReply() }
         }
         if workspace.isRecordingVoiceMessage {
-            return { Task { await workspace.finishVoiceRecording() } }
+            return { Task { await model.attempt { await workspace.finishVoiceRecording() } } }
         }
         guard session.accountScope?.chatListSelection.isActive != true else { return nil }
         return { isSharedMediaLibraryPresented = false }
@@ -3519,7 +3529,7 @@ struct ConversationComposerControls: View {
                 // or a reply above still takes it first.
                 claimsEscape: composerOwnsEscape && workspace.replyDraftContext == nil,
                 onStop: {
-                    Task { await workspace.finishVoiceRecording() }
+                    Task { await model.attempt { await workspace.finishVoiceRecording() } }
                 },
                 onCancel: workspace.cancelVoiceRecording,
                 onSend: sendVoiceRecording
@@ -3603,7 +3613,7 @@ struct ConversationComposerControls: View {
         withAnimation(.snappy(duration: 0.22)) { panels.isComposerExpanded = false }
         Task {
             switch await CustomEmojiComposerSend.send(workspace: workspace, conversation: model) {
-            case .notCustom: await workspace.sendDraft()
+            case .notCustom: await model.attempt { await workspace.sendDraft() }
             case .sent: await onJumpToNewest()
             case .kept: break
             }
@@ -3626,7 +3636,7 @@ struct ConversationComposerControls: View {
             guard workspace.selectedComposerDraftKey == draftKey, workspace.voiceRecordingURL == recordingURL else {
                 return
             }
-            await workspace.finishVoiceRecording()
+            await model.attempt { await workspace.finishVoiceRecording() }
             guard let liveChat = workspace.selectedChat,
                 ConversationFooterLayout.showsComposer(
                     for: liveChat,
@@ -3888,6 +3898,9 @@ private struct ConversationFooter<Composer: View>: View {
                     // chat that can no longer be written to can still be read aloud, and the
                     // passage has to stay reachable to pause or stop it.
                     ReadAloudFooterItems(model: model.readAloud)
+                    if let failure = model.actionFailure {
+                        ComposerNotice(message: failure, onDismiss: { model.actionFailure = nil })
+                    }
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
@@ -3912,7 +3925,7 @@ private struct ConversationFooter<Composer: View>: View {
                                 decline: declineInvite, isDeclining: isDecliningInvite, isAccepting: isAcceptingInvite)
                         }
                     } else if chat.pendingConfirmation {
-                        PendingGroupInviteComposerNotice(chat: chat)
+                        PendingGroupInviteComposerNotice(chat: chat, conversation: model)
                     } else if BlockedLeavePresentation.isBlocked(
                         leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
                     {

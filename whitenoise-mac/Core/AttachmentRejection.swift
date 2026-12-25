@@ -166,6 +166,8 @@ nonisolated struct AttachmentRejection: Equatable, Sendable {
 nonisolated struct AttachmentStagingResult: Equatable, Sendable {
     var rejections: [AttachmentRejection] = []
     var stagedIdentities: Set<AttachmentRejection.Identity> = []
+    /// Why the whole batch was turned away, when no one file is the reason.
+    var failure: String?
 
     /// Nothing staged, nothing refused: the batch ended silently (a chat switch, say).
     static let empty = AttachmentStagingResult()

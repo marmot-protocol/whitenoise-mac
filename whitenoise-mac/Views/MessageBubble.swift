@@ -349,7 +349,8 @@ struct MessageBubble: View {
                     moderation: moderationActions,
                     translation: conversationModel.translation,
                     readAloud: conversationModel.readAloud,
-                    discardFailedSend: discardFailedSend
+                    discardFailedSend: discardFailedSend,
+                    retryDelivery: retryDelivery
                 )
             }
         }
@@ -367,7 +368,7 @@ struct MessageBubble: View {
                     .init(title: L10n.string("Remove All")) {
                         // The reactions may have changed while the alert was open.
                         guard let removal = confirmedRemoval(of: pending) else { return }
-                        Task { await removal.perform(on: message, in: workspace) }
+                        Task { await conversationModel.attempt { await removal.perform(on: message, in: workspace) } }
                     }
                 ],
                 cancelTitle: L10n.string("Cancel")
@@ -450,7 +451,17 @@ struct MessageBubble: View {
     private var discardFailedSend: (() -> Void)? {
         guard message.isLocalPublishFailure else { return nil }
         return { [conversationModel, workspace, message] in
-            Task { await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace) }
+            Task {
+                await conversationModel.attempt {
+                    await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
+                }
+            }
+        }
+    }
+
+    private func retryDelivery() {
+        Task { [conversationModel, workspace, message] in
+            await conversationModel.attempt { await workspace.retryDelivery(of: message) }
         }
     }
 
@@ -541,7 +552,7 @@ struct MessageBubble: View {
             return
         }
         guard pick.needsConfirmation(on: message) else {
-            Task { await pick.perform(on: message, in: workspace) }
+            Task { await conversationModel.attempt { await pick.perform(on: message, in: workspace) } }
             return
         }
         let pending = PendingReactionRemoval(pick: pick, completeRead: completeRead)
@@ -759,7 +770,7 @@ struct MessageBubble: View {
                 discardFailedSend: discardFailedSend,
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
-                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil
+                onRetry: showsRetryAction ? { retryDelivery() } : nil
             )
             // The strip is an overlay on the bubble's edge, pushed clear of it by the width
             // SwiftUI measured — not by a count of the controls kept in step with the row's `if`
@@ -1225,7 +1236,7 @@ struct MessageBubble: View {
         return HStack(spacing: 6) {
             footerMetadata(tint: tint)
             if showsRetryAction {
-                MessageSendFailureActions { Task { await workspace.retryDelivery(of: message) } }
+                MessageSendFailureActions(onRetry: retryDelivery)
             }
         }
         .font(MessageTypography.footer)

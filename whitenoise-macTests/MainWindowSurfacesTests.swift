@@ -384,9 +384,14 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
             width: 420
         )
         assertNonZeroLayout(
-            PendingGroupInviteComposerNotice(chat: ChatItem.samples[0])
-                .environment(workspace)
-                .environment(session),
+            PendingGroupInviteComposerNotice(
+                chat: ChatItem.samples[0],
+                conversation: ConversationViewModel(
+                    account: AccountItem.samples[0], groupIdHex: ChatItem.samples[0].id,
+                    runtime: FakeMarmotRuntime(accounts: []))
+            )
+            .environment(workspace)
+            .environment(session),
             width: 460
         )
         assertNonZeroLayout(MembershipEndedComposerNotice(membership: .left), width: 460)

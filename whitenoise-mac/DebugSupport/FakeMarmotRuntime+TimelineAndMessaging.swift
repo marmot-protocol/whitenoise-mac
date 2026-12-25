@@ -619,6 +619,7 @@
             reactToMessageCallCount += 1
             reactedMessage = SentReaction(groupIdHex: groupIdHex, targetMessageId: targetMessageId, emoji: emoji)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["reaction"])
         }
         func unreactFromMessage(accountRef: String, groupIdHex: String, targetMessageId: String) async throws
@@ -724,6 +725,7 @@
             deleteMessageCallCount += 1
             deletedMessage = DeletedMessage(groupIdHex: groupIdHex, targetMessageId: targetMessageId)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["delete"])
         }
         func editMessage(accountRef: String, groupIdHex: String, targetMessageId: String, content: String) async throws
@@ -732,6 +734,7 @@
             editMessageCallCount += 1
             editedMessage = EditedMessage(groupIdHex: groupIdHex, targetMessageId: targetMessageId, content: content)
             await messageActionGate.passIfArmed()
+            if let messageActionError { throw messageActionError }
             return SendSummaryFfi(published: 1, messageIds: ["edit"])
         }
         func releaseMessageActionGate() {

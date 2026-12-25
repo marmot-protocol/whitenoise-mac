@@ -724,6 +724,8 @@
         var unreactFromMessageCallCount = 0
         /// Thrown by `unreactFromMessage` after it is counted.
         var unreactFromMessageError: Error?
+        /// Thrown by `reactToMessage`, `deleteMessage` and `editMessage` after they are counted.
+        var messageActionError: Error?
         var deleteMessageCallCount = 0
         var editMessageCallCount = 0
         var uploadMediaCallCount: Int {
@@ -996,6 +998,8 @@
         var didReachGroupInviteGate: Bool {
             groupInviteGate.didReach
         }
+        /// Thrown by `acceptGroupInvite` and `declineGroupInvite` after they are counted.
+        var groupInviteAnswerError: Error?
         /// Issue #310 reentrancy-test support: when armed, the first group mutation FFI call suspends
         /// until `releaseGroupMutationGate()` is invoked, holding the first invocation in-flight so a
         /// test can issue an overlapping duplicate and assert the WorkspaceState guard dropped it.
