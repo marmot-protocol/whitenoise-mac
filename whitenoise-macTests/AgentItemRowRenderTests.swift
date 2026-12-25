@@ -12,7 +12,7 @@ import Vision
     private typealias F = AgentPreviewFixtures
     private static let size = CGSize(width: 640, height: 520)
 
-    private static func host(_ view: some View) -> HostedViewWindow {
+    private static func host(_ view: some View, size: CGSize = size) -> HostedViewWindow {
         HostedViewWindow(
             view.frame(width: size.width, height: size.height, alignment: .top), size: size)
     }
@@ -503,79 +503,79 @@ import Vision
         }
     }
 
-    /// A half-given answer outlives the messages that arrive meanwhile, but it belongs to the question
-    /// as it was asked. Once the agent edits the question nothing of it may go out: a secret would reach
-    /// the whole chat, and text typed into a field that is gone would be sent unseen.
+    /// An answer is for the question as it was asked. Once the agent edits the question, nothing half
+    /// given may go out: a secret would reach the whole chat, and text typed into a field that is gone
+    /// would be sent unseen. A new version that asks the same leaves the answer alone.
     @Test func aHalfGivenAnswerIsOnlyForTheQuestionAsItWasAsked() async throws {
         let secret: [String: Any] = ["allow_text": true, "secret": true]
         let open: [String: Any] = ["allow_text": true]
-        let halfGiven =
-            #"{"action":"questions","questions":[{"options":["staging"],"question":"q1","text":"hunter2"}]}"#
-        let givenAfterwards = #"{"action":"questions","questions":[{"options":["production"],"question":"q1"}]}"#
+        func reply(_ option: String, _ text: String?) -> AgentRequest.Action {
+            .questions([AgentQuestionReply(question: "q1", options: [option], text: text)])
+        }
 
         let unedited = try await Self.answer(open, thenAsked: open)
         #expect(unedited.shown == ["hunter2"])
-        #expect(unedited.sent == [halfGiven])
+        #expect(unedited.sent == [reply("staging", "hunter2"), reply("production", "hunter2")])
 
         let opened = try await Self.answer(secret, thenAsked: open)
         #expect(opened.shown == [""])
-        #expect(opened.sent == [givenAfterwards])
+        #expect(opened.sent == [reply("production", nil)])
 
         let withoutAField = try await Self.answer(open, thenAsked: [:])
         #expect(withoutAField.shown == [])
-        #expect(withoutAField.sent == [givenAfterwards])
+        #expect(withoutAField.sent == [reply("production", nil)])
     }
 
-    /// Types and picks an answer to `question`, lets a message arrive with the question now asked as
-    /// `next`, and presses Send Answer; then picks another option and presses it again. Returns what the
-    /// answer fields showed after the arrival, and every answer sent.
+    /// Types and picks an answer to `question`, shows the row's next version, which asks `next`, and
+    /// presses Send Answer; then picks another option and presses it again. Returns what the answer
+    /// fields showed in the next version, and every answer sent.
     private static func answer(
         _ question: [String: Any], thenAsked next: [String: Any]
-    ) async throws -> (shown: [String], sent: [String]) {
-        func asking(_ fields: [String: Any], version: UInt64) -> TimelineMessageRecordFfi {
+    ) async throws -> (shown: [String], sent: [AgentRequest.Action]) {
+        func asking(_ fields: [String: Any], title: String) throws -> MessageItem {
             let options = [["id": "staging", "label": "Staging"], ["id": "production", "label": "Production"]]
             let asked = fields.merging(["id": "q1", "text": "Which token?", "options": options]) { $1 }
-            return F.record(
+            let record = F.record(
                 id: F.eventId(1),
                 event: [
-                    "type": "question", "state": "waiting", "title": "Question", "text": "Which token?",
+                    "type": "question", "state": "waiting", "title": title, "text": "Which token?",
                     "body": ["answer_via": "request", "questions": [asked]],
-                ],
-                version: version)
+                ])
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: F.person
+                ).first)
         }
-        var shown: [String] = []
-        var sent: [String] = []
-        try await HostedConversation.with(
-            agentChat, showing: snapshot(sequence: 1, records: [asking(question, version: 1)])
-        ) { chat in
-            let host = chat.host
-            let content = try #require(host.window.contentView)
-            let fields = { descendants(of: content, as: NSTextField.self).filter(\.isEditable) }
-            _ = await host.steadyDrawing()
-            let field = try #require(fields().first)
-            host.window.makeFirstResponder(field)
-            let editor = try #require(field.currentEditor() as? NSTextView)
-            editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
-            let isTyped = await host.settle { fields().map(\.stringValue) == ["hunter2"] }
-            #expect(isTyped)
-            let picksOne = await host.clickLabel("Staging")
-            #expect(picksOne)
+        var sent: [AgentRequest.Action] = []
+        var actions = AgentRowActions.inert
+        actions.send = { sent.append($0.action) }
+        let row = VersionedRowModel(try asking(question, title: "Question"))
+        // The row alone, not in a transcript: there, on macOS 26, a click that no control takes goes on
+        // to the table, which waits for a mouse-up that a sent event never brings.
+        let window = host(VersionedRow(row: row, actions: actions), size: CGSize(width: 360, height: 180))
+        defer { window.close() }
+        let content = try #require(window.window.contentView)
+        let fields = { descendants(of: content, as: NSTextField.self).filter(\.isEditable) }
+        _ = await window.steadyDrawing()
+        let field = try #require(fields().first)
+        window.window.makeFirstResponder(field)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(await window.settle { fields().map(\.stringValue) == ["hunter2"] })
+        #expect(await window.clickLabel("Staging"))
+        _ = await window.steadyDrawing()
 
-            let arrival = F.words(id: F.eventId(2), text: "Still waiting")
-            await chat.show(snapshot(sequence: 2, records: [asking(next, version: 2), arrival]))
-            let arrives = await host.settleDrawing { DrawnText.contains("Still waiting", in: $0) } != nil
-            #expect(arrives)
-            shown = fields().map(\.stringValue)
-            let sendsTheFirst = await host.clickLabel(L10n.string("Send Answer"))
-            #expect(sendsTheFirst)
-            let picksAnother = await host.clickLabel("Production")
-            #expect(picksAnother)
-            _ = await host.steadyDrawing()
-            let sendsTheSecond = await host.clickLabel(L10n.string("Send Answer"))
-            #expect(sendsTheSecond)
-            _ = await host.settle { !chat.runtime.sentCustomEvents.isEmpty }
-            sent = chat.runtime.sentCustomEvents.compactMap { $0.tags.first { $0.first == "details" }?.last }
-        }
+        row.message = try asking(next, title: "Question, once more")
+        #expect(await window.settle { row.versionsShown == 2 })
+        _ = await window.steadyDrawing()
+        let shown = fields().map(\.stringValue)
+        #expect(await window.clickLabel(L10n.string("Send Answer")))
+        #expect(await window.clickLabel("Production"))
+        _ = await window.steadyDrawing()
+        let sentBefore = sent.count
+        #expect(await window.clickLabel(L10n.string("Send Answer")))
+        #expect(await window.settle { sent.count > sentBefore })
         return (shown, sent)
     }
 
@@ -715,5 +715,25 @@ import Vision
             }
         }
         return nil
+    }
+}
+
+/// An item's row that can be given the item's next version while it is on screen.
+@MainActor @Observable private final class VersionedRowModel {
+    var message: MessageItem
+    @ObservationIgnored var versionsShown = 0
+
+    init(_ message: MessageItem) { self.message = message }
+}
+
+private struct VersionedRow: View {
+    let row: VersionedRowModel
+    let actions: AgentRowActions
+
+    var body: some View {
+        if let item = row.message.agent?.item {
+            AgentItemRow(message: row.message, item: item, timeLabel: "14:02", actions: actions)
+                .onChange(of: row.message, initial: true) { row.versionsShown += 1 }
+        }
     }
 }
