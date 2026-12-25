@@ -2794,20 +2794,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: download
-        )
+        runtime.installMediaDownload(download, for: reference)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         state.selection = .chat("group")
@@ -3878,20 +3865,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "late-after-failed-delete-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: download
-        )
+        runtime.installMediaDownload(download, for: reference)
         runtime.deleteAllLocalDataError = FakeMarmotRuntimeError.unused
         let mediaDiskCache = messageMediaDiskCache(root: root)
         let state = WorkspaceState(
@@ -3988,20 +3962,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "pruned-late-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: download
-        )
+        runtime.installMediaDownload(download, for: reference)
         let mediaDiskCache = messageMediaDiskCache(root: root)
         let state = WorkspaceState(
             mediaDiskCache: mediaDiskCache,
@@ -4143,20 +4104,7 @@ struct MediaTests: WorkspaceTestSupport {
             sizeBytes: UInt64(plaintext.count)
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "late-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: download
-        )
+        runtime.installMediaDownload(download, for: reference)
         let mediaDiskCache = messageMediaDiskCache(root: root)
         let state = WorkspaceState(
             mediaDiskCache: mediaDiskCache,
@@ -4778,20 +4726,7 @@ struct MediaTests: WorkspaceTestSupport {
         }
         #expect(runtime.downloadMediaCallCount == 1)
 
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "failed-video-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: download
-        )
+        runtime.installMediaDownload(download, for: reference)
         await state.loadMediaAttachment(attachment, for: message)
 
         guard case .loaded(let loaded) = state.mediaDownloadState(for: message, attachment: attachment) else {
@@ -4929,44 +4864,14 @@ struct MediaTests: WorkspaceTestSupport {
             sizeBytes: 4
         )
         let runtime = FakeMarmotRuntime(accounts: [account])
-        func mediaRecord(
-            messageId: String,
-            reference: MediaAttachmentReferenceFfi,
-            recordedAt: UInt64
-        ) -> MediaRecordFfi {
-            MediaRecordFfi(
-                messageIdHex: messageId,
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: reference,
-                caption: nil,
-                recordedAt: recordedAt,
-                receivedAt: recordedAt
-            )
-        }
-        runtime.installMediaRecord(
-            mediaRecord(
-                messageId: "first-media-message",
-                reference: firstReference,
-                recordedAt: 1_700_000_000
-            ),
-            download: MediaDownloadResultFfi(
+        runtime.installMediaDownload(
+            MediaDownloadResultFfi(
                 plaintext: Data([0x01, 0x02, 0x03, 0x04]),
                 fileName: "first.png",
                 mediaType: "image/png",
                 sizeBytes: 4
-            )
-        )
-        runtime.installMediaRecord(
-            mediaRecord(
-                messageId: "second-media-message",
-                reference: secondReference,
-                recordedAt: 1_700_000_001
-            ),
-            download: secondDownload
-        )
+            ), for: firstReference)
+        runtime.installMediaDownload(secondDownload, for: secondReference)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let firstMessage = MessageItem(

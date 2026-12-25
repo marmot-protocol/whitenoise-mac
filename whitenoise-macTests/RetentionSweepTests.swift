@@ -323,13 +323,10 @@ struct RetentionSweepTests: WorkspaceTestSupport {
         let account = try #require(workspace.activeAccount)
         let plaintext = Data("photo".utf8)
         let reference = mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: 0xab)
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "expiring", attachmentIndex: 0, direction: "inbound", groupIdHex: "group",
-                sender: "peer", reference: reference, caption: nil, recordedAt: 1, receivedAt: 1),
-            download: MediaDownloadResultFfi(
+        runtime.installMediaDownload(
+            MediaDownloadResultFfi(
                 plaintext: plaintext, fileName: "photo.bin", mediaType: "application/octet-stream",
-                sizeBytes: UInt64(plaintext.count)))
+                sizeBytes: UInt64(plaintext.count)), for: reference)
         let attachment = MessageMediaAttachment(id: "expiring#0", reference: reference)
         let message = MessageItem(
             id: "expiring", groupIdHex: "group", senderName: "Peer", body: "", sentAt: .now, isOutgoing: false,

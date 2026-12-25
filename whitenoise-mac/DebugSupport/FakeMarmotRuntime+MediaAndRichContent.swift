@@ -43,8 +43,9 @@
     }
 
     nonisolated extension FakeMarmotRuntime {
-        func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
-            mediaDownloadsByPlaintextSha256[record.reference.plaintextSha256] = download
+        /// What `downloadMedia` returns for `reference`; it fails for one without a download here.
+        func installMediaDownload(_ download: MediaDownloadResultFfi, for reference: MediaAttachmentReferenceFfi) {
+            mediaDownloadsByPlaintextSha256[reference.plaintextSha256] = download
         }
         func attachmentDownloadPolicy(accountRef: String) async throws -> AttachmentDownloadPolicyFfi {
             if let error = attachmentDownloadPolicyError { throw error }

@@ -1278,19 +1278,8 @@ func mediaDownloadFixture(
             plaintextSha256: plaintextSha256
         )
         if attachment.isAvailable {
-            runtime.installMediaRecord(
-                MediaRecordFfi(
-                    messageIdHex: "media-message",
-                    attachmentIndex: UInt32(index),
-                    direction: "inbound",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    reference: reference,
-                    caption: nil,
-                    recordedAt: 1_700_000_000,
-                    receivedAt: 1_700_000_000
-                ),
-                download: MediaDownloadResultFfi(
+            runtime.installMediaDownload(
+                MediaDownloadResultFfi(
                     plaintext: attachment.data,
                     fileName: attachment.fileName,
                     mediaType: attachment.mediaType,
@@ -1299,8 +1288,7 @@ func mediaDownloadFixture(
                         mediaType: attachment.mediaType,
                         fileName: attachment.fileName
                     )
-                )
-            )
+                ), for: reference)
         }
         messageAttachments.append(
             MessageMediaAttachment(
