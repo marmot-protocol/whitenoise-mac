@@ -363,4 +363,36 @@ struct AttachmentHandoffTests {
 
         #expect(try Data(contentsOf: destination) == Data("old".utf8))
     }
+
+    /// MarmotKit can't always lend the file; then its bytes are written. They go into a new file
+    /// that takes the old one's place, never into the old one, so no failure can leave half of each.
+    @Test func savingBytesNeverWritesIntoTheFileItReplaces() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("Report.pdf")
+        try Data("old".utf8).write(to: destination)
+        // A second name for the old file shows what became of it.
+        let old = directory.appendingPathComponent("old.pdf")
+        try FileManager.default.linkItem(at: destination, to: old)
+
+        try await MediaDownloadWriter.shared.replace(Data("new".utf8), at: destination)
+
+        #expect(try Data(contentsOf: destination) == Data("new".utf8))
+        #expect(try Data(contentsOf: old) == Data("old".utf8))
+    }
+
+    @Test func aFolderAtTheChosenNameIsNotRemoved() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let folder = directory.appendingPathComponent("Report.pdf", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let inside = folder.appendingPathComponent("kept")
+        try Data("kept".utf8).write(to: inside)
+
+        await #expect(throws: (any Error).self) {
+            try await MediaDownloadWriter.shared.replace(Data("new".utf8), at: folder)
+        }
+
+        #expect(FileManager.default.fileExists(atPath: inside.path(percentEncoded: false)))
+    }
 }

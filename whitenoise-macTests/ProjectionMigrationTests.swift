@@ -3391,6 +3391,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         #expect(model.error != nil)
         #expect(model.openingFailure == nil)
+        #expect(model.snapshot?.messages.map(\.timeline.messageIdHex) == ["a", "b", "c", "d", "e"])
     }
 
     /// Reopening brings back the messages that were loaded: at the newest ones only when the reader is at
@@ -4051,8 +4052,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         model.start()
         defer { model.stop() }
 
-        #expect(await waitFor(attempts: 400) { (1..<50).contains(runtime.openPresentedChatListErrors.count) })
-        await Task.yield()
+        // The third try means that the second one's failure has been dealt with.
+        #expect(await waitFor(attempts: 400) { runtime.chatListSubscriptionCount >= 3 })
 
         #expect(model.loadFailure == nil)
         #expect(!model.presentedRows.isEmpty)
