@@ -67,11 +67,6 @@ struct RelaySettingsView: View {
     }
 }
 
-private struct RelayRepairSelection: Identifiable {
-    let repair: RelayRepairProposalFfi
-    var id: String { repair.proposalId }
-}
-
 /// The overview: what needs attention, every endpoint, and the two set-level actions.
 struct RelayListSettingsView: View {
     @Environment(\.locale) private var locale
@@ -79,7 +74,7 @@ struct RelayListSettingsView: View {
     var relayHealth: RelayHealthViewModel?
     @State private var isAddRelayPresented = false
     @State private var isRestoreDefaultsPresented = false
-    @State private var repairToConfirm: RelayRepairSelection?
+    @State private var repairToConfirm: RelayRepairProposalFfi?
     let openRelay: (RelayEndpointItem) -> Void
 
     private var endpoints: [RelayEndpointItem] {
@@ -108,7 +103,7 @@ struct RelayListSettingsView: View {
                     }
                 } footerActions: {
                     Button {
-                        repairToConfirm = relayHealth.inboxRepair.map(RelayRepairSelection.init)
+                        repairToConfirm = relayHealth.inboxRepair
                     } label: {
                         Text(L10n.string("Suggest a Fix…", locale: locale))
                     }
@@ -184,11 +179,22 @@ struct RelayListSettingsView: View {
             AddRelaySheet(model: model)
                 .id(ObjectIdentifier(model))
         }
-        .sheet(item: $repairToConfirm) { selection in
-            if let relayHealth {
-                RelayRepairSheet(model: model, relayHealth: relayHealth, repair: selection.repair)
-                    .id(ObjectIdentifier(model))
+        .confirmationDialog(
+            L10n.string("Proposed Inbox Relays", locale: locale),
+            isPresented: Binding(get: { repairToConfirm != nil }, set: { if !$0 { repairToConfirm = nil } }),
+            titleVisibility: .visible,
+            presenting: repairToConfirm
+        ) { repair in
+            Button(L10n.string("Save Relay Changes", locale: locale)) {
+                Task {
+                    await model.applyRepair(repair)
+                    // A refused fix leaves the lists as they were, but MDK may propose another now.
+                    await relayHealth?.refresh()
+                }
             }
+            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
+        } message: { repair in
+            Text(RelayWarningPresentation.summary(of: repair, locale: locale))
         }
         .confirmationDialog(
             L10n.string("Restore default relays?"),

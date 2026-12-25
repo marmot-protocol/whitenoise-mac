@@ -241,8 +241,8 @@
             set { recordedStateLock.withLock { _relayHealthHandler = newValue } }
         }
         var _relayHealthHandler: (@Sendable (Int) async throws -> Void)?
-        /// `proposeRelayRepair`'s answer; no changes when nil. `applyRelayRepair` takes only this one,
-        /// then puts its relays in the inbox list and clears the warnings.
+        /// `proposeRelayRepair`'s answer. `applyRelayRepair` takes only this one, then puts its relays in
+        /// the inbox list and clears the warnings.
         var relayRepair: RelayRepairProposalFfi? {
             get { recordedStateLock.withLock { _relayRepair } }
             set { recordedStateLock.withLock { _relayRepair = newValue } }
@@ -250,7 +250,7 @@
         var _relayRepair: RelayRepairProposalFfi?
         var relayRepairScopes: [RelayRepairScopeFfi] { recordedStateLock.withLock { _relayRepairScopes } }
         var _relayRepairScopes: [RelayRepairScopeFfi] = []
-        /// Thrown by `proposeRelayRepair` and by `applyRelayRepair`, as MDK does when no relay takes the list.
+        /// Thrown by `proposeRelayRepair`.
         var relayRepairError: Error?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.

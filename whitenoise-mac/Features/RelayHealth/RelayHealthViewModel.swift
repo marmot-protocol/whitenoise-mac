@@ -24,20 +24,12 @@ final class RelayHealthViewModel {
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
-    @ObservationIgnored private var isStopped = false
-    @ObservationIgnored private var startedReads = 0
-    @ObservationIgnored private var shownRead = 0
+    @ObservationIgnored private var readTask: Task<Void, Never>?
 
     init(accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?) {
         self.accountRef = accountRef
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
-    }
-
-    static func preview(health: AccountRelayHealthFfi) -> RelayHealthViewModel {
-        let model = RelayHealthViewModel(accountRef: "preview", accountIdHex: "preview", runtime: nil)
-        model.health = health
-        return model
     }
 
     /// Every warning, dismissed ones included, in MDK's order: the most severe first.
@@ -62,27 +54,30 @@ final class RelayHealthViewModel {
     /// Subscribes before the first read, so a change between the two still arrives.
     func start() {
         guard eventsTask == nil, let runtime else { return }
-        isStopped = false
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
             await self?.refresh()
-            await self?.observe(subscription)
+            await self?.observe(events)
         }
     }
 
     func stop() {
         eventsTask?.cancel()
         eventsTask = nil
-        isStopped = true
+        readTask?.cancel()
     }
 
-    /// Re-reads MDK's answer. Reads may overlap, so one that started before the answer on screen is
-    /// dropped. A failed read keeps the last answer: it is no evidence that a problem went away.
+    /// Re-reads MDK's answer. A newer read cancels an older one, whose answer could land last.
     func refresh() async {
-        guard let runtime, !isStopped else { return }
-        startedReads += 1
-        let read = startedReads
-        guard let next = try? await runtime.accountRelayHealth(accountRef: accountRef) else { return }
+        readTask?.cancel()
+        let task = Task { await read() }
+        readTask = task
+        await task.value
+    }
+
+    /// A failed read keeps the last answer: it is no evidence that a problem went away.
+    private func read() async {
+        guard let runtime, let next = try? await runtime.accountRelayHealth(accountRef: accountRef) else { return }
         // Worked out on this Mac from what MDK already holds: nothing is sent or published.
         var repair = inboxRepair
         if next.warnings.isEmpty {
@@ -90,8 +85,7 @@ final class RelayHealthViewModel {
         } else if let proposal = try? await runtime.proposeRelayRepair(accountRef: accountRef, scope: .inboxOnly) {
             repair = proposal.mode == .applicable ? proposal : nil
         }
-        guard !isStopped, read > shownRead else { return }
-        shownRead = read
+        guard !Task.isCancelled else { return }
         health = next
         inboxRepair = repair
     }
@@ -109,10 +103,8 @@ final class RelayHealthViewModel {
         await refresh()
     }
 
-    private func observe(_ subscription: EventsSubscription) async {
-        guard let runtime else { return }
-        while !Task.isCancelled {
-            guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
+    private func observe(_ events: RuntimeEvents) async {
+        for await event in events {
             if case .relayHealthChanged(let changedAccountIdHex, _) = event,
                 changedAccountIdHex.lowercased() == accountIdHex
             {

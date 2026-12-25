@@ -16,7 +16,7 @@ struct RelayWarningBanner: View {
                 for: warning, affectsInbox: model.affectsInbox(warning), locale: locale),
             systemImage: "exclamationmark.triangle",
             action: WNCalloutAction(
-                title: L10n.string("Open Relays", locale: locale),
+                title: L10n.string("Edit Relays", locale: locale),
                 accessibilityIdentifier: "sidebar.relayWarning.open",
                 perform: onOpenRelaysSettings
             ),
@@ -34,30 +34,15 @@ struct RelayWarningBanner: View {
     }
 }
 
-#Preview("Relay warnings") {
-    let model = RelayHealthViewModel.preview(
-        health: AccountRelayHealthFfi(
-            inboxList: .published,
-            rows: [],
-            warnings: [
-                AccountRelayWarningFfi(
-                    kind: .inboxListEmpty, severity: .critical, relays: [], actions: [.addInboxRelay],
-                    observedValue: nil, recommendedValue: nil, dismissed: false,
-                    affectedRelaysFingerprint: "a", dismissedUntilUnix: nil),
-                AccountRelayWarningFfi(
-                    kind: .inboxRelayRestrictsSenders, severity: .warning, relays: ["wss://relay.example.com"],
-                    actions: [.removeInboxRelay], observedValue: nil, recommendedValue: nil,
-                    dismissed: false, affectedRelaysFingerprint: "b", dismissedUntilUnix: nil),
-            ],
-            highestSeverity: .critical,
-            fallsBackToDefaults: false,
-            activeHighestSeverity: .critical
-        ))
-    VStack(spacing: 0) {
-        ForEach(model.warnings, id: \.self) { warning in
-            RelayWarningBanner(model: model, warning: warning, onOpenRelaysSettings: {})
-        }
-    }
+#Preview {
+    RelayWarningBanner(
+        model: RelayHealthViewModel(accountRef: "preview", accountIdHex: "preview", runtime: nil),
+        warning: AccountRelayWarningFfi(
+            kind: .inboxRelayRestrictsSenders, severity: .warning, relays: ["wss://relay.example.com"], actions: [],
+            observedValue: nil, recommendedValue: nil, dismissed: false, affectedRelaysFingerprint: "",
+            dismissedUntilUnix: nil),
+        onOpenRelaysSettings: {}
+    )
     .padding(.horizontal, 10)
     .environment(\.wnCalloutPlacement, .sidebarRow)
     .frame(width: 300)

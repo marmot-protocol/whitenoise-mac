@@ -44,19 +44,23 @@ struct RelayHealthTests: WorkspaceTestSupport {
             accountRef: Self.account.accountRef, accountIdHex: Self.account.accountIdHex, runtime: runtime)
     }
 
-    @Test func theSidebarShowsOnlyWarningsThatNeedAttentionNow() {
-        func shown(_ warnings: AccountRelayWarningFfi...) -> RelayWarningKindFfi? {
-            RelayHealthViewModel.preview(health: Self.health(warnings)).sidebarWarning?.kind
+    @Test func theSidebarShowsOnlyWarningsThatNeedAttentionNow() async {
+        func shown(_ warnings: AccountRelayWarningFfi...) async -> RelayWarningKindFfi? {
+            let runtime = FakeMarmotRuntime(accounts: [])
+            runtime.relayHealthRecord = Self.health(warnings)
+            let model = makeModel(runtime)
+            await model.refresh()
+            return model.sidebarWarning?.kind
         }
 
-        #expect(shown() == nil)
-        #expect(shown(Self.warning(.inboxListEmpty, .critical, relays: [])) == .inboxListEmpty)
-        #expect(shown(Self.warning(.singleInboxRelay, .notice)) == nil)
-        #expect(shown(Self.warning(.relayEventLimitTooSmall, .warning)) == .relayEventLimitTooSmall)
+        #expect(await shown() == nil)
+        #expect(await shown(Self.warning(.inboxListEmpty, .critical, relays: [])) == .inboxListEmpty)
+        #expect(await shown(Self.warning(.singleInboxRelay, .notice)) == nil)
+        #expect(await shown(Self.warning(.relayEventLimitTooSmall, .warning)) == .relayEventLimitTooSmall)
         // The relays a new account starts with raise this one on the profile list alone (mdk#4947).
-        #expect(shown(Self.warning(.relayEventLimitTooSmall, .warning, relays: [Self.profileURL])) == nil)
+        #expect(await shown(Self.warning(.relayEventLimitTooSmall, .warning, relays: [Self.profileURL])) == nil)
         #expect(
-            shown(
+            await shown(
                 Self.warning(.inboxRelayFailing, .warning, dismissed: true),
                 Self.warning(.inboxRelayRestrictsSenders, .warning)) == .inboxRelayRestrictsSenders)
     }
@@ -74,19 +78,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         #expect(!model.isDismissing)
     }
 
-    @Test func aRefusedDismissalKeepsTheWarning() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.relayHealthRecord = Self.health([Self.warning(.inboxListEmpty, .critical, relays: [])])
-        let model = makeModel(runtime)
-        await model.refresh()
-
-        await model.dismiss(try #require(model.sidebarWarning))
-
-        #expect(model.sidebarWarning?.kind == .inboxListEmpty)
-        #expect(!model.isDismissing)
-    }
-
-    @Test func anOlderAnswerNeverReplacesANewerOneAndNothingIsReadAfterStop() async throws {
+    @Test func anOlderAnswerNeverReplacesANewerOne() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let gate = AsyncFfiGate()
         gate.isEnabled = true
@@ -101,10 +93,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         gate.release()
         await older.value
 
-        let warning = try #require(model.sidebarWarning)
-        model.stop()
-        await model.dismiss(warning)
-        #expect(runtime.relayHealthCallCount == 2)
+        #expect(model.sidebarWarning?.kind == .inboxRelayFailing)
     }
 
     @Test func aFailedReadKeepsTheShownWarning() async {
@@ -212,39 +201,23 @@ struct RelayHealthTests: WorkspaceTestSupport {
             accountRef: Self.account.accountRef, runtime: runtime, relayListsDidChange: { changes += 1 })
         await settings.load()
 
-        #expect(await settings.applyRepair(Self.repair()) { _ in Issue.record("The fix was refused") })
+        await settings.applyRepair(Self.repair())
 
         #expect(settings.settings?.inbox == ["wss://kept.example.com", "wss://new.example.com"])
-        #expect(changes == 1 && !settings.isSaving)
+        #expect(changes == 1 && settings.error == nil && !settings.isSaving)
     }
 
-    @Test func aFixRefusedAsStaleShowsTheListsAsTheyAreNow() async {
+    @Test func aFixRefusedAsStaleSaysSoAndShowsTheListsAsTheyAreNow() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.relayRepair = Self.repair(id: "newer")
         let settings = RelaySettingsViewModel(accountRef: Self.account.accountRef, runtime: runtime)
         await settings.load()
         runtime.relayLists.inbox = RelayListFfi(kind: 10050, relays: ["wss://other-device.example.com"])
-        var message: String?
 
-        #expect(await !settings.applyRepair(Self.repair()) { message = $0.message })
+        await settings.applyRepair(Self.repair())
 
-        #expect(message == UserFacingError.message(for: MarmotKitError.StaleRelayRepairProposal))
+        #expect(settings.error?.message == UserFacingError.message(for: MarmotKitError.StaleRelayRepairProposal))
         #expect(settings.settings?.inbox == ["wss://other-device.example.com"] && !settings.isSaving)
-    }
-
-    @Test func aFixNoRelayTakesChangesNothingAndSaysSo() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.relayRepair = Self.repair()
-        let settings = RelaySettingsViewModel(accountRef: Self.account.accountRef, runtime: runtime)
-        await settings.load()
-        let before = settings.settings
-        runtime.relayRepairError = FakeMarmotRuntimeError.unused
-        var message: String?
-
-        #expect(await !settings.applyRepair(Self.repair()) { message = $0.message })
-
-        #expect(message?.isEmpty == false)
-        #expect(settings.settings == before && !settings.isSaving)
     }
 
     /// An edit of the lists from before the fix would publish them again and undo it.
@@ -255,23 +228,25 @@ struct RelayHealthTests: WorkspaceTestSupport {
         await settings.load()
         runtime.relayListsError = FakeMarmotRuntimeError.unused
 
-        #expect(await settings.applyRepair(Self.repair()) { _ in Issue.record("The fix was refused") })
+        await settings.applyRepair(Self.repair())
 
         #expect(settings.settings == nil && settings.error != nil)
     }
 
-    @Test func theFixNamesEachRelayAndWhyItChanges() async {
-        let sheet = HostedViewWindow(
-            RelayRepairSheet(
-                model: .preview(), relayHealth: makeModel(FakeMarmotRuntime(accounts: [])), repair: Self.repair()),
-            size: CGSize(width: 460, height: 520))
-        defer { sheet.close() }
-        for text in [
-            "Will Be Removed", "inbox.example.com", "size limit is too small", "Will Be Added", "new.example.com",
-            "Unchanged", "kept.example.com", "Apply Fix",
-        ] {
-            #expect(await sheet.settleDrawing { DrawnText.contains(text, in: $0) } != nil, "\(text)")
-        }
+    @Test func theFixNamesEachRelayAndWhyItChanges() {
+        #expect(
+            RelayWarningPresentation.summary(of: Self.repair(), locale: Self.english) == """
+                Remove
+                • wss://inbox.example.com
+                Relay Message Size Limit Is Low
+
+                Add
+                • wss://new.example.com
+                Added to restore reliable relay coverage.
+
+                Keep
+                • wss://kept.example.com
+                """)
     }
 
     @Test func theSidebarDrawsTheWarningAndSettingsListsEveryOneWithItsRelay() async throws {
@@ -290,7 +265,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         #expect(
             await sidebar.settleDrawing {
                 DrawnText.contains("Relay Message Size Limit Is Low", in: $0)
-                    && DrawnText.contains("Open Relays", in: $0)
+                    && DrawnText.contains("Edit Relays", in: $0)
             } != nil)
 
         runtime.relayRepair = Self.repair()

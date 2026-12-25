@@ -360,9 +360,6 @@
             where relayHealthRecord.warnings[index].kind == kind
                 && relayHealthRecord.warnings[index].affectedRelaysFingerprint == affectedRelaysFingerprint
             {
-                guard relayHealthRecord.warnings[index].severity != .critical else {
-                    throw MarmotKitError.RelayWarningNotDismissible
-                }
                 relayHealthRecord.warnings[index].dismissed = true
             }
             return relayHealthRecord
@@ -371,18 +368,15 @@
             -> RelayRepairProposalFfi
         {
             recordedStateLock.withLock { _relayRepairScopes.append(scope) }
-            if let relayRepairError { throw relayRepairError }
+            guard relayRepairError == nil, let relayRepair else {
+                throw relayRepairError ?? FakeMarmotRuntimeError.unused
+            }
             return relayRepair
-                ?? RelayRepairProposalFfi(
-                    scope: scope, mode: .noChanges, proposalId: "none", baseInboxEventId: nil,
-                    baseNip65EventId: nil, baseInboxCreatedAt: nil, baseNip65CreatedAt: nil, inboxChanges: [],
-                    nip65Changes: [], adding: [], removing: [], retaining: [])
         }
         func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
             -> RelayRepairApplyOutcomeFfi
         {
             guard proposal == relayRepair else { throw MarmotKitError.StaleRelayRepairProposal }
-            if let relayRepairError { throw relayRepairError }
             relayLists.inbox = RelayListFfi(
                 kind: relayLists.inbox.kind, relays: (proposal.retaining + proposal.adding).map(\.url))
             relayHealthRecord.warnings = []

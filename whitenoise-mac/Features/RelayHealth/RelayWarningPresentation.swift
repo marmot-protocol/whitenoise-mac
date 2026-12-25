@@ -46,9 +46,7 @@ nonisolated enum RelayWarningPresentation {
         case .inboxRelayFailing:
             return L10n.string(
                 "One or more of your inbox relays refused to serve your inbox during the last check.", locale: locale)
-        case .tooManyInboxRelays:
-            return L10n.string("Your inbox list has more relays than recommended.", locale: locale)
-        case .tooManyRelays:
+        case .tooManyInboxRelays, .tooManyRelays:
             return L10n.string("Your relay lists include more relays than recommended.", locale: locale)
         case .inboxRelayUnreachable:
             return L10n.string(
@@ -59,16 +57,14 @@ nonisolated enum RelayWarningPresentation {
                 "None of your inbox relays could be reached. People can’t send you new chat invitations until a working inbox relay is added.",
                 locale: locale)
         case .nip65RelayUnreachable:
-            return L10n.string("One or more account relays haven’t been reachable.", locale: locale)
+            return L10n.string("A relay could not be reached.", locale: locale)
         case .nip65RelaysNotAllowed:
             return L10n.string(
                 "Some relays in your account relay list are retired, invalid, or unsafe and won’t be used.",
                 locale: locale)
         case .relayEventLimitTooSmall:
             guard let limit = warning.observedValue, let recommended = warning.recommendedValue else {
-                return L10n.string(
-                    "One or more relays advertise a low maximum event size. Large group updates or invitations may be rejected.",
-                    locale: locale)
+                return L10n.string("Relays need attention", locale: locale)
             }
             let sizes = byteLimits(limit, recommended, locale: locale)
             return String(
@@ -89,21 +85,32 @@ nonisolated enum RelayWarningPresentation {
         }
     }
 
-    /// Why a proposed fix removes or adds a relay.
-    static func reason(_ reason: RelayRepairReasonFfi, locale: Locale) -> String {
+    /// What a proposed fix removes, adds and keeps, with each address in full: this is what the reader
+    /// confirms.
+    static func summary(of repair: RelayRepairProposalFfi, locale: Locale) -> String {
+        [("Remove", repair.removing), ("Add", repair.adding), ("Keep", repair.retaining)]
+            .filter { !$0.1.isEmpty }
+            .map { title, relays in
+                let lines = relays.map { relay in
+                    ["• " + relay.url, relay.reason.map { reason($0, locale: locale) }].compactMap(\.self)
+                }
+                return ([L10n.string(title, locale: locale)] + lines.joined()).joined(separator: "\n")
+            }
+            .joined(separator: "\n\n")
+    }
+
+    private static func reason(_ reason: RelayRepairReasonFfi, locale: Locale) -> String {
         switch reason {
-        case .retired: L10n.string("This relay is no longer supported.", locale: locale)
-        case .invalid: L10n.string("This isn’t a valid relay address.", locale: locale)
-        case .unsafe: L10n.string("This relay isn’t safe to connect to.", locale: locale)
-        case .failing: L10n.string("This relay refused to serve your account.", locale: locale)
-        case .persistentlyUnreachable:
-            L10n.string("This relay has been persistently unreachable.", locale: locale)
-        case .eventLimitTooSmall: L10n.string("This relay’s message size limit is too small.", locale: locale)
-        case .restrictsSenders: L10n.string("This relay restricts who can send you invitations.", locale: locale)
-        case .requiresHighPow: L10n.string("This relay requires high proof of work.", locale: locale)
-        case .excessCount: L10n.string("Reduces your relay list to the recommended count.", locale: locale)
-        case .restoresMinimumRedundancy:
-            L10n.string("Added to restore reliable relay coverage.", locale: locale)
+        case .retired: L10n.string("A relay is no longer supported.", locale: locale)
+        case .invalid: L10n.string("A relay address is invalid.", locale: locale)
+        case .unsafe: L10n.string("A relay address is not safe to connect to.", locale: locale)
+        case .failing: title(for: .inboxRelayFailing, locale: locale)
+        case .persistentlyUnreachable: title(for: .inboxRelayUnreachable, locale: locale)
+        case .eventLimitTooSmall: title(for: .relayEventLimitTooSmall, locale: locale)
+        case .restrictsSenders: title(for: .inboxRelayRestrictsSenders, locale: locale)
+        case .requiresHighPow: title(for: .relayRequiresHighPow, locale: locale)
+        case .excessCount: title(for: .tooManyInboxRelays, locale: locale)
+        case .restoresMinimumRedundancy: L10n.string("Added to restore reliable relay coverage.", locale: locale)
         }
     }
 
