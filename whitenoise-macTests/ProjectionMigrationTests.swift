@@ -2921,6 +2921,68 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(!String(paragraph.characters).contains(npub))
     }
 
+    /// Each row is handed the names of everyone mentioned in the loaded messages. Only a name it shows
+    /// makes it a different row: otherwise one mention of someone new would redraw and measure them all.
+    @Test func aRowChangesOnlyWithANameItShows() throws {
+        let alex = "npub1alex"
+        let sam = "npub1sam"
+        let mention = timelineMessage(
+            id: "mention", groupIdHex: "group", sender: "peer", plaintext: "Ask nostr:\(alex)", recordedAt: 10,
+            contentTokens: MarkdownDocumentFfi(
+                blocks: [
+                    .paragraph(inlines: [
+                        .text(content: "Ask "), .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alex)),
+                    ])
+                ],
+                truncated: false))
+        let plain = timelineMessage(
+            id: "plain", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 20)
+        func rows(_ names: MarkdownMentionNames) -> [MessageItem] {
+            MessageItem.timeline(
+                from: TimelinePageFfi(messages: [mention, plain], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil, mentionNames: names)
+        }
+
+        let before = rows([alex: "Alex"])
+        let withSomeoneNew = rows([alex: "Alex", sam: "Sam"])
+        let renamed = rows([alex: "Lex"])
+        #expect(before == withSomeoneNew)
+        #expect(before.first != renamed.first)
+        #expect(before.last == renamed.last)
+    }
+
+    /// A row on screen is drawn again only when it compares as changed, so everything it shows has to
+    /// count, also what changes while the message stays the same.
+    @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
+        let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
+        func row(
+            total: Int = 3, omittedKinds: Int = 0, _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+        ) -> MessageItem? {
+            var record = timelineMessage(
+                id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
+            change(&record)
+            return MessageItem.timeline(
+                from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil,
+                preparedReactions: [
+                    "message": PreparedMessageReactions(
+                        reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
+                ]
+            ).first
+        }
+
+        #expect(row() == row())
+        #expect(row() != row(total: 4))
+        #expect(row() != row(omittedKinds: 1))
+        #expect(row() != row { $0.hasReports = true })
+        #expect(row() != row { $0.retentionSeconds = 60 })
+        #expect(row() != row { $0.retentionExpiresAt = 99 })
+        // The contact card opens with the name the sender publishes, whatever the viewer calls them.
+        var renamed = row()
+        renamed?.publishedSenderName = "Lex"
+        #expect(row() != renamed)
+    }
+
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
         let blocked = timelineMessage(
             id: "blocked",

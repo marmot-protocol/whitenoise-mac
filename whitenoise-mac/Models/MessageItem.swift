@@ -760,30 +760,35 @@ extension MessageItem {
     //
     // `contentMarkdown` is a deterministic display projection of the message content
     // (the core's `contentTokens`), fully determined by the content-bearing fields
-    // compared below — chiefly `body`, `mentionNames`, `isDeleted`, and `presentation`. Two items that
-    // agree on those always carry the same AST, so excluding it from equality is sound
+    // compared below — chiefly `body`, the names it shows, `isDeleted`, and `presentation`. Two items
+    // that agree on those always carry the same AST, so excluding it from equality is sound
     // while avoiding an O(AST) traversal on every comparison. That traversal otherwise
     // ran for each row whenever SwiftUI diffed the transcript (and on any Set/Dictionary
     // use), adding up across a live-update burst. The remaining fields are the
     // independent inputs; rendered labels are compared too because they are cheap and
-    // directly displayed by the row. The rest of the stored properties (`trimmedBody`, the
-    // media partitions, `hasBubbleContent`) are pure functions of these, so comparing them
-    // too would be redundant.
+    // directly displayed by the row. The rest of the stored properties are pure functions of
+    // these (`trimmedBody`, the media partitions, `hasBubbleContent`) or reach the row through one
+    // of them (`hasReports` through `metadataLabel`, `deletionSource` through `body`), so comparing
+    // them too would be redundant. A row on screen is drawn again only when it compares as
+    // changed: whatever else a row comes to show has to be compared here.
     nonisolated static func == (lhs: MessageItem, rhs: MessageItem) -> Bool {
         lhs.id == rhs.id
             && lhs.groupIdHex == rhs.groupIdHex
             && lhs.sourceMessageIdHex == rhs.sourceMessageIdHex
             && lhs.recipientConfirmed == rhs.recipientConfirmed
             && lhs.importSource == rhs.importSource
+            && lhs.retentionSeconds == rhs.retentionSeconds
+            && lhs.retentionExpiresAt == rhs.retentionExpiresAt
             && lhs.sticker == rhs.sticker
             && lhs.replyTargetIdHex == rhs.replyTargetIdHex
             && lhs.senderAccountIdHex == rhs.senderAccountIdHex
             && lhs.senderName == rhs.senderName
+            && lhs.publishedSenderName == rhs.publishedSenderName
             && lhs.senderPictureURL == rhs.senderPictureURL
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
             && lhs.wireBody == rhs.wireBody
-            && lhs.mentionNames == rhs.mentionNames
+            && lhs.showsSameNames(as: rhs)
             && lhs.sentAt == rhs.sentAt
             && lhs.timelineAt == rhs.timelineAt
             && lhs.timelineKind == rhs.timelineKind
@@ -793,6 +798,8 @@ extension MessageItem {
             && lhs.editCount == rhs.editCount
             && lhs.isOutgoing == rhs.isOutgoing
             && lhs.reactions == rhs.reactions
+            && lhs.reactionTotalCount == rhs.reactionTotalCount
+            && lhs.omittedReactionKinds == rhs.omittedReactionKinds
             && lhs.replyContext == rhs.replyContext
             && lhs.mediaAttachments == rhs.mediaAttachments
             && lhs.customEmojiTags == rhs.customEmojiTags
@@ -804,6 +811,18 @@ extension MessageItem {
             && lhs.timeLabel == rhs.timeLabel
             && lhs.statusLabel == rhs.statusLabel
             && lhs.metadataLabel == rhs.metadataLabel
+    }
+
+    /// Whether an item with the same `wireBody` names the people in it the same. `mentionNames` holds
+    /// everyone mentioned in the loaded messages, and a change to someone else's name there does not
+    /// make this a different row.
+    nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
+        mentionNames == other.mentionNames
+            || [mentionNames, other.mentionNames].allSatisfy { names in
+                names.keys.allSatisfy { bech32 in
+                    mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+                }
+            }
     }
 
     // Hashes a cheap, well-distributed subset of the equality fields. Hashing only a

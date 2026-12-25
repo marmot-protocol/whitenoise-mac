@@ -186,9 +186,9 @@ where Row.ID == String {
     /// up. True for a message the reader opens with "Read more", so they continue reading from
     /// where the preview stopped.
     var holdsTop: (_ old: Row, _ new: Row) -> Bool = { _, _ in false }
-    /// What every cell draws from besides its row (the conversation's download policy). The table
-    /// only reconfigures the cells whose row changed, so a change to this reconfigures every cell
-    /// on screen.
+    /// What every cell draws from besides its row (the conversation's download policy, what an agent
+    /// may be asked). The table only configures the cells whose row is new or changed, so a change
+    /// to this configures every cell on screen again.
     var cellContext: AnyHashable? = nil
     @ViewBuilder let cell: (Row) -> Cell
 
@@ -870,7 +870,11 @@ where Row.ID == String {
             }
         }
         if newRows != rows {
-            let sameIds = newRows.count == rows.count && zip(newRows, rows).allSatisfy { $0.id == $1.id }
+            // Only the rows that came or went are added and removed. The others keep their cells, and
+            // with them what the views in them hold: typed or selected text, an open picker, a
+            // playing GIF.
+            let difference = newRows.map(\.id).difference(from: rows.map(\.id))
+            let sameIds = difference.isEmpty
             // A held foot covers rows settling, not rows arriving: holding it through a newer page
             // in a window that does not follow the tail would reach the foot again and page again.
             if !sameIds, heldTarget == .bottom { heldTarget = nil }
@@ -883,25 +887,28 @@ where Row.ID == String {
             } else if !sameIds {
                 topHeldRowId = nil
             }
+            let before = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             relayout {
-                if sameIds {
-                    let changed = IndexSet(newRows.indices.filter { newRows[$0] != rows[$0] }.map { $0 + 1 })
-                    rows = newRows
-                    for tableRow in changed {
-                        if let cell = tableView.view(atColumn: 0, row: tableRow, makeIfNecessary: false)
-                            as? TranscriptHostingCell
-                        {
-                            configure(cell, row: rows[tableRow - 1])
-                        }
-                    }
-                    tableView.noteHeightOfRows(
-                        withIndexesChanged: changed.union(IndexSet(integer: Self.fillerRow)))
-                } else {
-                    rows = newRows
+                rows = newRows
+                if !sameIds {
                     let liveIds = Set(rows.map(\.id))
                     heights = heights.filter { liveIds.contains($0.key) }
-                    tableView.reloadData()
+                    tableView.beginUpdates()
+                    tableView.removeRows(at: Self.tableRows(difference.removals), withAnimation: [])
+                    tableView.insertRows(at: Self.tableRows(difference.insertions), withAnimation: [])
+                    tableView.endUpdates()
                 }
+                var changed = IndexSet(integer: Self.fillerRow)
+                for (index, row) in rows.enumerated() {
+                    guard let old = before[row.id], old != row else { continue }
+                    changed.insert(index + 1)
+                    if let cell = tableView.view(atColumn: 0, row: index + 1, makeIfNecessary: false)
+                        as? TranscriptHostingCell
+                    {
+                        configure(cell, row: row)
+                    }
+                }
+                tableView.noteHeightOfRows(withIndexesChanged: changed)
             }
         }
         if configuration?.cellContext != appliedCellContext {
@@ -922,6 +929,16 @@ where Row.ID == String {
             confirmRequestIfLaidOut()
         }
         viewportMoved()
+    }
+
+    /// The table rows `changes` are about: a data row's index moved past the filler.
+    private static func tableRows(_ changes: [CollectionDifference<String>.Change]) -> IndexSet {
+        IndexSet(
+            changes.map { change in
+                switch change {
+                case .insert(let offset, _, _), .remove(let offset, _, _): offset + 1
+                }
+            })
     }
 
     /// Applies a change to the rows or their heights, then puts the reader back: at the foot while

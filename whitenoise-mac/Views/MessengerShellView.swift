@@ -626,7 +626,6 @@ nonisolated struct TranscriptRowContext: Equatable {
     let canVoteInPolls: Bool
     let showsDebugMetadata: Bool
     let isSelectionMode: Bool
-    var isSearchActive: Bool = false
     let localeIdentifier: String
     let referenceDay: Int
     let isDirect: Bool
@@ -862,6 +861,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     static let standardInset: CGFloat = 6
 }
 
+/// What `TranscriptRowCell` captures that can change while its row stays the same. A cell on screen
+/// keeps what it was last configured with, so anything of that kind belongs here: a change
+/// configures the cells again (`TranscriptTableView.cellContext`).
+private struct TranscriptCellContext: Hashable {
+    /// The model the rows' actions go to; opening the chat again makes a new one.
+    let conversationModel: ObjectIdentifier
+    let mediaAutoDownloadPolicy: MediaAutoDownloadPolicy
+    let canAnswerSecret: Bool
+    /// The agents that take no interrupts, whose rows offer no Stop.
+    let uninterruptibleAgents: Set<String>
+}
+
 /// One transcript row's SwiftUI content, hosted in a table cell. A cell's `NSHostingView` does not
 /// inherit the conversation's environment, so everything the rows read is passed in and applied
 /// here — including the transcript's `.textSelection(.disabled)`, which bubbles re-enable on hover.
@@ -911,7 +922,8 @@ private struct TranscriptRowCell: View {
                         conversationModel: conversationModel,
                         isDirect: context.isDirect,
                         canVoteInPolls: context.canVoteInPolls,
-                        isSearchActive: context.isSearchActive,
+                        // Observed here, not part of the row: it changes no row's height.
+                        isSearchActive: conversationModel.search.isActive,
                         showsDebugMetadata: context.showsDebugMetadata,
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
@@ -1213,15 +1225,12 @@ private struct ConversationView: View {
         let displayItems = agentTranscript.mainItems
         // A subagent's thread fills the pane in the main chat's place (`AgentThreadBar`).
         let openThreadId = model.agents.threadPath.last
-        let agentSlashCommands = AgentSlashCommandQuery.candidates(
-            from: agentTranscript.agents,
-            npubForAccountIdHex: { session.accountScope?.runtime.npub(accountIdHex: $0) }
-        )
+        let agentSlashCommands = slashCommands(in: agentTranscript)
         let agentActions = model.agents.actions(
             memberCount: model.snapshot?.header.memberCount,
             isDirect: chat.isDirect,
             localAccountIdHex: model.account.accountIdHex,
-            canInterrupt: { agentId in agentTranscript.canInterrupt(agentAccountIdHex: agentId) },
+            uninterruptibleAgents: agentTranscript.uninterruptibleAgents,
             navigateToMessage: { targetMessageId in
                 Task { await revealMessage(targetMessageId) }
             },
@@ -1229,12 +1238,18 @@ private struct ConversationView: View {
                 composerPanels.prependSlashCommand(
                     commandName: name,
                     agentAccountIdHex: agentAccountIdHex,
-                    candidates: agentSlashCommands,
+                    candidates: slashCommands(in: self.agentTranscript()),
                     isDirectChat: chat.isDirect,
                     in: workspace
                 )
             },
             copyText: { workspace.copyText($0) }
+        )
+        let cellContext = TranscriptCellContext(
+            conversationModel: ObjectIdentifier(model),
+            mediaAutoDownloadPolicy: mediaAutoDownloadPolicy,
+            canAnswerSecret: agentActions.canAnswerSecret,
+            uninterruptibleAgents: agentActions.uninterruptibleAgents
         )
         let messageIDs = workspace.selectedMessageIDs
         let paging = workspace.selectedTimelinePaging
@@ -1248,7 +1263,6 @@ private struct ConversationView: View {
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
             isSelectionMode: workspace.isTimelineSelectionMode,
-            isSearchActive: model.search.isActive,
             localeIdentifier: locale.identifier,
             referenceDay: Calendar.current.ordinality(of: .day, in: .era, for: timestampReferenceDate) ?? 0,
             isDirect: chat.isDirect
@@ -1457,7 +1471,7 @@ private struct ConversationView: View {
                                         pinnedDate.day = row?.pinnedDay(startsAboveViewport: startsAbove)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
-                                    cellContext: AnyHashable(mediaAutoDownloadPolicy),
+                                    cellContext: cellContext,
                                     cell: { row in
                                         TranscriptRowCell(
                                             row: row,
@@ -2274,6 +2288,13 @@ private struct ConversationView: View {
         model.agents.transcript(
             displayItems: workspace.selectedTimelineDisplayItems,
             localAccountIdHex: model.account.accountIdHex
+        )
+    }
+
+    private func slashCommands(in transcript: AgentTranscript) -> [AgentSlashCommandCandidate] {
+        AgentSlashCommandQuery.candidates(
+            from: transcript.agents,
+            npubForAccountIdHex: { session.accountScope?.runtime.npub(accountIdHex: $0) }
         )
     }
 

@@ -391,6 +391,40 @@ struct DoubleClickReactionTests {
         #expect(await host.settle { reactionCount == 1 })
     }
 
+    /// The rows on screen are not configured again when Find opens or closes, so they have to notice.
+    @Test func aDoubleClickReactsOnlyWhileFindIsClosed() async throws {
+        let size = CGSize(width: 1000, height: 640)
+        let text = "Lunch at noon"
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: 1, title: "Team")
+        snapshot.messages = [
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(id: "message", groupIdHex: "group", sender: "peer", plaintext: text, recordedAt: 10))
+        ]
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "peer", timelineAt: 1),
+            showing: snapshot, size: size
+        ) { chat in
+            @MainActor func doubleClickMessage() async throws {
+                let drawing = try #require(await chat.host.settleDrawing { DrawnText.contains(text, in: $0) })
+                let box = try #require(DrawnText.bounds(of: text, in: drawing))
+                Self.sendDoubleClick(
+                    to: chat.host, size: size, at: CGPoint(x: box.midX * size.width, y: (1 - box.midY) * size.height))
+            }
+
+            _ = await chat.host.steadyDrawing()
+            chat.model.search.activate()
+            try await doubleClickMessage()
+            try? await Task.sleep(for: .milliseconds(50))
+            let reactionsWhileFinding = chat.runtime.reactToMessageCallCount
+            #expect(reactionsWhileFinding == 0)
+
+            chat.model.search.end()
+            try await doubleClickMessage()
+            let reacted = await chat.host.settle { chat.runtime.reactToMessageCallCount == 1 }
+            #expect(reacted)
+        }
+    }
+
     @Test func doubleClickingCodeBlockCopyButtonDoesNotReactAndTruncatedBlocksHideCopy() async {
         var copied: [(text: String, concealed: Bool)] = []
         let workspace = WorkspaceState(copyTextHandler: { text, concealed in

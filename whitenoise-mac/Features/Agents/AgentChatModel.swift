@@ -56,7 +56,7 @@ final class AgentChatModel {
         memberCount: UInt64?,
         isDirect: Bool,
         localAccountIdHex: String = "",
-        canInterrupt: @escaping @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true },
+        uninterruptibleAgents: Set<String> = [],
         navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
         insertCommand: @escaping @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in },
         copyText: @escaping @MainActor @Sendable (String) -> Void
@@ -69,7 +69,7 @@ final class AgentChatModel {
             canAnswerSecret: isDirect && memberCount == 2,
             isDirectChat: isDirect,
             localAccountIdHex: localAccountIdHex,
-            canInterrupt: canInterrupt,
+            uninterruptibleAgents: uninterruptibleAgents,
             send: { request in
                 guard let ledger else { return }
                 ledger.submit(request, groupIdHex: groupIdHex)
