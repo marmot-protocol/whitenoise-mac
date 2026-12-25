@@ -62,15 +62,21 @@ struct HistoryNoticesTests: WorkspaceTestSupport {
         let table = try #require(list(in: content))
         let rowsWithNotices = table.numberOfRows
         try #require(rowsWithNotices >= 3)
-        table.scrollRowToVisible(rowsWithNotices - 1)
-        try #require(await host.settleDrawing { DrawnText.contains("No archived chats", in: $0) } != nil)
+        // Scrolls again before each look: the list still measures its rows, and one that grows pushes
+        // the row it was scrolled to out of view.
+        func reads(_ text: String, inRow row: Int) async -> Bool {
+            await host.settleDrawing {
+                table.scrollRowToVisible(row)
+                return DrawnText.contains(text, in: $0)
+            } != nil
+        }
+        try #require(await reads("No archived chats", inRow: rowsWithNotices - 1))
 
         // Clearing one notice leaves the other in the list. Clearing both gives the empty
         // state the space back instead of leaving two blank rows above it.
         try #require(await history.dismiss([Self.accountNotice.noticeId]))
         try #require(await host.settle { table.numberOfRows == rowsWithNotices - 1 })
-        table.scrollRowToVisible(0)
-        try #require(await host.settleDrawing { DrawnText.contains("Catching up on messages", in: $0) } != nil)
+        try #require(await reads("Catching up on messages", inRow: 0))
         runtime.inboxCatchingUp = false
         await recovery.refresh()
         try #require(await host.settle { table.numberOfRows == rowsWithNotices - 2 })
