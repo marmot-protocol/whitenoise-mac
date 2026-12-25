@@ -421,68 +421,88 @@ extension WorkspaceState {
         guard let client = await clientForAuthentication() else { return nil }
 
         do {
-            let options = OnboardingOptionsFfi(
-                defaultRelays: MarmotClient.accountRelays,
-                discoveryRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            let snapshot: OnboardingSnapshotFfi
-            do {
-                snapshot = try await client.beginOnboarding(nsec: identity, options: options)
-            } catch MarmotKitError.OnboardingActionUnavailable {
-                // Accounts created by an older release may predate the durable checkpoint.
-                // Preserve their established login path; every new import uses onboarding.
-                let summary = try await client.login(
+            try await enterAccount(client: client, onSetupStarted: onSetupStarted) {
+                try await client.beginOnboarding(nsec: identity, options: $0)
+            } signInDirectly: {
+                try await client.login(
                     identity: identity,
                     defaultRelays: MarmotClient.accountRelays,
                     bootstrapRelays: MarmotClient.seedRelays,
                     inboxRelays: MarmotClient.seedRelays
                 )
-                try await bringRuntimeOnline(client)
-                try await refreshAccounts(preferred: summary)
-                authenticationMode = .landing
-                let enteredAccountIdHex = activeAccount?.accountIdHex
-                await activateReadyState()
-                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-                Task { [weak self] in await self?.refreshAccountProfiles() }
-                return nil
             }
-            let summaries = try await FFIExecutor.run { try client.listAccounts() }
-            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
-                throw MarmotKitError.OnboardingRequired
-            }
-            // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
-            // and clears selection; wait until start succeeds so a failure keeps
-            // the previous ready account intact (#333).
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: summary)
-            authenticationMode = .landing
-            guard snapshot.ready, !snapshot.cancellationPending else {
-                // AccountScope restores this durable snapshot and owns every subsequent
-                // command. Keeping the app in onboarding makes termination/relaunch resume
-                // the same checkpoint instead of opening a partially prepared account.
-                phase = .onboarding
-                onSetupStarted?(snapshot.accountIdHex)
-                return nil
-            }
-            // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
-            // switch from Settings can land on a different identity. See
-            // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-            Task { [weak self] in await self?.refreshAccountProfiles() }
             return nil
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
             lastError = UserFacingError.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef))
-            if !accounts.contains(where: { $0.accountRef == accountRef }) {
-                _ = try? await accountRoster.reload(from: client)
-            }
-            return accounts.first { $0.accountRef == accountRef }
+            return await unlinkedAccount(accountRef, client: client)
         } catch {
             lastError = SignInFailure.message
             return nil
         }
+    }
+
+    /// The part both ways of signing in share: begins the account's setup, or picks it up where it
+    /// stopped, and opens it. With nothing left to set up, opens the chats.
+    ///
+    /// `signInDirectly` is for an account an older release made, which may have no setup to begin
+    /// (`OnboardingActionUnavailable`): it keeps the login it always had.
+    private func enterAccount(
+        client: any MarmotRuntime,
+        onSetupStarted: ((String) -> Void)?,
+        beginSetup: (OnboardingOptionsFfi) async throws -> OnboardingSnapshotFfi,
+        signInDirectly: () async throws -> AccountSummaryFfi
+    ) async throws {
+        let setup: OnboardingSnapshotFfi?
+        do {
+            setup = try await beginSetup(
+                OnboardingOptionsFfi(
+                    defaultRelays: MarmotClient.accountRelays,
+                    discoveryRelays: MarmotClient.seedRelays,
+                    inboxRelays: MarmotClient.seedRelays
+                ))
+        } catch MarmotKitError.OnboardingActionUnavailable {
+            setup = nil
+        }
+        let summary: AccountSummaryFfi
+        if let setup {
+            let summaries = try await FFIExecutor.run { try client.listAccounts() }
+            guard let known = summaries.first(where: { $0.accountIdHex == setup.accountIdHex }) else {
+                throw MarmotKitError.OnboardingRequired
+            }
+            summary = known
+        } else {
+            summary = try await signInDirectly()
+        }
+
+        // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
+        // and clears selection; wait until start succeeds so a failure keeps
+        // the previous ready account intact (#333).
+        try await bringRuntimeOnline(client)
+        try await refreshAccounts(preferred: summary)
+        authenticationMode = .landing
+        if let setup, !setup.ready || setup.cancellationPending {
+            // AccountScope restores this durable snapshot and owns every subsequent
+            // command. Keeping the app in onboarding makes termination/relaunch resume
+            // the same checkpoint instead of opening a partially prepared account.
+            phase = .onboarding
+            onSetupStarted?(setup.accountIdHex)
+            return
+        }
+        // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
+        // switch from Settings can land on a different identity. See
+        // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
+        let enteredAccountIdHex = activeAccount?.accountIdHex
+        await activateReadyState()
+        await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+        Task { [weak self] in await self?.refreshAccountProfiles() }
+    }
+
+    /// The profile on this Mac that another of its devices unlinked, read again if it isn't listed.
+    private func unlinkedAccount(_ accountRef: String, client: any MarmotRuntime) async -> AccountItem? {
+        if !accounts.contains(where: { $0.accountRef == accountRef }) {
+            _ = try? await accountRoster.reload(from: client)
+        }
+        return accounts.first { $0.accountRef == accountRef }
     }
 
     /// Adopts an already-verified `Ready` NIP-46 remote-signer session into MDK's durable
@@ -507,53 +527,19 @@ extension WorkspaceState {
         }
 
         do {
-            let options = OnboardingOptionsFfi(
-                defaultRelays: MarmotClient.accountRelays,
-                discoveryRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            let snapshot: OnboardingSnapshotFfi
-            do {
-                snapshot = try await client.beginNip46Onboarding(session: session, options: options)
-            } catch MarmotKitError.OnboardingActionUnavailable {
-                let summary = try await client.nip46Login(
+            try await enterAccount(client: client, onSetupStarted: onSetupStarted) {
+                try await client.beginNip46Onboarding(session: session, options: $0)
+            } signInDirectly: {
+                try await client.nip46Login(
                     session: session,
                     defaultRelays: MarmotClient.accountRelays,
                     bootstrapRelays: MarmotClient.seedRelays,
                     inboxRelays: MarmotClient.seedRelays
                 )
-                try await bringRuntimeOnline(client)
-                try await refreshAccounts(preferred: summary)
-                authenticationMode = .landing
-                let enteredAccountIdHex = activeAccount?.accountIdHex
-                await activateReadyState()
-                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-                Task { [weak self] in await self?.refreshAccountProfiles() }
-                return .completed
             }
-
-            let summaries = try await FFIExecutor.run { try client.listAccounts() }
-            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
-                throw MarmotKitError.OnboardingRequired
-            }
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: summary)
-            authenticationMode = .landing
-            guard snapshot.ready, !snapshot.cancellationPending else {
-                phase = .onboarding
-                onSetupStarted?(snapshot.accountIdHex)
-                return .completed
-            }
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-            Task { [weak self] in await self?.refreshAccountProfiles() }
             return .completed
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
-            if !accounts.contains(where: { $0.accountRef == accountRef }) {
-                _ = try? await accountRoster.reload(from: client)
-            }
-            if let account = accounts.first(where: { $0.accountRef == accountRef }) {
+            if let account = await unlinkedAccount(accountRef, client: client) {
                 return .accountUnlinked(account)
             }
             return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
