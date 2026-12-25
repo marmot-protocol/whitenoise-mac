@@ -106,7 +106,7 @@ struct MediaAttachmentDownloadsTests {
         @MainActor func fileOnSecondTry() async throws -> String {
             do {
                 return try await line.file(shown, held: true)
-            } catch {
+            } catch FakeMarmotRuntimeError.unused {
                 line.failing = []
                 return try await line.file(shown, held: true)
             }

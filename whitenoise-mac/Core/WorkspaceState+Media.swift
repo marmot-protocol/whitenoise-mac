@@ -959,8 +959,8 @@ extension WorkspaceState {
                 // or removes it if the user took it out of the composer meanwhile (also when that
                 // cancelled this copy too late to stop it). A draft cleared or sent while it copied
                 // discards the copy, so a conflict is retried only while the draft still holds the
-                // attachment (set aside by an edit counts), and reported if it happens again.
-                for attempt in 1...2 {
+                // attachment (set aside by an edit counts), and reported after as many as a save's.
+                for attempt in 1...ComposerDraftStore.maxSaveAttempts {
                     do {
                         try await ComposerDraftStore.stageFile(
                             attachment,
@@ -976,7 +976,11 @@ extension WorkspaceState {
                                 $0.id == attachment.id
                             })
                         else { return }
-                        if case MarmotKitError.MessageDraftRevisionConflict = error, attempt == 1 { continue }
+                        if case MarmotKitError.MessageDraftRevisionConflict = error,
+                            attempt < ComposerDraftStore.maxSaveAttempts
+                        {
+                            continue
+                        }
                         self.setBackgroundStatus(
                             String(
                                 format: L10n.string("A draft could not be saved: %@"),
