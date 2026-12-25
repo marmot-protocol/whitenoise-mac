@@ -25,9 +25,7 @@ extension WorkspaceState {
         // Wipe any decrypted/plaintext media scratch left by a prior session before the
         // UI can surface new media or prepare outgoing attachments.
         try? await FFIExecutor.run {
-            MediaPlaybackTempStore.purge()
-            OutgoingMediaMetadataTempStore.purge()
-            MediaUploadScratch.purge()
+            MediaScratch.purge()
         }
         do {
             let runtime = try clientFactory()
@@ -1065,9 +1063,7 @@ extension WorkspaceState {
         // The encrypted media cache stays until the delete succeeds — on a pre-shutdown failure
         // the recovered session must keep its cached media intact and decryptable.
         try? await FFIExecutor.run {
-            MediaPlaybackTempStore.purge()
-            OutgoingMediaMetadataTempStore.purge()
-            MediaUploadScratch.purge()
+            MediaScratch.purge()
         }
 
         do {

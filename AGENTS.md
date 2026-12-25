@@ -263,10 +263,11 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
   `UserDefaults.standard` or creating `.plist` files in `~/Library/Preferences`. Pass an explicit
   `AppPreferencesStore(defaults: EphemeralUserDefaults())` to share preferences across a relaunch
   test.
-- The outgoing-attachment scratch (`PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves
-  to a per-process temporary root under a test run, and `MediaUploadScratch.purge()` — which every
-  `bootstrap()` calls — does nothing there, since parallel suites stage into it. Test the purge
-  through `purge(directories:)`.
+- The plaintext scratch (`MediaPlaybackTempStore`, `OutgoingMediaMetadataTempStore`,
+  `PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves to a per-process temporary root
+  under a test run (`MediaProtectedTempDirectory.applicationSupport`), and `MediaScratch.purge()` —
+  which every `bootstrap()` calls — does nothing there, since parallel suites are using it. Test a
+  purge with directories of its own.
 - `RealCoreStartupTests` is the one integration test that boots a real `MarmotClient` rather than
   `FakeMarmotRuntime`. It asserts `AppFlavor.current == .development` before constructing
   `MarmotClient`, resolves an isolated per-test temporary storage root
