@@ -327,6 +327,9 @@ extension ChatItem {
             id: row.groupIdHex,
             title: title,
             publishedTitle: publishedTitle,
+            // MDK titles a chat nobody named with its raw id.
+            hasPlaceholderTitle: peerName == nil && groupName.isEmpty
+                && (projectedTitle.isEmpty || projectedTitle == row.groupIdHex),
             subtitle: subtitle,
             // Empty means "no last message"; `ChatItem.previewPlaceholder(locale:)` decides what
             // the row says instead, since that answer is localized and invite-dependent.

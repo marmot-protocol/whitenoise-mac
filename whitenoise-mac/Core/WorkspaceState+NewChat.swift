@@ -90,20 +90,10 @@ extension WorkspaceState {
         let relays = await peerProfileLookupRelaysForActiveAccount()
         try? await client.refreshProfile(accountIdHex: member.accountIdHex, relays: relays)
         peerProfileFFICache[member.accountIdHex] = nil
-        let resolved = try? await FFIExecutor.run { () -> ResolvedPeerFFI in
-            let profile = try? client.userProfile(accountIdHex: member.accountIdHex)
-            return ResolvedPeerFFI(
-                profileDisplayName: profile?.displayName,
-                profileName: profile?.name,
-                profilePicture: profile?.picture,
-                directoryDisplayName: client.displayName(accountIdHex: member.accountIdHex)
-            )
+        let resolved = try? await FFIExecutor.run {
+            ResolvedPeerFFI(accountIdHex: member.accountIdHex, client: client)
         }
-        let published = firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        let published = PublishedName.resolve(resolved)
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: member.accountIdHex)
         return NewChatRecipient(
             sourceQuery: query,

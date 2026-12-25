@@ -417,22 +417,10 @@ struct AccountMediaLibraryWindowView: View {
 
     private func knownSenders(scope: AccountScope) -> [String: SharedMediaViewerSender] {
         var senders: [String: SharedMediaViewerSender] = [:]
+        let nicknames = workspace.activeContactNicknames
         for (accountID, cached) in workspace.peerProfileFFICache {
-            let key = accountID.lowercased()
-            let nickname = workspace.activeContactNicknames.nickname(forContactAccountIdHex: key)
-            let resolvedName = [
-                cached.resolved.profileDisplayName,
-                cached.resolved.profileName,
-                cached.resolved.directoryDisplayName,
-            ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-            let displayName = nickname ?? resolvedName ?? key
-            senders[key] = SharedMediaViewerSender(
-                accountIdHex: accountID,
-                displayName: displayName,
-                pictureURL: RemoteImageURLPolicy.sanitizedURL(from: cached.resolved.profilePicture)
-            )
+            senders[accountID.lowercased()] = SharedMediaViewerSender(
+                accountIdHex: accountID, profile: cached.resolved, nicknames: nicknames)
         }
         let selfKey = scope.account.accountIdHex.lowercased()
         senders[selfKey] = SharedMediaViewerSender(

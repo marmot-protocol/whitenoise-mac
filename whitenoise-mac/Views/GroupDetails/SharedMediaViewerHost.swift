@@ -18,6 +18,19 @@ struct SharedMediaViewerSender: Hashable {
     let pictureURL: URL?
 }
 
+extension SharedMediaViewerSender {
+    /// Someone known from their cached profile.
+    init(accountIdHex: String, profile: WorkspaceState.ResolvedPeerFFI, nicknames: ContactNicknames) {
+        let name = nicknames.displayName(
+            forContactAccountIdHex: accountIdHex, published: PublishedName.resolve(profile))
+        self.init(
+            accountIdHex: accountIdHex,
+            displayName: name ?? DisplayText.short(accountIdHex),
+            pictureURL: RemoteImageURLPolicy.sanitizedURL(from: profile.profilePicture)
+        )
+    }
+}
+
 /// The viewer that is open in one messenger window, if any. Owned by the window's root shell, which
 /// draws it above the split view; the conversation opens and closes it.
 @MainActor

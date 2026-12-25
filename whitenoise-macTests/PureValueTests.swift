@@ -6207,10 +6207,10 @@ struct PureValueTests {
     /// Regression for the report that opened this: an unnamed group's leave dialog read
     /// `Leave “Unnamed group”? Are you sure you want to leave…`.
     ///
-    /// The assertion is about the *sentences* rather than about one placeholder string, because the
-    /// two surfaces feed the dialog different stand-ins — the localized "Unnamed group" from the
-    /// inspector, MDK's raw conversation id from the sidebar — so pinning either one alone would
-    /// leave the other free to come back.
+    /// The assertion is about the *sentences* rather than about one placeholder string, because an
+    /// unnamed chat has several: "Unnamed group" on prepared rows and in the inspector, MDK's raw
+    /// conversation id on a bare storage row. Pinning either one alone would leave the other free to
+    /// come back.
     @MainActor
     @Test func noConfirmationSentenceQuotesAStandInForAnUnnamedChat() {
         let unnamedId = String(repeating: "a", count: 64)
@@ -6218,7 +6218,6 @@ struct PureValueTests {
             row: confirmationRow(groupIdHex: unnamedId, groupName: "", conversationKind: .group),
             activeAccountIdHex: nil
         )
-        // What the sidebar row shows for a group nobody titled, and exactly why quoting it failed.
         #expect(chat.title == unnamedId)
         #expect(chat.confirmationSubject == .unnamedGroup)
 
