@@ -90,7 +90,7 @@
 
     struct DebugChatRecoveryStage: View {
         let status: GroupRecoveryStatusFfi
-        var actionsFail = false
+        var actionError: MarmotKitError?
         var readFails = false
 
         var body: some View {
@@ -114,7 +114,7 @@
             let runtime = DebugFixtures.makeRuntime(accounts: [account])
             runtime.groupRecoveryStatuses[status.groupIdHex] = status
             runtime.recoveryReadError = readFails ? .TransportClosed : nil
-            runtime.recoveryActionError = actionsFail ? .TransportClosed : nil
+            runtime.recoveryActionError = actionError
             runtime.historyNoticeRecords = status.historyNoticeIds.map {
                 HistoryNoticeFfi(noticeId: $0, cause: .epochGap, groupIdHex: status.groupIdHex, parkedAtMs: nil)
             }

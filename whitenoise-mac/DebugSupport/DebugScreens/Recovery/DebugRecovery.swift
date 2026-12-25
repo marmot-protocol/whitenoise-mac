@@ -17,7 +17,9 @@
                 DebugSection("Setup Recovery", setup),
                 DebugSection("Missing History", missingHistory),
                 DebugSection("Catching Up", catchingUp),
+                DebugSection("Broken Chat", brokenChat),
                 DebugSection("Chat Recovery", chatRecovery),
+                DebugSection("Group Changes", groupChanges),
                 DebugSection("Quarantined Groups", quarantined),
             ]
         )
@@ -87,9 +89,18 @@
             chat("waiting to be let back in", "A new invitation was asked for.") { $0.pendingReinvites = 1 },
             chat("couldn’t be let back in", "Asking for a new invitation failed.") { $0.failedReinvites = 1 },
             chat("invitation to rejoin", "Click it to accept or decline.") { $0.rejoinInvitations = [invitation] },
-            chat("couldn’t answer the invitation", "Click it, then Accept or Decline: both fail.", actionsFail: true) {
-                $0.rejoinInvitations = [invitation]
-            },
+            chat(
+                "rejoining, chat still settling", "Click the invitation, then Accept: it isn’t ready yet.",
+                actionError: .GroupRecoveryUnsettled(groupIdHex: DebugFixtures.groupIdHex)
+            ) { $0.rejoinInvitations = [invitation] },
+            chat(
+                "rejoining, invitation out of date", "Click the invitation, then Accept: a newer one replaced it.",
+                actionError: .GroupRecoverySourceMismatch(groupIdHex: DebugFixtures.groupIdHex)
+            ) { $0.rejoinInvitations = [invitation] },
+            chat(
+                "rejoining, no connection", "Click the invitation, then Accept or Decline: both fail.",
+                actionError: .TransportClosed
+            ) { $0.rejoinInvitations = [invitation] },
             chat("everything at once", "Every line the section can show.") {
                 $0.automaticRecoveryFailed = true
                 $0.pendingReinvites = 1
@@ -110,7 +121,7 @@
             epoch: 12, localStateToken: "debug")
 
         private static func chat(
-            _ title: String, _ note: String, actionsFail: Bool = false, readFails: Bool = false,
+            _ title: String, _ note: String, actionError: MarmotKitError? = nil, readFails: Bool = false,
             change: (inout GroupRecoveryStatusFfi) -> Void
         ) -> DebugScreen {
             var status = GroupRecoveryStatusFfi(
@@ -119,7 +130,7 @@
             change(&status)
             let shown = status
             return DebugScreen(title, note) {
-                DebugChatRecoveryStage(status: shown, actionsFail: actionsFail, readFails: readFails)
+                DebugChatRecoveryStage(status: shown, actionError: actionError, readFails: readFails)
             }
         }
 
