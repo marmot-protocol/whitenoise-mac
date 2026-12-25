@@ -981,15 +981,14 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary])
+        runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Primary Account")
         #expect(state.preferences.savedActiveAccountId == "Primary Account")
-
-        // The current account has a chat open.
-        state.selection = .chat("group")
+        #expect(state.selection == .chat("group"))
 
         // Add a second account, but make the runtime fail to come online.
         let secondary = AccountSummaryFfi(
@@ -1031,12 +1030,13 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary])
+        runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Primary Account")
-        state.selection = .chat("group")
+        #expect(state.selection == .chat("group"))
 
         let secondary = AccountSummaryFfi(
             label: "Second Identity",
