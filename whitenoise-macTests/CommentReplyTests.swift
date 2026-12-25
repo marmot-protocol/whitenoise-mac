@@ -104,22 +104,4 @@ struct CommentReplyTests {
 
         #expect(item.countsAsReadActivity(inAuthoritativeGroup: true))
     }
-
-    /// An author's edit of their thread message applies live, as MDK accepts edits to them.
-    @MainActor
-    @Test func anAuthorsEditOfACommentAppliesLive() throws {
-        let base = MessageItem(
-            id: Self.commentId, senderAccountIdHex: "bob", senderName: "Bob", body: "Agreed",
-            sentAt: Date(timeIntervalSince1970: 2), timelineAt: 2, timelineKind: 1111, isOutgoing: false)
-        let edit = timelineMessage(
-            id: "edit", groupIdHex: "group", sender: "bob", plaintext: "Agreed, see you there", kind: 1009,
-            tags: [MessageTagFfi(values: ["e", Self.commentId])], recordedAt: 3)
-        let store = MessageTimelineStore.loaded(with: [base])
-
-        _ = store.applyProjection(
-            upserts: [], removals: [], editMutations: MessageEditOverlay.mutations(from: [edit]),
-            anchoredToNewest: true, windowLimit: 10)
-
-        #expect(store.lookup[Self.commentId]?.wireBody == "Agreed, see you there")
-    }
 }

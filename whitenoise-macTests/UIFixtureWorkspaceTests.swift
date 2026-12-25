@@ -45,7 +45,7 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             #expect(state.selectedChat?.id == "ui-fixture-heavy-chat")
             #expect(state.activeChats.count > 200)
             let messages = try #require(model.snapshot?.messages)
-            #expect(messages.count == WorkspaceState.timelineWindowLimit)
+            #expect(messages.count == 200)
             #expect(messages.contains { !$0.timeline.media.isEmpty })
             #expect(messages.contains { $0.references.reactions.totalCount > 0 })
         }

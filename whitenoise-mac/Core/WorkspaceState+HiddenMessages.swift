@@ -91,15 +91,8 @@ extension WorkspaceState {
         // The hide is this account's for good, but the open transcript is only its own while it is
         // still active: a bulk delete hides after awaiting its retractions, and another account
         // switched to in the meantime may have the same group open.
-        guard activeAccountId == accountId, let store = messageTimelineStores[groupIdHex] else { return }
-        let paging = timelinePagingByChat[groupIdHex] ?? .empty
-        _ = store.applyProjection(
-            upserts: [],
-            removals: newlyHidden,
-            editMutations: [],
-            anchoredToNewest: !paging.hasMoreAfter,
-            windowLimit: Self.timelineWindowLimit
-        )
+        guard activeAccountId == accountId else { return }
+        messageTimelineStores[groupIdHex]?.remove(newlyHidden)
     }
 
     /// Drop locally-hidden messages from a full window replacement (initial load, pagination,

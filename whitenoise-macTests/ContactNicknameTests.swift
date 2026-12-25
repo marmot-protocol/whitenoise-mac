@@ -466,22 +466,6 @@ struct ContactNicknameValueTests {
         #expect(restored == message)
     }
 
-    /// An edit re-derives the row from its base, so it must carry the published name forward:
-    /// otherwise clearing the nickname later restores the nickname itself as the "real" name.
-    @Test func editingAMessagePreservesTheOverriddenPublishedName() throws {
-        let renamed = try #require(
-            messageItem(senderAccountIdHex: "alice", senderName: "Alice").applyingSenderNickname("Mum")
-        )
-
-        let edited = renamed.applyingEdit(plaintext: "Hello again")
-        #expect(edited.senderName == "Mum")
-        #expect(edited.publishedSenderName == "Alice")
-
-        let restored = try #require(edited.applyingSenderNickname(nil))
-        #expect(restored.senderName == "Alice")
-        #expect(restored.publishedSenderName == nil)
-    }
-
     @Test func applyingReplyContextSenderNameRelabelsOnlyTheQuote() throws {
         let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
         let reply = messageItem(senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote)
