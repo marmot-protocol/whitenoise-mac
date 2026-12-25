@@ -3352,6 +3352,28 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
     }
 
+    /// With no chat left open, every download was dropped, whichever chat it was for.
+    @MainActor
+    @Test func aPhotoIsSavedAlsoWhenAnotherChatIsDeletedMeanwhile() async throws {
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(storedURL: folder)
+        )
+        runtime.mediaDownloadGateEnabled = true
+        let save = Task { await state.downloadMediaAttachments(message.mediaAttachments, for: message) }
+        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
+
+        state.selection = .chat("another-chat")
+        await state.deleteGroupLocally(groupIdHex: "another-chat")
+        runtime.releaseMediaDownloadGate()
+
+        let saved = await save.value
+        #expect(saved?.failedCount == 0)
+        #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
+    }
+
     /// It is not a failed photo: it loads once its tile is shown again.
     @MainActor
     @Test func aTileThatScrolledAwayWhileItsPhotoWaitedIsReadyToLoadAgain() async throws {
@@ -3400,8 +3422,8 @@ struct MediaTests: WorkspaceTestSupport {
 
         state.selectAccount(try #require(state.accounts.first { $0.accountRef == other.label }))
         runtime.releaseMediaDownloadGate()
-        _ = await save.value
 
+        #expect(await save.value?.savedFileURLs == [])
         #expect(runtime.downloadMediaCallCount == 1)
     }
 

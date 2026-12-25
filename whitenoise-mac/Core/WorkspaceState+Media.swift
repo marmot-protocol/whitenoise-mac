@@ -1102,28 +1102,21 @@ extension WorkspaceState {
         [accountId, groupIdHex, attachmentId].joined(separator: "\u{1F}")
     }
 
+    /// Forgets how every tile's download went, except those of the open chat. The downloads go on:
+    /// a Save may still wait for one, whichever chat is open by then.
     func pruneMediaDownloadCache(keeping groupIdHex: String?) {
-        guard let activeAccountId, let groupIdHex else {
-            resetMediaDownloadStateStores()
-            return
-        }
-
-        let groupPrefix = [activeAccountId, groupIdHex, ""].joined(separator: "\u{1F}")
-        let retainedKeys = retainedMediaDownloadKeys(groupIdHex: groupIdHex, accountId: activeAccountId)
-        let removedKeys = mediaDownloads.keys.filter { key in
-            guard key.hasPrefix(groupPrefix) else { return true }
-            return !retainedKeys.contains(key)
-        }
-        for key in removedKeys {
-            guard let store = mediaDownloads[key] else { continue }
+        let retainedKeys = retainedMediaDownloadKeys(groupIdHex: groupIdHex)
+        for (key, store) in mediaDownloads where !retainedKeys.contains(key) {
             // Notify any lingering per-attachment observers before dropping the store.
             store.update(.idle)
             mediaDownloads[key] = nil
         }
     }
 
-    private func retainedMediaDownloadKeys(groupIdHex: String, accountId: String) -> Set<String> {
-        guard let timelineStore = messageTimelineStores[groupIdHex] else { return [] }
+    private func retainedMediaDownloadKeys(groupIdHex: String?) -> Set<String> {
+        guard let accountId = activeAccountId, let groupIdHex,
+            let timelineStore = messageTimelineStores[groupIdHex]
+        else { return [] }
         return Set(
             timelineStore.messages.flatMap { message in
                 message.mediaAttachments.map { attachment in
@@ -1137,12 +1130,9 @@ extension WorkspaceState {
         )
     }
 
+    /// Drops every download, also those a Save waits for.
     func resetMediaDownloadStateStores() {
-        for store in mediaDownloads.values {
-            // Notify any lingering per-attachment observers before clearing the cache.
-            store.update(.idle)
-        }
-        mediaDownloads.removeAll()
+        pruneMediaDownloadCache(keeping: nil)
         mediaAttachmentDownloads.cancel()
         MessageAudioMetadataCache.shared.clear()
     }
