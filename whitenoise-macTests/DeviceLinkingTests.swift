@@ -1230,6 +1230,24 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(!model.snapshot.deviceGroupStalled)
     }
 
+    /// Check Now asks the relays. A check that fails has found nothing out, so the reason stands with
+    /// the list, where an empty one would otherwise still read as an all-clear.
+    @Test func aFailedSignInCheckIsReportedWithTheList() async {
+        let runtime = makeRuntime()
+        let model = makeModel(runtime)
+        await model.refreshAll()
+        #expect(model.signInsReadError == nil)
+
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        await model.checkSignIns()
+        #expect(model.signInsReadError != nil)
+        #expect(model.actionError == nil)
+
+        runtime.deviceLinking.error = nil
+        await model.checkSignIns()
+        #expect(model.signInsReadError == nil)
+    }
+
     @Test func answeringASignInReReadsTheList() async {
         let runtime = makeRuntime()
         let slot = String(repeating: "c", count: 64)

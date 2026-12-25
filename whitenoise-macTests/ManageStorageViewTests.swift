@@ -206,8 +206,8 @@ struct ManageStorageViewTests {
     }
 
     @Test func theSmallRowsDraw() {
-        #expect(Self.fittingSize(ManageStorageLoadingRow().frame(width: 300)).height > 0)
-        #expect(Self.fittingSize(ManageStorageRetryRow(message: "Couldn't load chats") {}).height > 0)
+        #expect(Self.fittingSize(SettingsLoadingRow().frame(width: 300)).height > 0)
+        #expect(Self.fittingSize(SettingsRetryRow(message: "Couldn't load chats") {}).height > 0)
         #expect(Self.fittingSize(ManageStorageByteText(bytes: 1_234_567)).width > 0)
         #expect(
             Self.fittingSize(ManageStorageRemoveOlderMenu(pendingRemoval: .constant(nil), inProgress: true)).width > 0)

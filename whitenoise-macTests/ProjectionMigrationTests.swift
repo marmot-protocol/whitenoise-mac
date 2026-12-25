@@ -793,8 +793,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         await model.addRelay("wss://both.example/", roles: [.profile, .inbox])
 
-        #expect(model.settings.nip65.contains("wss://both.example"))
-        #expect(model.settings.inbox.contains("wss://both.example"))
+        #expect(model.settings?.nip65.contains("wss://both.example") == true)
+        #expect(model.settings?.inbox.contains("wss://both.example") == true)
         #expect(runtime.lastSetNip65BootstrapRelays == ["wss://bootstrap.example"])
         #expect(runtime.lastSetInboxBootstrapRelays == ["wss://bootstrap.example"])
         #expect(didPublish)
@@ -812,10 +812,10 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.settings == before)
 
         await model.setRole(.profile, isEnabled: false, forRelay: MarmotClient.seedRelays[0])
-        #expect(model.settings.nip65.count == MarmotClient.seedRelays.count - 1)
+        #expect(model.settings?.nip65.count == MarmotClient.seedRelays.count - 1)
         await model.setRole(.profile, isEnabled: false, forRelay: MarmotClient.seedRelays[1])
         #expect(model.error == .lastRelay(.profile))
-        #expect(model.settings.nip65 == [MarmotClient.seedRelays[1]])
+        #expect(model.settings?.nip65 == [MarmotClient.seedRelays[1]])
     }
 
     @Test func deactivatedRelaySettingsRejectsALatePublishCompletion() async {

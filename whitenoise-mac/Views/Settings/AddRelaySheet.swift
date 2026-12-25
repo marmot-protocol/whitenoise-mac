@@ -251,5 +251,5 @@ private struct AddRelaySheetFooter: View {
 }
 
 #Preview {
-    AddRelaySheet(model: RelaySettingsViewModel(accountRef: "preview", runtime: nil))
+    AddRelaySheet(model: .preview())
 }

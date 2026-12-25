@@ -80,6 +80,11 @@ final class DeviceLinkingViewModel {
     private(set) var closedLinkedDeviceChats: [ChatClosedToLinkedDevicesFfi] = []
     private(set) var removedDeviceLeftoverChats: UInt32 = 0
     private(set) var startedFresh = false
+    /// Why the last read of a part failed, until one succeeds. Its list stays as last read, so an
+    /// empty one with a reason here is unknown rather than empty.
+    private var readErrors: [Part: String] = [:]
+    var devicesReadError: String? { readErrors[.devices] }
+    var signInsReadError: String? { readErrors[.signIns] }
 
     var chatsClosedToLinkedDevices: UInt32 { UInt32(closedLinkedDeviceChats.count) }
     /// Each held chat's history from another of the account's devices, by group id.
@@ -1199,14 +1204,17 @@ final class DeviceLinkingViewModel {
         await refresh(.signIns)
     }
 
+    /// A check that fails is reported with the list rather than as `actionError`: an empty list would
+    /// otherwise still read as an all-clear.
     func checkSignIns() async {
-        if let next = await run(
-            .checkSignIns,
-            { runtime, accountRef in
-                try await runtime.checkSignIns(accountRef: accountRef)
-            })
-        {
-            signIns = next
+        await run(.checkSignIns) { runtime, accountRef in
+            do {
+                signIns = try await runtime.checkSignIns(accountRef: accountRef)
+                readErrors[.signIns] = nil
+            } catch is CancellationError {
+            } catch {
+                readErrors[.signIns] = DeviceLinkPresentation.errorMessage(for: error)
+            }
         }
     }
 
@@ -1451,8 +1459,11 @@ final class DeviceLinkingViewModel {
                 historyImports = Dictionary(
                     next.map { ($0.groupIdHex.lowercased(), $0.state) }, uniquingKeysWith: { _, latest in latest })
             }
+            readErrors[part] = nil
+        } catch is CancellationError {
         } catch {
             // Keep the last answer: an unreadable refresh is not evidence the state went away.
+            readErrors[part] = DeviceLinkPresentation.errorMessage(for: error)
         }
     }
 

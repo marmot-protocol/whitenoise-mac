@@ -12,10 +12,16 @@ struct ProfileSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
     @State private var privacyDisclosure = ProfilePrivacyDisclosure()
 
+    /// Why the profile could not be read. There is nothing to edit then, so it stands in for the form.
+    private var readError: String? {
+        guard case .failed(let message) = workspace.profileReading, !workspace.isLoadingSettings else { return nil }
+        return message
+    }
+
     var body: some View {
         @Bindable var workspace = workspace
 
-        SettingsScaffold(title: L10n.string("Profile")) {
+        SettingsScaffold(title: L10n.string("Profile"), inlineError: readError) {
             if let account = workspace.activeAccount {
                 // A header-only section, so the avatar and its photo menu sit on the window
                 // background rather than in a card of their own, and scroll with the form.
@@ -29,39 +35,48 @@ struct ProfileSettingsView: View {
                 }
             }
 
-            Section {
-                // The label beside an unlabeled field: a grouped form right-aligns a labeled
-                // `TextField`'s text whatever its alignment says, and these read as text boxes.
-                LabeledContent(L10n.string("Name")) {
-                    TextField(
-                        L10n.string("Name"),
-                        text: $workspace.profileDraft.displayName,
-                        prompt: Text(L10n.string("Enter your name"))
-                    )
-                    .labelsHidden()
-                    .wnRoundedField()
-                    .multilineTextAlignment(.leading)
-                    .disabled(!workspace.isProfileFormEnabled)
-                    .accessibilityIdentifier("settings.profile.name")
+            if let readError {
+                SettingsSection {
+                    SettingsRetryRow(message: readError) {
+                        workspace.setSettingsError(nil)
+                        Task { await workspace.loadSettingsData() }
+                    }
                 }
-                .settingsSearchTarget(.profileName)
+            } else {
+                Section {
+                    // The label beside an unlabeled field: a grouped form right-aligns a labeled
+                    // `TextField`'s text whatever its alignment says, and these read as text boxes.
+                    LabeledContent(L10n.string("Name")) {
+                        TextField(
+                            L10n.string("Name"),
+                            text: $workspace.profileDraft.displayName,
+                            prompt: Text(L10n.string("Enter your name"))
+                        )
+                        .labelsHidden()
+                        .wnRoundedField()
+                        .multilineTextAlignment(.leading)
+                        .disabled(!workspace.isProfileFormEnabled)
+                        .accessibilityIdentifier("settings.profile.name")
+                    }
+                    .settingsSearchTarget(.profileName)
 
-                ProfileNostrAddressField()
-                    .settingsSearchTarget(.nostrAddress)
+                    ProfileNostrAddressField()
+                        .settingsSearchTarget(.nostrAddress)
 
-                ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
-                    .settingsSearchTarget(.profileAbout)
-            }
+                    ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
+                        .settingsSearchTarget(.profileAbout)
+                }
 
-            // What publishing means, in a card of its own under the fields it is about, then Save
-            // and Cancel, shown once there is an edit to keep or discard, or while the published
-            // profile is still loading. They stay last on the page, under the note, as before.
-            SettingsSection(
-                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
-            ) {
-                ProfilePrivacyNoteContent(disclosure: $privacyDisclosure, showsContainer: false)
-            } footerActions: {
-                ProfileEditingActions()
+                // What publishing means, in a card of its own under the fields it is about, then Save
+                // and Cancel, shown once there is an edit to keep or discard, or while the published
+                // profile is still loading. They stay last on the page, under the note, as before.
+                SettingsSection(
+                    showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
+                ) {
+                    ProfilePrivacyNoteContent(disclosure: $privacyDisclosure, showsContainer: false)
+                } footerActions: {
+                    ProfileEditingActions()
+                }
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
