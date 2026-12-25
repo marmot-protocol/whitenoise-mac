@@ -55,7 +55,9 @@ private struct ConversationSearchHistoryKey: Equatable {
 private struct TranscriptOpeningKey: Equatable {
     let chatId: String
     let model: ObjectIdentifier
-    let hasPresentedWindow: Bool
+    /// The window was presented and its messages are in. A chat brought in twice, as on a profile
+    /// switch, counts as presented after the first pass, whose messages only the second puts in.
+    let isShown: Bool
 }
 
 private struct PendingNavigationKey: Equatable {
@@ -276,6 +278,9 @@ struct ConversationView: View {
         let messageIDs = workspace.transcript.messageIDs
         let paging = workspace.transcript.paging
         let isLoadingInitialPage = !workspace.transcript.isLoaded
+        let openingKey = TranscriptOpeningKey(
+            chatId: chat.id, model: ObjectIdentifier(model),
+            isShown: model.hasPresentedWindow && !isLoadingInitialPage)
         let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
         let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let canOpenFind =
@@ -574,14 +579,7 @@ struct ConversationView: View {
                 // new window: a cached model can arrive already presented, in the same update as
                 // the new chat id, and SwiftUI does not order two `onChange` handlers, so a
                 // separate reset could run after the opening and leave the chat unlanded.
-                .onChange(
-                    of: TranscriptOpeningKey(
-                        chatId: chat.id,
-                        model: ObjectIdentifier(model),
-                        hasPresentedWindow: model.hasPresentedWindow
-                    ),
-                    initial: true
-                ) { previous, key in
+                .onChange(of: openingKey, initial: true) { previous, key in
                     if previous.chatId != key.chatId { resetForNewChat() }
                     applyOpeningPosition(key)
                 }
@@ -1356,7 +1354,7 @@ struct ConversationView: View {
     /// unread divider (the first unread message's row draws it at its top), at a pending
     /// navigation target (the navigation task scrolls there), or at the newest message.
     private func applyOpeningPosition(_ key: TranscriptOpeningKey) {
-        guard key.hasPresentedWindow, openedModel != key.model else { return }
+        guard key.isShown, openedModel != key.model else { return }
         openedModel = key.model
         hasLanded = false
         if let navigation = workspace.pendingMessageNavigation, navigation.groupId == chat.id {
