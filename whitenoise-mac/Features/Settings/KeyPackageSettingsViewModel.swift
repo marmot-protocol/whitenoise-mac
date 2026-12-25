@@ -39,15 +39,19 @@ final class KeyPackageSettingsViewModel {
         guard let runtime, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        let shown = (inventory, securityStatus)
         do {
             let (loaded, status) = try await FFIExecutor.runToEnd { [accountRef] in
                 async let inventory = FFIExecutor.run { try runtime.localAccountKeyPackages(accountRef: accountRef) }
                 async let status = try? runtime.deviceSecurityStatus(accountRef: accountRef)
                 return try await (inventory, status)
             }
-            inventory = loaded
-            if let status {
-                securityStatus = status
+            // What a refresh read meanwhile is newer.
+            if (inventory, securityStatus) == shown {
+                inventory = loaded
+                if let status {
+                    securityStatus = status
+                }
             }
             hasLoadedInventory = true
             error = nil

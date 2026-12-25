@@ -64,7 +64,7 @@ extension WorkspaceState {
         guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
         let currentPaging = timelinePagingByChat[groupIdHex]
-        // Keep "Delete From This Device" hides out of every full window replace, not just the incremental path.
+        // MarmotKit still has what was deleted from this device only, so each window it sends is filtered.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
         TimelineSignpost.store.interval(
             "replaceMessages", count: visibleMessages.count
@@ -197,7 +197,7 @@ extension WorkspaceState {
 
     func copyText(of message: MessageItem) {
         guard message.canCopyText else { return }
-        copyText(message.body)
+        copyText(MentionDisplayResolver.resolve(in: message.body, mentionNames: message.mentionNames))
     }
 
     /// Whether the conversation this row belongs to is re-driving its pending sends right now.

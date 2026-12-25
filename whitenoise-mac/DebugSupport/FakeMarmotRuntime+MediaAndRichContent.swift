@@ -49,8 +49,10 @@
         }
         func attachmentDownloadPolicy(accountRef: String) async throws -> AttachmentDownloadPolicyFfi {
             if let error = attachmentDownloadPolicyError { throw error }
+            let policy = attachmentPolicy
+            await settingsReadGate.passIfArmed()
             try Task.checkCancellation()
-            return attachmentPolicy
+            return policy
         }
         func setAttachmentDownloadPolicy(accountRef: String, policy: AttachmentDownloadPolicyFfi) async throws {
             attachmentPolicy = policy

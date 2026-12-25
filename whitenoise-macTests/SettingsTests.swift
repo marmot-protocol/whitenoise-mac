@@ -3829,6 +3829,78 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(settings.diagnostics.retention.retention != nil)
     }
 
+    /// A read that goes on after its page closed can end after something was changed on that page.
+    @MainActor
+    @Test func aStorageLimitSavedDuringAReadStays() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = StorageSettingsViewModel(
+            accountRef: "account", runtime: runtime, attachmentPolicyController: nil)
+        await model.load()
+        let limits = try #require(model.policy)
+        // The read sees the limit between two changes, and the second one goes back to the first value.
+        runtime.attachmentPolicy.retainedBytes += 1
+        let read = await heldSettingsRead(of: runtime) { await model.load() }
+
+        await model.saveLimits(
+            retainedBytes: limits.retainedBytes, diskReserve: limits.diskReserve,
+            transferLimit: limits.transferLimit)
+        runtime.settingsReadGate.release()
+        await read.value
+
+        #expect(model.policy == limits)
+    }
+
+    @MainActor
+    @Test func aGroupRecoveredDuringAReadStaysGone() async {
+        let one = AppQuarantinedGroupFfi(groupIdHex: "one", reason: .openMlsGroupMissing)
+        let two = AppQuarantinedGroupFfi(groupIdHex: "two", reason: .openMlsGroupMissing)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.quarantinedGroupRecords = [one]
+        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
+        await model.load()
+        // The page does not show the second one yet.
+        runtime.quarantinedGroupRecords = [one, two]
+        let read = await heldSettingsRead(of: runtime) { await model.load() }
+
+        await model.retry("one")
+        runtime.settingsReadGate.release()
+        await read.value
+
+        #expect(model.groups == [two])
+    }
+
+    @MainActor
+    @Test func aRefreshOfTheKeyPackagesDuringAReadStays() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.localKeyPackagesGate.isEnabled = true
+        let model = KeyPackageSettingsViewModel(accountRef: "account", runtime: runtime)
+        let read = Task { await model.loadLocalInventory() }
+        #expect(await waitFor { runtime.localKeyPackagesGate.didReach })
+
+        runtime.keyPackages = [
+            AccountKeyPackageFfi(
+                accountRef: "account", accountIdHex: "account", keyPackageId: "new", keyPackageRefHex: "new",
+                eventIdHex: "new", publishedAt: 1_700_000_000, keyPackageBytes: 1_000, sourceRelays: [],
+                local: true, relay: true)
+        ]
+        await model.refresh()
+        runtime.localKeyPackagesGate.release()
+        await read.value
+
+        #expect(model.inventory.map(\.record.keyPackageId) == ["new"])
+    }
+
+    /// Starts `load` and returns once MarmotKit has its answer, which waits at the gate.
+    @MainActor
+    private func heldSettingsRead(
+        of runtime: FakeMarmotRuntime, _ load: @escaping @MainActor () async -> Void
+    ) async -> Task<Void, Never> {
+        runtime.settingsReadGate.isEnabled = true
+        let read = Task { await load() }
+        await runtime.settingsReadGate.waitUntilReached()
+        return read
+    }
+
     @MainActor
     @Test func addRelayRejectsCleartextPublicWsRelay() async throws {
         let (model, runtime) = await relayEditingModel()

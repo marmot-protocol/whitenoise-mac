@@ -346,9 +346,11 @@
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1
-            return keyPackages.map {
+            let inventory = keyPackages.map {
                 AccountKeyPackageInventoryEntryFfi(record: $0, localState: $0.local ? .current : .notLocal)
             }
+            localKeyPackagesGate.passIfArmed()
+            return inventory
         }
         func refreshAccountKeyPackages(accountRef: String, bootstrapRelays: [String]) async throws
             -> [AccountKeyPackageInventoryEntryFfi]

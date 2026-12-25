@@ -8355,12 +8355,14 @@ struct TimelineTests: WorkspaceTestSupport {
             of: MessageItem(
                 id: "message",
                 senderName: "Alice",
-                body: "Copy this",
+                body: "Copy this, @npub1bob",
+                mentionNames: ["npub1bob": "Bob"],
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: false
             ))
 
-        #expect(copiedText == "Copy this")
+        // As the bubble shows it, not the key that was sent.
+        #expect(copiedText == "Copy this, @Bob")
         // Decrypted message bodies are private content and must be marked concealed so
         // clipboard managers / Universal Clipboard treat them as transient.
         #expect(copiedConcealed)

@@ -114,9 +114,11 @@
                 managementState ?? defaultGroupManagementState(for: details)
         }
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
+            let groups = quarantinedGroupRecords
+            await settingsReadGate.passIfArmed()
             // As MarmotKit does for every async call.
             try Task.checkCancellation()
-            return quarantinedGroupRecords
+            return groups
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
             let wasPresent = quarantinedGroupRecords.contains { $0.groupIdHex == groupIdHex }

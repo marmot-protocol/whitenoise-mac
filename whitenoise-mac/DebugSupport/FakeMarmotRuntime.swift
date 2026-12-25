@@ -865,6 +865,10 @@
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0
         var deviceSecurityStatusByAccountRef: [String: DeviceSecurityStatusFfi] = [:]
+        /// Hold a settings page's read of its storage limits or quarantined groups, and of the key
+        /// packages on this Mac. Each has its answer by then.
+        let settingsReadGate = AsyncFfiGate()
+        let localKeyPackagesGate = BlockingFfiGate()
         var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must

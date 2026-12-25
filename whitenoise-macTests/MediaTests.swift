@@ -1595,6 +1595,8 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(fileManager.fileExists(atPath: stagingPayloadURL.path))
         #expect(await cache.cachedDownload(for: key) == nil)
+        // It takes up space on this Mac, so the size in Settings counts it too.
+        #expect(await cache.footprint().byteCount >= UInt64(stagedPayload.count))
     }
 
     @Test func messageMediaDiskCacheSerializesConcurrentStorePreparation() async throws {
@@ -1701,7 +1703,8 @@ struct MediaTests: WorkspaceTestSupport {
 
     @Test func messageMediaDiskCacheEntryPurgeRemovesOnlyTheNamedPayloadsForThatAccount() async throws {
         // A discarded failed send names the encrypted payloads it carried; only those go, and only
-        // for its account. The same payload cached by another account, and other media, stay.
+        // for its account. The same payload cached by another account, and other media, stay, and so
+        // does an entry that cannot be read: nothing says it is one of them.
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
@@ -1728,12 +1731,20 @@ struct MediaTests: WorkspaceTestSupport {
                 for: key)
         }
 
+        let unreadableKey = MessageMediaDiskCacheKey(
+            accountId: "account-a", groupIdHex: "group-b",
+            reference: mediaDiskCacheReference(plaintext: keptPlaintext, ciphertextByte: 0xd3))
+        let unreadableEntry = MessageMediaDiskCache.entryDirectory(for: unreadableKey, root: root)
+        try fileManager.createDirectory(at: unreadableEntry, withIntermediateDirectories: true)
+        try Data("not sealed metadata".utf8).write(to: unreadableEntry.appendingPathComponent("metadata.bin"))
+
         await cache.purgeEntries(
             accountId: "account-a", ciphertextSha256s: [discardedReference.ciphertextSha256.uppercased()])
 
         #expect(await cache.cachedDownload(for: discardedKey) == nil)
         #expect(try #require(await cache.cachedDownload(for: otherAccountKey)).data == discardedPlaintext)
         #expect(try #require(await cache.cachedDownload(for: keptKey)).data == keptPlaintext)
+        #expect(fileManager.fileExists(atPath: unreadableEntry.path))
     }
 
     @Test func messageMediaDiskCacheAccountPurgeCleansUnreadableEntriesAfterAccountPass() async throws {
