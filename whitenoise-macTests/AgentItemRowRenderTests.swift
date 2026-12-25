@@ -503,56 +503,80 @@ import Vision
         }
     }
 
-    /// A half-typed answer outlives the messages that arrive meanwhile. An agent can also edit its
-    /// question, and what was typed as a secret must not turn up in the open field that takes its place.
-    @Test func aTypedSecretStaysOutOfTheOpenQuestionThatReplacesIt() async throws {
-        func question(isSecret: Bool, version: UInt64) -> TimelineMessageRecordFfi {
-            F.record(
+    /// A half-given answer outlives the messages that arrive meanwhile, but it belongs to the question
+    /// as it was asked. Once the agent edits the question nothing of it may go out: a secret would reach
+    /// the whole chat, and text typed into a field that is gone would be sent unseen.
+    @Test func aHalfGivenAnswerIsOnlyForTheQuestionAsItWasAsked() async throws {
+        let secret: [String: Any] = ["allow_text": true, "secret": true]
+        let open: [String: Any] = ["allow_text": true]
+        let halfGiven =
+            #"{"action":"questions","questions":[{"options":["staging"],"question":"q1","text":"hunter2"}]}"#
+        let givenAfterwards = #"{"action":"questions","questions":[{"options":["production"],"question":"q1"}]}"#
+
+        let unedited = try await Self.answer(open, thenAsked: open)
+        #expect(unedited.shown == ["hunter2"])
+        #expect(unedited.sent == [halfGiven])
+
+        let opened = try await Self.answer(secret, thenAsked: open)
+        #expect(opened.shown == [""])
+        #expect(opened.sent == [givenAfterwards])
+
+        let withoutAField = try await Self.answer(open, thenAsked: [:])
+        #expect(withoutAField.shown == [])
+        #expect(withoutAField.sent == [givenAfterwards])
+    }
+
+    /// Types and picks an answer to `question`, lets a message arrive with the question now asked as
+    /// `next`, and presses Send Answer; then picks another option and presses it again. Returns what the
+    /// answer fields showed after the arrival, and every answer sent.
+    private static func answer(
+        _ question: [String: Any], thenAsked next: [String: Any]
+    ) async throws -> (shown: [String], sent: [String]) {
+        func asking(_ fields: [String: Any], version: UInt64) -> TimelineMessageRecordFfi {
+            let options = [["id": "staging", "label": "Staging"], ["id": "production", "label": "Production"]]
+            let asked = fields.merging(["id": "q1", "text": "Which token?", "options": options]) { $1 }
+            return F.record(
                 id: F.eventId(1),
                 event: [
                     "type": "question", "state": "waiting", "title": "Question", "text": "Which token?",
-                    "body": [
-                        "answer_via": "request",
-                        "questions": [["id": "q1", "text": "Which token?", "secret": isSecret]],
-                    ],
+                    "body": ["answer_via": "request", "questions": [asked]],
                 ],
                 version: version)
         }
-        func arrival(_ number: Int) -> TimelineMessageRecordFfi {
-            F.words(id: F.eventId(1 + number), text: "Still waiting, \(number)")
-        }
+        var shown: [String] = []
+        var sent: [String] = []
         try await HostedConversation.with(
-            Self.agentChat, showing: Self.snapshot(sequence: 1, records: [question(isSecret: true, version: 1)])
+            agentChat, showing: snapshot(sequence: 1, records: [asking(question, version: 1)])
         ) { chat in
             let host = chat.host
             let content = try #require(host.window.contentView)
-            let answers = { Self.descendants(of: content, as: NSTextField.self).filter(\.isEditable) }
-            let secretField = { answers().first { $0 is NSSecureTextField } }
-            let asksForASecret = await host.settle { secretField() != nil }
-            #expect(asksForASecret)
-            let field = try #require(secretField())
+            let fields = { descendants(of: content, as: NSTextField.self).filter(\.isEditable) }
+            _ = await host.steadyDrawing()
+            let field = try #require(fields().first)
             host.window.makeFirstResponder(field)
             let editor = try #require(field.currentEditor() as? NSTextView)
             editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
-            let isTyped = await host.settle { secretField()?.stringValue == "hunter2" }
+            let isTyped = await host.settle { fields().map(\.stringValue) == ["hunter2"] }
             #expect(isTyped)
+            let picksOne = await host.clickLabel("Staging")
+            #expect(picksOne)
 
-            await chat.show(
-                Self.snapshot(sequence: 2, records: [question(isSecret: true, version: 1), arrival(1)]))
+            let arrival = F.words(id: F.eventId(2), text: "Still waiting")
+            await chat.show(snapshot(sequence: 2, records: [asking(next, version: 2), arrival]))
+            let arrives = await host.settleDrawing { DrawnText.contains("Still waiting", in: $0) } != nil
+            #expect(arrives)
+            shown = fields().map(\.stringValue)
+            let sendsTheFirst = await host.clickLabel(L10n.string("Send Answer"))
+            #expect(sendsTheFirst)
+            let picksAnother = await host.clickLabel("Production")
+            #expect(picksAnother)
             _ = await host.steadyDrawing()
-            #expect(secretField()?.stringValue == "hunter2")
-
-            await chat.show(
-                Self.snapshot(
-                    sequence: 3, records: [question(isSecret: false, version: 2), arrival(1), arrival(2)]))
-            let asksOpenly = await host.settle { secretField() == nil && !answers().isEmpty }
-            #expect(asksOpenly)
-            _ = await host.steadyDrawing()
-            #expect(answers().map(\.stringValue) == [""])
-            _ = await host.clickLabel(L10n.string("Send Answer"))
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(chat.runtime.sentCustomEvents.isEmpty)
+            let sendsTheSecond = await host.clickLabel(L10n.string("Send Answer"))
+            #expect(sendsTheSecond)
+            _ = await host.settle { !chat.runtime.sentCustomEvents.isEmpty }
+            sent = chat.runtime.sentCustomEvents.compactMap { $0.tags.first { $0.first == "details" }?.last }
         }
+        return (shown, sent)
     }
 
     @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {

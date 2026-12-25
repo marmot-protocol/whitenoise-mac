@@ -591,6 +591,9 @@ private struct AgentQuestionBodyView: View {
                         actions: actions,
                         isDisabled: message.agent?.requests.contains { !$0.isSettled } ?? false
                     )
+                    // An answer is for the question as it was asked. Once the agent edits it, nothing
+                    // picked or typed before may go out: a secret would reach the whole chat.
+                    .id(question)
                 }
             }
         } else {
@@ -652,19 +655,7 @@ private struct AgentQuestionForm: View {
     let actions: AgentRowActions
     let isDisabled: Bool
     @State private var picked: [String: Set<String>] = [:]
-    @State private var typed: [AnswerField: String] = [:]
-
-    /// An agent can edit its question while the answer is being typed. What was typed as a secret
-    /// belongs to the secret question only, never to the open field that takes its place.
-    private struct AnswerField: Hashable {
-        let question: String
-        let isSecret: Bool
-
-        init(_ asked: AgentAsked) {
-            question = asked.id
-            isSecret = asked.isSecret
-        }
-    }
+    @State private var typed: [String: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -689,10 +680,10 @@ private struct AgentQuestionForm: View {
                     if asked.takesText {
                         Group {
                             if asked.isSecret {
-                                SecureField(L10n.string("Answer"), text: textBinding(asked))
+                                SecureField(L10n.string("Answer"), text: textBinding(asked.id))
                                     .wnRoundedField()
                             } else {
-                                TextField(L10n.string("Answer"), text: textBinding(asked), axis: .vertical)
+                                TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
                                     .wnRoundedField()
                             }
@@ -712,8 +703,8 @@ private struct AgentQuestionForm: View {
     private var replies: [AgentQuestionReply] {
         question.questions.compactMap { asked in
             let options = asked.offered.map(\.id).filter { picked[asked.id]?.contains($0) == true }
-            let text = typed[AnswerField(asked)]
-            let answerText = text?.nilIfBlank == nil ? nil : text
+            let text = asked.takesText ? typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let answerText = (text?.isEmpty ?? true) ? nil : typed[asked.id]
             guard !options.isEmpty || answerText != nil else { return nil }
             return AgentQuestionReply(question: asked.id, options: options, text: answerText)
         }
@@ -741,9 +732,8 @@ private struct AgentQuestionForm: View {
         )
     }
 
-    private func textBinding(_ asked: AgentAsked) -> Binding<String> {
-        let field = AnswerField(asked)
-        return Binding(get: { typed[field] ?? "" }, set: { typed[field] = $0 })
+    private func textBinding(_ id: String) -> Binding<String> {
+        Binding(get: { typed[id] ?? "" }, set: { typed[id] = $0 })
     }
 }
 
