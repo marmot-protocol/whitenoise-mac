@@ -414,8 +414,8 @@ final class WorkspaceState {
     /// Peer hex of the contact row whose direct chat is currently being created, so only
     /// that row shows a spinner.
     var creatingDirectChatIdHex: String?
-    /// Disappearing-message timer chosen on the name-group panel. Not a `createGroup`
-    /// parameter, so it is applied right after creation.
+    /// Disappearing-message timer chosen on the name-group panel, one of the options the group is
+    /// created with.
     var groupDraftRetentionSecs: UInt64 = 0
     /// Draft members MDK found no messaging setup for, by lowercased account id. Since MarmotKit
     /// 0.17 a create goes ahead with whoever is available, so these are filled in only by a create
@@ -452,7 +452,6 @@ final class WorkspaceState {
     @ObservationIgnored var discoveryResultsQuery = ""
     var newChatQuery = ""
     var newChatName = ""
-    var newChatDescription = ""
     var newChatRecipient: NewChatRecipient?
     var newChatRecipients: [NewChatRecipient] = []
     var replyDraftContext: MessageReplyContext? {
@@ -551,9 +550,6 @@ final class WorkspaceState {
     var messageInfoTarget: MessageItem?
     var forwardingMessageIds: [String] = []
     var isForwardPickerPresented = false
-    var groupProfileDraftName = ""
-    var groupProfileDraftDescription = ""
-    var groupInviteMemberQuery = ""
     var isLoadingGroupDetails = false
     var isSavingGroupProfile = false
     var isInvitingGroupMember = false
@@ -562,7 +558,6 @@ final class WorkspaceState {
     var isArchivingGroup = false
     var isLeavingGroup = false
     var isUpdatingDisappearingMessages = false
-    var isSecureDeletingExpired = false
     var isDeletingGroupLocally = false
     /// Group whose local copy is being deleted, or `nil`. Lets a surface name the affected chat in
     /// its progress label; `isDeletingGroupLocally` remains the re-entrancy guard.
@@ -707,7 +702,7 @@ final class WorkspaceState {
     /// earlier load cannot clobber a newer snapshot or prematurely drop the shared spinner) and
     /// prevents a load resolving after group details are closed from repopulating closed UI state.
     /// `loadGroupDetails` is reachable concurrently for the same group from `showGroupDetails`,
-    /// `reloadSelectedGroupDetails`, `saveGroupProfile`, member-mutation paths, and
+    /// `reloadSelectedGroupDetails`, Edit Group Info, member-mutation paths, and
     /// `acceptGroupInvite`, and `applyGroupDetails` is completion-ordered, not request-ordered.
     /// Mirrors the settings-load generation guards (issues #2, #4)
     /// and uses the same wrapping-token overflow hardening (issue #182).
@@ -1251,7 +1246,7 @@ final class WorkspaceState {
         updateSelectedChat()
     }
 
-    func removeChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
+    func removeChatFromList(chatId: String, forAccountId accountId: String) {
         var chats = chatsByAccount[accountId] ?? []
         if let index = chatIndex(accountId: accountId, chatId: chatId) {
             chats.remove(at: index)
@@ -1267,14 +1262,13 @@ final class WorkspaceState {
 
             reindexChats(forAccountId: accountId, startingAt: index)
             updateSelectedChat()
-            return chats
+            return
         }
 
         let originalCount = chats.count
         chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return chats }
+        guard chats.count != originalCount else { return }
         setChats(chats, forAccountId: accountId)
-        return chats
     }
 
     func removeChats(forAccountId accountId: String) {

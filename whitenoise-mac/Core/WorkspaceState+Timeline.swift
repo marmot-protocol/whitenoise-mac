@@ -343,10 +343,6 @@ extension WorkspaceState {
         return messageDeletionCapability(target)
     }
 
-    func canDeleteMessage(_ message: MessageItem) -> Bool {
-        messageDeletionCapability(message).canDelete
-    }
-
     /// Adaptive supporting copy for the delete-confirmation surface. Explains the offered scopes
     /// without admin-branding the action, per the unified model.
     func messageDeletionScopeExplanation(_ target: MessageDeletionTarget) -> String {

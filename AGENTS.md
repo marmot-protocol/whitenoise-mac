@@ -392,9 +392,9 @@ build.
   every report-to-White-Noise affordance on `ModerationReporter.isAvailable`; Block itself never
   depends on it. Retained outcomes (`AcceptedPending`, `CompletionUnknown`) are queued and retried
   by MDK: show them as waiting, never resubmit, and never report to the group twice on a retry.
-- Since 0.17.0 `createGroup` and `inviteMembersDetailed` go ahead with the members MDK can reach and
-  report every requested account in `memberOutcomes`; there is no all-or-nothing mode over the FFI,
-  so never probe the roster with repeated attempts. Read the result through
+- Since 0.17.0 `createGroupWithOptions` and `inviteMembersDetailed` go ahead with the members MDK can
+  reach and report every requested account in `memberOutcomes`; there is no all-or-nothing mode over
+  the FFI, so never probe the roster with repeated attempts. Read the result through
   `MemberResolutionReport` (`Core/MemberResolutionReport.swift`): a missing group id / invite summary
   means nothing changed (mark the unreachable, keep the composer or sheet open); otherwise open the
   chat and name the people left out. `incomplete` is a relay read that did not finish, never an

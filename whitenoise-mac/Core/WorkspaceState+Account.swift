@@ -601,11 +601,6 @@ extension WorkspaceState {
         }
     }
 
-    func removeActiveAccount() async {
-        guard let activeAccount else { return }
-        await removeAccount(activeAccount)
-    }
-
     /// Reveal the active account's raw private key as an `nsec1…` bech32 string for
     /// in-app backup. SENSITIVE: the core logs this and downgrades the audit data
     /// mode. Returns `nil` (and sets `lastError`) on failure.

@@ -123,8 +123,4 @@ extension WorkspaceState {
         closeNewChatComposer()
         pruneMessageCache(keeping: nil)
     }
-
-    func showSettingsPage(_ page: SettingsPage) {
-        showSettings(page)
-    }
 }

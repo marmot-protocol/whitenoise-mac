@@ -183,7 +183,6 @@ struct SupportChatTests {
             state.newChatRecipients = [member]
             state.composeShowNameGroup()
             state.newChatName = "Project room"
-            state.newChatDescription = "Group description"
         }
 
         let selection = state.selection
@@ -199,7 +198,6 @@ struct SupportChatTests {
             #expect(state.composePane == .nameGroup)
             #expect(state.newChatRecipients.map(\.accountIdHex) == [Self.supportAccountIdHex])
             #expect(state.newChatName == "Project room")
-            #expect(state.newChatDescription == "Group description")
         }
     }
 
@@ -262,7 +260,7 @@ struct SupportChatTests {
         conversation.stop()
 
         let account = try #require(state.activeAccount)
-        _ = state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
+        state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
         #expect(model.supportChatId(from: source) == nil)
 
         // An explicitly classified group must never become Support even if its ID was cached.

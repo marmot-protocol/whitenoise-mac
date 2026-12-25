@@ -508,7 +508,7 @@ extension WorkspaceState {
         // resolves already-archived chats.
         let wasActive = chatLookupByAccount[account.id]?[groupIdHex] != nil
         let current = chatItem(accountId: account.id, chatId: groupIdHex)
-        _ = removeChatFromList(chatId: groupIdHex, forAccountId: account.id)
+        removeChatFromList(chatId: groupIdHex, forAccountId: account.id)
 
         var chat = baseChatItem(from: row, account: account)
         // Preserve enrichment-resolved metadata across the archive move — when
@@ -660,24 +660,6 @@ extension WorkspaceState {
         if let nextChat {
             beginTimelineInitialLoadIfNeeded(groupIdHex: nextChat.id)
         }
-    }
-
-    func removeChat(groupIdHex: String, account: AccountItem) {
-        guard activeAccountId == account.id else { return }
-
-        let wasSelected: Bool
-        if case .chat(let selectedGroupId) = selection {
-            wasSelected = selectedGroupId == groupIdHex
-        } else {
-            wasSelected = false
-        }
-
-        let chats = removeChatFromList(chatId: groupIdHex, forAccountId: account.id)
-        teardownRemovedChatPerChatState(groupIdHex: groupIdHex, accountId: account.id)
-        invalidateSidebarMessageSearch(clearQuery: false, restart: true)
-
-        guard wasSelected else { return }
-        transitionAfterSelectedActiveChatBecameUnavailable(remainingActiveChats: chats)
     }
 
     func baseChatItem(from row: ChatListRowFfi, account: AccountItem) -> ChatItem {

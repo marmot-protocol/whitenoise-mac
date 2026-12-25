@@ -369,17 +369,15 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// Creates the group with the members MDK can reach (MarmotKit 0.17.0). `groupIdHex` is nil when
     /// a nonempty roster had nobody available, and nothing was created; `memberOutcomes` names every
     /// requested account either way. Read it through `MemberResolutionReport`.
-    func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
-        -> GroupCreationResultFfi
-    /// `createGroup` with founding options, written into the group's first MLS state and Welcome so
-    /// the members never see the group without them and no follow-up commit is made:
+    ///
+    /// The options are written into the group's first MLS state and Welcome, so the members never
+    /// see the group without them and no follow-up commit is made:
     /// - `initialImage`: MDK uploads it as the encrypted group-image component.
     /// - `disappearingMessageSecs`: nonzero makes the retention component a founding capability
     ///   requirement, so a member whose app lacks it is left out and reported as
     ///   `incompatibleKeyPackage` in `memberOutcomes` rather than joining without the timer.
     /// - `initialAdmins`: founding member references granted admin rights in the initial Welcome
     ///   alongside the creator.
-    /// Same roster semantics as `createGroup`.
     func createGroupWithOptions(
         accountRef: String,
         name: String,
@@ -638,7 +636,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func deleteGroupLocal(accountRef: String, groupIdHex: String) async throws -> Bool
     func updateMessageRetention(accountRef: String, groupIdHex: String, disappearingMessageSecs: UInt64) async throws
         -> SendSummaryFfi
-    func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi
     func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi
     func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws -> ChatListRowFfi?
@@ -1716,17 +1713,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         )
     }
 
-    func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
-        -> GroupCreationResultFfi
-    {
-        try await marmot.createGroup(
-            accountRef: accountRef,
-            name: name,
-            memberRefs: memberRefs,
-            description: description
-        )
-    }
-
     func createGroupWithOptions(
         accountRef: String,
         name: String,
@@ -2383,10 +2369,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             groupIdHex: groupIdHex,
             disappearingMessageSecs: disappearingMessageSecs
         )
-    }
-
-    func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi {
-        try await marmot.secureDeleteExpired(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
     func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {

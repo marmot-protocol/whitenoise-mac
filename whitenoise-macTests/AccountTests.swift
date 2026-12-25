@@ -1420,40 +1420,6 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func removeActiveAccountCallsRuntimeAndSwitchesToTheOnlyOneLeft() async throws {
-        let primary = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let secondary = AccountSummaryFfi(
-            label: "Backup Account",
-            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        await state.removeActiveAccount()
-
-        #expect(runtime.removedAccountRefs == ["Desktop Account"])
-        #expect(state.accounts.map(\.id) == ["Backup Account"])
-        // One profile left is no choice: the app continues straight into it instead of showing a
-        // chooser with a single row.
-        #expect(state.activeAccountId == "Backup Account")
-        #expect(state.selection == nil)
-    }
-
-    @MainActor
     @Test func removeNonActiveAccountLeavesActiveSessionUntouched() async throws {
         let primary = AccountSummaryFfi(
             label: "Desktop Account",
@@ -1625,7 +1591,7 @@ struct AccountTests: WorkspaceTestSupport {
         let active = try #require(state.activeAccount)
         #expect(active.id == "Desktop Account")
 
-        state.showSettingsPage(.deleteProfile)
+        state.showSettings(.deleteProfile)
         await state.removeAccount(active)
 
         #expect(runtime.removedAccountRefs == ["Desktop Account"])
@@ -1722,7 +1688,7 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        state.showSettingsPage(.overview)
+        state.showSettings(.overview)
         await state.signOutAccount(active)
 
         #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
@@ -1762,7 +1728,7 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        state.showSettingsPage(.overview)
+        state.showSettings(.overview)
         await state.signOutAccount(active)
 
         #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
@@ -1799,7 +1765,7 @@ struct AccountTests: WorkspaceTestSupport {
         let active = try #require(state.activeAccount)
         try #require(active.id == "Desktop Account")
 
-        state.showSettingsPage(.overview)
+        state.showSettings(.overview)
         if removes {
             await state.removeAccount(active)
             #expect(runtime.removedAccountRefs == ["Desktop Account"])
@@ -2792,9 +2758,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.isGroupDetailsPresented)
         #expect(state.groupDetailsSnapshot?.members.count == 3)
 
-        state.groupProfileDraftName = "Private group name"
-        state.groupProfileDraftDescription = "Private group description"
-        state.groupInviteMemberQuery = "npub1pryvateynvyte"
         state.groupTranscriptExportStatus = "Exported 1 transcript event to /tmp/transcript.json."
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
 
@@ -2805,9 +2768,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.activeAccountId == backupAccount.id)
         #expect(!state.isGroupDetailsPresented)
         #expect(state.groupDetailsSnapshot == nil)
-        #expect(state.groupProfileDraftName.isEmpty)
-        #expect(state.groupProfileDraftDescription.isEmpty)
-        #expect(state.groupInviteMemberQuery.isEmpty)
         #expect(state.groupTranscriptExportStatus == nil)
     }
 
@@ -2891,9 +2851,6 @@ struct AccountTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: groupChat)
         #expect(state.groupDetailsSnapshot?.members.count == 3)
 
-        state.groupProfileDraftName = "Private group name"
-        state.groupProfileDraftDescription = "Private group description"
-        state.groupInviteMemberQuery = "npub1pryvateynvyte"
         state.isGroupImagePickerPresented = true
         let recipient = NewChatRecipient(
             sourceQuery: "npub1recypyent",
@@ -2905,7 +2862,6 @@ struct AccountTests: WorkspaceTestSupport {
         )
         state.newChatQuery = "npub1recypyent"
         state.newChatName = "Private chat"
-        state.newChatDescription = "Private chat description"
         state.newChatRecipient = recipient
         state.newChatRecipients = [recipient]
         state.composeContacts = [
@@ -2923,17 +2879,13 @@ struct AccountTests: WorkspaceTestSupport {
         state.resetActiveAccountUIState()
 
         // Sign-out and active-account removal share this reset path; group-scoped
-        // roster/details, invite queries, image-picker results, new-chat recipients,
+        // roster/details, image-picker results, new-chat recipients,
         // and the compose contact directory must not survive account teardown. See #398/#588.
         #expect(!state.isGroupDetailsPresented)
         #expect(state.groupDetailsSnapshot == nil)
-        #expect(state.groupProfileDraftName.isEmpty)
-        #expect(state.groupProfileDraftDescription.isEmpty)
-        #expect(state.groupInviteMemberQuery.isEmpty)
         #expect(!state.isGroupImagePickerPresented)
         #expect(state.newChatQuery.isEmpty)
         #expect(state.newChatName.isEmpty)
-        #expect(state.newChatDescription.isEmpty)
         #expect(state.newChatRecipient == nil)
         #expect(state.newChatRecipients.isEmpty)
         #expect(state.composeContacts.isEmpty)
