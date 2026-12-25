@@ -1789,6 +1789,20 @@ struct TimelineTests: WorkspaceTestSupport {
                 String(format: L10n.string("%@ made you an admin"), isolated("Bob")),
                 String(format: L10n.string("You were removed as admin by %@"), isolated("Bob")),
             ])
+
+        let bystander = MessageItem.timeline(
+            from: page, activeAccountIdHex: String(repeating: "c", count: 64), senderProfiles: profiles)
+        #expect(
+            bystander.map(\.body) == [
+                String(format: L10n.string("%@ made %@ an admin"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ became an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ added an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@ as admin"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ stepped down as admin"), isolated("Alice")),
+                String(format: L10n.string("%@ removed an admin"), isolated("Alice")),
+                String(format: L10n.string("%@ made %@ an admin"), isolated("Bob"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@ as admin"), isolated("Bob"), isolated("Alice")),
+            ])
     }
 
     @MainActor
@@ -1855,6 +1869,20 @@ struct TimelineTests: WorkspaceTestSupport {
                 ),
                 event("timer-set", "disappearing_timer_changed", actor: alice, newRetentionSeconds: 604_800, at: 14),
                 event("timer-changed", "disappearing_timer_changed", actor: alice, at: 15),
+                event(
+                    "nobody-renamed-from", "group_renamed", actor: nil, name: "Team Two", oldName: "Team One", at: 16),
+                event("nobody-renamed-to", "group_renamed", actor: nil, name: "Team Two", at: 17),
+                event("nobody-avatar", "group_avatar_changed", actor: nil, at: 18),
+                event(
+                    "nobody-timer-from",
+                    "disappearing_timer_changed",
+                    actor: nil,
+                    oldRetentionSeconds: 0,
+                    newRetentionSeconds: 604_800,
+                    at: 19
+                ),
+                event(
+                    "nobody-timer-set", "disappearing_timer_changed", actor: nil, newRetentionSeconds: 604_800, at: 20),
             ],
             hasMoreBefore: false,
             hasMoreAfter: false
@@ -1866,6 +1894,14 @@ struct TimelineTests: WorkspaceTestSupport {
         // sentence was chosen.
         let off = L10n.string("off")
         let oneWeek = L10n.plural("%llu weeks", UInt64(1))
+        let renamedFrom = [isolated("Team One"), isolated("Team Two")]
+        let withoutAnActor = [
+            String(format: L10n.string("The group was renamed from \"%@\" to \"%@\""), arguments: renamedFrom),
+            String(format: L10n.string("The group was renamed to \"%@\""), isolated("Team Two")),
+            L10n.string("The group avatar changed"),
+            String(format: L10n.string("Disappearing messages changed from %@ to %@"), off, oneWeek),
+            String(format: L10n.string("Disappearing messages set to %@"), oneWeek),
+        ]
         let messages = MessageItem.timeline(from: page, activeAccountIdHex: alice, senderProfiles: profiles)
         #expect(
             messages.map(\.body) == [
@@ -1878,17 +1914,38 @@ struct TimelineTests: WorkspaceTestSupport {
                 L10n.string("You removed a member"),
                 L10n.string("You left"),
                 L10n.string("You left"),
-                String(
-                    format: L10n.string("You renamed the group from \"%@\" to \"%@\""),
-                    isolated("Team One"),
-                    isolated("Team Two")
-                ),
+                String(format: L10n.string("You renamed the group from \"%@\" to \"%@\""), arguments: renamedFrom),
                 String(format: L10n.string("You renamed the group to \"%@\""), isolated("Team Two")),
                 L10n.string("You changed the group avatar"),
                 String(format: L10n.string("You changed disappearing messages from %@ to %@"), off, oneWeek),
                 String(format: L10n.string("You set disappearing messages to %@"), oneWeek),
                 L10n.string("You changed disappearing messages"),
-            ])
+            ] + withoutAnActor)
+
+        let bystander = MessageItem.timeline(
+            from: page, activeAccountIdHex: String(repeating: "c", count: 64), senderProfiles: profiles)
+        #expect(
+            bystander.map(\.body) == [
+                String(format: L10n.string("%@ added %@"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ added %@"), isolated("Bob"), isolated("Alice")),
+                String(format: L10n.string("%@ joined"), isolated("Alice")),
+                String(format: L10n.string("%@ added a member"), isolated("Alice")),
+                String(format: L10n.string("%@ removed %@"), isolated("Alice"), isolated("Bob")),
+                String(format: L10n.string("%@ left the group"), isolated("Alice")),
+                String(format: L10n.string("%@ removed a member"), isolated("Alice")),
+                String(format: L10n.string("%@ left"), isolated("Alice")),
+                String(format: L10n.string("%@ left"), isolated("Alice")),
+                String(
+                    format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""),
+                    arguments: [isolated("Alice")] + renamedFrom),
+                String(format: L10n.string("%@ renamed the group to \"%@\""), isolated("Alice"), isolated("Team Two")),
+                String(format: L10n.string("%@ changed the group avatar"), isolated("Alice")),
+                String(
+                    format: L10n.string("%@ changed disappearing messages from %@ to %@"), isolated("Alice"), off,
+                    oneWeek),
+                String(format: L10n.string("%@ set disappearing messages to %@"), isolated("Alice"), oneWeek),
+                String(format: L10n.string("%@ changed disappearing messages"), isolated("Alice")),
+            ] + withoutAnActor)
     }
 
     @Test func spanishMemberAndGroupSentencesConjugateForYou() {
@@ -10248,9 +10305,9 @@ struct TimelineTests: WorkspaceTestSupport {
     @MainActor
     @Test func removedSelectedChatFullSnapshotStopsInProgressVoiceRecordingAndClearsPerChatState() async throws {
         // #507: a reconnect full snapshot can omit the selected chat entirely (not just flip
-        // membership). applyChatRows must run the same per-chat teardown and selected-chat
-        // transition as removeChat, or selection, recording, transcript export, and cached
-        // timeline state can linger after the conversation disappears.
+        // membership). applyChatRows must tear the chat down and move the selection on, or
+        // selection, recording, transcript export, and cached timeline state can linger after
+        // the conversation disappears.
         let state = WorkspaceState.preview()
         let account = AccountItem.samples[0]
         let removedChatId = try #require(state.selectedChat?.id)

@@ -119,7 +119,7 @@ struct CustomEmojiPickerImage: View {
                 content.chatImages?.load(reference, messageIdHex: messageIdHex)
             }
         case .installed(let emoji):
-            let source = EmojiSetImageStore.Source.installed(emoji)
+            let source = EmojiSetImageSource.installed(emoji)
             CustomEmojiImageOrLiteral(
                 image: content.emojiSets?.images.image(for: source), token: sendable.token, pointSize: pointSize
             )
@@ -183,26 +183,27 @@ private struct EmojiSetEgressDisclosure: View {
     }
 }
 
-private struct EmojiSetDiscoverRequest: Equatable {
-    let search: String
-    let reload: Int
-}
-
 private struct EmojiSetBrowserPage: View {
     let library: EmojiSetLibrary
     let onOpen: (EmojiSetFfi) -> Void
     let onBack: () -> Void
 
-    @State private var search = ""
+    @State private var model: PackBrowserModel<EmojiSetFfi>
     @State private var searchClearRequest: UUID?
-    @State private var link = ""
-    @State private var discovered: [EmojiSetFfi] = []
     @State private var suggestions: [EmojiSetFfi] = []
-    @State private var isLoading = false
-    @State private var syncError: String?
-    @State private var lookupRequest: EmojiSetLookupRequest?
-    @State private var errorMessage: String?
-    @State private var reloadRequest = 0
+
+    init(library: EmojiSetLibrary, onOpen: @escaping (EmojiSetFfi) -> Void, onBack: @escaping () -> Void) {
+        self.library = library
+        self.onOpen = onOpen
+        self.onBack = onBack
+        _model = State(
+            initialValue: PackBrowserModel(
+                source: .init(
+                    sync: { try await library.sync(search: $0) },
+                    discover: { try await library.discover(search: $0) },
+                    lookUp: { try await library.lookUp($0) }
+                )))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -217,18 +218,18 @@ private struct EmojiSetBrowserPage: View {
                         footer: L10n.string("Paste an emoji set’s naddr or address.")
                     ) {
                         HStack(spacing: 8) {
-                            TextField(L10n.string("Emoji set address"), text: $link)
+                            TextField(L10n.string("Emoji set address"), text: $model.link)
                                 .textFieldStyle(.roundedBorder)
-                                .onSubmit(lookUp)
+                                .onSubmit(model.openLink)
                                 .accessibilityIdentifier("emojiSets.link")
-                            Button(L10n.string("Open Link"), action: lookUp)
+                            Button(L10n.string("Open Link"), action: model.openLink)
                                 .wnSecondaryButtonStyle()
                                 .controlSize(.small)
-                                .disabled(EmojiSetPresentation.lookupInput(link) == nil || lookupRequest != nil)
+                                .disabled(!model.canOpenLink)
                         }
                     }
 
-                    if let errorMessage {
+                    if let errorMessage = model.errorMessage {
                         Text(errorMessage)
                             .font(.subheadline)
                             .foregroundStyle(WNColor.intentionErrorContent)
@@ -262,17 +263,17 @@ private struct EmojiSetBrowserPage: View {
                     StickerBrowserSection(title: L10n.string("Discover")) {
                         PickerSearchField(
                             prompt: L10n.string("Search emoji sets or paste an npub"),
-                            text: $search,
+                            text: $model.search,
                             clearRequest: searchClearRequest
                         )
                         EmojiSetDiscoverList(
                             state: StickerPackPresentation.discoveryState(
-                                isLoading: isLoading, packCount: shownDiscovered.count, search: search,
-                                syncError: syncError),
+                                isLoading: model.isLoading, packCount: shownDiscovered.count, search: model.search,
+                                syncError: model.syncError),
                             sets: shownDiscovered,
                             library: library,
                             onOpen: openSet,
-                            onRetry: { reloadRequest += 1 }
+                            onRetry: model.retry
                         )
                         EmojiSetEgressDisclosure()
                     }
@@ -283,8 +284,8 @@ private struct EmojiSetBrowserPage: View {
             .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .pickerEscapeHandler {
-            if !search.isEmpty {
-                search = ""
+            if !model.search.isEmpty {
+                model.search = ""
                 searchClearRequest = UUID()
             } else {
                 leaveBrowser()
@@ -292,17 +293,12 @@ private struct EmojiSetBrowserPage: View {
         }
         .task { await library.loadInstalledIfNeeded() }
         .task { await loadSuggestions() }
-        .task(id: EmojiSetDiscoverRequest(search: search, reload: reloadRequest)) {
-            await reloadDiscovered(debounce: !search.isEmpty, forceSync: reloadRequest > 0)
-        }
-        .task(id: lookupRequest) {
-            guard let request = lookupRequest else { return }
-            await performLookup(request)
-        }
+        .task(id: model.discovery) { await model.discover() }
+        .task(id: model.lookup) { await model.finishLookup(open: onOpen) }
     }
 
     private var shownDiscovered: [EmojiSetFfi] {
-        discovered.filter { !library.isInstalled($0.coordinate) }
+        model.discovered.filter { !library.isInstalled($0.coordinate) }
     }
 
     /// Text only. A failure leaves the section hidden; Discover still works.
@@ -311,72 +307,15 @@ private struct EmojiSetBrowserPage: View {
         suggestions = sets
     }
 
-    private func reloadDiscovered(debounce: Bool, forceSync: Bool) async {
-        if debounce {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-        }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            do {
-                try await library.sync(force: forceSync, search: search)
-                syncError = nil
-            } catch is CancellationError {
-                return
-            } catch {
-                syncError = UserFacingError.message(for: error)
-            }
-            let sets = try await library.discover(search: search)
-            guard !Task.isCancelled else { return }
-            discovered = sets
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            errorMessage = UserFacingError.message(for: error)
-        }
-    }
-
     private func leaveBrowser() {
-        lookupRequest = nil
+        model.cancelLookup()
         onBack()
     }
 
     private func openSet(_ set: EmojiSetFfi) {
-        lookupRequest = nil
+        model.cancelLookup()
         onOpen(set)
     }
-
-    private func lookUp() {
-        guard let input = EmojiSetPresentation.lookupInput(link), lookupRequest == nil else { return }
-        errorMessage = nil
-        lookupRequest = EmojiSetLookupRequest(input: input)
-    }
-
-    private func performLookup(_ request: EmojiSetLookupRequest) async {
-        defer {
-            if lookupRequest == request {
-                lookupRequest = nil
-            }
-        }
-        do {
-            let set = try await library.lookUp(request.input)
-            guard !Task.isCancelled, lookupRequest == request else { return }
-            link = ""
-            onOpen(set)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled, lookupRequest == request else { return }
-            errorMessage = UserFacingError.message(for: error)
-        }
-    }
-}
-
-private struct EmojiSetLookupRequest: Equatable {
-    let id = UUID()
-    let input: String
 }
 
 private struct EmojiSetDiscoverList: View {
@@ -699,14 +638,14 @@ private struct EmojiSetGrid: View {
         }
     }
 
-    private func source(for entry: EmojiSetEmojiFfi) -> EmojiSetImageStore.Source {
+    private func source(for entry: EmojiSetEmojiFfi) -> EmojiSetImageSource {
         if let stored = installed[entry.shortcode] { return .installed(stored) }
         return .preview(coordinate: set.coordinate, eventIdHex: set.eventIdHex, shortcode: entry.shortcode)
     }
 }
 
 private struct EmojiSetGridCell: View {
-    let source: EmojiSetImageStore.Source
+    let source: EmojiSetImageSource
     let store: EmojiSetImageStore
     let shortcode: String
 

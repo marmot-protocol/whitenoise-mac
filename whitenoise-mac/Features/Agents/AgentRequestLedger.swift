@@ -118,10 +118,9 @@ final class AgentRequestLedger {
     func start() {
         isStopped = false
         guard eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
+            for await event in events {
                 self?.observe(event)
             }
         }

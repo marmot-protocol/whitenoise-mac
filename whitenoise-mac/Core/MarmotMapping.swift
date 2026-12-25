@@ -939,514 +939,207 @@ nonisolated extension MessageItem {
         senderProfiles: [String: ChatPeerProfile]
     ) -> String? {
         guard let event else { return nil }
-        switch event.systemType {
-        case "member_added":
-            if let text = memberAddedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "member_removed":
-            if let text = memberRemovedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "member_left":
-            if let text = memberLeftText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "admin_added":
-            if let text = adminAddedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "admin_removed":
-            if let text = adminRemovedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "group_renamed":
-            if let text = groupRenamedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case "group_avatar_changed":
-            if let text = groupAvatarChangedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        case GroupLifecycle.disbandedSystemType:
-            // MDK's own text for this row is unlocalized English, so it is never shown. The row
-            // names who ended the group; the chat-list row keeps the actor-less "Group ended".
-            return groupDisbandedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            )
-        case GroupLifecycle.reinitializedSystemType:
-            return GroupLifecycle.reinitializedSystemText()
-        case "disappearing_timer_changed":
-            if let text = disappearingTimerChangedText(
-                event,
-                activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: senderProfiles
-            ) {
-                return text
-            }
-        default:
-            break
-        }
-
-        return PeerDisplayText.sanitize(event.text) ?? groupSystemFallback(event.systemType)
-    }
-
-    private static func memberAddedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if subjectIsYou {
-                    return L10n.string("You joined")
-                }
-                return String(format: L10n.string("%@ joined"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You added %@"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("%@ added you"), actorName)
-            }
-            return String(format: L10n.string("%@ added %@"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were added")
-            }
-            return String(format: L10n.string("%@ was added"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You added a member")
-            }
-            return String(format: L10n.string("%@ added a member"), actorName)
-        }
-        return nil
-    }
-
-    private static func memberRemovedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if subjectIsYou {
-                    return L10n.string("You left the group")
-                }
-                return String(format: L10n.string("%@ left the group"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You removed %@"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("You were removed from the group by %@"), actorName)
-            }
-            return String(format: L10n.string("%@ removed %@"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were removed")
-            }
-            return String(format: L10n.string("%@ was removed"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You removed a member")
-            }
-            return String(format: L10n.string("%@ removed a member"), actorName)
-        }
-        return nil
-    }
-
-    private static func memberLeftText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        // The leaver is the subject, or the actor when the core recorded no subject.
-        let leaverIdHex = nonBlank(event.subjectAccountIdHex) ?? nonBlank(event.actorAccountIdHex)
-        if isActiveAccount(leaverIdHex, activeAccountIdHex) {
-            return L10n.string("You left")
-        }
-        let leaverName = systemAccountName(
-            leaverIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        return leaverName.map { String(format: L10n.string("%@ left"), $0) }
-    }
-
-    private static func adminAddedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // "You" is never spliced into a third-person template: every target language except
-        // Chinese conjugates the verb (or case-marks the pronoun) for the subject, so
-        // "%@ made %@ an admin" with "You" reads "Tú nombró administrador a …". Each "you" case
-        // has its own key.
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if actorIsYou {
-                    return L10n.string("You became an admin")
-                }
-                return String(format: L10n.string("%@ became an admin"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You made %@ an admin"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("%@ made you an admin"), actorName)
-            }
-            return String(format: L10n.string("%@ made %@ an admin"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You were made an admin")
-            }
-            return String(format: L10n.string("%@ was made an admin"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You added an admin")
-            }
-            return String(format: L10n.string("%@ added an admin"), actorName)
-        }
-        return nil
-    }
-
-    private static func adminRemovedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let subjectName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .object
-        )
-        let subjectStartName = systemAccountName(
-            event.subjectAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-        let subjectIsYou = isActiveAccount(event.subjectAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let subjectName {
-            if event.actorAccountIdHex == event.subjectAccountIdHex {
-                if actorIsYou {
-                    return L10n.string("You stepped down as admin")
-                }
-                return String(format: L10n.string("%@ stepped down as admin"), subjectStartName ?? actorName)
-            }
-            if actorIsYou {
-                return String(format: L10n.string("You removed %@ as admin"), subjectName)
-            }
-            if subjectIsYou {
-                return String(format: L10n.string("You were removed as admin by %@"), actorName)
-            }
-            return String(format: L10n.string("%@ removed %@ as admin"), actorName, subjectName)
-        }
-        if let subjectStartName {
-            if subjectIsYou {
-                return L10n.string("You are no longer an admin")
-            }
-            return String(format: L10n.string("%@ is no longer an admin"), subjectStartName)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You removed an admin")
-            }
-            return String(format: L10n.string("%@ removed an admin"), actorName)
-        }
-        return nil
-    }
-
-    private static func groupRenamedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        guard let name = PeerDisplayText.sanitize(event.name) else { return nil }
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        let oldName = PeerDisplayText.sanitize(event.oldName)
-        let isolatedName = PeerDisplayText.templateFragment(name)
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let oldName {
-            if actorIsYou {
-                return String(
-                    format: L10n.string("You renamed the group from \"%@\" to \"%@\""),
-                    PeerDisplayText.templateFragment(oldName),
-                    isolatedName
+        let people = SystemEventPeople(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: senderProfiles)
+        let text: String? =
+            switch event.systemType {
+            case "member_added":
+                people.sentence(
+                    youYourself: L10n.string("You joined"),
+                    someoneThemselves: L10n.string("%@ joined"),
+                    youSomeone: L10n.string("You added %@"),
+                    someoneYou: L10n.string("%@ added you"),
+                    someoneSomeone: L10n.string("%@ added %@"),
+                    nobodyYou: L10n.string("You were added"),
+                    nobodySomeone: L10n.string("%@ was added"),
+                    youNobody: L10n.string("You added a member"),
+                    someoneNobody: L10n.string("%@ added a member")
                 )
+            case "member_removed":
+                people.sentence(
+                    youYourself: L10n.string("You left the group"),
+                    someoneThemselves: L10n.string("%@ left the group"),
+                    youSomeone: L10n.string("You removed %@"),
+                    someoneYou: L10n.string("You were removed from the group by %@"),
+                    someoneSomeone: L10n.string("%@ removed %@"),
+                    nobodyYou: L10n.string("You were removed"),
+                    nobodySomeone: L10n.string("%@ was removed"),
+                    youNobody: L10n.string("You removed a member"),
+                    someoneNobody: L10n.string("%@ removed a member")
+                )
+            case "member_left":
+                memberLeftText(people)
+            case "admin_added":
+                people.sentence(
+                    youYourself: L10n.string("You became an admin"),
+                    someoneThemselves: L10n.string("%@ became an admin"),
+                    youSomeone: L10n.string("You made %@ an admin"),
+                    someoneYou: L10n.string("%@ made you an admin"),
+                    someoneSomeone: L10n.string("%@ made %@ an admin"),
+                    nobodyYou: L10n.string("You were made an admin"),
+                    nobodySomeone: L10n.string("%@ was made an admin"),
+                    youNobody: L10n.string("You added an admin"),
+                    someoneNobody: L10n.string("%@ added an admin")
+                )
+            case "admin_removed":
+                people.sentence(
+                    youYourself: L10n.string("You stepped down as admin"),
+                    someoneThemselves: L10n.string("%@ stepped down as admin"),
+                    youSomeone: L10n.string("You removed %@ as admin"),
+                    someoneYou: L10n.string("You were removed as admin by %@"),
+                    someoneSomeone: L10n.string("%@ removed %@ as admin"),
+                    nobodyYou: L10n.string("You are no longer an admin"),
+                    nobodySomeone: L10n.string("%@ is no longer an admin"),
+                    youNobody: L10n.string("You removed an admin"),
+                    someoneNobody: L10n.string("%@ removed an admin")
+                )
+            case "group_renamed":
+                groupRenamedText(event, people)
+            case "group_avatar_changed":
+                groupAvatarChangedText(people)
+            case GroupLifecycle.disbandedSystemType:
+                // MDK's own text for this row is unlocalized English, so it is never shown. The row
+                // names who ended the group; the chat-list row keeps the actor-less "Group ended".
+                groupDisbandedText(people)
+            case GroupLifecycle.reinitializedSystemType:
+                GroupLifecycle.reinitializedSystemText()
+            case "disappearing_timer_changed":
+                disappearingTimerChangedText(event, people)
+            default:
+                nil
             }
-            return String(
-                format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""),
-                actorName,
-                PeerDisplayText.templateFragment(oldName),
-                isolatedName
-            )
-        }
-        if let actorName {
-            if actorIsYou {
-                return String(format: L10n.string("You renamed the group to \"%@\""), isolatedName)
+        return text ?? PeerDisplayText.sanitize(event.text) ?? groupSystemFallback(event.systemType)
+    }
+
+    /// Who did what a group-system event reports, and to whom.
+    ///
+    /// "You" is never spliced into a third-person template: every target language except Chinese
+    /// conjugates the verb (or case-marks the pronoun) for the subject, so "%@ made %@ an admin"
+    /// with "You" reads "Tú nombró administrador a …". Each "you" case has its own key instead.
+    private nonisolated struct SystemEventPeople {
+        /// The names, or nil when the event doesn't say who. Not to be shown for "you".
+        let actor: String?
+        let subject: String?
+        let actorIsYou: Bool
+        let subjectIsYou: Bool
+        private let isOnePerson: Bool
+
+        init(_ event: GroupSystemEventFfi, activeAccountIdHex: String?, senderProfiles: [String: ChatPeerProfile]) {
+            func name(_ accountIdHex: String?) -> String? {
+                nonBlank(accountIdHex).map {
+                    PeerDisplayText.templateFragment(displayName(for: $0, profile: senderProfiles[$0]))
+                }
             }
-            return String(format: L10n.string("%@ renamed the group to \"%@\""), actorName, isolatedName)
+            func isYou(_ accountIdHex: String?) -> Bool {
+                nonBlank(accountIdHex).map { $0 == activeAccountIdHex } ?? false
+            }
+            actor = name(event.actorAccountIdHex)
+            subject = name(event.subjectAccountIdHex)
+            actorIsYou = isYou(event.actorAccountIdHex)
+            subjectIsYou = isYou(event.subjectAccountIdHex)
+            isOnePerson = event.actorAccountIdHex == event.subjectAccountIdHex
         }
-        if let oldName {
-            return String(
-                format: L10n.string("The group was renamed from \"%@\" to \"%@\""),
-                PeerDisplayText.templateFragment(oldName),
-                isolatedName
-            )
+
+        /// The sentence for this pair of people, or nil when the event names neither. Each argument
+        /// is named by who did it and to whom; "nobody" is somebody the event doesn't name.
+        func sentence(
+            youYourself: @autoclosure () -> String,
+            someoneThemselves: @autoclosure () -> String,
+            youSomeone: @autoclosure () -> String,
+            someoneYou: @autoclosure () -> String,
+            someoneSomeone: @autoclosure () -> String,
+            nobodyYou: @autoclosure () -> String,
+            nobodySomeone: @autoclosure () -> String,
+            youNobody: @autoclosure () -> String,
+            someoneNobody: @autoclosure () -> String
+        ) -> String? {
+            switch (actor, subject) {
+            case (let actor?, _?) where isOnePerson:
+                actorIsYou ? youYourself() : String(format: someoneThemselves(), actor)
+            case (let actor?, let subject?):
+                if actorIsYou {
+                    String(format: youSomeone(), subject)
+                } else if subjectIsYou {
+                    String(format: someoneYou(), actor)
+                } else {
+                    String(format: someoneSomeone(), actor, subject)
+                }
+            case (nil, let subject?):
+                subjectIsYou ? nobodyYou() : String(format: nobodySomeone(), subject)
+            case (let actor?, nil):
+                actorIsYou ? youNobody() : String(format: someoneNobody(), actor)
+            case (nil, nil):
+                nil
+            }
         }
-        return String(format: L10n.string("The group was renamed to \"%@\""), isolatedName)
+    }
+
+    private static func memberLeftText(_ people: SystemEventPeople) -> String? {
+        // The leaver is the subject, or the actor when the core recorded no subject.
+        guard let leaver = people.subject ?? people.actor else { return nil }
+        let leaverIsYou = people.subject == nil ? people.actorIsYou : people.subjectIsYou
+        return leaverIsYou ? L10n.string("You left") : String(format: L10n.string("%@ left"), leaver)
+    }
+
+    private static func groupRenamedText(_ event: GroupSystemEventFfi, _ people: SystemEventPeople) -> String? {
+        guard let name = PeerDisplayText.sanitize(event.name).map(PeerDisplayText.templateFragment) else { return nil }
+        guard let oldName = PeerDisplayText.sanitize(event.oldName).map(PeerDisplayText.templateFragment) else {
+            guard let actor = people.actor else {
+                return String(format: L10n.string("The group was renamed to \"%@\""), name)
+            }
+            return people.actorIsYou
+                ? String(format: L10n.string("You renamed the group to \"%@\""), name)
+                : String(format: L10n.string("%@ renamed the group to \"%@\""), actor, name)
+        }
+        guard let actor = people.actor else {
+            return String(format: L10n.string("The group was renamed from \"%@\" to \"%@\""), oldName, name)
+        }
+        return people.actorIsYou
+            ? String(format: L10n.string("You renamed the group from \"%@\" to \"%@\""), oldName, name)
+            : String(format: L10n.string("%@ renamed the group from \"%@\" to \"%@\""), actor, oldName, name)
     }
 
     /// The timeline row a disband leaves behind: who ended the group, or `disbandedSystemText()`
     /// ("Group ended", the chat-list row's wording) when the event names no actor.
-    private static func groupDisbandedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        guard let actorName else { return GroupLifecycle.disbandedSystemText() }
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        if isActiveAccount(event.actorAccountIdHex, activeAccountIdHex) {
-            return L10n.string("You ended the group")
-        }
-        return String(format: L10n.string("%@ ended the group"), actorName)
+    private static func groupDisbandedText(_ people: SystemEventPeople) -> String {
+        guard let actor = people.actor else { return GroupLifecycle.disbandedSystemText() }
+        return people.actorIsYou
+            ? L10n.string("You ended the group") : String(format: L10n.string("%@ ended the group"), actor)
     }
 
-    private static func groupAvatarChangedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
-    ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
-        if let actorName {
-            // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-            if isActiveAccount(event.actorAccountIdHex, activeAccountIdHex) {
-                return L10n.string("You changed the group avatar")
-            }
-            return String(format: L10n.string("%@ changed the group avatar"), actorName)
-        }
-        return L10n.string("The group avatar changed")
+    private static func groupAvatarChangedText(_ people: SystemEventPeople) -> String {
+        guard let actor = people.actor else { return L10n.string("The group avatar changed") }
+        return people.actorIsYou
+            ? L10n.string("You changed the group avatar")
+            : String(format: L10n.string("%@ changed the group avatar"), actor)
     }
 
     private static func disappearingTimerChangedText(
-        _ event: GroupSystemEventFfi,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile]
+        _ event: GroupSystemEventFfi, _ people: SystemEventPeople
     ) -> String? {
-        let actorName = systemAccountName(
-            event.actorAccountIdHex,
-            activeAccountIdHex: activeAccountIdHex,
-            senderProfiles: senderProfiles,
-            position: .subject
-        )
         let newLabel = event.newRetentionSeconds.map(retentionDurationLabel)
         let oldLabel = event.oldRetentionSeconds.map(retentionDurationLabel)
-        // See `adminAddedText`: every "you" case has its own key rather than splicing "You".
-        let actorIsYou = isActiveAccount(event.actorAccountIdHex, activeAccountIdHex)
-
-        if let actorName, let oldLabel, let newLabel {
-            if actorIsYou {
-                return String(
-                    format: L10n.string("You changed disappearing messages from %@ to %@"),
-                    oldLabel,
-                    newLabel
-                )
-            }
-            return String(
-                format: L10n.string("%@ changed disappearing messages from %@ to %@"),
-                actorName,
-                oldLabel,
-                newLabel
-            )
-        }
         if let oldLabel, let newLabel {
-            return String(format: L10n.string("Disappearing messages changed from %@ to %@"), oldLabel, newLabel)
-        }
-        if let actorName, let newLabel {
-            if actorIsYou {
-                return String(format: L10n.string("You set disappearing messages to %@"), newLabel)
+            guard let actor = people.actor else {
+                return String(format: L10n.string("Disappearing messages changed from %@ to %@"), oldLabel, newLabel)
             }
-            return String(format: L10n.string("%@ set disappearing messages to %@"), actorName, newLabel)
+            return people.actorIsYou
+                ? String(format: L10n.string("You changed disappearing messages from %@ to %@"), oldLabel, newLabel)
+                : String(
+                    format: L10n.string("%@ changed disappearing messages from %@ to %@"), actor, oldLabel, newLabel)
         }
         if let newLabel {
-            return String(format: L10n.string("Disappearing messages set to %@"), newLabel)
-        }
-        if let actorName {
-            if actorIsYou {
-                return L10n.string("You changed disappearing messages")
+            guard let actor = people.actor else {
+                return String(format: L10n.string("Disappearing messages set to %@"), newLabel)
             }
-            return String(format: L10n.string("%@ changed disappearing messages"), actorName)
+            return people.actorIsYou
+                ? String(format: L10n.string("You set disappearing messages to %@"), newLabel)
+                : String(format: L10n.string("%@ set disappearing messages to %@"), actor, newLabel)
         }
-        return nil
-    }
-
-    private static func systemAccountName(
-        _ accountIdHex: String?,
-        activeAccountIdHex: String?,
-        senderProfiles: [String: ChatPeerProfile],
-        position: SystemAccountNamePosition
-    ) -> String? {
-        guard let accountIdHex = nonBlank(accountIdHex) else { return nil }
-        // Safety net only: every system-text template checks for the active account first and
-        // uses its own "you" key, so no template should ever splice this "You"/"you".
-        if isActiveAccount(accountIdHex, activeAccountIdHex) {
-            switch position {
-            case .subject:
-                return L10n.string("You")
-            case .object:
-                return L10n.string("you")
-            }
+        return people.actor.map {
+            people.actorIsYou
+                ? L10n.string("You changed disappearing messages")
+                : String(format: L10n.string("%@ changed disappearing messages"), $0)
         }
-        return PeerDisplayText.templateFragment(
-            displayName(for: accountIdHex, profile: senderProfiles[accountIdHex])
-        )
-    }
-
-    private static func isActiveAccount(_ accountIdHex: String?, _ activeAccountIdHex: String?) -> Bool {
-        guard let accountIdHex = nonBlank(accountIdHex) else { return false }
-        return accountIdHex == activeAccountIdHex
-    }
-
-    private enum SystemAccountNamePosition {
-        case subject
-        case object
     }
 
     private static func nonBlank(_ text: String?) -> String? {

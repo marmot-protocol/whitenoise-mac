@@ -523,8 +523,8 @@
         /// are reported as `incompatibleKeyPackage` and left out; a create without a timer adds them.
         var retentionIncapableMemberRefs: Set<String> = []
         /// Member refs MDK finds no published KeyPackage for, valued by the account id hex it reports.
-        /// Since 0.17 `createGroup` and `inviteMembersDetailed` report each as a `missingKeyPackage`
-        /// outcome (or `obsoleteKeyPackage`, below) and go ahead with everyone else;
+        /// Since 0.17 `createGroupWithOptions` and `inviteMembersDetailed` report each as a
+        /// `missingKeyPackage` outcome (or `obsoleteKeyPackage`, below) and go ahead with everyone else;
         /// `startDirectConversation`, which stays all-or-nothing, throws `MissingKeyPackage` instead.
         var missingKeyPackageAccountIdHexByMemberRef: [String: String] = [:]
         /// Of the refs in `missingKeyPackageAccountIdHexByMemberRef`, those whose only KeyPackages are
@@ -532,7 +532,7 @@
         var obsoleteKeyPackageMemberRefs: Set<String> = []
         /// Any other per-member outcome MDK can report, keyed by member ref.
         var memberResolutionOutcomeByMemberRef: [String: MemberResolutionOutcomeFfi] = [:]
-        /// Thrown by `createGroup` regardless of the roster, for failures that are errors rather than
+        /// Thrown by every group create regardless of the roster, for failures that are errors rather than
         /// outcomes (storage, authorization, a directory fetch failure).
         var createGroupFailure: Error?
         var repliedMessage: SentReply?

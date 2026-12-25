@@ -809,7 +809,7 @@ extension WorkspaceState {
     /// which stays all-or-nothing.
     ///
     /// Every caller must re-check `activeAccountId` first, the same way the success paths do
-    /// (whitenoise-mac#229): each of them suspends across `createGroup`, so a mid-await A→B
+    /// (whitenoise-mac#229): each of them suspends while MDK creates the chat, so a mid-await A→B
     /// switch would otherwise land account A's refusal in account B's composer. The draft half of
     /// that is latent today — the switch closes the composer, and `resetNewChatComposer()` clears
     /// both fields — but `lastError` survives a close, so the guard closes a real leak and stops
