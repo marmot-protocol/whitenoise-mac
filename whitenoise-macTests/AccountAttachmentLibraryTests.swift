@@ -525,7 +525,7 @@ struct AccountAttachmentLibraryTests {
     }
 
     @Test func successfulRetentionSweepInvalidatesAttachmentLibraryImmediately() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
+        let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
         let v1 = FakeAccountAttachmentVersion(token: 1)
         let vPruned = FakeAccountAttachmentVersion(token: 2) { _ in .restartRequired }
         let entry = AccountAttachmentEntryFfi(
@@ -539,28 +539,22 @@ struct AccountAttachmentLibraryTests {
         ]
         runtime.accountAttachmentHistoryVersionResult = vPruned
 
-        var sweepCalls = 0
-        let scope = AccountScope(
-            account: AccountItem.samples[0],
-            runtime: runtime,
-            sweepExpiredRetention: {
-                sweepCalls += 1
-                // `sweepExpiredRetention` returns `hadFailure`, so `false` means the sweep succeeded.
-                return false
-            }
-        )
-        await scope.attachmentLibrary.refreshHistory()
-        try #require(scope.attachmentLibrary.entries.count == 1)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        let library = try #require(session.accountScope).attachmentLibrary
+        await library.refreshHistory()
+        try #require(library.entries.count == 1)
 
         // Simulate the Media & Files window being open so invalidation refreshes immediately.
-        let owner = scope.attachmentLibrary.beginTransferObservation()
-        defer { scope.attachmentLibrary.endTransferObservation(owner) }
+        let owner = library.beginTransferObservation()
+        defer { library.endTransferObservation(owner) }
 
-        await scope.retentionSweep.runSweepAndReschedule()
+        session.startRetentionSweeps(in: workspace)
 
-        #expect(sweepCalls == 1)
-        #expect(scope.attachmentLibrary.entries.isEmpty)
-        await scope.cancelAll()
+        #expect(await waitUntil { library.entries.isEmpty })
+        await session.deactivate()
     }
 
     @Test func loadMorePreservesPendingAdditionsUntilRestartRefresh() async {

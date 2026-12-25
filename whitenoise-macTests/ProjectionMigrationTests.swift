@@ -2999,35 +2999,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(runtime.messageEditHistoryRequests[1].limit == 2)
     }
 
-    @Test func conversationProjectionSweepsAnAlreadyExpiredRetentionDeadline() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        var record = timelineMessage(
-            id: "expired",
-            groupIdHex: "group",
-            sender: "peer",
-            plaintext: "gone",
-            recordedAt: 1
-        )
-        record.retentionSeconds = 60
-        record.retentionExpiresAt = 1
-        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Expiring")
-        snapshot.messages = [Self.conversationMessage(record)]
-        runtime.conversationWindowInitialSnapshots["group"] = snapshot
-        let model = ConversationViewModel(
-            account: AccountItem.samples[0],
-            groupIdHex: "group",
-            runtime: runtime
-        )
-
-        model.start(mode: .latest)
-        for _ in 0..<100 where runtime.sweepExpiredRetentionCallCount == 0 {
-            await Task.yield()
-        }
-
-        #expect(runtime.sweepExpiredRetentionCallCount == 1)
-        model.stop()
-    }
-
     @Test func projectedRetentionDeadlineRendersItsExactExpiration() {
         let message = MessageItem(
             id: "retained",

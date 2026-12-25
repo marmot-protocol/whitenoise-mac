@@ -1289,6 +1289,7 @@ extension WorkspaceState {
         }
         let tracked = MediaAttachmentDownloadTask(
             token: token,
+            ciphertextSha256: cacheKey.ciphertextSha256,
             task: downloadTask
         )
         mediaAttachmentDownloadTasks[cacheID] = tracked

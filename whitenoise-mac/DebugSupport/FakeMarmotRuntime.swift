@@ -826,7 +826,10 @@
         var dismissReinitSuccessorError: Error?
         var nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
         var nextRetentionSweepDueError: Error?
-        var nextRetentionSweepDueCallCount = 0
+        var nextRetentionSweepDueCallCount: Int {
+            recordedStateLock.withLock { _nextRetentionSweepDueCallCount }
+        }
+        var _nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
         var lastPackageFetchBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
@@ -1425,7 +1428,11 @@
         var updateMessageRetentionCallCount = 0
         var lastRetentionSecs: UInt64?
         var secureDeleteExpiredCallCount = 0
-        var sweepExpiredRetentionCallCount = 0
+        /// The profiles `sweepExpiredRetention` ran for, by account ref, in order.
+        var sweptRetentionAccountRefs: [String] {
+            recordedStateLock.withLock { _sweptRetentionAccountRefs }
+        }
+        var _sweptRetentionAccountRefs: [String] = []
         var setChatManuallyUnreadCallCount = 0
         var lastManuallyUnreadValue: Bool?
         var setChatMutedCallCount = 0
@@ -1445,7 +1452,13 @@
             parseMarkdownCallCount += 1
             return MarkdownDocumentFfi(blocks: [], truncated: false)
         }
-        var retentionSweepReport = RetentionSweepReportFfi(groups: [])
+        /// What the next sweep of each profile reports, by account ref. MDK names what it pruned in one
+        /// report only, so each is handed out once.
+        var retentionSweepReports: [String: RetentionSweepReportFfi] {
+            get { recordedStateLock.withLock { _retentionSweepReports } }
+            set { recordedStateLock.withLock { _retentionSweepReports = newValue } }
+        }
+        var _retentionSweepReports: [String: RetentionSweepReportFfi] = [:]
         var setChatManuallyUnreadError: Error?
         var setChatMutedError: Error?
         var clearChatMutedError: Error?

@@ -179,10 +179,6 @@ final class ConversationViewModel {
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
     @ObservationIgnored private var subscription: ConversationWindowSubscription?
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
-    /// One deadline task is sufficient because every completed sweep causes the authoritative
-    /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
-    /// both paging and expiry work without a separate staleness generation.
-    @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var reinitStatusTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
@@ -363,8 +359,6 @@ final class ConversationViewModel {
         historyNavigationCommandsInFlightBySubscription.removeAll()
         subscriptionTask?.cancel()
         subscriptionTask = nil
-        retentionExpiryTask?.cancel()
-        retentionExpiryTask = nil
         reinitStatusTask?.cancel()
         reinitStatusTask = nil
         if let subscription {
@@ -907,7 +901,6 @@ final class ConversationViewModel {
         for messageIdHex in autoExpandedIds {
             expandedBodies.insert(messageIdHex)
         }
-        scheduleRetentionExpiry(for: replacement)
         if replacement.header.lifecycle == .reinitialized {
             reinitStatusTask?.cancel()
             reinitStatusTask = Task { [weak self] in
@@ -984,38 +977,6 @@ final class ConversationViewModel {
         else { return }
         pollVotesRecord = record
         pollVotes.reproject(poll: record.deleted ? nil : record.poll.map(MessagePoll.init(projection:)))
-    }
-
-    private func scheduleRetentionExpiry(for snapshot: ConversationWindowSnapshotFfi) {
-        retentionExpiryTask?.cancel()
-        retentionExpiryTask = nil
-        guard
-            let expiresAt = snapshot.messages.compactMap(\.timeline.retentionExpiresAt).filter({ $0 > 0 }).min()
-        else { return }
-
-        let deadlineMilliseconds = expiresAt.multipliedReportingOverflow(by: 1_000)
-        guard !deadlineMilliseconds.overflow else { return }
-        let runtime = runtime
-        let accountRef = account.accountRef
-        retentionExpiryTask = Task { [weak self] in
-            let nowMilliseconds = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-            if deadlineMilliseconds.partialValue > nowMilliseconds {
-                let delayMilliseconds = deadlineMilliseconds.partialValue - nowMilliseconds
-                do {
-                    try await Task.sleep(for: .milliseconds(Int64(clamping: delayMilliseconds)))
-                } catch {
-                    return
-                }
-            }
-            guard !Task.isCancelled else { return }
-            let sweepNowMilliseconds = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-            _ = try? await runtime.sweepExpiredRetention(
-                accountRef: accountRef,
-                nowMs: sweepNowMilliseconds
-            )
-            guard !Task.isCancelled else { return }
-            self?.retentionExpiryTask = nil
-        }
     }
 }
 

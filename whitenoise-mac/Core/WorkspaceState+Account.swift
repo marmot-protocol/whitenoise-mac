@@ -236,9 +236,6 @@ extension WorkspaceState {
         await reloadChats()
         startNotificationListener()
         flushPendingDeepLinkIfReady()
-        Task { [weak self] in
-            await self?.sweepExpiredRetentionBestEffort()
-        }
     }
 
     private static func elapsedMilliseconds(since startedAt: UInt64) -> UInt64 {
@@ -254,48 +251,43 @@ extension WorkspaceState {
         )
     }
 
-    /// Runs MDK's account-wide, fail-closed retention policy without delaying local-ready UI.
-    /// Returns `true` if any group sweep failed (or the sweep call itself failed) so
-    /// `RetentionSweepScheduler` can back off before retrying.
-    @discardableResult
-    func sweepExpiredRetentionBestEffort() async -> Bool {
-        guard let client, let activeAccount else { return false }
-        let accountId = activeAccount.id
+    /// Removes `account`'s expired disappearing messages, which MDK decides, along with this app's
+    /// copies of their attachments. MDK names those in this one report, so they go whichever profile
+    /// is open. Returns whether any of it failed, so `RetentionSweepScheduler` waits before retrying.
+    func sweepExpiredRetention(of account: AccountItem) async -> Bool {
+        guard let client else { return false }
         let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-        guard
-            let report = try? await client.sweepExpiredRetention(
-                accountRef: activeAccount.accountRef,
-                nowMs: nowMs
-            ), activeAccountId == accountId
-        else {
-            return true
+        guard let report = try? await client.sweepExpiredRetention(accountRef: account.accountRef, nowMs: nowMs)
+        else { return true }
+
+        let expiredMedia = Set(report.groups.flatMap(\.mediaCiphertextSha256).map { $0.lowercased() })
+        if !expiredMedia.isEmpty {
+            // One still downloading, or still being written, would put its file back after the purge.
+            for (cacheID, download) in mediaAttachmentDownloadTasks
+            where expiredMedia.contains(download.ciphertextSha256) {
+                mediaAttachmentDownloadTasks[cacheID] = nil
+                download.task.cancel()
+                mediaDiskStoreTasks.removeValue(forKey: cacheID)?.task.cancel()
+            }
+            await mediaDiskCache.purgeEntries(accountId: account.id, ciphertextSha256s: Array(expiredMedia))
+            await refreshMediaCacheFootprint()
         }
 
-        let hadFailure = report.groups.contains { $0.status == .failed }
-        let pruned = report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }
-        if !pruned.isEmpty {
-            let prunedGroupIds = Set(pruned.map(\.groupIdHex))
+        let prunedGroupIds = Set(
+            report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }.map(\.groupIdHex))
+        if !prunedGroupIds.isEmpty, activeAccountId == account.id {
             for groupIdHex in prunedGroupIds {
-                clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
+                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
                 // Leave the open chat's timeline store alone: its active ConversationViewModel owns
                 // its window replacement and may already have applied the post-sweep snapshot.
                 if selectedChat?.id != groupIdHex {
                     messageTimelineStores[groupIdHex]?.clear()
                 }
             }
-
-            // The host cache is keyed by attachment references rather than MDK's returned
-            // ciphertext hashes, so purge this account when any swept message owned media.
-            if pruned.contains(where: { !$0.mediaCiphertextSha256.isEmpty }) {
-                resetMediaDownloadStateStores()
-                await mediaDiskCache.purgeAccount(accountId)
-                await refreshMediaCacheFootprint()
-            }
-
             await reloadChats(forceFreshSnapshot: true)
         }
 
-        return hadFailure
+        return report.groups.contains { $0.status == .failed }
     }
 
     func showLogin() {

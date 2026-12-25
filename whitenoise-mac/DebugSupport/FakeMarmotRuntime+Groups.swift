@@ -1052,11 +1052,14 @@
             )
         }
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
-            sweepExpiredRetentionCallCount += 1
-            return retentionSweepReport
+            // Profiles are swept at the same time.
+            recordedStateLock.withLock {
+                _sweptRetentionAccountRefs.append(accountRef)
+                return _retentionSweepReports.removeValue(forKey: accountRef)
+            } ?? RetentionSweepReportFfi(groups: [])
         }
         func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
-            nextRetentionSweepDueCallCount += 1
+            recordedStateLock.withLock { _nextRetentionSweepDueCallCount += 1 }
             if let nextRetentionSweepDueError { throw nextRetentionSweepDueError }
             return nextRetentionSweepDueResult
         }
