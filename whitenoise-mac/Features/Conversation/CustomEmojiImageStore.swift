@@ -39,7 +39,7 @@ final class CustomEmojiImageStore {
     static let unresolvedReactionRetryInterval: TimeInterval = 30
     /// Waits before each retry of a failed download; once they are spent the image is given up.
     /// The attachment has no tile or Download action of its own (it draws as text), so this is
-    /// its only way back from a timeout or a relay hiccup.
+    /// its only way back from a server or relay hiccup.
     nonisolated static let defaultRetryDelays: [Duration] = [.seconds(15), .seconds(60), .seconds(240)]
 
     @ObservationIgnored private let accountId: String
@@ -414,9 +414,7 @@ final class CustomEmojiImageStore {
         } else {
             let download = startDownload(reference, messageIdHex: messageIdHex, key: key)
             do {
-                // The timeout waits on the download rather than holding its permit, so a timed-out
-                // FFI call keeps its slot until it actually returns.
-                let result = try await withMediaAttachmentDownloadTimeout { try await download.task.value }
+                let result = try await download.task.value
                 if downloads[key]?.token == download.token { downloads[key] = nil }
                 guard !Task.isCancelled, loading[key]?.token == token else { return }
                 payload = DownloadedMediaPayload(id: "custom-emoji-\(UUID().uuidString)", data: result.plaintext)

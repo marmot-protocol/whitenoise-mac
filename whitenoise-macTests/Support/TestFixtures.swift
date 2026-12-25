@@ -1373,14 +1373,7 @@ func mediaDownloadFixture(
     for (index, attachment) in attachments.enumerated() {
         let ciphertextSha256 = String(repeating: "a", count: 63) + "\(index)"
         let plaintextSha256 = String(repeating: "b", count: 63) + "\(index)"
-        let timelineReference = mediaAttachmentReference(
-            sourceEpoch: 0,
-            mediaType: attachment.mediaType,
-            fileName: attachment.fileName,
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256
-        )
-        let fullReference = mediaAttachmentReference(
+        let reference = mediaAttachmentReference(
             sourceEpoch: 7,
             mediaType: attachment.mediaType,
             fileName: attachment.fileName,
@@ -1395,7 +1388,7 @@ func mediaDownloadFixture(
                     direction: "inbound",
                     groupIdHex: "group",
                     sender: "alice",
-                    reference: fullReference,
+                    reference: reference,
                     caption: nil,
                     recordedAt: 1_700_000_000,
                     receivedAt: 1_700_000_000
@@ -1415,7 +1408,7 @@ func mediaDownloadFixture(
         messageAttachments.append(
             MessageMediaAttachment(
                 id: "media-message#\(index)#\(plaintextSha256)",
-                reference: timelineReference
+                reference: reference
             )
         )
     }

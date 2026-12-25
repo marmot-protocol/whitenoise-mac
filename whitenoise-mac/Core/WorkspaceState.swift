@@ -133,8 +133,7 @@ final class WorkspaceState {
     @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
     @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
-    @ObservationIgnored var mediaAttachmentDownloadTasks: [String: MediaAttachmentDownloadTask] = [:]
-    @ObservationIgnored var nextMediaAttachmentDownloadTaskToken: UInt64 = 0
+    @ObservationIgnored let mediaAttachmentDownloads = MediaAttachmentDownloads()
     @ObservationIgnored var isMediaDiskStoreGloballySuppressed = false
     @ObservationIgnored var mediaDiskStoreSuppressedAccountIds = Set<String>()
     @ObservationIgnored var mediaDiskStoreAccountGenerations: [String: UInt64] = [:]
@@ -1013,12 +1012,6 @@ final class WorkspaceState {
         var accountId: String
         var token: UInt64
         var task: Task<Void, Never>
-    }
-
-    struct MediaAttachmentDownloadTask {
-        var token: UInt64
-        var cacheKey: MessageMediaDiskCacheKey
-        var task: Task<MessageMediaDownload, Error>
     }
 
     /// Raw output of the per-account bootstrap/settings FFI lookups.

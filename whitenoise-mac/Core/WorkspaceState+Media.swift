@@ -18,10 +18,6 @@ private nonisolated struct MediaReferenceIndexTaskFailure: Error {
     let underlying: Error
 }
 
-private nonisolated struct MediaAttachmentDownloadTaskFailure: Error {
-    let underlying: Error
-}
-
 /// One slot of a concurrently prepared wave. `index` is the position the user chose the file in,
 /// which the group's completion order does not preserve; a nil `attachment` with a nil
 /// `rejection` is a cancelled slot, which is silent by design.
@@ -340,147 +336,121 @@ extension WorkspaceState {
     }
 
     func loadMediaAttachment(_ attachment: MessageMediaAttachment, for message: MessageItem) async {
-        let key = mediaDownloadKey(message: message, attachment: attachment)
+        _ = await resolvedMediaDownload(attachment, for: message)
+    }
+
+    /// The decrypted file of `attachment`, loaded first if need be. Its tile shows how that goes while
+    /// the chat is open; Save and Forward get the file either way.
+    ///
+    /// A caller that finds the tile loading shares that download. Cancelling the task gives up only a
+    /// file that still waits in line; see `MediaAttachmentDownloads`.
+    func resolvedMediaDownload(
+        _ attachment: MessageMediaAttachment,
+        for message: MessageItem
+    ) async -> MessageMediaDownload? {
         // The priming variant, so a tap or an automatic download that reaches a just-sent
         // attachment before its row was ever rendered still resolves from the plaintext in hand.
         let stateStore = mediaDownloadStateStore(for: message, attachment: attachment)
-        if case .loaded = stateStore.state {
-            return
+        if case .loaded(let download) = stateStore.state {
+            return download
         }
-        if case .loading = stateStore.state {
-            return
-        }
-
         guard let client, let activeAccount, !message.groupIdHex.isEmpty else {
             stateStore.update(.failed(L10n.string("Attachment unavailable")))
-            return
+            return nil
         }
 
-        let accountId = activeAccount.id
-        let accountRef = activeAccount.accountRef
-        let groupIdHex = message.groupIdHex
-        let storeGuard = mediaDiskStoreGuard(forAccountId: accountId)
+        let key = mediaDownloadKey(message: message, attachment: attachment)
+        func show(_ state: MediaDownloadState) {
+            let isAllowed = canPublishMediaDownloadState(
+                forKey: key,
+                stateStore: stateStore,
+                accountId: activeAccount.id,
+                groupIdHex: message.groupIdHex
+            )
+            stateStore.update(isAllowed ? state : .idle)
+        }
+
         stateStore.update(.loading)
+        do {
+            let download = try await mediaAttachmentFile(
+                attachment, of: message, account: activeAccount, client: client)
+            show(.loaded(download))
+            return download
+        } catch {
+            // Another caller may have loaded the tile meanwhile.
+            if case .loading = stateStore.state {
+                show(error is CancellationError ? .idle : .failed(UserFacingError.message(for: error)))
+            }
+            return nil
+        }
+    }
+
+    /// The file from the disk cache, or else downloaded and stored there.
+    private func mediaAttachmentFile(
+        _ attachment: MessageMediaAttachment,
+        of message: MessageItem,
+        account: AccountItem,
+        client: any MarmotRuntime
+    ) async throws -> MessageMediaDownload {
+        let accountId = account.id
+        let accountRef = account.accountRef
+        let groupIdHex = message.groupIdHex
+        let messageIdHex = message.id
+        let storeGuard = mediaDiskStoreGuard(forAccountId: accountId)
         let cacheKey = MessageMediaDiskCacheKey(
             accountId: accountId,
             groupIdHex: groupIdHex,
             reference: attachment.reference
         )
-
-        if let cachedDownload = await mediaDiskCache.cachedDownload(for: cacheKey) {
-            guard
-                canPublishMediaDownloadState(
-                    forKey: key,
-                    stateStore: stateStore,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else {
-                stateStore.update(.idle)
-                return
-            }
-            stateStore.update(.loaded(cachedDownload))
-            return
+        if !mediaAttachmentDownloads.contains(cacheKey),
+            let cachedDownload = await mediaDiskCache.cachedDownload(for: cacheKey)
+        {
+            return cachedDownload
         }
 
-        if case .loaded = stateStore.state {
-            return
-        }
-        guard
-            canPublishMediaDownloadState(
-                forKey: key,
-                stateStore: stateStore,
-                accountId: accountId,
-                groupIdHex: groupIdHex
-            )
-        else {
-            stateStore.update(.idle)
-            return
-        }
+        // Resolve first: the synchronous `listMedia` FFI may stall and must not consume one
+        // of the scarce slots reserved for attachment downloads. Reference resolution bounds
+        // its wait so cancellation or timeout can unwind while the detached FFI work continues.
+        let reference = try await resolvedMediaReference(
+            attachment.reference,
+            accountId: accountId,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            client: client
+        )
+        // Switching accounts cancelled the downloads of this one, so it must not start another.
+        guard activeAccountId == accountId else { throw CancellationError() }
 
-        do {
-            // Resolve first: the synchronous `listMedia` FFI may stall and must not consume one
-            // of the scarce slots reserved for attachment downloads. Reference resolution bounds
-            // its wait so cancellation or timeout can unwind while the detached FFI work continues.
-            let reference = try await resolvedMediaReference(
-                attachment.reference,
-                accountId: accountId,
+        let mediaDownloadKey = mediaDownloadKey(message: message, attachment: attachment)
+        return try await mediaAttachmentDownloads.file(for: cacheKey) {
+            let download = try await client.downloadMedia(
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
-                client: client
+                messageIdHex: messageIdHex,
+                reference: reference
             )
-            guard
-                canPublishMediaDownloadState(
-                    forKey: key,
-                    stateStore: stateStore,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else {
-                stateStore.update(.idle)
-                return
-            }
-
-            if case .loaded = stateStore.state {
-                return
-            }
-            guard
-                canPublishMediaDownloadState(
-                    forKey: key,
-                    stateStore: stateStore,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else {
-                stateStore.update(.idle)
-                return
-            }
-
-            let download = try await sharedMessageMediaDownload(
-                cacheID: cacheKey.cacheID,
-                cacheKey: cacheKey,
-                mediaDownloadKey: key,
+            return MessageMediaDownload(
+                payload: DownloadedMediaPayload(
+                    id: "\(mediaDownloadKey)|\(UUID().uuidString)",
+                    data: download.plaintext
+                ),
+                fileName: download.verification.fileName.nilIfBlank ?? download.fileName,
+                mediaType: AttachmentVerificationMediaType.mimeType(for: download.verification.kind),
+                sizeBytes: download.sizeBytes,
+                verifiedKind: download.verification.kind,
+                verifiedOpenClass: download.verification.openClass,
+                verifiedDeclaredMatch: download.verification.declaredMatch,
+                declaredMediaType: download.verification.declaredMediaType
+            )
+        } store: { [weak self] download in
+            guard let self else { return }
+            self.scheduleMediaDiskCacheStore(
+                download,
+                for: cacheKey,
                 accountId: accountId,
-                accountRef: accountRef,
-                groupIdHex: groupIdHex,
-                messageIdHex: message.id,
-                reference: reference,
-                client: client,
                 storeGuard: storeGuard
             )
-            guard
-                canPublishMediaDownloadState(
-                    forKey: key,
-                    stateStore: stateStore,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else {
-                stateStore.update(.idle)
-                return
-            }
-            stateStore.update(.loaded(download))
-        } catch is CancellationError {
-            guard isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: groupIdHex) else {
-                stateStore.update(.idle)
-                return
-            }
-            if case .loading = stateStore.state {
-                stateStore.update(.idle)
-            }
-        } catch {
-            guard
-                canPublishMediaDownloadState(
-                    forKey: key,
-                    stateStore: stateStore,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else {
-                stateStore.update(.idle)
-                return
-            }
-            stateStore.update(.failed(UserFacingError.message(for: error)))
+            await self.mediaDiskStoreTasks[cacheKey.cacheID]?.task.value
         }
     }
 
@@ -1182,171 +1152,9 @@ extension WorkspaceState {
             store.update(.idle)
         }
         mediaDownloads.removeAll()
-        cancelAllMediaAttachmentDownloadTasks()
+        mediaAttachmentDownloads.cancel()
         clearMediaReferenceResolutionCache()
         MessageAudioMetadataCache.shared.clear()
-    }
-
-    private func sharedMessageMediaDownload(
-        cacheID: String,
-        cacheKey: MessageMediaDiskCacheKey,
-        mediaDownloadKey: String,
-        accountId: String,
-        accountRef: String,
-        groupIdHex: String,
-        messageIdHex: String,
-        reference: MediaAttachmentReferenceFfi,
-        client: any MarmotRuntime,
-        storeGuard: MediaDiskStoreGuard
-    ) async throws -> MessageMediaDownload {
-        let tracked = mediaAttachmentDownloadTask(
-            cacheID: cacheID,
-            cacheKey: cacheKey,
-            mediaDownloadKey: mediaDownloadKey,
-            accountId: accountId,
-            accountRef: accountRef,
-            groupIdHex: groupIdHex,
-            messageIdHex: messageIdHex,
-            reference: reference,
-            client: client,
-            storeGuard: storeGuard
-        )
-        let task = tracked.task
-        do {
-            return try await withMediaAttachmentDownloadTimeout { [task] in
-                do {
-                    return try await task.value
-                } catch {
-                    throw MediaAttachmentDownloadTaskFailure(underlying: error)
-                }
-            }
-        } catch let failure as MediaAttachmentDownloadTaskFailure {
-            throw failure.underlying
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch is MediaAttachmentDownloadTimeoutError {
-            throw MediaAttachmentDownloadTimeoutError()
-        }
-    }
-
-    private func mediaAttachmentDownloadTask(
-        cacheID: String,
-        cacheKey: MessageMediaDiskCacheKey,
-        mediaDownloadKey: String,
-        accountId: String,
-        accountRef: String,
-        groupIdHex: String,
-        messageIdHex: String,
-        reference: MediaAttachmentReferenceFfi,
-        client: any MarmotRuntime,
-        storeGuard: MediaDiskStoreGuard
-    ) -> MediaAttachmentDownloadTask {
-        if let existing = mediaAttachmentDownloadTasks[cacheID] {
-            return existing
-        }
-
-        nextMediaAttachmentDownloadTaskToken &+= 1
-        let token = nextMediaAttachmentDownloadTaskToken
-        let downloadTask = Task.detached(priority: .userInitiated) {
-            [client, accountRef, groupIdHex, messageIdHex, reference, mediaDownloadKey] in
-            try await MediaAttachmentDownloadLimiter.shared.withPermit {
-                let download = try await client.downloadMedia(
-                    accountRef: accountRef,
-                    groupIdHex: groupIdHex,
-                    messageIdHex: messageIdHex,
-                    reference: reference
-                )
-                let verifiedFileName = download.verification.fileName.nilIfBlank ?? download.fileName
-                let verifiedMediaType = AttachmentVerificationMediaType.mimeType(for: download.verification.kind)
-                return MessageMediaDownload(
-                    payload: DownloadedMediaPayload(
-                        id: "\(mediaDownloadKey)|\(UUID().uuidString)",
-                        data: download.plaintext
-                    ),
-                    fileName: verifiedFileName,
-                    mediaType: verifiedMediaType,
-                    sizeBytes: download.sizeBytes,
-                    verifiedKind: download.verification.kind,
-                    verifiedOpenClass: download.verification.openClass,
-                    verifiedDeclaredMatch: download.verification.declaredMatch,
-                    declaredMediaType: download.verification.declaredMediaType
-                )
-            }
-        }
-        let tracked = MediaAttachmentDownloadTask(
-            token: token,
-            cacheKey: cacheKey,
-            task: downloadTask
-        )
-        mediaAttachmentDownloadTasks[cacheID] = tracked
-        Task { @MainActor [weak self, downloadTask, cacheID, cacheKey, accountId, storeGuard, token] in
-            defer {
-                self?.finishMediaAttachmentDownloadTask(cacheID: cacheID, token: token)
-            }
-            do {
-                let download = try await downloadTask.value
-                guard let self,
-                    self.mediaAttachmentDownloadTasks[cacheID]?.token == token,
-                    self.isMediaDiskStoreAllowed(forAccountId: accountId, storeGuard: storeGuard)
-                else {
-                    return
-                }
-                self.scheduleMediaDiskCacheStore(
-                    download,
-                    for: cacheKey,
-                    accountId: accountId,
-                    storeGuard: storeGuard
-                )
-                if let storeTask = self.mediaDiskStoreTasks[cacheID]?.task {
-                    await storeTask.value
-                }
-            } catch {
-                // Underlying failures are surfaced to waiters; cleanup happens in defer.
-            }
-        }
-        return tracked
-    }
-
-    /// The download already running for `attachment`, if there is one.
-    ///
-    /// `mediaAttachmentDownloadTask(cacheID:…)` coalesces by cache ID, so this is the very task a
-    /// tile's automatic load is waiting on — and its value *is* the download. A caller that finds
-    /// one here has something to await rather than a published state to watch for.
-    func inFlightMediaAttachmentDownloadTask(
-        _ attachment: MessageMediaAttachment,
-        for message: MessageItem
-    ) -> Task<MessageMediaDownload, Error>? {
-        guard let accountId = activeAccountId else { return nil }
-        let cacheKey = MessageMediaDiskCacheKey(
-            accountId: accountId,
-            groupIdHex: message.groupIdHex,
-            reference: attachment.reference
-        )
-        return mediaAttachmentDownloadTasks[cacheKey.cacheID]?.task
-    }
-
-    /// The `listMedia` reference resolution already running for `message`'s group, if there is one.
-    ///
-    /// A load that has published `.loading` spends most of that state in here — resolving the
-    /// attachment's reference — and registers no download task until it returns. This is what a
-    /// second caller has to wait on to tell "not started yet" from "never going to start".
-    func inFlightMediaReferenceIndexTask(for message: MessageItem) -> Task<MediaReferenceIndex, Error>? {
-        guard let accountId = activeAccountId else { return nil }
-        let cacheKey = MediaReferenceCacheKey(accountId: accountId, groupIdHex: message.groupIdHex)
-        return mediaReferenceIndexTasks[cacheKey]
-    }
-
-    private func finishMediaAttachmentDownloadTask(cacheID: String, token: UInt64) {
-        guard mediaAttachmentDownloadTasks[cacheID]?.token == token else { return }
-        mediaAttachmentDownloadTasks[cacheID] = nil
-    }
-
-    private func cancelAllMediaAttachmentDownloadTasks() {
-        let tracked = Array(mediaAttachmentDownloadTasks.values)
-        mediaAttachmentDownloadTasks.removeAll()
-        for entry in tracked {
-            entry.task.cancel()
-        }
     }
 
     func resolvedMediaReference(

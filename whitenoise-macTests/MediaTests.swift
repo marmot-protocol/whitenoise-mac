@@ -3942,6 +3942,64 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(fixture.state.chatActionAlert == nil)
     }
 
+    /// It was reported as a failure, although the photo had arrived: only its tile was gone.
+    @MainActor
+    @Test func aPhotoIsSavedAlsoWhenItArrivesAfterTheUserOpenedAnotherChat() async throws {
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(storedURL: folder)
+        )
+        runtime.mediaDownloadGateEnabled = true
+        let save = Task { await state.downloadMediaAttachments(message.mediaAttachments, for: message) }
+        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
+
+        state.selection = .chat("another-chat")
+        runtime.releaseMediaDownloadGate()
+
+        let saved = await save.value
+        #expect(saved?.failedCount == 0)
+        #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
+    }
+
+    /// The app used to give up after a minute, counting the wait in line, while MDK went on with the
+    /// download. A limit of 20 ms stands in for that minute.
+    @MainActor
+    @Test func aSlowPhotoIsShownAndSavedOnceItArrives() async throws {
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(storedURL: folder)
+        )
+        let photo = try #require(message.mediaAttachments.first)
+        let tile = state.mediaDownloadStateStore(for: message, attachment: photo)
+        runtime.mediaDownloadGateEnabled = true
+        let (load, save) = MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+            (
+                Task { await state.loadMediaAttachment(photo, for: message) },
+                Task { await state.downloadMediaAttachments([photo], for: message) }
+            )
+        }
+        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(tile.state == .loading)
+
+        runtime.releaseMediaDownloadGate()
+        await load.value
+        let saved = await save.value
+
+        if case .loaded(let download) = tile.state {
+            #expect(download.data == Data([0x01]))
+        } else {
+            Issue.record("Expected the photo to be shown once it arrived")
+        }
+        #expect(saved?.failedCount == 0)
+        #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
+        #expect(runtime.downloadMediaCallCount == 1)
+    }
+
     @MainActor
     @Test func cancelledDownloadLeavesNoNotice() async throws {
         // A closed panel is a cancelled gesture, not a failure: no toast at all.
@@ -4170,46 +4228,6 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(message(attachmentCount: 1).mediaDownloadActionTitle == L10n.string("Download"))
         #expect(message(attachmentCount: 2).mediaDownloadActionTitle == L10n.string("Download attachments"))
-    }
-
-    @MainActor
-    @Test func downloadMediaAttachmentsGivesUpOnAnAttachmentWhoseDownloadIsStalled() async throws {
-        // Clicking download while the tile's own automatic download is mid-flight waits on that
-        // task rather than reporting a failure for a file that is seconds away. The wait is
-        // bounded: a download that never returns must not hold the gesture — and with it the
-        // disabled control — for the rest of the session.
-        let folder = try uniqueTemporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let destination = FakeMediaDownloadDestination(storedURL: folder)
-        let fixture = await mediaDownloadFixture(
-            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
-            destination: destination
-        )
-        let runtime = fixture.runtime
-        let attachment = try #require(fixture.message.mediaAttachments.first)
-
-        runtime.mediaDownloadGateEnabled = true
-        let automaticLoad = Task { await fixture.state.loadMediaAttachment(attachment, for: fixture.message) }
-        defer {
-            runtime.releaseMediaDownloadGate()
-            runtime.mediaDownloadGateEnabled = false
-            automaticLoad.cancel()
-        }
-        try #require(
-            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
-            "Expected the automatic attachment load to reach the fake download gate"
-        )
-
-        // Shortened only now, so the load already in flight keeps the default ceiling and stays
-        // `.loading` — the state the download path has to wait out.
-        let saved = await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
-            await fixture.state.downloadMediaAttachments(
-                fixture.message.mediaAttachments, for: fixture.message)
-        }
-
-        #expect(saved?.savedCount == 0)
-        #expect(saved?.failedCount == 1)
-        #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
     @MainActor
@@ -5272,18 +5290,17 @@ struct MediaTests: WorkspaceTestSupport {
             Issue.record("Expected first media download to reach the fake runtime gate")
             return
         }
-        #expect(state.mediaAttachmentDownloadTasks[cacheKey.cacheID] != nil)
+        #expect(state.mediaAttachmentDownloads.contains(cacheKey))
 
         state.selection = .chat("other-group")
-        // Model AutomaticMediaDownloadModifier.onDisappear: the view stops waiting, but the
-        // underlying FFI download can remain in flight and must stay joinable by the returning tile.
+        // Model AutomaticMediaDownloadModifier.onDisappear: the tile is gone, but the download it
+        // started goes on and must stay joinable by the returning tile.
         load.cancel()
-        await load.value
-        #expect(stateStore.state == .idle)
         state.replaceMessages([], groupIdHex: "group")
         state.pruneMediaDownloadCache(keeping: "other-group")
+        #expect(stateStore.state == .idle)
         #expect(state.mediaDownloads[key] == nil)
-        #expect(state.mediaAttachmentDownloadTasks[cacheKey.cacheID] != nil)
+        #expect(state.mediaAttachmentDownloads.contains(cacheKey))
 
         state.selection = .chat("group")
         state.replaceMessages([message], groupIdHex: "group")
@@ -5308,9 +5325,10 @@ struct MediaTests: WorkspaceTestSupport {
 
         runtime.releaseMediaDownloadGate()
         await replacementLoad
+        await load.value
         guard
             await waitFor({
-                state.mediaDiskStoreTasks.isEmpty && state.mediaAttachmentDownloadTasks.isEmpty
+                state.mediaDiskStoreTasks.isEmpty && !state.mediaAttachmentDownloads.contains(cacheKey)
             })
         else {
             Issue.record("Expected media download and disk-cache store tasks to finish")
@@ -5418,7 +5436,7 @@ struct MediaTests: WorkspaceTestSupport {
         while !runtime.didReachMediaDownloadGate {
             await Task.yield()
         }
-        #expect(state.mediaAttachmentDownloadTasks[cacheKey.cacheID] != nil)
+        #expect(state.mediaAttachmentDownloads.contains(cacheKey))
 
         await state.deleteAllData()
         #expect(!fileManager.fileExists(atPath: root.path))
@@ -5430,7 +5448,7 @@ struct MediaTests: WorkspaceTestSupport {
         }
 
         #expect(state.mediaDiskStoreTasks.isEmpty)
-        #expect(state.mediaAttachmentDownloadTasks.isEmpty)
+        #expect(!state.mediaAttachmentDownloads.contains(cacheKey))
         if case .loaded = stateStore.state {
             Issue.record("Late download should not update loaded state after deleteAllData()")
         }
@@ -6100,69 +6118,6 @@ struct MediaTests: WorkspaceTestSupport {
         _ = await nextTask.result
     }
 
-    @Test func mediaAttachmentDownloadPermitOutlivesTimedOutWaiter() async {
-        let limiter = MediaAttachmentDownloadLimiter(maxConcurrent: 1)
-        let operationGate = AsyncFfiGate()
-        operationGate.isEnabled = true
-        let timeoutGate = AsyncFfiGate()
-        timeoutGate.isEnabled = true
-        defer {
-            timeoutGate.release()
-            operationGate.release()
-        }
-
-        let timedOutWaiter = Task {
-            do {
-                _ = try await withMediaAttachmentDownloadTimeout(
-                    nanoseconds: 250_000_000,
-                    sleep: { _ in await timeoutGate.passIfArmed() }
-                ) {
-                    try await limiter.withPermit {
-                        await operationGate.passIfArmed()
-                        return true
-                    }
-                }
-                Issue.record("Expected the first waiter to time out")
-            } catch is MediaAttachmentDownloadTimeoutError {
-                // Expected: the UI waiter is gone while the simulated blocking work remains.
-            } catch {
-                Issue.record("Expected a timeout, got \(error)")
-            }
-        }
-
-        // Fire the timeout only after the operation has acquired the permit and parked on its
-        // gate, so runner load before startup can never let the timeout win prematurely.
-        await operationGate.waitUntilReached()
-        timeoutGate.release()
-        _ = await timedOutWaiter.result
-
-        let nextAcquired = AtomicCounter()
-        let nextWaiter = Task {
-            do {
-                try await limiter.acquire()
-                nextAcquired.increment()
-            } catch {
-                Issue.record("Expected the queued waiter to acquire after the operation ended")
-            }
-        }
-        // Waiting on a fixed number of cooperative yields runs out on a loaded CI runner before
-        // `nextWaiter` enters the limiter actor, so wait against a real deadline.
-        let queueDeadline = ContinuousClock.now + .seconds(3)
-        while await limiter.queuedWaiterCount() != 1 && ContinuousClock.now < queueDeadline {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await limiter.queuedWaiterCount() == 1)
-        #expect(nextAcquired.value == 0)
-
-        operationGate.release()
-        // The hand-off crosses the orphaned operation, the limiter actor and the waiter task. A
-        // fixed number of yields runs out on a loaded CI runner, so wait against a real deadline.
-        #expect(await waitFor(attempts: 300) { nextAcquired.value == 1 })
-
-        await limiter.release()
-        _ = await nextWaiter.result
-    }
-
     @MainActor
     @Test func mediaReferenceResolutionDoesNotConsumeDownloadLimiterSlot() async throws {
 
@@ -6414,177 +6369,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(download.data == plaintext)
         #expect(runtime.listMediaCallCount == 1)
         #expect(runtime.downloadMediaCallCount == 1)
-    }
-
-    @MainActor
-    @Test func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturns() async throws {
-        try await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(50_000_000) {
-            try await mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody()
-        }
-    }
-
-    @MainActor
-    private func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody() async throws {
-
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: false,
-            unlinked: false
-        )
-        let stalledPlaintext = Data([0x01, 0x02, 0x03])
-        let stalledReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "stalled.png",
-            plaintextSha256: hexSHA256(stalledPlaintext)
-        )
-        let followUpPlaintext = Data([0x04, 0x05, 0x06])
-        let followUpReference = mediaAttachmentReference(
-            sourceEpoch: 7,
-            mediaType: "image/png",
-            fileName: "follow-up.png",
-            plaintextSha256: hexSHA256(followUpPlaintext)
-        )
-        let stalledDownload = MediaDownloadResultFfi(
-            plaintext: stalledPlaintext,
-            fileName: "stalled.png",
-            mediaType: "image/png",
-            sizeBytes: UInt64(stalledPlaintext.count)
-        )
-        let followUpDownload = MediaDownloadResultFfi(
-            plaintext: followUpPlaintext,
-            fileName: "follow-up.png",
-            mediaType: "image/png",
-            sizeBytes: UInt64(followUpPlaintext.count)
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "stalled-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: stalledReference,
-                caption: nil,
-                recordedAt: 1_700_000_000,
-                receivedAt: 1_700_000_000
-            ),
-            download: stalledDownload
-        )
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "follow-up-media-message",
-                attachmentIndex: 0,
-                direction: "inbound",
-                groupIdHex: "group",
-                sender: "alice",
-                reference: followUpReference,
-                caption: nil,
-                recordedAt: 1_700_000_001,
-                receivedAt: 1_700_000_001
-            ),
-            download: followUpDownload
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let stalledMessage = MessageItem(
-            id: "stalled-media-message",
-            groupIdHex: "group",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false,
-            mediaAttachments: [
-                MessageMediaAttachment(
-                    id: "stalled-media-message#0#\(stalledReference.plaintextSha256)",
-                    reference: stalledReference
-                )
-            ]
-        )
-        let followUpMessage = MessageItem(
-            id: "follow-up-media-message",
-            groupIdHex: "group",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false,
-            mediaAttachments: [
-                MessageMediaAttachment(
-                    id: "follow-up-media-message#0#\(followUpReference.plaintextSha256)",
-                    reference: followUpReference
-                )
-            ]
-        )
-        let stalledAttachment = try #require(stalledMessage.mediaAttachments.first)
-        let followUpAttachment = try #require(followUpMessage.mediaAttachments.first)
-        let stalledStore = state.mediaDownloadStateStore(for: stalledMessage, attachment: stalledAttachment)
-        let heldSlotCount = MediaAttachmentDownloadConcurrency.maxConcurrentDownloads - 1
-        for _ in 0..<heldSlotCount {
-            try await MediaAttachmentDownloadLimiter.shared.acquire()
-        }
-        defer {
-            Task {
-                for _ in 0..<heldSlotCount {
-                    await MediaAttachmentDownloadLimiter.shared.release()
-                }
-            }
-        }
-
-        runtime.mediaDownloadGateEnabled = true
-        let stalledLoad = Task { await state.loadMediaAttachment(stalledAttachment, for: stalledMessage) }
-        defer {
-            stalledLoad.cancel()
-            runtime.releaseMediaDownloadGate()
-            runtime.mediaDownloadGateEnabled = false
-        }
-        try #require(
-            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
-            "Expected stalled attachment download to reach the fake download gate"
-        )
-        let didFail = await waitFor(attempts: 200) {
-            if case .failed = stalledStore.state { return true }
-            return false
-        }
-        guard didFail, case .failed(let stalledFailure) = stalledStore.state else {
-            stalledLoad.cancel()
-            runtime.releaseMediaDownloadGate()
-            Issue.record("Expected stalled attachment download to fail after timeout")
-            return
-        }
-        _ = await stalledLoad.result
-        #expect(stalledFailure == MediaAttachmentDownloadTimeoutError().localizedDescription)
-
-        runtime.releaseMediaDownloadGate()
-        runtime.mediaDownloadGateEnabled = false
-        for _ in 0..<10 {
-            await Task.yield()
-        }
-
-        do {
-            try await withMediaAttachmentDownloadTimeout(nanoseconds: 500_000_000) {
-                await state.loadMediaAttachment(followUpAttachment, for: followUpMessage)
-            }
-        } catch {
-            Issue.record(
-                "Expected follow-up attachment download to acquire the completed operation's slot, got \(error)")
-            return
-        }
-        guard
-            case .loaded(let loaded) = state.mediaDownloadState(
-                for: followUpMessage,
-                attachment: followUpAttachment
-            )
-        else {
-            Issue.record("Expected follow-up attachment download to succeed after the stalled call returned")
-            return
-        }
-        #expect(loaded.data == followUpPlaintext)
     }
 
     @Test func messageAudioMetadataCacheHitPerformanceGuard() async throws {
