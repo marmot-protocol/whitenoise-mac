@@ -216,7 +216,6 @@
         var _subscribeBlockedUsersCallCount = 0
         var blockUserError: Error?
         var unblockUserError: Error?
-        var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?
         var quarantinedGroupRecords: [AppQuarantinedGroupFfi] = []
         /// Whether the fake reports device linking as available (`deviceGroupsEnabled`).
         var deviceGroupsEnabled = false
@@ -849,8 +848,6 @@
         var relayPublishErrors: [RelayRole: Error] = [:]
         /// Thrown by `accountRelayLists` while set.
         var relayListsError: Error?
-        /// When armed, holds the first `accountRelayLists` read until released.
-        let relayListsGate = BlockingFfiGate()
         /// Thrown by `userProfile` while set.
         var userProfileError: Error?
         var lastSetInboxBootstrapRelays: [String] = []

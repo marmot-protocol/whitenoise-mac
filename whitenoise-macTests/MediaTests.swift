@@ -1182,6 +1182,39 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(cacheFiles.filter { $0.hasSuffix("payload.bin") }.count == 2)
     }
 
+    @Test func messageMediaDiskCacheKeepsWhatWasOpenedLatelyOverWhatWasStoredLater() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let hours = AtomicCounter()
+        let cache = messageMediaDiskCache(
+            root: root,
+            evictionPolicy: .init(maxEntryCount: 2, maxTotalBytes: UInt64.max),
+            timestampProvider: { TimeInterval(hours.increment()) * 3_600 }
+        )
+        func store(_ name: String, ciphertextByte: UInt8) async -> MessageMediaDiskCacheKey {
+            let plaintext = Data(name.utf8)
+            let key = MessageMediaDiskCacheKey(
+                accountId: "account-a", groupIdHex: "group-a",
+                reference: mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: ciphertextByte))
+            await cache.store(
+                MessageMediaDownload(
+                    data: plaintext, fileName: "\(name).jpg", mediaType: "image/jpeg",
+                    sizeBytes: UInt64(plaintext.count), payloadId: name),
+                for: key)
+            return key
+        }
+
+        let first = await store("first", ciphertextByte: 0xa1)
+        let second = await store("second", ciphertextByte: 0xa2)
+        #expect(await cache.cachedDownload(for: first) != nil)
+        let third = await store("third", ciphertextByte: 0xa3)
+
+        #expect(await cache.cachedDownload(for: first) != nil)
+        #expect(await cache.cachedDownload(for: second) == nil)
+        #expect(await cache.cachedDownload(for: third) != nil)
+    }
+
     @Test func messageMediaDiskCacheEvictionUsesPersistedTimestampWithoutOpeningMetadata() async throws {
         // Eviction ordering comes from the entry directory timestamp, not encrypted metadata.
         // Corrupting the newest survivor distinguishes those paths: decrypting metadata would

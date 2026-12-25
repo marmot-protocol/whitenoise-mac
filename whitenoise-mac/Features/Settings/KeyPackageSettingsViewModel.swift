@@ -40,20 +40,17 @@ final class KeyPackageSettingsViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let loadedInventory = FFIExecutor.run { [runtime, accountRef] in
-                try runtime.localAccountKeyPackages(accountRef: accountRef)
+            let (loaded, status) = try await FFIExecutor.runToEnd { [accountRef] in
+                async let inventory = FFIExecutor.run { try runtime.localAccountKeyPackages(accountRef: accountRef) }
+                async let status = try? runtime.deviceSecurityStatus(accountRef: accountRef)
+                return try await (inventory, status)
             }
-            async let loadedStatus: DeviceSecurityStatusFfi? = try? runtime.deviceSecurityStatus(accountRef: accountRef)
-            let (loaded, status) = try await (loadedInventory, loadedStatus)
-            guard !Task.isCancelled else { return }
             inventory = loaded
             if let status {
                 securityStatus = status
             }
             hasLoadedInventory = true
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
         }

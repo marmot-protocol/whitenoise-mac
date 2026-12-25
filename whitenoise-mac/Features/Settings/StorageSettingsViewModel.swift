@@ -39,12 +39,10 @@ final class StorageSettingsViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let loaded = try await runtime.attachmentDownloadPolicy(accountRef: accountRef)
-            guard !Task.isCancelled else { return }
-            policy = loaded
+            policy = try await FFIExecutor.runToEnd { [accountRef] in
+                try await runtime.attachmentDownloadPolicy(accountRef: accountRef)
+            }
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
         }

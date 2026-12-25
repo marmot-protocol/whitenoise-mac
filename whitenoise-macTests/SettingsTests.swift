@@ -3802,22 +3802,31 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(runtime.relayLists.inbox.relays == ["wss://inbox.example", "wss://new.example"])
     }
 
-    /// Leaving Relays cancels the page's load but not the core's read. Coming back starts no second
-    /// read while that one runs, so what it finds has to be kept.
+    /// A settings page that closes cancels its load, and MarmotKit drops an async read whose task is
+    /// cancelled. A page opened meanwhile waits for that read instead of starting its own, so what
+    /// the read finds has to arrive all the same.
     @MainActor
-    @Test func aRelayReadThatOutlivesItsPageFillsTheNextOne() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.relayListsGate.isEnabled = true
-        let model = RelaySettingsViewModel(accountRef: "Desktop Account", runtime: runtime)
-        let firstPage = Task { await model.load() }
-        while !runtime.relayListsGate.didReach { await Task.yield() }
-        firstPage.cancel()
+    @Test func whatASettingsPageAskedForArrivesAfterItCloses() async {
+        let settings = SettingsViewModel(
+            account: AccountItem.samples[0], runtime: FakeMarmotRuntime(accounts: []))
+        let closedPage = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await settings.relays.load()
+            await settings.keyPackageSettings.loadLocalInventory()
+            await settings.quarantinedGroups.load()
+            await settings.storage.load()
+            await settings.diagnostics.load()
+        }
+        await closedPage.value
 
-        await model.load()
-        runtime.relayListsGate.release()
-        await firstPage.value
-
-        #expect(model.settings != nil)
+        #expect(settings.relays.settings != nil)
+        #expect(settings.keyPackageSettings.hasLoadedInventory)
+        #expect(settings.keyPackageSettings.securityStatus != nil)
+        #expect(settings.quarantinedGroups.hasReadGroups)
+        #expect(settings.storage.policy != nil)
+        #expect(settings.diagnostics.auditSettings != nil)
+        #expect(settings.diagnostics.hasLoadedAuditLogs)
+        #expect(settings.diagnostics.retention.retention != nil)
     }
 
     @MainActor

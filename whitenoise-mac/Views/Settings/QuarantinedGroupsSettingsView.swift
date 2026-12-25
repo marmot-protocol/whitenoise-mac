@@ -3,19 +3,6 @@ import SwiftUI
 
 struct QuarantinedGroupsSettingsView: View {
     let model: QuarantinedGroupsViewModel
-    @State private var requestedModel: ObjectIdentifier?
-
-    enum EmptyListState {
-        case loading, retry, empty
-
-        init(model: QuarantinedGroupsViewModel, requested: Bool) {
-            if model.isLoading || !requested {
-                self = .loading
-            } else {
-                self = model.hasReadGroups ? .empty : .retry
-            }
-        }
-    }
 
     var body: some View {
         SettingsScaffold(
@@ -51,23 +38,16 @@ struct QuarantinedGroupsSettingsView: View {
                 }
             } else {
                 SettingsSection(footer: QuarantinedGroupReason.explanation) {
-                    switch EmptyListState(model: model, requested: requestedModel == ObjectIdentifier(model)) {
-                    case .loading:
+                    if model.isLoading || !model.hasReadGroups {
                         SettingsLoadingRow()
-                    case .retry:
-                        Button(L10n.string("Retry Loading")) { Task { await model.load() } }
-                            .wnSecondaryButtonStyle()
-                    case .empty:
+                    } else {
                         Text(L10n.string("No quarantined groups"))
                             .foregroundStyle(WNColor.backgroundContentSecondary)
                     }
                 }
             }
         }
-        .task(id: ObjectIdentifier(model)) {
-            await model.load()
-            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
-        }
+        .task(id: ObjectIdentifier(model)) { await model.load() }
     }
 }
 

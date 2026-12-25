@@ -341,7 +341,6 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
-            relayListsGate.passIfArmed()
             if let relayListsError { throw relayListsError }
             return relayLists
         }
@@ -377,6 +376,7 @@
             }
         }
         func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
+            try Task.checkCancellation()
             if let configured = deviceSecurityStatusByAccountRef[accountRef] {
                 return configured
             }

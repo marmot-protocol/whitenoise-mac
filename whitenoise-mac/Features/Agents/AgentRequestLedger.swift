@@ -60,6 +60,8 @@ final class AgentRequestLedger {
     /// Bumped when `observedSenders` changes, so rows that name who answered re-render.
     private(set) var observedRevision = 0
 
+    @ObservationIgnored let answerDrafts = AgentAnswerDrafts()
+
     @ObservationIgnored let accountRef: String
     @ObservationIgnored let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?

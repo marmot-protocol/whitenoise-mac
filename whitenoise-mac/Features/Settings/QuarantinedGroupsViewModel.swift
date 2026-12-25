@@ -40,11 +40,10 @@ final class QuarantinedGroupsViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let loaded = try await runtime.quarantinedGroups(accountRef: accountRef)
-            guard !Task.isCancelled else { return }
+            let loaded = try await FFIExecutor.runToEnd { [accountRef] in
+                try await runtime.quarantinedGroups(accountRef: accountRef)
+            }
             applyLoadedGroups(loaded)
-        } catch is CancellationError {
-            return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
         }

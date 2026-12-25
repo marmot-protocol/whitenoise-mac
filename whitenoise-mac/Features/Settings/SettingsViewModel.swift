@@ -70,6 +70,7 @@ final class SettingsViewModel {
 
     func deactivate() {
         relays.deactivate()
+        diagnostics.deactivate()
         profileKeys.reset()
         remoteSigner.reset()
     }
