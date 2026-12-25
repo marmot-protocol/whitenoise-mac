@@ -795,9 +795,9 @@ extension WorkspaceState {
     }
 
     private func enrichedChatItemPreservingCurrentRowState(_ enrichedItem: ChatItem, current: ChatItem) -> ChatItem {
-        // A pass that found no name has only the raw id to offer, which is no better than the
+        // A pass that found no name has only a shortened id to offer, which is no better than the
         // placeholder the chat already shows.
-        let titled = enrichedItem.hasPlaceholderTitle && current.hasPlaceholderTitle ? current : enrichedItem
+        let titled = enrichedItem.name == nil && current.hasPlaceholderTitle ? current : enrichedItem
         return ChatItem(
             id: current.id,
             title: titled.title,
@@ -1076,8 +1076,8 @@ extension WorkspaceState {
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: pictureURL
         )
     }
@@ -1109,8 +1109,8 @@ extension WorkspaceState {
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: resolved?.profilePicture?.nilIfBlank ?? remembered.pictureURL?.nilIfBlank
         )
     }
@@ -1183,8 +1183,8 @@ extension WorkspaceState {
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: pictureURL
         )
     }

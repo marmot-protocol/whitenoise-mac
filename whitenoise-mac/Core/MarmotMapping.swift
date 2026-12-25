@@ -88,8 +88,8 @@ extension ConversationWindowSnapshotFfi {
             }
             result[identity.accountIdHex] = ChatPeerProfile(
                 accountIdHex: identity.accountIdHex,
-                displayName: nickname ?? publishedName,
-                publishedDisplayName: nickname == nil ? nil : publishedName,
+                publishedName: publishedName,
+                nickname: nickname,
                 pictureURL: pictureURL,
                 imagePayload: AvatarAssetReads.drawablePayload(
                     identity.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] }
@@ -276,24 +276,15 @@ extension ChatItem {
         // whose roster has emptied out, and that case is exactly where the remembered/recovered
         // peer is the only thing left that can name the chat.
         let peer = groupName.isEmpty ? directPeer : nil
-        let peerName = PeerDisplayText.sanitize(peer?.displayName)
-        let projectedTitle = PeerDisplayText.sanitize(row.title) ?? ""
-        let fallbackId = peer?.accountIdHex ?? row.groupIdHex
+        let peerName = PeerDisplayText.sanitize(peer?.publishedName)
+        // MDK titles a chat nobody named with its raw id.
+        let projectedTitle = row.title == row.groupIdHex ? "" : PeerDisplayText.sanitize(row.title) ?? ""
         let title = Self.resolvedTitle(
             peerName: peerName,
             projectedTitle: projectedTitle,
             groupName: groupName,
-            fallbackId: fallbackId
+            fallbackId: peer?.accountIdHex ?? row.groupIdHex
         )
-
-        let publishedTitle = peer?.publishedDisplayName?.nilIfBlank.map { peerPublishedName in
-            Self.resolvedTitle(
-                peerName: PeerDisplayText.sanitize(peerPublishedName),
-                projectedTitle: projectedTitle,
-                groupName: groupName,
-                fallbackId: fallbackId
-            )
-        }
         let preview = row.lastMessage.map {
             ChatItem.previewProjection(
                 for: $0,
@@ -325,11 +316,9 @@ extension ChatItem {
 
         self.init(
             id: row.groupIdHex,
-            title: title,
-            publishedTitle: publishedTitle,
-            // MDK titles a chat nobody named with its raw id.
-            hasPlaceholderTitle: peerName == nil && groupName.isEmpty
-                && (projectedTitle.isEmpty || projectedTitle == row.groupIdHex),
+            title: peer?.nickname ?? title,
+            publishedTitle: peer?.nickname == nil ? nil : title,
+            hasPlaceholderTitle: peerName == nil && groupName.isEmpty && projectedTitle.isEmpty,
             subtitle: subtitle,
             // Empty means "no last message"; `ChatItem.previewPlaceholder(locale:)` decides what
             // the row says instead, since that answer is localized and invite-dependent.
@@ -1707,8 +1696,8 @@ nonisolated extension MessageItem {
         case .agentActivity, .agentOperation, .groupSystem:
             return nil
         case .chat, .poll, .unsupported:
-            guard profile?.publishedDisplayName != nil else { return nil }
-            return PeerDisplayText.sanitize(profile?.publishedDisplayName) ?? DisplayText.short(sender)
+            guard profile?.nickname != nil, let published = profile?.publishedName else { return nil }
+            return PeerDisplayText.sanitize(published) ?? DisplayText.short(sender)
         }
     }
 
@@ -2254,12 +2243,10 @@ nonisolated extension ChatPreviewSystemEvent {
     var text: String? {
         var profiles: [String: ChatPeerProfile] = [:]
         for accountIdHex in [event.actorAccountIdHex, event.subjectAccountIdHex].compactMap({ $0?.nilIfBlank }) {
-            let published = publishedNames[accountIdHex]
-            guard let name = nicknames[accountIdHex] ?? published else { continue }
             profiles[accountIdHex] = ChatPeerProfile(
                 accountIdHex: accountIdHex,
-                displayName: name,
-                publishedDisplayName: published,
+                publishedName: publishedNames[accountIdHex],
+                nickname: nicknames[accountIdHex],
                 pictureURL: nil
             )
         }

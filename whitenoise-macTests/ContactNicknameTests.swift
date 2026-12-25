@@ -25,6 +25,38 @@ struct PersonNameTests: WorkspaceTestSupport {
         #expect(PublishedName.resolve(known) == "Directory")
     }
 
+    /// Their picture arrives while the nickname is on, and still no name. All that refresh has to call
+    /// them is the nickname, which must not become what the chat goes back to without it.
+    @Test func aNicknameTakenOffLeavesTheChatAsItWasThoughAPictureArrivedMeanwhile() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        func publish(picture: String?) -> UserProfileMetadataFfi {
+            UserProfileMetadataFfi(
+                name: nil, displayName: nil, about: nil, picture: picture, nip05: nil, lud16: nil)
+        }
+        runtime.installDirectGroup(
+            directGroup(), selfAccountIdHex: account.accountIdHex, otherAccountIdHex: alice, otherDisplayName: "",
+            otherProfile: publish(picture: nil))
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        await state.settlePeerProfileRefreshQueue()
+        let before = try #require(state.activeChats.first)
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
+
+        runtime.installProfile(accountIdHex: alice, profile: publish(picture: "https://example.com/alice.png"))
+        state.peerProfileFFICache = [:]
+        state.schedulePeerProfileReprojection(ids: [alice])
+        await state.runPeerProfileReprojectionForTesting()
+        let named = state.activeChats.first
+        #expect(named?.title == "Mum")
+        #expect(named?.pictureURL == "https://example.com/alice.png")
+
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
+        let after = state.activeChats.first
+        #expect(after?.title == before.title)
+        #expect(after?.name == before.name)
+    }
+
     @Test func aReactionOrVoteIsUnderTheNickname() async {
         let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: [desktopAccount()]) })
         await state.bootstrap()
@@ -82,6 +114,13 @@ struct PersonNameTests: WorkspaceTestSupport {
         #expect(name(.init()) == DisplayText.short(alice))
         #expect(name(.init(profileDisplayName: bidiOnlyPublishedName, profileName: "alice")) == "alice")
         #expect(name(.init(profileDisplayName: "Alice\u{202E} (you)")) == "Alice (you)")
+    }
+
+    /// The window opens on every chat's media, so most senders' profiles have not been read yet.
+    @Test func aMediaSenderIsUnderTheNicknameBeforeTheirProfileIsKnown() {
+        let nicknames = ContactNicknames(ownerAccountIdHex: "me", byContactIdHex: [alice: "Mum"])
+        let known = SharedMediaViewerSender.known(profiles: [:], nicknames: nicknames)
+        #expect(known[alice]?.displayName == "Mum")
     }
 }
 
@@ -316,14 +355,15 @@ struct ContactNicknameValueTests {
         #expect(renamed.publishedTitle == nil)
     }
 
-    /// A published name the sanitizer strips to nothing must still leave the row a baseline title.
-    /// `applyingNickname(nil)` restores `publishedTitle ?? title`, so without one, clearing the
-    /// nickname promotes the nickname itself to the contact's published name.
-    @Test func directChatKeepsABaselineWhenThePublishedNameSanitizesAway() {
+    /// Someone who published no name, or one the sanitizer strips to nothing, must still leave the
+    /// row a baseline title. `applyingNickname(nil)` restores `publishedTitle ?? title`, so without
+    /// one, clearing the nickname promotes the nickname itself to the contact's published name.
+    @Test(arguments: [bidiOnlyPublishedName, nil])
+    func directChatKeepsABaselineWithoutAPublishedName(_ published: String?) {
         let peer = ChatPeerProfile(
             accountIdHex: aliceAccountIdHex,
-            displayName: "Mum",
-            publishedDisplayName: bidiOnlyPublishedName,
+            publishedName: published,
+            nickname: "Mum",
             pictureURL: nil
         )
 
@@ -333,6 +373,7 @@ struct ContactNicknameValueTests {
         #expect(unprojected.title == "Mum")
         #expect(unprojected.publishedTitle == shortened)
         #expect(unprojected.applyingNickname(nil).title == shortened)
+        #expect(unprojected.applyingNickname(nil).name == nil)
 
         // The row's own projected title keeps precedence over that fallback.
         let projected = ChatItem(row: directChatRow(title: "Alice"), activeAccountIdHex: "self", directPeer: peer)
@@ -346,8 +387,7 @@ struct ContactNicknameValueTests {
             activeAccountIdHex: "self",
             directPeer: ChatPeerProfile(
                 accountIdHex: aliceAccountIdHex,
-                displayName: "Alice",
-                publishedDisplayName: nil,
+                publishedName: "Alice",
                 pictureURL: nil
             )
         )
@@ -362,7 +402,7 @@ struct ContactNicknameValueTests {
         let resolved = ChatItem(
             row: directChatRow(title: "Alice"),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: "Alice", pictureURL: nil)
         )
         #expect(resolved.directPeerAccountIdHex == aliceAccountIdHex)
 
@@ -380,7 +420,7 @@ struct ContactNicknameValueTests {
         let named = ChatItem(
             row: directChatRow(title: ""),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: "Mum", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: "Mum", pictureURL: nil)
         )
         #expect(named.rememberedDirectPeerTitle == "Mum")
 
@@ -388,7 +428,7 @@ struct ContactNicknameValueTests {
         let nameless = ChatItem(
             row: directChatRow(title: ""),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: nil, pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: nil, pictureURL: nil)
         )
         #expect(nameless.title == DisplayText.short(aliceAccountIdHex))
         #expect(nameless.rememberedDirectPeerTitle == nil)

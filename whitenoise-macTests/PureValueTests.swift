@@ -2181,7 +2181,7 @@ struct PureValueTests {
         let ownDirectMessage = ChatItem(
             row: chatRow(groupName: "", sender: selfIdHex, senderDisplayName: "Alice", plaintext: "On my way"),
             activeAccountIdHex: selfIdHex,
-            directPeer: ChatPeerProfile(accountIdHex: aliceIdHex, displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceIdHex, publishedName: "Alice", pictureURL: nil)
         )
         #expect(ownDirectMessage.isDirect)
         #expect(ownDirectMessage.preview == String(format: L10n.string("You: %@"), "On my way"))
@@ -2460,7 +2460,7 @@ struct PureValueTests {
         let selfIdHex = String(repeating: "5", count: 64)
         let peer = ChatPeerProfile(
             accountIdHex: aliceIdHex,
-            displayName: "Alice",
+            publishedName: "Alice",
             pictureURL: "https://example.com/alice.png"
         )
 
@@ -2488,8 +2488,8 @@ struct PureValueTests {
             activeAccountIdHex: selfIdHex,
             directPeer: ChatPeerProfile(
                 accountIdHex: aliceIdHex,
-                displayName: "Mum",
-                publishedDisplayName: "Alice",
+                publishedName: "Alice",
+                nickname: "Mum",
                 pictureURL: nil
             )
         )
@@ -6208,9 +6208,9 @@ struct PureValueTests {
     /// `Leave “Unnamed group”? Are you sure you want to leave…`.
     ///
     /// The assertion is about the *sentences* rather than about one placeholder string, because an
-    /// unnamed chat has several: "Unnamed group" on prepared rows and in the inspector, MDK's raw
-    /// conversation id on a bare storage row. Pinning either one alone would leave the other free to
-    /// come back.
+    /// unnamed chat has several: "Unnamed group" on prepared rows and in the inspector, the
+    /// conversation's shortened id on a bare storage row. Pinning either one alone would leave the
+    /// other free to come back.
     @MainActor
     @Test func noConfirmationSentenceQuotesAStandInForAnUnnamedChat() {
         let unnamedId = String(repeating: "a", count: 64)
@@ -6218,13 +6218,13 @@ struct PureValueTests {
             row: confirmationRow(groupIdHex: unnamedId, groupName: "", conversationKind: .group),
             activeAccountIdHex: nil
         )
-        #expect(chat.title == unnamedId)
+        #expect(chat.title == DisplayText.short(unnamedId))
         #expect(chat.confirmationSubject == .unnamedGroup)
 
         for subject: ChatConfirmationSubject in [.unnamedGroup, .unnamedChat] {
             for sentence in confirmationSentences(of: subject) {
                 #expect(!sentence.contains(L10n.string("Unnamed group")), "\(subject): \(sentence)")
-                #expect(!sentence.contains(unnamedId), "\(subject): \(sentence)")
+                #expect(!sentence.contains(chat.title), "\(subject): \(sentence)")
                 // The other way a dropped name shows up: the quotes stay and the slot is empty.
                 #expect(!sentence.contains("“”"), "\(subject): \(sentence)")
             }
@@ -6239,7 +6239,7 @@ struct PureValueTests {
         let chat = ChatItem(
             row: confirmationRow(groupIdHex: "dm", groupName: "", conversationKind: .direct),
             activeAccountIdHex: nil,
-            directPeer: ChatPeerProfile(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: "alice", publishedName: "Alice", pictureURL: nil)
         )
         #expect(chat.confirmationSubject == .directChat(peerName: "Alice"))
 
@@ -6783,9 +6783,12 @@ struct PureValueTests {
         )
 
         let updated = original.replacingPeerPresentation(
-            displayName: "Ali",
-            publishedDisplayName: "Alice Cooper",
-            pictureURL: "https://example.com/new.png"
+            with: ChatPeerProfile(
+                accountIdHex: hex("a"),
+                publishedName: "Alice Cooper",
+                nickname: "Ali",
+                pictureURL: "https://example.com/new.png"
+            )
         )
 
         #expect(updated.title == "Ali")
@@ -6824,9 +6827,7 @@ struct PureValueTests {
         )
 
         let updated = original.replacingPeerPresentation(
-            displayName: "Alice Cooper",
-            publishedDisplayName: nil,
-            pictureURL: nil
+            with: ChatPeerProfile(accountIdHex: hex("a"), publishedName: "Alice Cooper", pictureURL: nil)
         )
 
         #expect(updated.title == "Alice Cooper")

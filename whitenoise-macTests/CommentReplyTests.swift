@@ -31,7 +31,7 @@ struct CommentReplyTests {
         MessageItem.timeline(
             from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
             activeAccountIdHex: "self",
-            senderProfiles: ["alice": ChatPeerProfile(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)])
+            senderProfiles: ["alice": ChatPeerProfile(accountIdHex: "alice", publishedName: "Alice", pictureURL: nil)])
     }
 
     /// A thread message reads as a chat bubble quoting the parent MDK names, and its quote opens

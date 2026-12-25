@@ -552,7 +552,8 @@ struct ChatListTests: WorkspaceTestSupport {
     /// not `isDirect`, or the `member_left` row stays unread for good.
     @MainActor
     @Test func authoritativeGroupFollowsMarmotKitsKindNotTheRememberedPeer() {
-        let peer = ChatPeerProfile(accountIdHex: String(repeating: "b", count: 64), displayName: "Bob", pictureURL: nil)
+        let peer = ChatPeerProfile(
+            accountIdHex: String(repeating: "b", count: 64), publishedName: "Bob", pictureURL: nil)
         var row = chatListRow(groupIdHex: "left-chat", title: "", preview: "Bob left", sender: "", timelineAt: 1)
 
         row.conversationKind = .group
@@ -3804,10 +3805,12 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(AddToGroup.candidates(from: chats).map(\.title) == ["Book club"])
     }
 
-    /// Nobody else is in it and nobody is remembered. The pass that looks for whoever it was with
-    /// finds no one, and used to leave the chat titled with its raw id.
+    /// Nobody else is in it and nobody is remembered, so a pass looks for whoever it was with, and
+    /// finds someone who published no name. Your nickname for them titles the chat. Without one it
+    /// keeps its placeholder, where the pass used to leave the chat's raw id.
     @MainActor
-    @Test func aChatNobodyCanNameKeepsItsPlaceholderAfterLookingForItsPeer() async throws {
+    @Test(arguments: [nil, "Ali"])
+    func aChatWithSomeoneNamelessWhoLeftIsUnderTheirNicknameOrItsPlaceholder(_ nickname: String?) async throws {
         let account = desktopAccount()
         let accountItem = AccountItem(summary: account)
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -3820,8 +3823,10 @@ struct ChatListTests: WorkspaceTestSupport {
         let state = WorkspaceState(accounts: [accountItem], clientFactory: { runtime })
         state.activeAccountId = accountItem.id
         state.client = runtime
-        var alone = Self.peerLeftDirectChatRow(groupIdHex: "direct-group", peerIdHex: account.accountIdHex)
-        alone.row.lastMessage = nil
+        let alice = String(repeating: "a1", count: 32)
+        runtime.accountIdsMissingProfiles.insert(alice)
+        state.setContactNickname(nickname, forContactAccountIdHex: alice)
+        let alone = Self.peerLeftDirectChatRow(groupIdHex: "direct-group", peerIdHex: alice)
 
         await state.applyPresentedChatListSnapshot(
             PresentedChatListSnapshotFfi(
@@ -3835,7 +3840,7 @@ struct ChatListTests: WorkspaceTestSupport {
         await pass.value
 
         let title = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
-        #expect(title == L10n.string("Unnamed group"))
+        #expect(title == nickname ?? L10n.string("Unnamed group"))
     }
 
     @MainActor

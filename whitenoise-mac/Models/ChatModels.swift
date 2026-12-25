@@ -75,7 +75,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     var title: String
     var publishedTitle: String?
     /// Whether the chat's own title only stands in for a name it doesn't have: "Unnamed group", a
-    /// shortened key, its raw id. `publishedTitle` holds that title while a nickname covers it.
+    /// shortened key or chat id. `publishedTitle` holds that title while a nickname covers it.
     private(set) var hasPlaceholderTitle: Bool
     let subtitle: String
     /// The chat's last message as the row draws it, or empty when the chat has none.
@@ -344,26 +344,21 @@ nonisolated struct ChatItem: Identifiable, Hashable {
 
     /// A copy whose peer-derived presentation — title, the published name a nickname is
     /// overriding, and the avatar — reflects a profile that resolved after this row was built. A
-    /// name or picture the profile doesn't have leaves the row's own in place.
+    /// name or picture the peer hasn't published leaves the row's own in place.
     ///
     /// Mutates a copy rather than re-invoking the memberwise initializer. Listing the carried
     /// fields by hand reads as exhaustive but silently drops any field added to `ChatItem`
     /// later, and every one of them (unread counts, mute and membership state, the preview's
     /// attachment glyph) is row state a profile refresh has no business inventing.
-    nonisolated func replacingPeerPresentation(
-        displayName: String?,
-        publishedDisplayName: String?,
-        pictureURL: String?
-    ) -> ChatItem {
+    nonisolated func replacingPeerPresentation(with peer: ChatPeerProfile) -> ChatItem {
         var copy = self
-        if let displayName {
-            copy.title = displayName
-            // A private nickname makes `title` the nickname and `publishedTitle` the name the peer
-            // actually publishes, so the published name has to be carried explicitly here.
-            copy.publishedTitle = publishedDisplayName
+        if let publishedName = peer.publishedName {
+            copy.title = publishedName
+            copy.publishedTitle = nil
             copy.hasPlaceholderTitle = false
         }
-        if let pictureURL {
+        copy = copy.applyingNickname(peer.nickname)
+        if let pictureURL = peer.pictureURL {
             copy.pictureURL = pictureURL
             copy.sanitizedPictureURL = RemoteImageURLPolicy.sanitizedURL(from: pictureURL)
         }
@@ -601,8 +596,8 @@ extension ChatItem {
         let peer = (presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).map {
             ChatPeerProfile(
                 accountIdHex: $0,
-                displayName: nickname ?? selectedTitle,
-                publishedDisplayName: nickname == nil ? nil : selectedTitle,
+                publishedName: selectedTitle,
+                nickname: nickname,
                 pictureURL: pictureURL
             )
         }

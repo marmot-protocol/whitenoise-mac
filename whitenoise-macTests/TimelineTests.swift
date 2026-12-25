@@ -1538,9 +1538,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let bob = String(repeating: "b", count: 64)
         let carol = String(repeating: "c", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
-            carol: ChatPeerProfile(accountIdHex: carol, displayName: "Carol", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
+            carol: ChatPeerProfile(accountIdHex: carol, publishedName: "Carol", pictureURL: nil),
         ]
 
         func systemMessage(
@@ -1703,7 +1703,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @MainActor
     @Test func timelineMappingKeepsVerbAgreementForActorlessSelfSystemEvents() async throws {
         let bob = String(repeating: "b", count: 64)
-        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil)]
+        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil)]
 
         func selfEvent(_ id: String, systemType: String, text: String, recordedAt: UInt64)
             -> TimelineMessageRecordFfi
@@ -1776,8 +1776,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func adminEvent(_ id: String, _ systemType: String, actor: String?, subject: String?, at: UInt64)
@@ -1837,8 +1837,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func event(
@@ -2205,7 +2205,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime,
             preparedSenderProfiles: [
-                aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+                aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
             ]
         )
 
@@ -10134,7 +10134,7 @@ struct TimelineTests: WorkspaceTestSupport {
             hasMoreAfter: false
         )
         let senderProfiles = [
-            aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+            aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
         ]
 
         // Order 1: draft restores first, then conversation window arrives.

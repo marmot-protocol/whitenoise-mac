@@ -29,6 +29,22 @@ extension SharedMediaViewerSender {
             pictureURL: RemoteImageURLPolicy.sanitizedURL(from: profile.profilePicture)
         )
     }
+
+    /// Everyone the app can already name, by lowercased account id.
+    static func known(
+        profiles: [String: WorkspaceState.CachedPeerProfile], nicknames: ContactNicknames
+    ) -> [String: SharedMediaViewerSender] {
+        var senders: [String: SharedMediaViewerSender] = [:]
+        for accountID in nicknames.contactAccountIdsHex {
+            senders[accountID] = SharedMediaViewerSender(
+                accountIdHex: accountID, profile: .init(), nicknames: nicknames)
+        }
+        for (accountID, cached) in profiles {
+            senders[accountID.lowercased()] = SharedMediaViewerSender(
+                accountIdHex: accountID, profile: cached.resolved, nicknames: nicknames)
+        }
+        return senders
+    }
 }
 
 /// The viewer that is open in one messenger window, if any. Owned by the window's root shell, which
