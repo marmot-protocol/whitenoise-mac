@@ -83,11 +83,11 @@ final class AccountRecoveryStatusViewModel {
     func start() {
         guard eventsTask == nil, let runtime else { return }
         let generation = readGeneration
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
             await self?.refresh()
             guard !Task.isCancelled else { return }
-            await self?.observe(subscription, generation: generation)
+            await self?.observe(events, generation: generation)
         }
     }
 
@@ -182,16 +182,9 @@ final class AccountRecoveryStatusViewModel {
         }
     }
 
-    private func observe(_ subscription: EventsSubscription, generation: UInt64) async {
-        guard let runtime else { return }
-        while !Task.isCancelled && readGeneration == generation {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled, readGeneration == generation, let event else { return }
+    private func observe(_ events: RuntimeEvents, generation: UInt64) async {
+        for await event in events {
+            guard !Task.isCancelled, readGeneration == generation else { return }
             if case .recoveryStatusChanged(let changedAccountIdHex, _) = event,
                 changedAccountIdHex.lowercased() == accountIdHex
             {

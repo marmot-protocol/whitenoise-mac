@@ -99,9 +99,9 @@ final class RefusedIntentNoticesViewModel {
 
     func start() {
         guard eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
-            await self?.observe(subscription)
+            await self?.observe(events)
         }
     }
 
@@ -129,16 +129,8 @@ final class RefusedIntentNoticesViewModel {
         waitingNotices.append(ModerationReportNotice(kind: .failure, title: title, message: message))
     }
 
-    private func observe(_ subscription: EventsSubscription) async {
-        guard let runtime else { return }
-        while !Task.isCancelled {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard let event else { return }
+    private func observe(_ events: RuntimeEvents) async {
+        for await event in events {
             switch event {
             case .groupEvent(let eventAccountIdHex, _, _, let groupEvent)
             where eventAccountIdHex.lowercased() == accountIdHex:

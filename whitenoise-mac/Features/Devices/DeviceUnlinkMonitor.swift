@@ -38,9 +38,7 @@ final class DeviceUnlinkMonitor {
         _ runtime: any MarmotRuntime, onUnlinked: @escaping @MainActor (String) async -> Void = { _ in }
     ) async {
         guard runtime.deviceGroupsEnabled else { return }
-        let subscription = runtime.subscribeEvents()
-        while !Task.isCancelled {
-            guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
+        for await event in runtime.events() {
             if case .deviceUnlinked(let accountIdHex, let accountLabel) = event {
                 let id = accountIdHex.lowercased()
                 receive(Notice(accountIdHex: id, accountLabel: accountLabel))

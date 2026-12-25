@@ -52,8 +52,7 @@ final class RetentionSweepScheduler {
             Task { [weak self] in await self?.sweep(account) }
         }
         eventsTask = Task { [weak self, runtime] in
-            let subscription = runtime.subscribeEvents()
-            while !Task.isCancelled, let event = try? await runtime.nextEvent(subscription: subscription) {
+            for await event in runtime.events() {
                 await self?.handle(event)
             }
         }
