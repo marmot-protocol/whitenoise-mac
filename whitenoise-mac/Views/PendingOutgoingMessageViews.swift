@@ -105,78 +105,75 @@ struct PendingOutgoingMessageBubble: View {
             // same send announced twice, and the dim would fade the inline one along with the row.
             // The committed row's media shell (M-197): media, then the caption on the text
             // column, 6 pt in from the sent bubble's edge.
-            if isFilesOnly {
-                // Files alone, as the committed row: the shell hugs the widest file name or the
-                // caption, between the card's minimum and the album's width.
-                MessageBubbleColumn(
-                    spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
-                ) {
-                    if let replyContext = message.replyContext {
-                        // Spans the shell, never widens it: the column offers it the widest card's
-                        // width, as on the committed row.
-                        replyQuote(replyContext)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+            Group {
+                if isFilesOnly {
+                    // Files alone, as the committed row: the shell hugs the widest file name or the
+                    // caption, between the card's minimum and the album's width.
+                    MessageBubbleColumn(
+                        spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
+                    ) {
+                        if let replyContext = message.replyContext {
+                            // Spans the shell, never widens it: the column offers it the widest card's
+                            // width, as on the committed row.
+                            replyQuote(replyContext)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
+                        ForEach(message.nonvisualAttachments) { attachment in
+                            PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                                // The committed card's width rule, so the bubble keeps its width when the send lands.
+                                .frame(
+                                    idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
+                                    maxWidth: .infinity, alignment: .leading
+                                )
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
+                        if !message.caption.isEmpty {
+                            PendingOutgoingMessageCaption(caption: message.caption)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
                     }
-                    ForEach(message.nonvisualAttachments) { attachment in
-                        PendingOutgoingMediaAttachmentRow(attachment: attachment)
-                            // The committed card's width rule, so the bubble keeps its width when the send lands.
-                            .frame(
-                                idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
-                                maxWidth: .infinity, alignment: .leading
-                            )
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    .overlay(alignment: .center) {
+                        if dimsForSend {
+                            PendingOutgoingUploadIndicator()
+                        }
                     }
-                    if !message.caption.isEmpty {
-                        PendingOutgoingMessageCaption(caption: message.caption)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
-                    }
-                }
-                .overlay(alignment: .center) {
-                    if dimsForSend {
-                        PendingOutgoingUploadIndicator()
-                    }
-                }
-                .padding(MessageReplyMediaLayout.outerInset)
-                .background {
-                    BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
-                }
-                .overlay(alignment: .leading) { retryControl }
-            } else {
-                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
-                    // Above the media at the media's inset, as the committed row draws it; the
-                    // shell's fixed width below keeps a caption-less bubble at the media's width.
-                    if let replyContext = message.replyContext {
-                        replyQuote(replyContext)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                    }
+                } else {
+                    VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                        // Above the media at the media's inset, as the committed row draws it; the
+                        // shell's fixed width below keeps a caption-less bubble at the media's width.
+                        if let replyContext = message.replyContext {
+                            replyQuote(replyContext)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                        }
 
-                    if let audio = message.inlineLoadingAudioAttachment {
-                        PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
-                    } else {
-                        attachments
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .overlay(alignment: .center) {
-                                if dimsForSend {
-                                    PendingOutgoingUploadIndicator()
+                        if let audio = message.inlineLoadingAudioAttachment {
+                            PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
+                        } else {
+                            attachments
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .overlay(alignment: .center) {
+                                    if dimsForSend {
+                                        PendingOutgoingUploadIndicator()
+                                    }
                                 }
-                            }
-                    }
+                        }
 
-                    if !message.caption.isEmpty {
-                        PendingOutgoingMessageCaption(caption: message.caption)
-                            .opacity(dimsForSend ? 0.55 : 1)
+                        if !message.caption.isEmpty {
+                            PendingOutgoingMessageCaption(caption: message.caption)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                        }
                     }
+                    .frame(width: shellWidth, alignment: .leading)
                 }
-                .frame(width: shellWidth, alignment: .leading)
-                .padding(MessageReplyMediaLayout.outerInset)
-                .background {
-                    BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
-                }
-                .overlay(alignment: .leading) { retryControl }
             }
+            .padding(MessageReplyMediaLayout.outerInset)
+            .background {
+                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
+            }
+            .overlay(alignment: .leading) { retryControl }
 
             // A failed send offers Retry beside its status, as the committed row does (M-196).
             metadata
