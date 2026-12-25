@@ -49,6 +49,7 @@
         }
         func attachmentDownloadPolicy(accountRef: String) async throws -> AttachmentDownloadPolicyFfi {
             if let error = attachmentDownloadPolicyError { throw error }
+            try Task.checkCancellation()
             return attachmentPolicy
         }
         func setAttachmentDownloadPolicy(accountRef: String, policy: AttachmentDownloadPolicyFfi) async throws {
