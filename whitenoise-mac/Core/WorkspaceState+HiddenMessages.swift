@@ -88,10 +88,10 @@ extension WorkspaceState {
         hiddenMessageIdsByChat[scope] = ids
         persistHiddenMessages(for: scope)
 
-        // The hide is this account's for good, but the open transcript is only its own while it is
-        // still active: a bulk delete hides after awaiting its retractions, and another account
-        // switched to in the meantime may have the same group open.
-        guard activeAccountId == accountId else { return }
+        // The hide is this account's for good, but the open transcript is only its own while the chat
+        // is still open: a bulk delete hides after awaiting its retractions, and another account or
+        // chat switched to in the meantime may show the same messages.
+        guard activeAccountId == accountId, selectedChat?.id == groupIdHex else { return }
         transcript.remove(newlyHidden)
     }
 

@@ -137,7 +137,8 @@ extension WorkspaceState {
 
     /// Apply a nickname change to everything already materialized, so a user gesture lands
     /// immediately instead of waiting for the next projection. No FFI: every input is either the
-    /// in-memory nickname map or a view model already in hand.
+    /// in-memory nickname map or a view model already in hand. The open chat's rows are made again
+    /// instead (`ConversationViewModel.presentAgain`): a name can be anywhere in them.
     func applyContactNicknameChange(forContactAccountIdHex contactAccountIdHex: String) {
         guard let accountId = activeAccountId,
             let contact = ContactNicknames.normalizedHex(contactAccountIdHex)
@@ -145,10 +146,8 @@ extension WorkspaceState {
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: contact)
 
         relabelChatRows(forAccountId: accountId, contactAccountIdHex: contact, nickname: nickname)
-        transcript.relabelSender(accountIdHex: contact, nickname: nickname)
         relabelComposeContacts(accountIdHex: contact, nickname: nickname)
         relabelContactDetailsTarget(accountIdHex: contact, nickname: nickname)
-        relabelTimelineMentions(ofContactAccountIdHex: contact)
         if let relabeled = groupDetailsSnapshot?.relabelingMember(contact, nickname: nickname) {
             groupDetailsSnapshot = relabeled
         }
@@ -202,7 +201,8 @@ extension WorkspaceState {
     /// chat list twice and bump its generation twice. The title match is on
     /// `directPeerAccountIdHex`, which is nil for a group, so it never catches one; the preview
     /// match is on the last sender, or on the actor or subject of a group-system line ("Alice
-    /// made Bob an admin"), which can be any row.
+    /// made Bob an admin"), which can be any row. A mention in the preview's own text keeps the old
+    /// name until the row's next update.
     private func relabelChatRows(forAccountId accountId: String, contactAccountIdHex: String, nickname: String?) {
         // Returns nil when nothing moved, so an unrelated contact's nickname never churns the
         // chat-list generation (and with it the memoized sidebar filter).
@@ -235,39 +235,6 @@ extension WorkspaceState {
         if let archived = relabeled(archivedChatsByAccount[accountId] ?? []) {
             setArchivedChats(archived, forAccountId: accountId)
         }
-    }
-
-    /// A mention token is baked into the bubble's rendered Markdown when the window is projected,
-    /// so a rename has to reach rows already on screen. It is rewritten in place, exactly as a
-    /// sender label is: each mention run carries the `nostr:` link the projection gave it, so the
-    /// person a run names is recoverable from the rendered string without the source AST.
-    ///
-    /// This deliberately does *not* replay the window. A replay depends on a live timeline
-    /// subscription that can hand back a snapshot — state that is routinely absent while the
-    /// transcript is still on screen (between a listener teardown and its next subscribe, during
-    /// a reconnect, or whenever the runtime has no materialized window to snapshot) — and in every
-    /// such case the rename silently did nothing until the conversation was re-selected. Rewriting
-    /// the runs depends on nothing but the rows themselves, is synchronous with the gesture, and
-    /// costs less than the re-map a replay performed: no snapshot, no FFI, no re-parse, and no
-    /// work at all for bubbles that never mention the renamed person.
-    ///
-    /// A chat-list preview's mention tokens are baked the same way and re-resolve on the row's next
-    /// update — its attribution prefix, or the names in a group-system line, the part of that line a
-    /// rename is visibly about, is patched immediately by `relabelChatRows` — and every other group's
-    /// `mentionNamesCache` entry is stamped with the nickname set, so it rebuilds against the new
-    /// label whenever it is next read.
-    private func relabelTimelineMentions(ofContactAccountIdHex contact: String) {
-        // The label is resolved through the same projection this window was built from, over
-        // the same roster entry, so an in-place relabel and the next re-projection cannot
-        // disagree. Without a roster there is no npub to relabel by and no published name to
-        // fall back to, which is also the state in which the mention is already rendering as
-        // truncated bech32 — nothing to do until enrichment warms the roster again.
-        guard let selectedChat, let members = groupMemberDetailsCache[selectedChat.id],
-            let member = members.first(where: { ContactNicknames.normalizedHex($0.memberIdHex) == contact }),
-            !member.npub.isEmpty
-        else { return }
-        let label = Self.mentionNames(from: [member], nicknames: activeContactNicknames)[member.npub]
-        transcript.relabelMention(bech32: member.npub, name: label)
     }
 
     private func relabelComposeContacts(accountIdHex: String, nickname: String?) {

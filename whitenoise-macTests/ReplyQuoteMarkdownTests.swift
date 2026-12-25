@@ -128,30 +128,6 @@ struct ReplyQuoteMarkdownTests {
         #expect(state.replyDraftContext?.body == "bold move")
     }
 
-    /// A nickname set while the quote is on screen renames the mention in the quote too, not only
-    /// in the bubbles; renaming someone the quote does not mention leaves the row alone.
-    @MainActor
-    @Test func aNicknameRenamesTheMentionInAQuote() throws {
-        let npub = "npub1" + String(repeating: "q", count: 58)
-        let preview = Self.preview(
-            plaintext: "hi nostr:\(npub)",
-            tokens: [
-                .paragraph(inlines: [
-                    .text(content: "hi "),
-                    .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub)),
-                ])
-            ]
-        )
-        let store = MessageTimelineStore()
-        store.replace(with: [try Self.reply(quoting: preview, mentionNames: [npub: "Carol"])])
-        #expect(store.lookup[Self.replyId]?.replyContext?.body == "hi @Carol")
-
-        #expect(!store.relabelMention(bech32: "npub1" + String(repeating: "z", count: 58), name: "Dave"))
-        #expect(store.relabelMention(bech32: npub, name: "Caz"))
-        #expect(store.lookup[Self.replyId]?.replyContext?.body == "hi @Caz")
-        #expect(store.displayItems.first?.message.replyContext?.body == "hi @Caz")
-    }
-
     // MARK: - Helpers
 
     /// The quoted message itself, as the timeline maps it: `**bold** move` with its parse.

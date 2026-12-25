@@ -216,6 +216,10 @@ struct MessengerShellView: View {
         .onChange(of: workspace.showsMessengerChrome) { _, shows in
             if !shows { session.accountScope?.globalMessageSearch.dismiss() }
         }
+        // The names in the open chat's rows are written when they are made, so make them again.
+        .onChange(of: workspace.contactNicknameStamp) {
+            Task { await session.accountScope?.selectedConversationModel?.presentAgain() }
+        }
         .background {
             GlobalSearchVisibleChatsObserver(
                 workspace: workspace,

@@ -2954,7 +2954,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
         let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
         func row(
-            total: Int = 3, omittedKinds: Int = 0, _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+            total: Int = 3, omittedKinds: Int = 0, publishedName: String = "Alex",
+            _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
         ) -> MessageItem? {
             var record = timelineMessage(
                 id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
@@ -2962,6 +2963,10 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             return MessageItem.timeline(
                 from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
                 activeAccountIdHex: nil,
+                senderProfiles: [
+                    "peer": ChatPeerProfile(
+                        accountIdHex: "peer", publishedName: publishedName, nickname: "Al", pictureURL: nil)
+                ],
                 preparedReactions: [
                     "message": PreparedMessageReactions(
                         reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
@@ -2976,9 +2981,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(row() != row { $0.retentionSeconds = 60 })
         #expect(row() != row { $0.retentionExpiresAt = 99 })
         // The contact card opens with the name the sender publishes, whatever the viewer calls them.
-        var renamed = row()
-        renamed?.publishedSenderName = "Lex"
-        #expect(row() != renamed)
+        #expect(row() != row(publishedName: "Lex"))
     }
 
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
