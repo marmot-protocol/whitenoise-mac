@@ -14,10 +14,12 @@ permissions:
   contents: read
 
 # Serialize per ref so develop never consumes more than one macOS runner at a
-# time (rapid merges coalesce). Keep master pushes running to completion.
+# time. On develop and master a run that has started finishes. Merges that land
+# meanwhile wait, and only the newest of them gets the next run (rapid merges
+# coalesce). Everywhere else a newer run cancels the older one.
 concurrency:
   group: mac-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
 env:
   PROJECT: whitenoise-mac.xcodeproj
