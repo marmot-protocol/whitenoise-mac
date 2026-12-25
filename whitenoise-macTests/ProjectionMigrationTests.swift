@@ -3215,6 +3215,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let reopened = FakeConversationWindowSubscription(
             initial: ProjectionMigrationTests.conversationSnapshot(
                 generation: "reopened", sequence: 1, title: "Reopened"))
+        let runtime: FakeMarmotRuntime
         /// Where each window was asked to open.
         var targets: [String] { openedAt.withLock { $0 } }
         private let openedAt = OSAllocatedUnfairLock(initialState: [String]())
@@ -3224,7 +3225,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             recorder: ProductAnalyticsRecorder? = nil
         ) {
             let account = desktopAccount()
-            let runtime = FakeMarmotRuntime(accounts: [account])
+            runtime = FakeMarmotRuntime(accounts: [account])
             runtime.installGroup(messageGroup())
             runtime.openConversationWindowHandler = { [openedAt, reopened] callIndex, _, mode, messageIdHex in
                 openedAt.withLock { $0.append("\(mode) \(messageIdHex ?? "-")") }
@@ -3251,10 +3252,12 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
     }
 
-    /// The window of a chat showing messages a to e.
-    private static func lettersWindow(hasMoreAfter: Bool = false) -> FakeConversationWindowSubscription {
+    /// A window holding messages with the given ids, oldest first.
+    private static func window(
+        of ids: [String] = ["a", "b", "c", "d", "e"], hasMoreAfter: Bool = false
+    ) -> FakeConversationWindowSubscription {
         var snapshot = conversationSnapshot(sequence: 1, title: "Open", hasMoreAfter: hasMoreAfter)
-        snapshot.messages = ["a", "b", "c", "d", "e"].map { id in
+        snapshot.messages = ids.map { id in
             conversationMessage(
                 timelineMessage(
                     id: id, direction: "inbound", groupIdHex: "group", sender: "sender", plaintext: id, recordedAt: 1))
@@ -3286,21 +3289,22 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(model.unreadDivider == divider)
     }
 
-    /// Reopening keeps the messages on screen: at the newest ones only when the reader is at the end of
-    /// the chat, which the ids on screen cannot tell, and otherwise around a message they can see.
+    /// Reopening brings back the messages that were loaded: at the newest ones only when the reader is at
+    /// the end of the chat, which the ids on screen cannot tell, and otherwise around the middle one,
+    /// because MarmotKit puts the message it opens at in the middle.
     @MainActor
     @Test(arguments: [
         ReaderPlace(name: "reading back", visible: ["b", "c", "d"], reopensAt: "message c"),
-        ReaderPlace(name: "partway through a tall last message", visible: ["e"], reopensAt: "message e"),
+        ReaderPlace(name: "partway through a tall last message", visible: ["e"], reopensAt: "message c"),
         ReaderPlace(
             name: "at the end, below which a blocked person's message is hidden", visible: ["c", "d"],
             isAtBottom: true, reopensAt: "latest -"),
         ReaderPlace(
             name: "at the end of older messages", visible: ["d", "e"], isAtBottom: true, hasMoreAfter: true,
-            reopensAt: "message e"),
+            reopensAt: "message c"),
     ])
     func conversationReopensWhereTheReaderWas(_ reader: ReaderPlace) async {
-        let closing = Self.lettersWindow(hasMoreAfter: reader.hasMoreAfter)
+        let closing = Self.window(hasMoreAfter: reader.hasMoreAfter)
         let conversation = ReopeningConversation([.success(closing)])
         conversation.model.start()
         defer { conversation.model.stop() }
@@ -3319,11 +3323,27 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         var testDescription: String { name }
     }
 
-    /// Once MarmotKit no longer holds the message on screen, reopening settles on the newest messages
+    /// The next window holds every message of the one that closed. An open agent thread is drawn from the
+    /// rows under its task, whose own row can be far above the ones on screen; without it the thread is empty.
+    /// MarmotKit gives messages 1 to 120 back when asked for 120 around number 60.
+    @MainActor
+    @Test func conversationReopensWithTheMessagesThatWereLoaded() async {
+        let closing = Self.window(of: (1...120).map { "message-\($0)" })
+        let conversation = ReopeningConversation([.success(closing)])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: ["message-120"], isAtBottom: false)
+
+        #expect(conversation.runtime.openedConversationWindowRows == [50, 120])
+        #expect(conversation.targets == ["automatic -", "message message-60"])
+    }
+
+    /// Once MarmotKit no longer holds the message to reopen at, reopening settles on the newest messages
     /// instead of asking for the missing one again after an unrelated failure.
     @MainActor
-    @Test func conversationReopensAtTheNewestMessagesWhenTheOneOnScreenIsGone() async {
-        let closing = Self.lettersWindow()
+    @Test func conversationReopensAtTheNewestMessagesWhenTheOneToReopenAtIsGone() async {
+        let closing = Self.window()
         let conversation = ReopeningConversation([
             .success(closing), .failure(.ConversationWindowMessageNotRetained),
             .failure(.AccountWorkerResponseTimedOut),
@@ -3333,7 +3353,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         await conversation.reopen(after: closing, visible: ["b"], isAtBottom: false)
 
-        #expect(conversation.targets == ["automatic -", "message b", "latest -", "latest -"])
+        #expect(conversation.targets == ["automatic -", "message c", "latest -", "latest -"])
     }
 
     /// A chat whose first open failed showed its loading spinner until the reader left and came back.

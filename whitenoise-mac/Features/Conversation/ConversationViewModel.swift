@@ -783,13 +783,14 @@ final class ConversationViewModel {
         timing: ProductAnalyticsRecorder.Timing?
     ) async {
         var target = (mode: mode, messageIdHex: messageIdHex)
+        var rows = 50
         // Times the wait for the chat to open, so only the first attempt counts.
         var timing = timing
         var isTargetMissing = false
         var retry = StreamRetryDelay()
         while !Task.isCancelled {
             do {
-                try await followWindow(mode: target.mode, messageIdHex: target.messageIdHex) {
+                try await followWindow(mode: target.mode, messageIdHex: target.messageIdHex, rows: rows) {
                     productAnalytics?.recordTiming(.timelineWindow, since: timing)
                     timing = nil
                     isTargetMissing = false
@@ -814,17 +815,20 @@ final class ConversationViewModel {
             } else if let readerPlace {
                 target = readerPlace
             }
+            // As large as the window that closed: an open agent thread is drawn from the rows under its
+            // task, whose own row can be far above the ones on screen.
+            rows = max(rows, snapshot?.messages.count ?? 0)
         }
     }
 
-    /// Where to reopen the window so the rows on screen are in the new one too: the newest messages
-    /// when the reader is at the end of the chat, else around a message they can see. Nil until rows
-    /// are on screen, when the window opens where it was first asked to.
+    /// Where to reopen the window so the rows it had are in the new one too: the newest messages when
+    /// the reader is at the end of the chat, else around its middle row, since MarmotKit puts the message
+    /// it opens at in the middle. Nil until rows are on screen, when the window opens where it was first
+    /// asked to.
     private var readerPlace: (mode: ConversationOpenModeFfi, messageIdHex: String?)? {
-        guard let snapshot else { return nil }
+        guard let snapshot, !snapshot.messages.isEmpty, !visibleMessageIds.isEmpty else { return nil }
         if isAtBottom, !snapshot.hasMoreAfter { return (.latest, nil) }
-        let onScreen = snapshot.messages.map(\.timeline.messageIdHex).filter(visibleMessageIds.contains)
-        return onScreen.isEmpty ? nil : (.message, onScreen[onScreen.count / 2])
+        return (.message, snapshot.messages[(snapshot.messages.count - 1) / 2].timeline.messageIdHex)
     }
 
     /// Opens one window and installs its snapshots until MarmotKit ends it. `didOpen` runs once the
@@ -832,6 +836,7 @@ final class ConversationViewModel {
     private func followWindow(
         mode: ConversationOpenModeFfi,
         messageIdHex: String?,
+        rows: Int,
         didOpen: () -> Void
     ) async throws {
         let subscription = try await runtime.openConversationWindow(
@@ -839,7 +844,7 @@ final class ConversationViewModel {
             groupIdHex: groupIdHex,
             mode: mode,
             messageIdHex: messageIdHex,
-            initialRows: 50,
+            initialRows: UInt32(rows),
             timeoutMs: 0
         )
         // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.

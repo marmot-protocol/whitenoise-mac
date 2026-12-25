@@ -38,11 +38,11 @@ struct DirectChatChooserTests {
         )
     }
 
-    private static func recipient() -> NewChatRecipient {
+    private static func recipient(accountIdHex: String = peer) -> NewChatRecipient {
         NewChatRecipient(
             sourceQuery: "",
             memberRef: "npub1bob",
-            accountIdHex: peer,
+            accountIdHex: accountIdHex,
             npub: "npub1bob",
             displayName: "Bob",
             pictureURL: nil
@@ -218,22 +218,29 @@ struct DirectChatChooserTests {
         #expect(recorder.startedUnder == ["account-a"])
     }
 
-    /// The workspace side: a start bound to an account that is no longer active creates nothing.
-    @Test func theWorkspaceSourceDoesNotStartANewChatUnderAnotherAccount() async throws {
+    /// The workspace side: a start bound to an account that is no longer active opens nothing, creates
+    /// nothing and reports nothing under the account that is.
+    @Test func theWorkspaceSourceDoesNotStartAChatUnderAnotherAccount() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        #expect(state.activeAccountId != nil)
+        let account = try #require(state.activeAccount)
+        state.chatsByAccount[account.id, default: []].append(Self.chat("dm"))
+        let selection = state.selection
         let source = DirectChatChooserSource.workspace(state)
-        #expect(source.activeAccountId() == state.activeAccountId)
+        #expect(source.activeAccountId() == account.id)
 
         await source.startFirst(Self.recipient(), "Another Account")
         await source.startNew(Self.recipient(), "Another Account")
+        // The person chosen can be the account switched to.
+        await source.startFirst(Self.recipient(accountIdHex: account.accountIdHex), "Another Account")
 
-        #expect(runtime.createdGroupMemberRefs.isEmpty)
-        #expect(state.selection != .chat("created-group"))
+        #expect(state.selection == selection)
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+        #expect(runtime.createGroupAttempts.isEmpty)
+        #expect(state.lastError == nil)
 
-        await source.startNew(Self.recipient(), state.activeAccountId)
+        await source.startNew(Self.recipient(), account.id)
 
         #expect(runtime.createdGroupMemberRefs == ["npub1bob"])
         #expect(state.selection == .chat("created-group"))

@@ -261,12 +261,8 @@ struct MessengerShellView: View {
                     return true
                 }
                 if workspace.isRecordingVoiceMessage {
-                    let conversation = scope.selectedConversationModel
-                    Task {
-                        if let failure = await workspace.finishVoiceRecording() {
-                            conversation?.actionFailure = failure
-                        }
-                    }
+                    guard let conversation = scope.selectedConversationModel else { return false }
+                    Task { await conversation.attempt { await workspace.finishVoiceRecording() } }
                     return true
                 }
             }
@@ -3412,9 +3408,9 @@ struct ConversationComposerControls: View {
                                 onVoiceMessage: {
                                     Task {
                                         // The microphone would take the spoken passage into the take.
-                                        // Paused as the toggle runs, so nothing resumes it in between.
-                                        if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
-                                        model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording())
+                                        // Paused as the recording starts, so nothing resumes it in between.
+                                        model.readAloud.pause()
+                                        model.showVoiceRecordingNotice(await workspace.startVoiceRecording())
                                     }
                                 },
                                 onDictate: {
@@ -3542,7 +3538,7 @@ struct ConversationComposerControls: View {
                 sendHelp: L10n.string("Send"),
                 onDiscard: workspace.discardStagedVoiceMessage,
                 onSend: {
-                    Task { await workspace.sendDraft() }
+                    Task { await model.attempt { await workspace.sendDraft() } }
                 }
             )
         }

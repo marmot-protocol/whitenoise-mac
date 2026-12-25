@@ -512,8 +512,8 @@ extension WorkspaceState {
     /// no longer on screen.
     @discardableResult
     func addMediaAttachments(from urls: [URL]) async -> AttachmentStagingResult {
-        guard let draftKey = selectedComposerDraftKey else { return .empty }
         let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty, let draftKey = selectedComposerDraftKey else { return .empty }
         switch mediaAttachmentSelectionGate() {
         case .closed: return .empty
         case .holdsVoiceMessage: return AttachmentStagingResult(failure: Self.voiceMessageIsSentAlone)
@@ -522,7 +522,6 @@ extension WorkspaceState {
                 rejections: fileURLs.map { AttachmentRejection(fileURL: $0, reason: .perMessageLimitReached) })
         case .open: break
         }
-        guard !fileURLs.isEmpty else { return .empty }
 
         let (prepared, overflow) = await Self.preparedMediaAttachments(
             for: fileURLs,
@@ -543,7 +542,7 @@ extension WorkspaceState {
     func addPastedMediaAttachments(
         _ pasteboardAttachments: [OutgoingMediaPasteboardAttachment]
     ) async -> AttachmentStagingResult {
-        guard let draftKey = selectedComposerDraftKey else { return .empty }
+        guard !pasteboardAttachments.isEmpty, let draftKey = selectedComposerDraftKey else { return .empty }
         switch mediaAttachmentSelectionGate() {
         case .closed: return .empty
         case .holdsVoiceMessage: return AttachmentStagingResult(failure: Self.voiceMessageIsSentAlone)
@@ -554,7 +553,6 @@ extension WorkspaceState {
                 })
         case .open: break
         }
-        guard !pasteboardAttachments.isEmpty else { return .empty }
 
         let (prepared, overflow) = await Self.preparedMediaAttachments(
             for: pasteboardAttachments,
@@ -756,18 +754,6 @@ extension WorkspaceState {
     func cancelPendingMediaUploads(forAccountId accountId: String) {
         for draftKey in pendingMediaAttachmentsByConversation.keys where draftKey.accountId == accountId {
             cancelPendingMediaUploads(for: draftKey)
-        }
-    }
-
-    /// Starts or finishes a recording. Returns why a start did not happen, for the composer to say;
-    /// nil when it started, when it finished, or when the user moved on while it was being asked.
-    @discardableResult
-    func toggleVoiceRecording() async -> VoiceRecordingStartFailure? {
-        if isRecordingVoiceMessage {
-            await finishVoiceRecording()
-            return nil
-        } else {
-            return await startVoiceRecording()
         }
     }
 

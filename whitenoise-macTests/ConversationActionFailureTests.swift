@@ -55,12 +55,7 @@ struct ConversationActionFailureTests {
     /// without a word.
     @Test func filesAddedBesideAStagedRecordingAreTurnedAwayWithAReason() async throws {
         let open = try await OpenConversation()
-        let draftKey = try #require(open.state.selectedComposerDraftKey)
-        let recording = PendingMediaAttachment(
-            fileName: "voice-note.m4a", mediaType: "audio/mp4", data: Data("voice".utf8), dim: nil,
-            durationSeconds: 4, waveformSamples: [0.2, 0.7], isVoiceMessage: true)
-        open.state.appendPendingMediaAttachment(recording, for: draftKey)
-        try #require(open.state.stagedVoiceMessage != nil)
+        let recording = try open.stageRecording()
         let notes = FileManager.default.temporaryDirectory
             .appendingPathComponent("beside-a-recording-\(UUID().uuidString).txt")
         try Data("notes".utf8).write(to: notes)
@@ -70,6 +65,18 @@ struct ConversationActionFailureTests {
 
         #expect(result.failure == L10n.string("A voice message is sent on its own"))
         #expect(open.state.pendingMediaAttachments.map(\.id) == [recording.id])
+    }
+
+    /// A drop or paste that holds no file is not turned away, because there was nothing to add.
+    @Test func aDropWithoutFilesBesideAStagedRecordingSaysNothing() async throws {
+        let open = try await OpenConversation()
+        try open.stageRecording()
+
+        let dropped = await open.state.addMediaAttachments(from: [URL(string: "https://example.com")!])
+        let pasted = await open.state.addPastedMediaAttachments([])
+
+        #expect(dropped.failure == nil)
+        #expect(pasted.failure == nil)
     }
 }
 
@@ -98,6 +105,18 @@ private struct OpenConversation {
         runtime.unreactFromMessageError = error
         runtime.retryGroupConvergenceError = error
         runtime.groupInviteAnswerError = error
+    }
+
+    /// Leaves a finished recording in the composer, as Stop does.
+    @discardableResult
+    func stageRecording() throws -> PendingMediaAttachment {
+        let draftKey = try #require(state.selectedComposerDraftKey)
+        let recording = PendingMediaAttachment(
+            fileName: "voice-note.m4a", mediaType: "audio/mp4", data: Data("voice".utf8), dim: nil,
+            durationSeconds: 4, waveformSamples: [0.2, 0.7], isVoiceMessage: true)
+        state.appendPendingMediaAttachment(recording, for: draftKey)
+        try #require(state.stagedVoiceMessage != nil)
+        return recording
     }
 
     /// Runs `action` the way the conversation's views do.
