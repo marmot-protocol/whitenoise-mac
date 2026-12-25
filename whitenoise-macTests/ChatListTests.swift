@@ -2912,7 +2912,8 @@ struct ChatListTests: WorkspaceTestSupport {
         await state.setChatPinned(chat, pinned: true)
 
         #expect(!state.isChatPinned(chat))
-        #expect(state.lastError != nil)
+        // The row menu it came from is gone, so the window's banner says it, as for Mute.
+        #expect(state.backgroundStatus == UserFacingError.message(for: FakeMarmotRuntimeError.unused))
     }
 
     @MainActor
@@ -3454,7 +3455,22 @@ struct ChatListTests: WorkspaceTestSupport {
 
         #expect(runtime.setChatPinnedCalls.map(\.groupIdHex) == ["group"])
         #expect(!state.isChatPinned(archivedChat))
-        #expect(state.lastError != nil)
+        #expect(state.backgroundStatus != nil)
+    }
+
+    /// Archive from a chat's row or the Conversation menu has no page to put its failure on.
+    @MainActor
+    @Test func aRefusedArchiveFromAMenuIsSaidOnTheBanner() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        runtime.setGroupArchivedError = FakeMarmotRuntimeError.unused
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first)
+
+        await ChatMenuActions(workspace: state, chat: chat).setArchived(true)
+
+        #expect(state.backgroundStatus == L10n.string("Couldn't archive chat"))
     }
 
     @MainActor

@@ -105,6 +105,9 @@ final class ConversationViewModel {
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
     /// next press. Scoped to this conversation, so it goes away with the chat it was said in.
     private(set) var voiceRecordingNotice: VoiceRecordingStartFailure?
+    /// Why the last thing asked for in this conversation did not happen (a reaction, an edit, an
+    /// answered invitation), shown above the composer or whatever stands in its place.
+    var actionFailure: String?
     private(set) var snapshot: ConversationWindowSnapshotFfi?
     private(set) var isLoading = false
     /// True while a page, a jump, or a return to the latest is in flight on the active
@@ -1024,6 +1027,14 @@ extension ConversationViewModel {
 
     func dismissVoiceRecordingNotice() {
         voiceRecordingNotice = nil
+    }
+
+    /// Runs something the user asked for here and shows the failure it returns, if any. Asking for
+    /// something new clears the last failure; finishing it does not, so an action that succeeds
+    /// cannot take down the failure of another that was running beside it.
+    func attempt(_ action: () async -> String?) async {
+        actionFailure = nil
+        if let failure = await action() { actionFailure = failure }
     }
 }
 

@@ -516,6 +516,7 @@ extension WorkspaceState {
         let fileURLs = urls.filter(\.isFileURL)
         switch mediaAttachmentSelectionGate() {
         case .closed: return .empty
+        case .holdsVoiceMessage: return AttachmentStagingResult(failure: Self.voiceMessageIsSentAlone)
         case .full:
             return AttachmentStagingResult(
                 rejections: fileURLs.map { AttachmentRejection(fileURL: $0, reason: .perMessageLimitReached) })
@@ -545,6 +546,7 @@ extension WorkspaceState {
         guard let draftKey = selectedComposerDraftKey else { return .empty }
         switch mediaAttachmentSelectionGate() {
         case .closed: return .empty
+        case .holdsVoiceMessage: return AttachmentStagingResult(failure: Self.voiceMessageIsSentAlone)
         case .full:
             return AttachmentStagingResult(
                 rejections: pasteboardAttachments.map {
@@ -683,8 +685,7 @@ extension WorkspaceState {
         // same way `finishVoiceRecording` yields to a meanwhile-staged file, or the batch would
         // append itself alongside a voice message that is meant to go out on its own.
         guard stagedVoiceMessage == nil else {
-            presentVoiceMessageIsSentAloneWarning()
-            return .empty
+            return AttachmentStagingResult(failure: Self.voiceMessageIsSentAlone)
         }
         var rejections: [AttachmentRejection] = []
         var stagedIdentities: Set<AttachmentRejection.Identity> = []
@@ -820,10 +821,13 @@ extension WorkspaceState {
         }
     }
 
-    func finishVoiceRecording() async {
+    /// Stops the recording and stages it. Returns the message to show when the take could not be
+    /// kept, or `nil`.
+    @discardableResult
+    func finishVoiceRecording() async -> String? {
         guard isRecordingVoiceMessage, let recorder = voiceRecorder, let url = voiceRecordingURL else {
             resetVoiceRecording(deleteFile: true)
-            return
+            return nil
         }
         let draftKey = selectedComposerDraftKey
         let duration = max(voiceRecordingDurationSeconds, recorder.currentTime)
@@ -837,7 +841,7 @@ extension WorkspaceState {
 
         guard let draftKey else {
             try? FileManager.default.removeItem(at: url)
-            return
+            return nil
         }
 
         do {
@@ -857,16 +861,14 @@ extension WorkspaceState {
             // behind the voice bar. `preparedVoiceAttachment` already removes the recording temp
             // file in a defer, so nothing leaks when the prepared attachment is discarded here or
             // by the stale-selection guard.
-            guard selectedComposerDraftKey == draftKey else { return }
-            guard canRecordVoiceMessage else {
-                presentVoiceMessageIsSentAloneWarning()
-                return
-            }
+            guard selectedComposerDraftKey == draftKey else { return nil }
+            guard canRecordVoiceMessage else { return Self.voiceMessageIsSentAlone }
             appendPendingMediaAttachmentIfSelectionUnchanged(attachment, for: draftKey)
+            return nil
         } catch is CancellationError {
-            return
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -890,7 +892,7 @@ extension WorkspaceState {
         case .full:
             presentMaxMediaAttachmentWarning()
             return false
-        case .closed:
+        case .holdsVoiceMessage, .closed:
             return false
         }
     }
@@ -900,6 +902,9 @@ extension WorkspaceState {
         /// Everything else would allow it, but every slot is taken. The staging paths name each
         /// refused item instead of raising the global warning.
         case full
+        /// A staged recording is a message of its own, so nothing joins it until it is sent or
+        /// discarded. The staging paths say so.
+        case holdsVoiceMessage
         case closed
     }
 
@@ -910,12 +915,7 @@ extension WorkspaceState {
         // invisibly (the pending-media strip is hidden) and never be sent.
         guard let draftKey = selectedComposerDraftKey else { return .closed }
         guard composerSupportsMediaAttachmentSelection(for: draftKey) else { return .closed }
-        // A staged recording owns the composer on its own, so every staging path — importer,
-        // drop, paste, a second recording — is refused until it is sent or discarded.
-        guard stagedVoiceMessage == nil else {
-            presentVoiceMessageIsSentAloneWarning()
-            return .closed
-        }
+        guard stagedVoiceMessage == nil else { return .holdsVoiceMessage }
         return remainingMediaAttachmentSlots > 0 ? .open : .full
     }
 
@@ -1035,8 +1035,8 @@ extension WorkspaceState {
         return true
     }
 
-    func presentVoiceMessageIsSentAloneWarning() {
-        lastError = L10n.string("A voice message is sent on its own")
+    private static var voiceMessageIsSentAlone: String {
+        L10n.string("A voice message is sent on its own")
     }
 
     func presentMaxMediaAttachmentWarning() {

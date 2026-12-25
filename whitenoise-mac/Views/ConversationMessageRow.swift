@@ -392,7 +392,9 @@ struct ConversationMessageRow: View {
                         message.isLocalPublishFailure
                         ? {
                             Task {
-                                await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
+                                await conversationModel.attempt {
+                                    await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
+                                }
                             }
                         }
                         : nil
@@ -462,14 +464,15 @@ extension ConversationMessageRow {
     }
 
     fileprivate func vote(for poll: MessagePoll) -> (String) -> Void {
-        { [workspace, conversationModel, message] optionId in
+        { [conversationModel, message] optionId in
             Task {
-                do {
-                    try await conversationModel.votePoll(option: optionId, messageIdHex: message.id, poll: poll)
-                } catch {
-                    workspace.reportUserActionError(
-                        "\(L10n.string("Vote failed")): \(UserFacingError.message(for: error))"
-                    )
+                await conversationModel.attempt {
+                    do {
+                        try await conversationModel.votePoll(option: optionId, messageIdHex: message.id, poll: poll)
+                        return nil
+                    } catch {
+                        return "\(L10n.string("Vote failed")): \(UserFacingError.message(for: error))"
+                    }
                 }
             }
         }

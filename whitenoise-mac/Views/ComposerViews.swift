@@ -2860,6 +2860,7 @@ struct PendingGroupInviteComposerNotice: View {
     @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
     let chat: ChatItem
+    let conversation: ConversationViewModel
 
     /// Whether the conversation footer shows this prompt for `chat`: the order the footer checks
     /// in, where an ended group, an ended membership or a blocked direct peer outranks the invite.
@@ -2907,10 +2908,13 @@ struct PendingGroupInviteComposerNotice: View {
             )
 
             PendingInviteActionButtons(
-                accept: { await workspace.acceptGroupInvite(for: chat) },
+                accept: { await conversation.attempt { await workspace.acceptGroupInvite(for: chat) } },
                 decline: { confirm in
-                    await workspace.declineGroupInvite(
-                        for: chat, confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
+                    await conversation.attempt {
+                        await workspace.declineGroupInvite(
+                            for: chat, confirmAdminStepDown: confirm,
+                            advisory: session.accountScope?.groupChangeAdvisory)
+                    }
                 },
                 isAccepting: workspace.isAcceptingGroupInvite,
                 isDeclining: workspace.isDecliningGroupInvite,
@@ -3173,13 +3177,21 @@ struct ProfileImageAvatarView: View {
     .frame(width: 480)
 }
 
-#Preview("Pending invite notice") {
-    PendingGroupInviteComposerNotice(chat: ChatItem.samples[0])
+#if DEBUG
+    #Preview("Pending invite notice") {
+        let chat = ChatItem.samples[0]
+        PendingGroupInviteComposerNotice(
+            chat: chat,
+            conversation: ConversationViewModel(
+                account: AccountItem.samples[0], groupIdHex: chat.id,
+                runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory()))
+        )
         .environment(WorkspaceState.preview())
         .environment(SessionState())
         .padding()
         .frame(width: 520)
-}
+    }
+#endif
 
 #Preview("Blocked pending invite") {
     VStack(spacing: 8) {
