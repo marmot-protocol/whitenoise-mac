@@ -64,4 +64,24 @@ struct NoDefaultConfirmationTests {
         #expect(sheet.firstResponder === cancel)
         #expect(!actions.contains { sheet.firstResponder === $0 })
     }
+
+    /// A question that belongs to no window keeps the rules, and only its own button runs the action.
+    @Test func alertWithoutAWindowRunsTheActionOnlyForItsButton() {
+        func runsAction(answering button: Int) -> Bool {
+            var ran = false
+            NoDefaultConfirmationContent(
+                title: "Quit with Unsent Messages?", message: "", choices: [.init(title: "Quit") { ran = true }],
+                cancelTitle: "Cancel"
+            )
+            .runModal { alert in
+                #expect(alert.buttons.map(\.title) == ["Quit", "Cancel"])
+                #expect(alert.buttons.map(\.keyEquivalent) == ["", "\u{1b}"])
+                return .init(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + button)
+            }
+            return ran
+        }
+
+        #expect(runsAction(answering: 0))
+        #expect(!runsAction(answering: 1))
+    }
 }

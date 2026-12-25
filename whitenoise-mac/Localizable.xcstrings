@@ -85704,6 +85704,72 @@
         }
       }
     },
+    "Messages that haven’t been sent yet will be lost if you quit now.": {
+      "comment": "Body of the question asked when quitting the app (⌘Q) while a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gesendete Nachrichten gehen verloren, wenn du White Noise jetzt beendest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los mensajes que aún no se han enviado se perderán si sales ahora."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viestit, joita ei ole vielä lähetetty, menetetään, jos lopetat nyt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les messages qui n’ont pas encore été envoyés seront perdus si vous quittez maintenant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I messaggi non ancora inviati andranno persi se esci ora."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As mensagens que ainda não foram enviadas serão perdidas se você sair agora."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если закрыть White Noise сейчас, ещё не отправленные сообщения будут потеряны."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi çıkarsan henüz gönderilmemiş mesajlar kaybolacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果现在退出，尚未发送的消息将会丢失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果現在結束，尚未傳送的訊息將會遺失。"
+          }
+        }
+      }
+    },
     "Messages wait until this turn finishes": {
       "comment": "Hint while an agent turn is running when mid_turn = queue.",
       "extractionState": "manual",
@@ -109028,6 +109094,72 @@
         }
       }
     },
+    "Quit": {
+      "comment": "Button that quits the app although a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çık"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束"
+          }
+        }
+      }
+    },
     "Quit and reopen White Noise to restore this group.": {
       "comment": "Shown instead of a Retry button for a quarantined group that only the next account open can restore.",
       "extractionState": "manual",
@@ -109090,6 +109222,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "結束並重新開啟 White Noise 以復原此群組。"
+          }
+        }
+      }
+    },
+    "Quit with Unsent Messages?": {
+      "comment": "Title of the question asked when quitting the app (⌘Q) while a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotz nicht gesendeter Nachrichten beenden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Salir con mensajes no enviados?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopetetaanko, vaikka viestejä on lähettämättä?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter avec des messages non envoyés ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uscire con messaggi non inviati?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair com mensagens não enviadas?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть White Noise с неотправленными сообщениями?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmemiş mesajlar varken çıkılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未发送的消息，要退出吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未傳送的訊息，要結束嗎？"
           }
         }
       }

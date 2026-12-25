@@ -36,6 +36,7 @@ final class AppLifecycleObserver {
 
 @main
 struct whitenoise_macApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
@@ -101,6 +102,7 @@ struct whitenoise_macApp: App {
         _softwareUpdater = State(initialValue: SoftwareUpdateController(shouldStartUpdater: shouldStartUpdater))
         isUIFixture = configuration.isUIFixture
         isUnitTestHost = configuration.isUnitTestHost
+        appDelegate.quitConfirmation = QuitConfirmation(workspace: workspace)
     }
 
     var body: some Scene {
