@@ -626,7 +626,6 @@ nonisolated struct TranscriptRowContext: Equatable {
     let canVoteInPolls: Bool
     let showsDebugMetadata: Bool
     let isSelectionMode: Bool
-    var isSearchActive: Bool = false
     let localeIdentifier: String
     let referenceDay: Int
     let isDirect: Bool
@@ -923,7 +922,8 @@ private struct TranscriptRowCell: View {
                         conversationModel: conversationModel,
                         isDirect: context.isDirect,
                         canVoteInPolls: context.canVoteInPolls,
-                        isSearchActive: context.isSearchActive,
+                        // Observed here, not part of the row: it changes no row's height.
+                        isSearchActive: conversationModel.search.isActive,
                         showsDebugMetadata: context.showsDebugMetadata,
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
@@ -1263,7 +1263,6 @@ private struct ConversationView: View {
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
             isSelectionMode: workspace.isTimelineSelectionMode,
-            isSearchActive: model.search.isActive,
             localeIdentifier: locale.identifier,
             referenceDay: Calendar.current.ordinality(of: .day, in: .era, for: timestampReferenceDate) ?? 0,
             isDirect: chat.isDirect
