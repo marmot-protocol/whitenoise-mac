@@ -177,6 +177,78 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(workspace.selection == .chat(otherGroupId))
     }
 
+    /// A chat that is replaced takes the messages still going out of it along. They have to finish
+    /// in the new chat: each text shows there how it ended, and the one waiting its turn still goes
+    /// out.
+    @Test(arguments: [true, false])
+    func textsGoingOutOfAReplacedChatFinishInTheNewOne(areRefused: Bool) async throws {
+        let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: areRefused)
+        let oldKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "old")
+        let newKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "new")
+
+        for text in ["First", "Second"] {
+            state.beginPendingOutgoingTextSend(
+                PendingOutgoingTextMessage(text: text), for: oldKey, account: account, client: runtime)
+        }
+        let sending = state.outgoingTextSendTasks[oldKey]
+        await runtime.messageActionGate.waitUntilReached()
+        await state.applyChatRows([Self.chatRow("new")], account: account)
+        runtime.releaseMessageActionGate()
+        await sending?.value
+
+        #expect(runtime.publishedTexts.map(\.text) == ["First", "Second"])
+        #expect(runtime.publishedTexts.map(\.groupIdHex) == ["old", "new"])
+        let waiting = state.pendingOutgoingTextMessagesByConversation[newKey]?.map(\.state)
+        #expect(waiting == (areRefused ? [.failed, .failed] : [.admitted, .admitted]))
+    }
+
+    /// The same for an attachment whose upload outlasts the chat it was sent from.
+    @Test(arguments: [true, false])
+    func aPhotoGoingOutOfAReplacedChatFinishesInTheNewOne(isRefused: Bool) async throws {
+        let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: isRefused)
+        let oldKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "old")
+        let newKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "new")
+        let photo = PendingOutgoingMediaMessage(
+            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)],
+            caption: "")
+
+        state.beginPendingOutgoingMediaSend(photo, for: oldKey, account: account, client: runtime)
+        let sending = state.pendingOutgoingMediaSendTasks[photo.id]
+        await runtime.messageActionGate.waitUntilReached()
+        await state.applyChatRows([Self.chatRow("new")], account: account)
+        runtime.releaseMessageActionGate()
+        await sending?.value
+
+        let waiting = state.pendingOutgoingMediaMessagesByConversation[newKey]?.map(\.state)
+        #expect(waiting == (isRefused ? [.failed] : [.publishing]))
+    }
+
+    /// An open chat "old" that MDK has replaced with "new", which the next chat list says. The first
+    /// message sent out of it is held in the core until the test lets it go.
+    private static func openChatAboutToBeReplaced(
+        refusingSends: Bool
+    ) async throws -> (state: WorkspaceState, account: AccountItem, runtime: FakeMarmotRuntime) {
+        let account = AccountItem.samples[0]
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let state = WorkspaceState(accounts: [account], chatsByAccount: [:], clientFactory: { runtime })
+        state.client = runtime
+        state.activeAccountId = account.id
+        await state.applyChatRows([chatRow("old")], account: account)
+        state.selectChat(try #require(state.chatsByAccount[account.id]?.first))
+        state.conversationMetadataByChat["old"] = ConversationMetadata(
+            memberCount: 2, disappearingMessageSecs: 0, isSelfAdmin: false, reinitSuccessorGroupIdHex: "new")
+        if refusingSends {
+            runtime.sendTextError = MarmotKitError.NoUsableRelay
+            runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
+        }
+        runtime.messageActionGateEnabled = true
+        return (state, account, runtime)
+    }
+
+    private static func chatRow(_ groupIdHex: String) -> ChatListRowFfi {
+        chatListRow(groupIdHex: groupIdHex, title: "Team", preview: "hi", sender: "alice", timelineAt: 1)
+    }
+
     @Test func groupDisbandingAndExternalSignerUnansweredErrorsAreRetryable() {
         let disbandingMsg = UserFacingError.message(for: MarmotKitError.GroupDisbanding(groupIdHex: "g1"))
         #expect(disbandingMsg == L10n.string("This chat is updating or ending. Try again in a moment."))

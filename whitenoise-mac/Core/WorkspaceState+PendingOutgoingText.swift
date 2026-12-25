@@ -33,12 +33,7 @@ extension WorkspaceState {
             // leaves a failed bubble behind it.
             await predecessor?.value
             guard !Task.isCancelled else { return }
-            await self?.completePendingOutgoingTextSend(
-                message.id,
-                for: draftKey,
-                account: account,
-                client: client
-            )
+            await self?.completePendingOutgoingTextSend(message.id, account: account, client: client)
         }
     }
 
@@ -66,20 +61,14 @@ extension WorkspaceState {
             // above is otherwise inert, since nothing downstream of it consults the flag until
             // after the send has already gone out.
             guard !Task.isCancelled else { return }
-            await self?.completePendingOutgoingTextSend(
-                id,
-                for: draftKey,
-                account: account,
-                client: client
-            )
+            await self?.completePendingOutgoingTextSend(id, account: account, client: client)
         }
     }
 
     /// Drops a failed text message. Only offered once it has failed: a message still on its way out
     /// has no cancellation story in the core, so the affordance would be a lie.
     func discardPendingOutgoingTextMessage(_ id: PendingOutgoingTextMessage.ID) {
-        guard let draftKey = selectedComposerDraftKey else { return }
-        removePendingOutgoingTextMessage(id, in: draftKey)
+        removePendingOutgoingTextMessage(id)
     }
 
     func cancelAllPendingOutgoingTextSends() {
@@ -119,13 +108,14 @@ extension WorkspaceState {
 
     private func completePendingOutgoingTextSend(
         _ id: PendingOutgoingTextMessage.ID,
-        for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
     ) async {
-        guard let message = pendingOutgoingTextMessage(id, in: draftKey) else { return }
+        guard let draftKey = pendingOutgoingTextMessagesByConversation.key(holding: id),
+            let message = pendingOutgoingTextMessagesByConversation[draftKey]?.first(where: { $0.id == id })
+        else { return }
 
-        setPendingOutgoingTextMessageState(.publishing, for: id, in: draftKey)
+        setPendingOutgoingTextMessageState(.publishing, for: id)
 
         do {
             if let replyContext = message.replyContext {
@@ -155,11 +145,7 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
-                    if selectedComposerDraftKey != draftKey {
-                        removePendingOutgoingTextMessage(id, in: draftKey)
-                    } else {
-                        setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
-                    }
+                    pendingOutgoingTextMessageWasAdmitted(id)
                     return
                 case .rejected:
                     break
@@ -173,35 +159,31 @@ extension WorkspaceState {
             setPendingOutgoingTextMessageState(
                 .failed,
                 for: id,
-                in: draftKey,
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
         }
-        // Durable local admission is success, but while this chat stays selected only a projected
-        // row carrying this exact token retires the bubble. If the user has already left the
-        // conversation, retire it now so it cannot linger if the chat reopens away from the tail.
-        if selectedComposerDraftKey != draftKey {
-            removePendingOutgoingTextMessage(id, in: draftKey)
-        } else {
-            setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
-        }
+        pendingOutgoingTextMessageWasAdmitted(id)
     }
 
-    private func pendingOutgoingTextMessage(
-        _ id: PendingOutgoingTextMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) -> PendingOutgoingTextMessage? {
-        pendingOutgoingTextMessagesByConversation[draftKey]?.first { $0.id == id }
+    /// Durable local admission is success, but while its chat stays selected only a projected row
+    /// carrying this exact token retires the bubble. If the user has already left the
+    /// conversation, retire it now so it cannot linger if the chat reopens away from the tail.
+    private func pendingOutgoingTextMessageWasAdmitted(_ id: PendingOutgoingTextMessage.ID) {
+        if selectedComposerDraftKey != pendingOutgoingTextMessagesByConversation.key(holding: id) {
+            removePendingOutgoingTextMessage(id)
+        } else {
+            setPendingOutgoingTextMessageState(.admitted, for: id)
+        }
     }
 
     private func setPendingOutgoingTextMessageState(
         _ state: PendingOutgoingTextMessageState,
         for id: PendingOutgoingTextMessage.ID,
-        in draftKey: ComposerDraftKey,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
-        guard let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
+        guard let draftKey = pendingOutgoingTextMessagesByConversation.key(holding: id),
+            let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
         if state == .failed {
             pendingOutgoingTextMessagesByConversation[draftKey]?[index].markFailed(
@@ -212,11 +194,9 @@ extension WorkspaceState {
         }
     }
 
-    private func removePendingOutgoingTextMessage(
-        _ id: PendingOutgoingTextMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) {
+    private func removePendingOutgoingTextMessage(_ id: PendingOutgoingTextMessage.ID) {
         pendingOutgoingTextSendTasks.removeValue(forKey: id)
+        guard let draftKey = pendingOutgoingTextMessagesByConversation.key(holding: id) else { return }
         var messages = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }
         pendingOutgoingTextMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages

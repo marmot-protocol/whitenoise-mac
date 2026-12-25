@@ -30,12 +30,7 @@ extension WorkspaceState {
             // its task finishes either way, it just leaves a failed bubble behind it.
             await predecessor?.value
             guard !Task.isCancelled else { return }
-            await self?.completePendingOutgoingMediaSend(
-                message.id,
-                for: draftKey,
-                account: account,
-                client: client
-            )
+            await self?.completePendingOutgoingMediaSend(message.id, account: account, client: client)
         }
     }
 
@@ -57,20 +52,14 @@ extension WorkspaceState {
         pendingOutgoingMediaSendTasks[id]?.cancel()
         pendingOutgoingMediaSendTasks[id] = Task { [weak self] in
             guard !Task.isCancelled else { return }
-            await self?.completePendingOutgoingMediaSend(
-                id,
-                for: draftKey,
-                account: account,
-                client: client
-            )
+            await self?.completePendingOutgoingMediaSend(id, account: account, client: client)
         }
     }
 
     /// Drops a failed outgoing message. Only offered once it has failed: a message still on its way
     /// out has no cancellation story in the core, so the affordance would be a lie.
     func discardPendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
-        guard let draftKey = selectedComposerDraftKey else { return }
-        removePendingOutgoingMediaMessage(id, in: draftKey)
+        removePendingOutgoingMediaMessage(id)
     }
 
     func cancelAllPendingOutgoingMediaSends() {
@@ -110,13 +99,14 @@ extension WorkspaceState {
 
     private func completePendingOutgoingMediaSend(
         _ id: PendingOutgoingMediaMessage.ID,
-        for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
     ) async {
-        guard let message = pendingOutgoingMediaMessage(id, in: draftKey) else { return }
+        guard let draftKey = pendingOutgoingMediaMessagesByConversation.key(holding: id),
+            let message = pendingOutgoingMediaMessagesByConversation[draftKey]?.first(where: { $0.id == id })
+        else { return }
 
-        setPendingOutgoingMediaMessageState(.uploading, for: id, in: draftKey)
+        setPendingOutgoingMediaMessageState(.uploading, for: id)
 
         let caption = message.caption.isEmpty ? nil : message.caption
         // MDK keeps this reply target through upload and durable admission, and refuses a
@@ -193,11 +183,7 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
-                    if selectedComposerDraftKey != draftKey {
-                        removePendingOutgoingMediaMessage(id, in: draftKey)
-                        return
-                    }
-                    setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
+                    pendingOutgoingMediaMessageWasAdmitted(id)
                     return
                 case .rejected:
                     break
@@ -211,40 +197,36 @@ extension WorkspaceState {
             setPendingOutgoingMediaMessageState(
                 .failed,
                 for: id,
-                in: draftKey,
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
         }
 
         clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: draftKey.chatId)
-        guard selectedComposerDraftKey == draftKey else {
+        pendingOutgoingMediaMessageWasAdmitted(id)
+    }
+
+    private func pendingOutgoingMediaMessageWasAdmitted(_ id: PendingOutgoingMediaMessage.ID) {
+        guard selectedComposerDraftKey == pendingOutgoingMediaMessagesByConversation.key(holding: id) else {
             // Off-screen admission (forwarding to another chat, or switching away mid-upload) has
             // no visible transcript to flash; retire the placeholder now so it cannot linger as a
             // ghost bubble if this chat later reopens away from the tail.
-            removePendingOutgoingMediaMessage(id, in: draftKey)
+            removePendingOutgoingMediaMessage(id)
             return
         }
-        setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
+        setPendingOutgoingMediaMessageState(.publishing, for: id)
         // Durable local admission is success, but only a projected row carrying this exact token
         // can retire the pending bubble while this chat stays selected. If the user switches away
         // before the snapshot arrives, `retireAdmittedPendingOutgoingMediaMessages(for:)` retires it.
     }
 
-    private func pendingOutgoingMediaMessage(
-        _ id: PendingOutgoingMediaMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) -> PendingOutgoingMediaMessage? {
-        pendingOutgoingMediaMessagesByConversation[draftKey]?.first { $0.id == id }
-    }
-
     private func setPendingOutgoingMediaMessageState(
         _ state: PendingOutgoingMediaMessageState,
         for id: PendingOutgoingMediaMessage.ID,
-        in draftKey: ComposerDraftKey,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
-        guard let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
+        guard let draftKey = pendingOutgoingMediaMessagesByConversation.key(holding: id),
+            let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
         if state == .failed {
             pendingOutgoingMediaMessagesByConversation[draftKey]?[index].markFailed(
@@ -255,11 +237,9 @@ extension WorkspaceState {
         }
     }
 
-    private func removePendingOutgoingMediaMessage(
-        _ id: PendingOutgoingMediaMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) {
+    private func removePendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
         pendingOutgoingMediaSendTasks.removeValue(forKey: id)
+        guard let draftKey = pendingOutgoingMediaMessagesByConversation.key(holding: id) else { return }
         var messages = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }
         pendingOutgoingMediaMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages

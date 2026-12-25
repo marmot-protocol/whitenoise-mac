@@ -94558,6 +94558,72 @@
         }
       }
     },
+    "Not Everything Was Sent": {
+      "comment": "Title of the alert in the Forward To sheet after some of the forwarded messages could not be sent.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht alles wurde gesendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se envió todo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikkea ei lähetetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout n’a pas été envoyé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato inviato tutto"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem tudo foi enviado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлено не всё"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hepsi gönderilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分内容未发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分內容未傳送"
+          }
+        }
+      }
+    },
     "Not Now": {
       "extractionState": "manual",
       "localizations": {
@@ -163099,6 +163165,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "我們正在檢查你的個人資料和連線。"
+          }
+        }
+      }
+    },
+    "What couldn’t be sent is in “%@”. You can try again there.": {
+      "comment": "Text of the alert in the Forward To sheet after some of the forwarded messages could not be sent. The argument is the name of the chat they were forwarded to.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was nicht gesendet werden konnte, findest du in „%@“. Dort kannst du es erneut versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que no se pudo enviar está en «%@». Puedes volver a intentarlo allí."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lähettämättä jäänyt sisältö on keskustelussa ”%@”. Voit yrittää siellä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce qui n’a pas pu être envoyé se trouve dans « %@ ». Vous pouvez y réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciò che non è stato inviato si trova in “%@”. Puoi riprovare da lì."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que não pôde ser enviado está em “%@”. Você pode tentar novamente por lá."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "То, что не удалось отправить, находится в «%@». Там можно попробовать ещё раз."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilemeyenler “%@” sohbetinde. Oradan yeniden deneyebilirsin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能发送的内容在“%@”中，你可以在那里重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能傳送的內容在「%@」中，你可以在那裡重試。"
           }
         }
       }
