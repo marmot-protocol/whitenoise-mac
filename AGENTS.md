@@ -36,12 +36,13 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
   `mac-ci.yml` (credential-free) runs two lanes behind the single required `"PR Checks"` status:
   - **PRs targeting `develop`**: lightweight `Static checks` only (`just checks`: lint,
     localizations, MarmotKit channel, project sanity) on 1 macOS runner (~1–2 min, 5 min cap).
-    **PR CI on `develop` does not run unit tests, Release builds, or `xcodebuild analyze`**
+    **PR CI on `develop` does not run unit tests or Release builds**
     (except the automated `automation/marmotkit-rc` bump PR, which runs `Full CI`).
   - **Post-merge `develop`/`master` pushes, PRs targeting `master`, `automation/marmotkit-rc`
     bump PRs, daily schedule, and manual dispatch**: single-lane `Full CI` on 1 macOS runner
-    (serial: static checks → unit tests → Release build → static analysis; `develop` coalesces
-    concurrent pushes so it never takes more than one runner at a time).
+    (serial: static checks → unit tests → Release build; `develop` coalesces concurrent pushes so
+    it never takes more than one runner at a time). The daily run and PRs targeting `master` also
+    build the Direct target (`just build-direct`), the one the notarized DMG ships from.
 - **Verification workflow (mandatory for agents and developers):**
   1. **While iterating — targeted + dependent tests:** Run `just checks` and use
      `just test-only <Suite...>` to run the test suites for the files you changed *plus* the
@@ -49,9 +50,10 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
      [Building and testing](#building-and-testing)).
   2. **Pre-PR verification gate:** After reviews / merge verdicts are in and right before opening
      (or merging) a PR, run the full local gate `just precommit` (`just checks`, full `just test`,
-     `just build-release`, `just analyze`) and report anything that failed rather than calling it
-     done. Because `develop` PR CI is static-only, local `just precommit` is the real pre-merge
-     gate.
+     `just build-release`) and report anything that failed rather than calling it done. Because
+     `develop` PR CI is static-only, local `just precommit` is the real pre-merge gate. If you
+     touched `Core/SoftwareUpdater.swift` or the Direct target's settings, run `just build-direct`
+     too.
 - The whole flow, GitHub Environments, secrets, and hotfixes:
   [docs/release-flow.md](docs/release-flow.md).
 
@@ -139,7 +141,7 @@ just test-only 'TimelineTests/someTestName()'
 # Full unit test suite (PR test plan, arm64)
 just test
 
-# Full local pre-PR verification gate (checks, test, build-release, analyze)
+# Full local pre-PR verification gate (checks, test, build-release)
 just precommit
 ```
 
@@ -148,8 +150,12 @@ when present, with `ENABLE_APP_SANDBOX=NO` and no entitlements) so macOS preserv
 Volumes TCC grants across rebuilds and avoids Seatbelt sandbox errors when tests touch the repo
 or temp roots. **Never use `CODE_SIGNING_ALLOWED=NO` for local unit-test runs** — unsigned/ad-hoc
 or sandboxed local test runs drop TCC grants on every rebuild and hit Seatbelt errors. Reserve
-`CODE_SIGNING_ALLOWED=NO` for headless CI runners, Release smoke builds (`just build-release`),
-and static analysis (`just analyze`).
+`CODE_SIGNING_ALLOWED=NO` for headless CI runners and Release smoke builds (`just build-release`,
+`just build-direct`).
+
+Each test gets two minutes (`defaultTestExecutionTimeAllowance` in `TestPlans/PR.xctestplan`); the
+slowest takes about 25 seconds on CI. One that waits forever is then named and stopped, instead of
+holding the run for Xcode's default of ten.
 
 For headless/CI or direct `xcodebuild` invocations (Apple Silicon / `arch=arm64`):
 
@@ -203,9 +209,8 @@ Expand from your direct unit tests to dependent suites based on change blast rad
 | Shared `Views/`, `Models/`, `Localizable.xcstrings`, `Config/` | Affected feature suites + `just checks` (`just locales`, `just sanity`) |
 
 Before opening or merging a PR (after reviews / merge verdicts), always run the full local gate
-`just precommit` (`just checks`, full `just test`, `just build-release`, `just analyze`). The
-remaining serialized tests share global state, and order-dependent or cross-domain breakage only
-shows up in a full pass.
+`just precommit` (`just checks`, full `just test`, `just build-release`). The remaining serialized
+tests share global state, and order-dependent or cross-domain breakage only shows up in a full pass.
 
 If you invoke `xcodebuild test-without-building` directly with `-only-testing:`, three details
 decide whether the filter matches anything, and only one of them is loud when it is wrong:

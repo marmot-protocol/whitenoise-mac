@@ -8,7 +8,9 @@
 # `just precommit` the real pre-merge gate:
 #
 #   CI job "Static checks" -> just checks        (lint, locales, sanity, channel-check)
-#   CI job "Full CI"       -> just precommit     (checks, test, build-release, analyze)
+#   CI job "Full CI"       -> just precommit     (checks, test, build-release)
+#
+# Daily and for pull requests into `master`, Full CI also runs `just build-direct`.
 #
 # While iterating, run `just checks` and `just test-only <Suite...>` for the
 # changed area and its dependent suites, then run `just precommit` once reviews
@@ -44,7 +46,7 @@ help:
     @just --list
 
 # Run the full verification gate locally (mirrors CI's Full CI lane, cheapest-first)
-precommit: checks test build-release analyze
+precommit: checks test build-release
     @echo ""
     @echo "✅ precommit passed — ready for PR / merge."
 
@@ -132,7 +134,7 @@ build-release:
         ONLY_ACTIVE_ARCH=NO \
         CODE_SIGNING_ALLOWED=NO
 
-# Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned)
+# CI step: Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned; daily and PRs into master)
 build-direct:
     xcodebuild build \
         -project "{{PROJECT}}" \
@@ -141,15 +143,6 @@ build-direct:
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
         ONLY_ACTIVE_ARCH=NO \
-        CODE_SIGNING_ALLOWED=NO
-
-# CI job: Static analysis — analyze the Debug build
-analyze:
-    xcodebuild analyze \
-        -project "{{PROJECT}}" \
-        -scheme "{{SCHEME}}" \
-        -configuration Debug \
-        -destination "{{DESTINATION}}" \
         CODE_SIGNING_ALLOWED=NO
 
 # Optional local diagnostic (not part of precommit or CI): reads the

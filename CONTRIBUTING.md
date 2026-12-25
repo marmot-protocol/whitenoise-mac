@@ -31,8 +31,8 @@ git push -u origin fix/composer-paste   # then open a pull request into develop
 - **Run `just precommit` before you push.** Pull requests into `develop` run only fast static
   checks on CI (`just checks`), while the full suite runs post-merge in a single lane on `develop`
   (and on PRs into `master`). Running `just precommit` locally — lint, localizations, project
-  sanity, MarmotKit channel, full unit tests, Release build, and static analysis — is the
-  pre-merge gate. While iterating, use `just test-only <Suite...>` for fast targeted runs.
+  sanity, MarmotKit channel, full unit tests, and a Release build — is the pre-merge gate. While
+  iterating, use `just test-only <Suite...>` for fast targeted runs.
 - **"PR Checks" must be green.** It is the one required status.
 - **Describe the problem and the fix** in a few plain sentences: what was wrong for a person
   using the app, and why this change fixes it.

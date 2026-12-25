@@ -5713,9 +5713,24 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, backup])
+        let peer = bobAccountIdHex
         var archived = directGroup()
         archived.archived = true
-        runtime.installGroups([archived])
+        // With its roster the chat names its peer from the first read. Without one, a background
+        // pass goes looking for the peer and rebuilds the row while the test runs.
+        runtime.installGroupDetails(
+            GroupDetailsFfi(
+                group: archived,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: primary.accountIdHex, account: "Desktop Account", local: true,
+                        isAdmin: true, isSelf: true, npub: "npub1self", displayName: "Desktop Account"),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peer, account: nil, local: false,
+                        isAdmin: true, isSelf: false, npub: "npub1p0p", displayName: "Peer"),
+                ]
+            )
+        )
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5723,8 +5738,7 @@ struct GroupsTests: WorkspaceTestSupport {
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
         state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
         await state.reloadChats(forceFreshSnapshot: true)
-        let peer = bobAccountIdHex
-        state.archivedChatsByAccount["Desktop Account"] = [directChat("direct-group", peer: peer, updatedAt: .now)]
+        try #require(state.archivedChats.first?.directPeerAccountIdHex == peer)
 
         runtime.groupMutationGateEnabled = true
         async let reused: Void = reuse(state, peer)
