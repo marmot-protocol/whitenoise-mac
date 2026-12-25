@@ -26134,68 +26134,68 @@
         }
       }
     },
-    "Authenticate with Touch ID or your Mac password to view your messages and settings.": {
+    "Authenticate with Touch ID (when available) or your Mac account password to unlock White Noise.": {
       "comment": "Subtitle on the macOS App Lock privacy screen.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Authentifiziere dich mit Touch ID oder deinem Mac-Passwort, um deine Nachrichten und Einstellungen anzuzeigen."
+            "value": "Authentifiziere dich mit Touch ID (sofern verfügbar) oder deinem Mac-Accountpasswort, um White Noise zu entsperren."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autentícate con Touch ID o la contraseña de tu Mac para ver tus mensajes y ajustes."
+            "value": "Autentícate con Touch ID (cuando esté disponible) o con la contraseña de tu cuenta de Mac para desbloquear White Noise."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Todenna Touch ID:llä tai Macin salasanalla nähdäksesi viestisi ja asetuksesi."
+            "value": "Todenna itsesi Touch ID:llä (kun saatavilla) tai Mac-tilisi salasanalla avataksesi White Noisen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Authentifiez-vous avec Touch ID ou le mot de passe de votre Mac pour voir vos messages et réglages."
+            "value": "Authentifiez-vous avec Touch ID (si disponible) ou le mot de passe de votre compte Mac pour déverrouiller White Noise."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autenticati con Touch ID o la password del Mac per vedere messaggi e impostazioni."
+            "value": "Autenticati con Touch ID (se disponibile) o con la password del tuo account Mac per sbloccare White Noise."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autentique-se com o Touch ID ou a senha do Mac para ver suas mensagens e configurações."
+            "value": "Autentique-se com o Touch ID (quando disponível) ou a senha da sua conta do Mac para desbloquear o White Noise."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пройдите проверку с помощью Touch ID или пароля Mac, чтобы открыть сообщения и настройки."
+            "value": "Пройдите аутентификацию с помощью Touch ID (если доступно) или пароля учётной записи Mac, чтобы разблокировать White Noise."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mesajlarınızı ve ayarlarınızı görmek için Touch ID veya Mac parolanızla kimliğinizi doğrulayın."
+            "value": "White Noise’un kilidini açmak için Touch ID’yi (kullanılabiliyorsa) veya Mac hesap parolanızı kullanın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用触控 ID 或 Mac 密码进行身份验证，以查看你的消息和设置。"
+            "value": "请使用触控 ID（如可用）或你的 Mac 账户密码进行身份验证，以解锁 White Noise。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用 Touch ID 或 Mac 密碼進行驗證，以檢視你的訊息和設定。"
+            "value": "請使用 Touch ID（如可用）或你的 Mac 帳號密碼進行身分驗證，以解鎖 White Noise。"
           }
         }
       }
@@ -82496,6 +82496,72 @@
         }
       }
     },
+    "Lock the White Noise app interface with Touch ID (when available) or your Mac account password. White Noise also locks when your Mac sleeps, locks its screen, or relaunches.": {
+      "comment": "Settings → Privacy & Security → App Lock section description.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sperre die Benutzeroberfläche von White Noise mit Touch ID (sofern verfügbar) oder deinem Mac-Accountpasswort. White Noise sperrt sich auch, wenn dein Mac in den Ruhezustand geht, der Bildschirm gesperrt wird oder die App neu gestartet wird."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquea la interfaz de la app White Noise con Touch ID (cuando esté disponible) o con la contraseña de tu cuenta de Mac. White Noise también se bloquea cuando tu Mac entra en reposo, bloquea la pantalla o se reinicia."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lukitse White Noise -sovelluksen käyttöliittymä Touch ID:llä (kun saatavilla) tai Mac-tilisi salasanalla. White Noise lukittuu myös, kun Mac siirtyy nukkumaan, näyttö lukitaan tai sovellus käynnistetään uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillez l’interface de l’app White Noise avec Touch ID (si disponible) ou le mot de passe de votre compte Mac. White Noise se verrouille aussi lorsque votre Mac se met en veille, que l’écran se verrouille ou que l’app redémarre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocca l’interfaccia dell’app White Noise con Touch ID (se disponibile) o con la password del tuo account Mac. White Noise si blocca anche quando il Mac va in stop, blocca lo schermo o viene riavviato."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueie a interface do app White Noise com o Touch ID (quando disponível) ou a senha da sua conta do Mac. O White Noise também é bloqueado quando o Mac entra em repouso, a tela é bloqueada ou o app é reiniciado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Блокируйте интерфейс приложения White Noise с помощью Touch ID (если доступно) или пароля учётной записи Mac. White Noise также блокируется при переходе Mac в режим сна, блокировке экрана или перезапуске."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White Noise uygulama arayüzünü Touch ID (kullanılabiliyorsa) veya Mac hesap parolanızla kilitleyin. White Noise ayrıca Mac’iniz uyuduğunda, ekranı kilitlediğinde veya uygulama yeniden başlatıldığında da kilitlenir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用触控 ID（如可用）或你的 Mac 账户密码锁定 White Noise 应用界面。当 Mac 进入睡眠、锁屏或重新启动应用时，White Noise 也会自动锁定。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Touch ID（如可用）或你的 Mac 帳號密碼鎖定 White Noise 應用程式介面。當 Mac 進入睡眠、鎖定螢幕或重新啟動應用程式時，White Noise 也會自動鎖定。"
+          }
+        }
+      }
+    },
     "Lock when switching away": {
       "comment": "Settings → Privacy & Security → App Lock relock picker title.",
       "extractionState": "manual",
@@ -108120,72 +108186,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "擬用中繼"
-          }
-        }
-      }
-    },
-    "Protect your messages and settings with Touch ID or your Mac password. White Noise also locks when your Mac sleeps, locks its screen, or relaunches.": {
-      "comment": "Settings → Privacy & Security → App Lock section description.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schütze deine Nachrichten und Einstellungen mit Touch ID oder deinem Mac-Passwort. White Noise wird außerdem gesperrt, wenn dein Mac in den Ruhezustand geht, der Bildschirm gesperrt wird oder die App neu startet."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protege tus mensajes y ajustes con Touch ID o la contraseña de tu Mac. White Noise también se bloquea cuando tu Mac entra en reposo, se bloquea la pantalla o se vuelve a abrir."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suojaa viestisi ja asetuksesi Touch ID:llä tai Macin salasanalla. White Noise lukittuu myös, kun Mac menee lepotilaan, näyttö lukitaan tai sovellus avataan uudelleen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Protégez vos messages et réglages avec Touch ID ou le mot de passe de votre Mac. White Noise se verrouille aussi lorsque votre Mac se met en veille, que l’écran est verrouillé ou au redémarrage."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proteggi messaggi e impostazioni con Touch ID o la password del Mac. White Noise si blocca anche quando il Mac va in stop, lo schermo viene bloccato o l’app viene riavviata."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proteja suas mensagens e configurações com o Touch ID ou a senha do Mac. O White Noise também bloqueia quando o Mac entra em repouso, a tela é bloqueada ou o app é reaberto."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Защитите сообщения и настройки с помощью Touch ID или пароля Mac. White Noise также блокируется при переходе Mac в режим сна, блокировке экрана или перезапуске."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesajlarınızı ve ayarlarınızı Touch ID veya Mac parolanızla koruyun. White Noise ayrıca Mac uyku moduna geçtiğinde, ekran kilitlendiğinde veya uygulama yeniden açıldığında da kilitlenir."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用触控 ID 或 Mac 密码保护你的消息和设置。当 Mac 睡眠、锁定屏幕或重新启动时，White Noise 也会自动锁定。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 Touch ID 或 Mac 密碼保護你的訊息和設定。當 Mac 睡眠、鎖定螢幕或重新啟動時，White Noise 也會自動鎖定。"
           }
         }
       }
@@ -161009,68 +161009,68 @@
         }
       }
     },
-    "Uses Touch ID or your Mac account password to open White Noise.": {
+    "Uses Touch ID (when available) or your Mac account password to unlock the app interface.": {
       "comment": "Settings → Privacy & Security → App Lock toggle subtitle.",
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verwendet Touch ID oder das Passwort deines Mac-Accounts, um White Noise zu öffnen."
+            "value": "Verwendet Touch ID (sofern verfügbar) oder dein Mac-Accountpasswort, um die Benutzeroberfläche zu entsperren."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa Touch ID o la contraseña de tu cuenta de Mac para abrir White Noise."
+            "value": "Usa Touch ID (cuando esté disponible) o la contraseña de tu cuenta de Mac para desbloquear la interfaz de la app."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avaa White Noise Touch ID:llä tai Mac-tilisi salasanalla."
+            "value": "Käyttää Touch ID:tä (kun saatavilla) tai Mac-tilisi salasanaa sovelluksen käyttöliittymän avaamiseen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilise Touch ID ou le mot de passe de votre compte Mac pour ouvrir White Noise."
+            "value": "Utilise Touch ID (si disponible) ou le mot de passe de votre compte Mac pour déverrouiller l’interface de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa Touch ID o la password del tuo account Mac per aprire White Noise."
+            "value": "Usa Touch ID (se disponibile) o la password del tuo account Mac per sbloccare l’interfaccia dell’app."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa o Touch ID ou a senha da sua conta do Mac para abrir o White Noise."
+            "value": "Usa o Touch ID (quando disponível) ou a senha da sua conta do Mac para desbloquear a interface do app."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Использует Touch ID или пароль учётной записи Mac для открытия White Noise."
+            "value": "Использует Touch ID (если доступно) или пароль учётной записи Mac для разблокировки интерфейса приложения."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "White Noise’u açmak için Touch ID veya Mac hesap parolanızı kullanır."
+            "value": "Uygulama arayüzünün kilidini açmak için Touch ID’yi (kullanılabiliyorsa) veya Mac hesap parolanızı kullanır."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用触控 ID 或你的 Mac 账户密码打开 White Noise。"
+            "value": "使用触控 ID（如可用）或你的 Mac 账户密码来解锁应用界面。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用 Touch ID 或你的 Mac 帳號密碼開啟 White Noise。"
+            "value": "使用 Touch ID（如可用）或你的 Mac 帳號密碼來解鎖應用程式介面。"
           }
         }
       }

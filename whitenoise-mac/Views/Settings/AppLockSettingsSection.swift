@@ -16,7 +16,7 @@ struct AppLockSettingsSection: View {
         SettingsSection(
             title: L10n.string("App Lock", locale: locale),
             description: L10n.string(
-                "Protect your messages and settings with Touch ID or your Mac password. White Noise also locks when your Mac sleeps, locks its screen, or relaunches.",
+                "Lock the White Noise app interface with Touch ID (when available) or your Mac account password. White Noise also locks when your Mac sleeps, locks its screen, or relaunches.",
                 locale: locale
             )
         ) {
@@ -37,7 +37,7 @@ struct AppLockSettingsSection: View {
                 SettingsToggleLabel(
                     title: L10n.string("Require authentication to unlock", locale: locale),
                     subtitle: L10n.string(
-                        "Uses Touch ID or your Mac account password to open White Noise.",
+                        "Uses Touch ID (when available) or your Mac account password to unlock the app interface.",
                         locale: locale
                     )
                 )

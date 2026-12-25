@@ -36,7 +36,7 @@ struct AppLockScreenView: View {
 
                     Text(
                         L10n.string(
-                            "Authenticate with Touch ID or your Mac password to view your messages and settings.",
+                            "Authenticate with Touch ID (when available) or your Mac account password to unlock White Noise.",
                             locale: locale
                         )
                     )

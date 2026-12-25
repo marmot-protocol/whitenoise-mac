@@ -88,7 +88,7 @@ final class AppLockController: AppLockPresenting {
 
     static func makeUnlockedPreview(
         isEnabled: Bool = false,
-        delay: AppLockDelay = .immediately,
+        delay: AppLockDelay = .fiveMinutes,
         isLocked: Bool = false,
         unlockError: String? = nil,
         settingsError: String? = nil

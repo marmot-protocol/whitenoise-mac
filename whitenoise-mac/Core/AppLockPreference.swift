@@ -78,7 +78,7 @@ final class AppLockPreference {
         self.defaults = defaults
         self.isEnabled = defaults.bool(forKey: Key.isEnabled)
         let storedDelay = defaults.string(forKey: Key.delay)
-        self.delay = storedDelay.flatMap(AppLockDelay.init(rawValue:)) ?? .immediately
+        self.delay = storedDelay.flatMap(AppLockDelay.init(rawValue:)) ?? .fiveMinutes
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -96,7 +96,7 @@ final class AppLockPreference {
     /// Restores defaults for Erase App Data.
     func reset() {
         isEnabled = false
-        delay = .immediately
+        delay = .fiveMinutes
         defaults.removeObject(forKey: Key.isEnabled)
         defaults.removeObject(forKey: Key.delay)
     }

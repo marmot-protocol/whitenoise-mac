@@ -107,18 +107,64 @@ struct AppLockTests: WorkspaceTestSupport {
         let defaults = EphemeralUserDefaults()
         let store = AppPreferencesStore(defaults: defaults)
         #expect(!store.appLock.isEnabled)
-        #expect(store.appLock.delay == .immediately)
+        #expect(store.appLock.delay == .fiveMinutes)
 
+        // Explicit user preferences (including .immediately) persist across reloads.
         store.appLock.setEnabled(true)
-        store.appLock.setDelay(.fiveMinutes)
+        store.appLock.setDelay(.immediately)
 
-        let reloaded = AppPreferencesStore(defaults: defaults)
-        #expect(reloaded.appLock.isEnabled)
-        #expect(reloaded.appLock.delay == .fiveMinutes)
+        let reloadedImmediate = AppPreferencesStore(defaults: defaults)
+        #expect(reloadedImmediate.appLock.isEnabled)
+        #expect(reloadedImmediate.appLock.delay == .immediately)
 
-        reloaded.resetFeaturePreferences()
-        #expect(!reloaded.appLock.isEnabled)
-        #expect(reloaded.appLock.delay == .immediately)
+        reloadedImmediate.appLock.setDelay(.fifteenMinutes)
+        let reloadedFifteen = AppPreferencesStore(defaults: defaults)
+        #expect(reloadedFifteen.appLock.delay == .fifteenMinutes)
+
+        reloadedFifteen.resetFeaturePreferences()
+        #expect(!reloadedFifteen.appLock.isEnabled)
+        #expect(reloadedFifteen.appLock.delay == .fiveMinutes)
+    }
+
+    @Test func defaultFiveMinutePolicyRespectsGraceWhilePreservingManualSleepAndColdLaunchLocks() async {
+        var now: TimeInterval = 500
+        let defaults = EphemeralUserDefaults()
+        let pref = AppLockPreference(defaults: defaults)
+        #expect(pref.delay == .fiveMinutes)
+        pref.setEnabled(true)
+
+        // Cold launch still starts locked immediately even with the 5-minute background default.
+        let coldLaunchController = AppLockController(
+            preference: pref,
+            authenticator: ScriptedDeviceOwnerAuthenticator(fallbackResult: .authenticated),
+            startsLockedIfEnabled: true,
+            monotonicNow: { now }
+        )
+        #expect(coldLaunchController.isLocked)
+        #expect(await coldLaunchController.unlock() == true)
+        #expect(!coldLaunchController.isLocked)
+
+        // Switching away for less than 5 minutes stays unlocked.
+        coldLaunchController.handleAppDidResignActive()
+        #expect(!coldLaunchController.isLocked)
+        now += 299
+        coldLaunchController.handleAppDidBecomeActive()
+        #expect(!coldLaunchController.isLocked)
+
+        // Switching away for 5 minutes or longer relocks on return.
+        coldLaunchController.handleAppDidResignActive()
+        now += 300
+        coldLaunchController.handleAppDidBecomeActive()
+        #expect(coldLaunchController.isLocked)
+        #expect(await coldLaunchController.unlock() == true)
+
+        // Manual lock and sleep / screen lock still lock immediately under the 5-minute default.
+        coldLaunchController.lockNow()
+        #expect(coldLaunchController.isLocked)
+        #expect(await coldLaunchController.unlock() == true)
+
+        coldLaunchController.handleSystemWillSleepOrScreenLocked()
+        #expect(coldLaunchController.isLocked)
     }
 
     @Test func enablingRequiresAvailabilityAndSuccessfulAuthentication() async {
@@ -803,6 +849,27 @@ struct AppLockTests: WorkspaceTestSupport {
             locale: Locale(identifier: "en")
         )
         #expect(lockMatches.contains { $0.entry.target == .appLock && $0.entry.page == .privacySecurity })
+    }
+
+    @Test func appLockSettingsCopyClarifiesInterfaceLockAndMacAccountPassword() async {
+        let controller = AppLockController.makeUnlockedPreview(isEnabled: false)
+        #expect(controller.preference.delay == .fiveMinutes)
+        let host = HostedViewWindow(
+            Form {
+                AppLockSettingsSection(controller: controller)
+            }
+            .formStyle(.grouped)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .frame(width: 560, height: 260),
+            size: CGSize(width: 560, height: 260)
+        )
+        defer { host.close() }
+
+        let rendered = await host.settleDrawing { rep in
+            DrawnText.contains("app interface", in: rep)
+                && DrawnText.contains("Mac account password", in: rep)
+        }
+        #expect(rendered != nil)
     }
 
     private static func waitForCondition(
