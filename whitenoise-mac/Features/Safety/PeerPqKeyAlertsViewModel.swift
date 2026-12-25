@@ -98,8 +98,14 @@ final class PeerPqKeyAlertsViewModel {
         await readNow()
     }
 
-    /// Resolved display name for an alert's peer, computed off the view body during refresh.
-    func displayName(forAccountIdHex peerAccountIdHex: String, fallback: String? = nil) -> String {
+    /// What to call an alert's peer: your nickname, else the name read during refresh, off the view
+    /// body.
+    func displayName(
+        forAccountIdHex peerAccountIdHex: String, nicknames: ContactNicknames, fallback: String? = nil
+    ) -> String {
+        if let nickname = nicknames.nickname(forContactAccountIdHex: peerAccountIdHex) {
+            return nickname
+        }
         if let resolved = peerDisplayNames[peerAccountIdHex.lowercased()] {
             return resolved
         }

@@ -552,7 +552,8 @@ struct ChatListTests: WorkspaceTestSupport {
     /// not `isDirect`, or the `member_left` row stays unread for good.
     @MainActor
     @Test func authoritativeGroupFollowsMarmotKitsKindNotTheRememberedPeer() {
-        let peer = ChatPeerProfile(accountIdHex: String(repeating: "b", count: 64), displayName: "Bob", pictureURL: nil)
+        let peer = ChatPeerProfile(
+            accountIdHex: String(repeating: "b", count: 64), publishedName: "Bob", pictureURL: nil)
         var row = chatListRow(groupIdHex: "left-chat", title: "", preview: "Bob left", sender: "", timelineAt: 1)
 
         row.conversationKind = .group
@@ -3752,6 +3753,94 @@ struct ChatListTests: WorkspaceTestSupport {
         // With nothing remembered the row keeps MDK's placeholder rather than inventing a name.
         let unknown = ChatItem(presented: presented, activeAccountIdHex: "me")
         #expect(unknown.title == L10n.string("Unnamed group"))
+    }
+
+    /// The sidebar's Leave and Delete questions are built from these rows. A list may show the
+    /// placeholder of a chat nobody named, but quoted in a question it reads as a name:
+    /// `Leave “Unnamed group”?`.
+    @MainActor
+    @Test func aQuestionAboutAChatNeverQuotesItsPlaceholder() {
+        let alice = String(repeating: "a1", count: 32)
+        let left = Self.leftDirectChatRow(groupIdHex: String(repeating: "c3", count: 32), peerIdHex: alice)
+
+        var group = left
+        group.row.conversationKind = .group
+        group.presentation.title = .unnamedGroup(memberCount: 3)
+        let unnamed = ChatItem(presented: group, activeAccountIdHex: "me")
+        #expect(unnamed.title == L10n.string("Unnamed group"))
+        #expect(unnamed.confirmationSubject == .unnamedGroup)
+
+        // MarmotKit could not read who is in it. Its raw id is no title either.
+        group.presentation.title = .unavailableConversation
+        let unavailable = ChatItem(presented: group, activeAccountIdHex: "me")
+        #expect(unavailable.title == L10n.string("Conversation unavailable"))
+        #expect(unavailable.confirmationSubject == .unnamedGroup)
+
+        // The person in a direct chat is remembered, but nobody knows what they are called.
+        let nameless = RememberedDirectPeer(accountIdHex: alice, displayName: nil, pictureURL: nil)
+        let direct = ChatItem(presented: left, activeAccountIdHex: "me", departedPeer: nameless)
+        #expect(direct.title == DisplayText.short(alice))
+        #expect(direct.confirmationSubject == .unnamedChat)
+
+        // A nickname is a name, for as long as it is set.
+        let nicknamed = direct.applyingNickname("Ali")
+        #expect(nicknamed.confirmationSubject == .directChat(peerName: "Ali"))
+        #expect(nicknamed.applyingNickname(nil).confirmationSubject == .unnamedChat)
+    }
+
+    /// Add to Group lists groups by name, so one that has none is left out.
+    @MainActor
+    @Test func addToGroupLeavesOutGroupsNobodyNamed() {
+        var unnamed = Self.leftDirectChatRow(groupIdHex: "unnamed", peerIdHex: String(repeating: "a1", count: 32))
+        unnamed.row.conversationKind = .group
+        unnamed.row.selfMembership = .member
+        unnamed.presentation.title = .unnamedGroup(memberCount: 3)
+        var named = unnamed
+        named.row.groupIdHex = "named"
+        named.row.groupName = "Book club"
+        named.presentation.title = .literal(text: "Book club")
+
+        let chats = [unnamed, named].map { ChatItem(presented: $0, activeAccountIdHex: "me") }
+
+        #expect(AddToGroup.candidates(from: chats).map(\.title) == ["Book club"])
+    }
+
+    /// Nobody else is in it and nobody is remembered, so a pass looks for whoever it was with, and
+    /// finds someone who published no name. Your nickname for them titles the chat. Without one it
+    /// keeps its placeholder, where the pass used to leave the chat's raw id.
+    @MainActor
+    @Test(arguments: [nil, "Ali"])
+    func aChatWithSomeoneNamelessWhoLeftIsUnderTheirNicknameOrItsPlaceholder(_ nickname: String?) async throws {
+        let account = desktopAccount()
+        let accountItem = AccountItem(summary: account)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(
+            GroupDetailsFfi(
+                group: directGroup(),
+                members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex)]
+            )
+        )
+        let state = WorkspaceState(accounts: [accountItem], clientFactory: { runtime })
+        state.activeAccountId = accountItem.id
+        state.client = runtime
+        let alice = String(repeating: "a1", count: 32)
+        runtime.accountIdsMissingProfiles.insert(alice)
+        state.setContactNickname(nickname, forContactAccountIdHex: alice)
+        let alone = Self.peerLeftDirectChatRow(groupIdHex: "direct-group", peerIdHex: alice)
+
+        await state.applyPresentedChatListSnapshot(
+            PresentedChatListSnapshotFfi(
+                rows: [alone],
+                presentationVersion: PresentationVersionFfi(
+                    accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+            ),
+            account: accountItem
+        )
+        let pass = try #require(state.chatListRowEnrichment.task(forGroup: "direct-group"))
+        await pass.value
+
+        let title = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
+        #expect(title == nickname ?? L10n.string("Unnamed group"))
     }
 
     @MainActor

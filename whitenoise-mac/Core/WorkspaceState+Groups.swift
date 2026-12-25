@@ -220,12 +220,7 @@ extension WorkspaceState {
         // Read again rather than reuse the one the pane opened with: a nickname saved while the
         // profile resolved has already relabelled the pane, and this write must not undo it.
         let currentNickname = activeContactNicknames.nickname(forContactAccountIdHex: accountIdHex)
-        let published = firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            displayName,
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        let published = PublishedName.resolve(resolved, rosterName: displayName)
         contactDetailsTarget = NewChatRecipient(
             sourceQuery: accountIdHex,
             memberRef: npub.isEmpty ? accountIdHex : npub,
@@ -1919,14 +1914,9 @@ extension WorkspaceState {
             return nickname
         }
         let member = groupMemberDetailsCache[groupIdHex]?.first { $0.memberIdHex == accountIdHex }
-        let resolved = peerProfileFFICache[accountIdHex]?.resolved
-        return firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            member.flatMap { PeerDisplayText.sanitize($0.displayName) },
-            member.flatMap { PeerDisplayText.sanitize($0.account) },
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        return PublishedName.resolve(
+            peerProfileFFICache[accountIdHex]?.resolved,
+            rosterName: member.flatMap { PeerDisplayText.sanitize($0.displayName) ?? $0.account })
     }
 
     /// The shortened npub (or account id) of a known inviter nobody has published a name for.

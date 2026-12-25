@@ -62,8 +62,10 @@ struct SelectedMessagesDeletionTests {
 
     @Test(arguments: [false, true])
     func unnamedConversationsExplainWhoLosesTheMessageWithoutQuotingARawIdentifier(direct: Bool) {
-        var chat = ChatItem.samples[direct ? 1 : 0]
-        chat.title = chat.id
+        let id = ChatItem.samples[direct ? 1 : 0].id
+        let chat = ChatItem(
+            id: id, title: id, hasPlaceholderTitle: true, subtitle: "", preview: "", updatedAt: nil, avatarSeed: id,
+            pictureURL: nil, unreadCount: 0, isDirect: direct)
         let workspace = selection(in: chat, messages: [message("sent", in: chat)])
         let body = SelectedMessagesDeletion(workspace: workspace, chat: chat).message(locale: english)
 

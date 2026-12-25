@@ -191,17 +191,10 @@ nonisolated enum GlobalMessageSearchEngine {
             // The viewer's private nickname outranks the published sources, exactly as it does in
             // the timeline projection. `chatTitle` needs no equivalent: the scopes it comes from
             // are the already-nicknamed chat rows.
-            if let nickname = nicknames.nickname(forContactAccountIdHex: senderId) {
-                senderNames[senderId] = nickname
-                continue
-            }
-            let profile = try? client.userProfile(accountIdHex: senderId)
             senderNames[senderId] =
-                firstNonBlank([
-                    PeerDisplayText.sanitize(profile?.displayName),
-                    PeerDisplayText.sanitize(profile?.name),
-                    PeerDisplayText.sanitize(client.displayName(accountIdHex: senderId)),
-                ]) ?? abbreviated(senderId)
+                nicknames.nickname(forContactAccountIdHex: senderId)
+                ?? PublishedName.resolve(.init(accountIdHex: senderId, client: client))
+                ?? abbreviated(senderId)
         }
 
         return hits.map { hit in
@@ -227,13 +220,6 @@ nonisolated enum GlobalMessageSearchEngine {
         if lhs.timelineAt != rhs.timelineAt { return lhs.timelineAt > rhs.timelineAt }
         if lhs.messageIdHex != rhs.messageIdHex { return lhs.messageIdHex > rhs.messageIdHex }
         return lhs.groupIdHex > rhs.groupIdHex
-    }
-
-    private static func firstNonBlank(_ values: [String?]) -> String? {
-        values.lazy.compactMap { value in
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed?.isEmpty == false ? trimmed : nil
-        }.first
     }
 
     private static func abbreviated(_ value: String) -> String {

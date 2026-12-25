@@ -69,13 +69,9 @@ struct ContactDetailsView: View {
     }
 
     /// The heading for this person's group commands: the name of the group whose info the profile
-    /// was opened over, which is the open chat. An unnamed group's title is only its raw id, so it
-    /// gets the generic heading instead.
+    /// was opened over, which is the open chat.
     private var groupActionsTitle: String {
-        guard let chat = workspace.selectedChat, chat.title != chat.id,
-            let name = PeerDisplayText.sanitize(chat.title)
-        else { return L10n.string("Group Actions") }
-        return name
+        workspace.selectedChat?.name ?? L10n.string("Group Actions")
     }
 
     /// See `ContactGroupAction.closesProfile` for when the profile goes back to group info.
@@ -121,6 +117,7 @@ struct ContactDetailsView: View {
                             displayName: { accountIdHex in
                                 alertsModel.displayName(
                                     forAccountIdHex: accountIdHex,
+                                    nicknames: workspace.activeContactNicknames,
                                     fallback: contact.displayName
                                 )
                             }

@@ -2883,7 +2883,8 @@ struct PendingGroupInviteComposerNotice: View {
                     alerts: welcomeAlerts,
                     model: alertsModel,
                     displayName: { accountIdHex in
-                        alertsModel.displayName(forAccountIdHex: accountIdHex)
+                        alertsModel.displayName(
+                            forAccountIdHex: accountIdHex, nicknames: workspace.activeContactNicknames)
                     }
                 )
                 .frame(maxWidth: 460)

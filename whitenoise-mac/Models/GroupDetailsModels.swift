@@ -3,21 +3,25 @@ import MarmotKit
 
 nonisolated struct ChatPeerProfile: Hashable, Sendable {
     let accountIdHex: String
-    let displayName: String?
-    let publishedDisplayName: String?
+    /// What they call themselves; nil when they published no name.
+    let publishedName: String?
+    /// The viewer's private name for them.
+    let nickname: String?
     let pictureURL: String?
     let imagePayload: DownloadedMediaPayload?
 
+    var displayName: String? { nickname ?? publishedName }
+
     init(
         accountIdHex: String,
-        displayName: String?,
-        publishedDisplayName: String? = nil,
+        publishedName: String?,
+        nickname: String? = nil,
         pictureURL: String?,
         imagePayload: DownloadedMediaPayload? = nil
     ) {
         self.accountIdHex = accountIdHex
-        self.displayName = displayName
-        self.publishedDisplayName = publishedDisplayName
+        self.publishedName = publishedName
+        self.nickname = nickname
         self.pictureURL = pictureURL
         self.imagePayload = imagePayload
     }
