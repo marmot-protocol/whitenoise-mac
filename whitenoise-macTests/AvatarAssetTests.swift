@@ -123,7 +123,7 @@ struct AvatarAssetTests {
         let opened = ChatItem(
             row: row,
             activeAccountIdHex: selfHex,
-            directPeer: ChatPeerProfile(accountIdHex: peerHex, displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: peerHex, publishedName: "Alice", pictureURL: nil)
         )
 
         #expect(listed.avatarSeed == groupHex)
@@ -154,7 +154,7 @@ struct AvatarAssetTests {
             row: row,
             activeAccountIdHex: selfHex,
             directPeer: ChatPeerProfile(
-                accountIdHex: peerHex, displayName: "Alice", pictureURL: "https://example.com/alice.png")
+                accountIdHex: peerHex, publishedName: "Alice", pictureURL: "https://example.com/alice.png")
         )
 
         #expect(listed.pictureURL == nil)

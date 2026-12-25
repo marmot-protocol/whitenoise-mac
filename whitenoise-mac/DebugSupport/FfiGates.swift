@@ -47,7 +47,7 @@
         private var reached = false
         private var released = false
         private var continuation: CheckedContinuation<Void, Never>?
-        private var reachWaiters: [CheckedContinuation<Void, Never>] = []
+        private var reachWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
         var isEnabled: Bool {
             get { lock.withLock { enabled } }
@@ -64,18 +64,19 @@
             }
             guard shouldSuspend else { return }
             await withCheckedContinuation { continuation in
-                let (resumeImmediately, waiters) = lock.withLock { () -> (Bool, [CheckedContinuation<Void, Never>]) in
+                let (resumeImmediately, waiters) = lock.withLock {
+                    () -> (Bool, [UUID: CheckedContinuation<Void, Never>]) in
                     self.continuation = continuation
                     reached = true
                     let waiters = reachWaiters
-                    reachWaiters = []
+                    reachWaiters = [:]
                     if released {
                         self.continuation = nil
                         return (true, waiters)
                     }
                     return (false, waiters)
                 }
-                waiters.forEach { $0.resume() }
+                waiters.values.forEach { $0.resume() }
                 if resumeImmediately {
                     continuation.resume()
                 }
@@ -83,15 +84,21 @@
         }
 
         /// Returns once an armed call has parked on the gate — a handle to await instead of polling
-        /// `didReach`.
+        /// `didReach`. Also returns when the waiting task is cancelled, so a test's time limit ends
+        /// the wait for a call that never comes.
         func waitUntilReached() async {
-            await withCheckedContinuation { waiter in
-                let alreadyReached = lock.withLock { () -> Bool in
-                    if reached { return true }
-                    reachWaiters.append(waiter)
-                    return false
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { waiter in
+                    let isOver = lock.withLock { () -> Bool in
+                        if reached || Task.isCancelled { return true }
+                        reachWaiters[id] = waiter
+                        return false
+                    }
+                    if isOver { waiter.resume() }
                 }
-                if alreadyReached { waiter.resume() }
+            } onCancel: {
+                lock.withLock { reachWaiters.removeValue(forKey: id) }?.resume()
             }
         }
 

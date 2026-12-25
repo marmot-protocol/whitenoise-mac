@@ -132,7 +132,7 @@ private struct OpenConversation {
             let target = try #require(state.messageDeletionTarget(for: delivered))
             await conversation.attempt { await target.confirmDeletionForEveryone(in: state) }
         case .deleteSelection:
-            state.messageTimelineStores[chat.id] = .loaded(with: [delivered])
+            state.transcript.replace(with: [delivered])
             state.beginMessageSelection(delivered)
             await conversation.attempt {
                 await state.deleteSelectedMessages(scope: .forEveryone) { _ in Issue.record("nothing to discard") }

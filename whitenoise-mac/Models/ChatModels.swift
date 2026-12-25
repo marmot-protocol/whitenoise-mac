@@ -74,6 +74,9 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     let id: String
     var title: String
     var publishedTitle: String?
+    /// Whether the chat's own title only stands in for a name it doesn't have: "Unnamed group", a
+    /// shortened key or chat id. `publishedTitle` holds that title while a nickname covers it.
+    private(set) var hasPlaceholderTitle: Bool
     let subtitle: String
     /// The chat's last message as the row draws it, or empty when the chat has none.
     ///
@@ -233,17 +236,14 @@ nonisolated struct ChatItem: Identifiable, Hashable {
             : L10n.string("You have been invited to a secure chat", locale: locale)
     }
 
-    /// The person a direct chat is titled after, or nil when its title names nobody.
-    ///
-    /// Nil for a group, for a direct chat whose peer never resolved, and while the title is still
-    /// only that peer's account hex (which `ChatItem.init(row:…)` shortens), so a key is never
-    /// offered as a name.
-    var rememberedDirectPeerTitle: String? {
-        guard let peer = directPeerAccountIdHex, title != peer, title != DisplayText.short(peer) else {
-            return nil
-        }
-        return title
+    /// What the chat is called, or nil when nobody named it and `title` only stands in. A list may
+    /// show the stand-in; a sentence must not, because there it reads as a name.
+    var name: String? {
+        hasPlaceholderTitle && publishedTitle == nil ? nil : PeerDisplayText.sanitize(title)
     }
+
+    /// The person a direct chat is titled after, or nil for a group and while nothing names them.
+    var rememberedDirectPeerTitle: String? { directPeerAccountIdHex == nil ? nil : name }
 
     /// A chat row's last-message line with the sender it is attributed to, or the line alone when
     /// nobody's name precedes it.
@@ -326,7 +326,9 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         var copy = self
         if let nickname {
             copy.title = nickname
-            copy.publishedTitle = nickname == published ? nil : published
+            // One that reads like the name it covers changes nothing. Over a stand-in it still
+            // does: the chat has a name now.
+            copy.publishedTitle = nickname == published && !hasPlaceholderTitle ? nil : published
         } else {
             copy.title = published
             copy.publishedTitle = nil
@@ -334,13 +336,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         return copy
     }
 
-    /// A copy whose peer-derived presentation — title, the published name a nickname is
-    /// overriding, and the avatar — reflects a profile that resolved after this row was built.
-    ///
-    /// Mutates a copy rather than re-invoking the memberwise initializer. Listing the carried
-    /// fields by hand reads as exhaustive but silently drops any field added to `ChatItem`
-    /// later, and every one of them (unread counts, mute and membership state, the preview's
-    /// attachment glyph) is row state a profile refresh has no business inventing.
     /// This chat drawing `payload` as its avatar — the open conversation header's retained MDK
     /// asset, for a chat whose row carried none. Copy-mutated so every other field survives.
     nonisolated func replacingGroupImagePayload(_ payload: DownloadedMediaPayload) -> ChatItem {
@@ -349,17 +344,23 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         return copy
     }
 
-    nonisolated func replacingPeerPresentation(
-        displayName: String,
-        publishedDisplayName: String?,
-        pictureURL: String?
-    ) -> ChatItem {
+    /// A copy whose peer-derived presentation — title, the published name a nickname is
+    /// overriding, and the avatar — reflects a profile that resolved after this row was built. A
+    /// name or picture the peer hasn't published leaves the row's own in place.
+    ///
+    /// Mutates a copy rather than re-invoking the memberwise initializer. Listing the carried
+    /// fields by hand reads as exhaustive but silently drops any field added to `ChatItem`
+    /// later, and every one of them (unread counts, mute and membership state, the preview's
+    /// attachment glyph) is row state a profile refresh has no business inventing.
+    nonisolated func replacingPeerPresentation(with peer: ChatPeerProfile) -> ChatItem {
         var copy = self
-        copy.title = displayName
-        // A private nickname makes `title` the nickname and `publishedTitle` the name the peer
-        // actually publishes, so the published name has to be carried explicitly here.
-        copy.publishedTitle = publishedDisplayName
-        if let pictureURL {
+        if let publishedName = peer.publishedName {
+            copy.title = publishedName
+            copy.publishedTitle = nil
+            copy.hasPlaceholderTitle = false
+        }
+        copy = copy.applyingNickname(peer.nickname)
+        if let pictureURL = peer.pictureURL {
             copy.pictureURL = pictureURL
             copy.sanitizedPictureURL = RemoteImageURLPolicy.sanitizedURL(from: pictureURL)
         }
@@ -385,6 +386,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         id: String,
         title: String,
         publishedTitle: String? = nil,
+        hasPlaceholderTitle: Bool = false,
         subtitle: String,
         preview: String,
         previewAttachmentKind: ChatPreviewAttachmentKind? = nil,
@@ -420,6 +422,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.id = id
         self.title = title
         self.publishedTitle = publishedTitle
+        self.hasPlaceholderTitle = hasPlaceholderTitle
         self.subtitle = subtitle
         self.preview = preview
         self.previewAttachmentKind = previewAttachmentKind
@@ -556,23 +559,21 @@ extension ChatItem {
         // still hands such a row the peer's id, which is how the nickname reached it.
         let isNamedConversation = PeerDisplayText.sanitize(presented.row.groupName) != nil
         let nickname = isNamedConversation ? nil : nickname
-        let selectedTitle: String
+        let selectedName: String?
+        let placeholder: String
         switch presented.presentation.title {
         case .literal(let text):
-            selectedTitle = PeerDisplayText.sanitize(text) ?? DisplayText.short(presented.row.groupIdHex)
+            selectedName = PeerDisplayText.sanitize(text)
+            placeholder = DisplayText.short(presented.row.groupIdHex)
         case .unnamedGroup:
-            if let departedPeer {
-                selectedTitle =
-                    PeerDisplayText.sanitize(departedPeer.displayName)
-                    ?? DisplayText.short(departedPeer.accountIdHex)
-            } else {
-                selectedTitle = L10n.string("Unnamed group")
-            }
+            selectedName = PeerDisplayText.sanitize(departedPeer?.displayName)
+            placeholder =
+                departedPeer.map { DisplayText.short($0.accountIdHex) } ?? L10n.string("Unnamed group")
         case .unavailableConversation:
-            selectedTitle =
-                PeerDisplayText.sanitize(presented.row.title)
-                ?? DisplayText.short(presented.row.groupIdHex)
+            selectedName = nil
+            placeholder = L10n.string("Conversation unavailable")
         }
+        let selectedTitle = selectedName ?? placeholder
 
         // MDK gives a named two-member conversation without a group image the peer's picture,
         // but the app treats a named conversation as a group: `init(row:…)` drops its peer, so the
@@ -597,8 +598,8 @@ extension ChatItem {
         let peer = (presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).map {
             ChatPeerProfile(
                 accountIdHex: $0,
-                displayName: nickname ?? selectedTitle,
-                publishedDisplayName: nickname == nil ? nil : selectedTitle,
+                publishedName: selectedTitle,
+                nickname: nickname,
                 pictureURL: pictureURL
             )
         }
@@ -614,6 +615,7 @@ extension ChatItem {
 
         title = nickname ?? selectedTitle
         publishedTitle = nickname == nil ? nil : selectedTitle
+        hasPlaceholderTitle = selectedName == nil
         self.pictureURL = pictureURL
         sanitizedPictureURL = RemoteImageURLPolicy.sanitizedURL(from: pictureURL)
 

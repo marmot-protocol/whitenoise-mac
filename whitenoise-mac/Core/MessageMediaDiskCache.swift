@@ -9,11 +9,17 @@ nonisolated struct MessageMediaDiskCacheKey: Hashable, Sendable {
     let ciphertextSha256: String
     let plaintextSha256: String
 
-    init(accountId: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) {
+    init(accountId: String, groupIdHex: String, ciphertextSha256: String, plaintextSha256: String) {
         self.accountId = accountId
         self.groupIdHex = groupIdHex
-        self.ciphertextSha256 = reference.ciphertextSha256.lowercased()
-        self.plaintextSha256 = reference.plaintextSha256.lowercased()
+        self.ciphertextSha256 = ciphertextSha256.lowercased()
+        self.plaintextSha256 = plaintextSha256.lowercased()
+    }
+
+    init(accountId: String, groupIdHex: String, reference: MediaAttachmentReferenceFfi) {
+        self.init(
+            accountId: accountId, groupIdHex: groupIdHex,
+            ciphertextSha256: reference.ciphertextSha256, plaintextSha256: reference.plaintextSha256)
     }
 
     var cacheID: String {
@@ -318,8 +324,21 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         let hashes = Set(ciphertextSha256s.map { $0.lowercased() })
         guard !hashes.isEmpty else { return }
         let accountDigest = MessageMediaDiskCacheKey.accountDigest(for: accountId)
-        await engine.purgeAccount(accountDigest, removeUnreadable: false) {
-            $0.accountDigest == accountDigest && hashes.contains($0.ciphertextSha256.lowercased())
+        await engine.purgeAccount(accountDigest, removeUnreadable: false) { metadata, _ in
+            metadata.accountDigest == accountDigest && hashes.contains(metadata.ciphertextSha256.lowercased())
+        }
+    }
+
+    /// Removes this account's entries for one chat's photos and files. An entry does not say which chat
+    /// it is from, but its name is made from the chat's id.
+    func purgeChat(_ groupIdHex: String, accountId: String) async {
+        let accountDigest = MessageMediaDiskCacheKey.accountDigest(for: accountId)
+        await engine.purgeAccount(accountDigest, removeUnreadable: false) { metadata, cacheID in
+            cacheID
+                == MessageMediaDiskCacheKey(
+                    accountId: accountId, groupIdHex: groupIdHex,
+                    ciphertextSha256: metadata.ciphertextSha256, plaintextSha256: metadata.plaintextSha256
+                ).cacheID
         }
     }
 

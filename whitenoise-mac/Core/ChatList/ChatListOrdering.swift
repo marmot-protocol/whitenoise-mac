@@ -71,6 +71,7 @@ nonisolated enum ChatListOrdering {
             // A nicknamed title only reverts through `publishedTitle`; dropping it here left the
             // nickname stuck on the row once it was cleared.
             publishedTitle: current.publishedTitle,
+            hasPlaceholderTitle: current.hasPlaceholderTitle,
             subtitle: current.subtitle,
             preview: chat.preview,
             previewAttachmentKind: chat.previewAttachmentKind,
@@ -99,12 +100,6 @@ nonisolated enum ChatListOrdering {
             selfMembership: chat.selfMembership,
             lifecycle: chat.lifecycle
         )
-    }
-
-    static func isOlder(_ candidate: ChatItem, than current: ChatItem) -> Bool {
-        guard let currentUpdatedAt = current.updatedAt else { return false }
-        guard let candidateUpdatedAt = candidate.updatedAt else { return true }
-        return candidateUpdatedAt < currentUpdatedAt
     }
 
     private static func canReplaceInPlace(

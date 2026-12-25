@@ -31,7 +31,7 @@ struct CommentReplyTests {
         MessageItem.timeline(
             from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
             activeAccountIdHex: "self",
-            senderProfiles: ["alice": ChatPeerProfile(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)])
+            senderProfiles: ["alice": ChatPeerProfile(accountIdHex: "alice", publishedName: "Alice", pictureURL: nil)])
     }
 
     /// A thread message reads as a chat bubble quoting the parent MDK names, and its quote opens
@@ -103,23 +103,5 @@ struct CommentReplyTests {
         let item = try #require(Self.items(Self.comment()).first)
 
         #expect(item.countsAsReadActivity(inAuthoritativeGroup: true))
-    }
-
-    /// An author's edit of their thread message applies live, as MDK accepts edits to them.
-    @MainActor
-    @Test func anAuthorsEditOfACommentAppliesLive() throws {
-        let base = MessageItem(
-            id: Self.commentId, senderAccountIdHex: "bob", senderName: "Bob", body: "Agreed",
-            sentAt: Date(timeIntervalSince1970: 2), timelineAt: 2, timelineKind: 1111, isOutgoing: false)
-        let edit = timelineMessage(
-            id: "edit", groupIdHex: "group", sender: "bob", plaintext: "Agreed, see you there", kind: 1009,
-            tags: [MessageTagFfi(values: ["e", Self.commentId])], recordedAt: 3)
-        let store = MessageTimelineStore.loaded(with: [base])
-
-        _ = store.applyProjection(
-            upserts: [], removals: [], editMutations: MessageEditOverlay.mutations(from: [edit]),
-            anchoredToNewest: true, windowLimit: 10)
-
-        #expect(store.lookup[Self.commentId]?.wireBody == "Agreed, see you there")
     }
 }

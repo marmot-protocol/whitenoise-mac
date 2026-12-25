@@ -1,6 +1,8 @@
 import AppKit
 import CoreML
+import CryptoKit
 import SwiftUI
+import Synchronization
 import Vision
 
 @testable import whitenoise_mac
@@ -166,6 +168,23 @@ final class HostedViewWindow {
         } else {
             window.sendEvent(down)
             window.sendEvent(up)
+        }
+    }
+
+    /// Moves the pointer onto `point`, in points from the window's top-left corner, for controls
+    /// that a view shows only under the pointer.
+    func hover(at point: CGPoint) {
+        guard let content = window.contentView else { return }
+        // SwiftUI answers only an event that names one of its tracking areas: by address, as AppKit does.
+        for area in content.trackingAreas {
+            guard
+                let entered = NSEvent.enterExitEvent(
+                    with: .mouseEntered, location: NSPoint(x: point.x, y: content.bounds.height - point.y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil)
+            else { continue }
+            content.mouseEntered(with: entered)
         }
     }
 
@@ -354,10 +373,34 @@ enum DrawnText {
         return nil
     }
 
+    /// What was read in the pictures seen so far. Tests look for several phrases in one drawing and wait
+    /// by drawing until something changes, so about half of all pictures come up again. Vision finds the
+    /// same text in one each time and takes as long as the first time.
+    private static let readings = Mutex<[Picture: [VNRecognizedTextObservation]]>([:])
+
+    private struct Picture: Hashable {
+        let pixels: SHA256Digest
+        let width: Int
+        let level: VNRequestTextRecognitionLevel
+    }
+
     static func observations(
         in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate
     ) -> [VNRecognizedTextObservation] {
-        guard let image = rep.cgImage else { return [] }
+        guard let bytes = rep.bitmapData else { return [] }
+        let pixels = UnsafeRawBufferPointer(start: bytes, count: rep.bytesPerRow * rep.pixelsHigh)
+        let picture = Picture(pixels: SHA256.hash(data: pixels), width: rep.pixelsWide, level: level)
+        if let known = readings.withLock({ $0[picture] }) { return known }
+        // A pass that failed is not remembered: the next look tries again.
+        guard let found = read(rep, level: level) else { return [] }
+        readings.withLock { $0[picture] = found }
+        return found
+    }
+
+    private static func read(
+        _ rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
+    ) -> [VNRecognizedTextObservation]? {
+        guard let image = rep.cgImage else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = level
         request.usesLanguageCorrection = false
@@ -374,7 +417,7 @@ enum DrawnText {
             }
         }
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        return request.results ?? []
+        return request.results
     }
 
     /// Vertical strokes that recognition swaps in 10-point type: CI's runner read "reviewed by

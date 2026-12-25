@@ -83,10 +83,10 @@ final class HistoryNoticesViewModel {
     /// Subscribes before the first read, so a notice that parks between the two still arrives.
     func start() {
         guard eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
             await self?.refresh()
-            await self?.observe(subscription)
+            await self?.observe(events)
         }
     }
 
@@ -153,16 +153,8 @@ final class HistoryNoticesViewModel {
         }
     }
 
-    private func observe(_ subscription: EventsSubscription) async {
-        guard let runtime else { return }
-        while !Task.isCancelled {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard let event else { return }
+    private func observe(_ events: RuntimeEvents) async {
+        for await event in events {
             if case .historyNoticesChanged(let changedAccountIdHex, _) = event,
                 changedAccountIdHex.lowercased() == accountIdHex
             {

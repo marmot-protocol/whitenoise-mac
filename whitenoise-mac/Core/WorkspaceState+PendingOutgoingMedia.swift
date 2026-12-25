@@ -173,6 +173,8 @@ extension WorkspaceState {
                 groupIdHex: draftKey.chatId
             )
         } catch {
+            // Its row is dropped when its chat is deleted or its profile is left: no failure to report.
+            guard pendingOutgoingMediaMessagesByConversation.key(holding: id) != nil else { return }
             var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token rather than creating another semantic media send on retry.
@@ -193,16 +195,15 @@ extension WorkspaceState {
                     refusedNewMembers = true
                 }
             }
-            lastError = UserFacingError.message(for: error)
             setPendingOutgoingMediaMessageState(
                 .failed,
                 for: id,
+                failureReason: UserFacingError.message(for: error),
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
         }
 
-        clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: draftKey.chatId)
         pendingOutgoingMediaMessageWasAdmitted(id)
     }
 
@@ -223,6 +224,7 @@ extension WorkspaceState {
     private func setPendingOutgoingMediaMessageState(
         _ state: PendingOutgoingMediaMessageState,
         for id: PendingOutgoingMediaMessage.ID,
+        failureReason: String? = nil,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let draftKey = pendingOutgoingMediaMessagesByConversation.key(holding: id),
@@ -230,6 +232,7 @@ extension WorkspaceState {
         else { return }
         if state == .failed {
             pendingOutgoingMediaMessagesByConversation[draftKey]?[index].markFailed(
+                reason: failureReason,
                 needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
             )
         } else {

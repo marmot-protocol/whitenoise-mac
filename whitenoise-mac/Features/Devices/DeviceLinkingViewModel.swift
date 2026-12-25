@@ -437,10 +437,10 @@ final class DeviceLinkingViewModel {
     /// Subscribes before the first reads, so a change between the two still arrives.
     func start() {
         guard isAvailable, eventsTask == nil, let runtime else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
             await self?.refreshAll()
-            await self?.observe(subscription, runtime: runtime)
+            await self?.observe(events)
         }
     }
 
@@ -1467,15 +1467,8 @@ final class DeviceLinkingViewModel {
         }
     }
 
-    private func observe(_ subscription: EventsSubscription, runtime: any MarmotRuntime) async {
-        while !Task.isCancelled {
-            let event: MarmotEventFfi?
-            do {
-                event = try await runtime.nextEvent(subscription: subscription)
-            } catch {
-                return
-            }
-            guard let event else { return }
+    private func observe(_ events: RuntimeEvents) async {
+        for await event in events {
             guard let part = part(for: event) else { continue }
             await refresh(part)
         }

@@ -26,7 +26,7 @@ extension WorkspaceState {
     /// if it is dismissed without a decision.
     ///
     /// Those paths are `completeSignUp()` and `cancelSignUp()` (the sign-up pane's two exits once
-    /// an identity exists), `login()`, `signUp()`, the shell's leave-onboarding task, and
+    /// an identity exists), `login()`, the shell's leave-onboarding task, and
     /// the app's launch task once `bootstrap()` has restored a session and the account scope is in. Launch asks as iOS does: MarmotKit resets the
     /// receipt to pending when the policy or registry revision changes (0.18.0 did), and the sheet
     /// then says why (`DiagnosticsSettingsViewModel.promptExplanation`).

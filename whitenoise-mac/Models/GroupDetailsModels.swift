@@ -3,21 +3,25 @@ import MarmotKit
 
 nonisolated struct ChatPeerProfile: Hashable, Sendable {
     let accountIdHex: String
-    let displayName: String?
-    let publishedDisplayName: String?
+    /// What they call themselves; nil when they published no name.
+    let publishedName: String?
+    /// The viewer's private name for them.
+    let nickname: String?
     let pictureURL: String?
     let imagePayload: DownloadedMediaPayload?
 
+    var displayName: String? { nickname ?? publishedName }
+
     init(
         accountIdHex: String,
-        displayName: String?,
-        publishedDisplayName: String? = nil,
+        publishedName: String?,
+        nickname: String? = nil,
         pictureURL: String?,
         imagePayload: DownloadedMediaPayload? = nil
     ) {
         self.accountIdHex = accountIdHex
-        self.displayName = displayName
-        self.publishedDisplayName = publishedDisplayName
+        self.publishedName = publishedName
+        self.nickname = nickname
         self.pictureURL = pictureURL
         self.imagePayload = imagePayload
     }
@@ -191,10 +195,6 @@ struct GroupDetailsSnapshot: Hashable {
         self.disappearingMessageSecs = disappearingMessageSecs
     }
 
-    var memberCountLabel: String {
-        L10n.plural("%lld members", Int64(members.count))
-    }
-
     /// A copy whose roster labels `memberIdHex` with `nickname` (or with their published name
     /// again when it is nil), or nil when that member is not on the roster or already reads so.
     ///
@@ -215,8 +215,6 @@ struct GroupDetailsSnapshot: Hashable {
         copy.members.sort(by: GroupMemberItem.areInRosterOrder)
         return copy
     }
-
-    var disappearingMessagesEnabled: Bool { disappearingMessageSecs > 0 }
 
     /// What the inspector header calls this conversation.
     ///

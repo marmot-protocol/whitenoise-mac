@@ -50,12 +50,7 @@ extension WorkspaceState {
                 details: member,
                 nickname: member.nickname(from: nicknames),
                 projectedDisplayName: PeerDisplayText.sanitize(identity?.displayName)
-                    ?? MentionPublishedName.resolve(
-                        profileDisplayName: resolved?.profileDisplayName,
-                        profileName: resolved?.profileName,
-                        rosterDisplayName: member.displayName,
-                        directoryDisplayName: resolved?.directoryDisplayName
-                    ),
+                    ?? PublishedName.resolve(resolved, rosterName: member.displayName),
                 sanitizedPictureURL: RemoteImageURLPolicy.sanitizedURL(
                     from: projectedPictureURL ?? resolved?.profilePicture
                 ),
@@ -126,12 +121,8 @@ extension WorkspaceState {
             nicknames: activeContactNicknames,
             projectedNamesByAccountID: Dictionary(
                 members.compactMap { member in
-                    let resolved = peerProfileFFICache[member.memberIdHex]?.resolved
-                    return MentionPublishedName.resolve(
-                        profileDisplayName: resolved?.profileDisplayName,
-                        profileName: resolved?.profileName,
-                        rosterDisplayName: member.displayName,
-                        directoryDisplayName: resolved?.directoryDisplayName
+                    PublishedName.resolve(
+                        peerProfileFFICache[member.memberIdHex]?.resolved, rosterName: member.displayName
                     ).map { (member.memberIdHex, $0) }
                 },
                 uniquingKeysWith: { _, latest in latest }

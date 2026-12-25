@@ -695,27 +695,14 @@ func saveRetainedAttachment(_ item: RetainedAttachmentItem, model: any RetainedA
     guard panel.runModal() == .OK, let url = panel.url else { return }
     if let lease = try? await model.openHandoff(for: item) {
         defer { lease.release() }
-        try RetainedAttachmentFileCopy.copy(from: lease.url, to: url)
-        try FileQuarantine.markIfNeeded(url)
+        try await MediaDownloadWriter.shared.replace(contentsOf: lease.url, at: url)
         return
     }
     let data = try await model.readRetainedAsset(
         reference: retainedReference,
         byteCount: asset.byteCount
     )
-    try data.write(to: url, options: .atomic)
-    try FileQuarantine.markIfNeeded(url)
-}
-
-/// Copies a leased file to the place the user chose. The save panel already confirmed replacing
-/// an existing file there, which `copyItem` would otherwise refuse.
-nonisolated enum RetainedAttachmentFileCopy {
-    static func copy(from source: URL, to destination: URL, fileManager: FileManager = .default) throws {
-        if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
-            try fileManager.removeItem(at: destination)
-        }
-        try fileManager.copyItem(at: source, to: destination)
-    }
+    try await MediaDownloadWriter.shared.replace(data, at: url)
 }
 
 private struct RetainedAttachmentControlMenu: View {

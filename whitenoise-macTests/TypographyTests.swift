@@ -3,20 +3,13 @@
 //  whitenoise-macTests
 //
 
-import AppKit
 import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
 
-/// Guards the halves of the type ramp that fail *silently*: every rung staying on the Flutter
-/// client's ladder, and the AppKit twin resolving the same face the SwiftUI side does.
-///
-/// The app typesets in the system face, the way `wn-ios-prototype` does — nothing is registered
-/// and nothing is vendored. That is also why the ramp carries no tracking of its own: the
-/// values it used to carry existed to open up a face that was drawn tight, and San Francisco is
-/// already tracked optically per size. Re-adding them would apply them twice, so a test below
-/// pins their absence rather than leaving it to a comment.
+/// Guards what fails *silently* in the type ramp: every rung staying on the Flutter client's
+/// ladder, and in the weight it is named for.
 
 private let flutterLadder: [CGFloat] = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72, 96]
 
@@ -64,97 +57,15 @@ private let allTokens: [WNTextStyle] = [
         #expect(style.weight == .bold)
     }
 
-    // MARK: - The face is the system one
-
-    /// Nothing is vendored, so a rung has to resolve to the framework's own face. A name-based
-    /// lookup would be the silent failure here: CoreText answers one for a system font with a
-    /// substitute rather than an error.
-    @Test(arguments: WNFontWeight.allCases)
-    func eachWeightResolvesToTheSystemFace(weight: WNFontWeight) {
-        let font = WNNSFont.font(for: .custom(size: 14, weight: weight))
-
-        #expect(font.familyName == NSFont.systemFont(ofSize: 14).familyName)
-        #expect(font.pointSize == 14)
+    /// Medium, the body weight, is set one step lighter than the Flutter rung it is named for.
+    @Test func eachRungKeepsItsWeight() {
+        #expect(WNFontWeight.medium.swiftUI == .regular)
+        #expect(WNFontWeight.semiBold.swiftUI == .semibold)
+        #expect(WNFontWeight.bold.swiftUI == .bold)
     }
 
-    /// The three rungs of the weight axis have to stay three distinct faces — a ramp whose
-    /// SemiBold and Bold render identically loses its loudest emphasis without failing anywhere.
-    @Test func theThreeWeightsAreDistinctFaces() {
-        let faces = WNFontWeight.allCases.map { WNNSFont.font(for: .custom(size: 14, weight: $0)).fontName }
+    // MARK: - Messages
 
-        #expect(Set(faces).count == WNFontWeight.allCases.count)
-    }
-
-    @Test(arguments: WNFontWeight.allCases)
-    func bothFrameworksSpellTheSameWeight(weight: WNFontWeight) {
-        let expected: (Font.Weight, NSFont.Weight) =
-            switch weight {
-            case .medium: (.regular, .regular)
-            case .semiBold: (.semibold, .semibold)
-            case .bold: (.bold, .bold)
-            }
-
-        #expect(weight.swiftUI == expected.0)
-        #expect(weight.appKit == expected.1)
-    }
-
-    // MARK: - Monospaced digits
-
-    @Test func monospacedDigitKeepsTheRungIntact() {
-        let style = WNTextStyle.medium10.monospacedDigit()
-
-        #expect(style.usesMonospacedDigits)
-        #expect(style.size == WNTextStyle.medium10.size)
-        #expect(style.weight == WNTextStyle.medium10.weight)
-    }
-
-    /// Counters and timers ask for fixed-width digits so the label's edge stops moving as the
-    /// clock ticks. The face still has to be the system one at the rung's weight — a fallback to
-    /// a monospaced *family* would put a different typeface in the middle of a row.
-    @Test func monospacedDigitStaysOnTheSystemFaceAndFixesDigitWidths() {
-        let font = WNNSFont.font(for: .medium12.monospacedDigit())
-        let one = ("1" as NSString).size(withAttributes: [.font: font]).width
-        let eight = ("8" as NSString).size(withAttributes: [.font: font]).width
-
-        #expect(font.pointSize == 12)
-        #expect(one == eight)
-    }
-
-    // MARK: - The AppKit twin agrees with the SwiftUI face
-
-    @Test(arguments: WNFontWeight.allCases)
-    func appKitTwinResolvesTheSameSizeAndWeight(weight: WNFontWeight) {
-        let style = WNTextStyle.custom(size: 14, weight: weight)
-        let font = WNNSFont.font(for: style)
-
-        #expect(font.pointSize == style.size)
-        #expect(font == NSFont.systemFont(ofSize: 14, weight: weight.appKit))
-    }
-
-    /// The ramp carries no tracking: San Francisco is already tracked optically per size, so a
-    /// `.kern` here would be applied on top of a face that has had it. Pinned rather than left
-    /// to a comment, because re-adding one would look right in a diff and wrong on screen.
-    @Test func appKitAttributesCarryTheFaceAndNoTracking() {
-        let attributes = WNNSFont.attributes(for: .semiBold14)
-
-        #expect((attributes[.font] as? NSFont) == NSFont.systemFont(ofSize: 14, weight: .semibold))
-        #expect(attributes[.kern] == nil)
-    }
-
-    // MARK: - The messenger ramp
-
-    /// The shell's named roles resolve to rungs, not to ad-hoc sizes.
-    @Test func messengerRolesSitOnTheLadder() {
-        let ladder = Set(flutterLadder)
-        let roles: [WNTextStyle] = [
-            MessagesType.paneTitle, MessagesType.rowTitle, MessagesType.rowLabel,
-            MessagesType.preview, MessagesType.meta, MessagesType.sectionHeader, MessagesType.badge,
-        ]
-
-        for role in roles {
-            #expect(ladder.contains(role.size))
-        }
-    }
     /// A message reads body first (#1039, F04): Markdown heading levels step down distinctly and
     /// quoted sender labels stay visually distinct from quoted body text.
     @Test func messageTypographyDistinguishesHeadingsAndQuoteRoles() {

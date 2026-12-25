@@ -21,32 +21,25 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     let replyTargetIdHex: String?
     let senderAccountIdHex: String
     /// The viewer's private nickname for the sender when one is set, else the resolved
-    /// published name. `var` so a nickname write can relabel rows already materialized in a
-    /// timeline window — see `applyingSenderNickname(_:)`.
-    var senderName: String
-    /// The published sender name `senderName` overrides; nil when no nickname applies. Carried on
-    /// the row so clearing a nickname restores the real name without consulting a profile cache.
-    var publishedSenderName: String?
+    /// published name.
+    let senderName: String
+    /// The published sender name `senderName` overrides; nil when no nickname applies. The contact
+    /// card opens with it.
+    let publishedSenderName: String?
     let senderPictureURL: String?
     let senderImagePayload: DownloadedMediaPayload?
+    /// The text as it was sent, with a mention as its npub. `contentMarkdown` shows it with the name.
     let body: String
-    /// Canonical plaintext used when editing or forwarding. For edited messages, `body` is the
-    /// roster-resolved display text while this retains stable npub mention tokens.
-    let wireBody: String
     /// Pre-rendered Markdown display model for the message body. The Marmot core supplies
     /// parsed tokens; `MessageItem` converts them once so SwiftUI body/layout passes do not
     /// rebuild attributed strings or enumerated block arrays while scrolling.
-    /// `var` for the same reason `senderName` is: the label a mention resolves to can change under
-    /// a materialized row (the viewer sets or clears a private nickname), and rewriting the runs
-    /// that name that person is far cheaper than re-projecting the window — see
-    /// `applyingMentionLabel(bech32:name:)`.
-    var contentMarkdown: MarkdownDisplayDocument?
+    let contentMarkdown: MarkdownDisplayDocument?
     /// The core's parse that `contentMarkdown` was built from, kept so a quote of this message
     /// (`replyPreviewText`) reads the bubble's words without the syntax. Flattened on demand, with
     /// the current `mentionNames`, rather than per row on every projection. Nil exactly when
     /// `contentMarkdown` is, and left out of equality for the same reason.
     let contentTokens: MarkdownDocumentFfi?
-    var mentionNames: MarkdownMentionNames
+    let mentionNames: MarkdownMentionNames
     let trimmedBody: String
     let sentAt: Date
     let timelineAt: UInt64
@@ -57,7 +50,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     let invalidationStatus: String?
     let isEdited: Bool
     /// How many times the message was edited (`TimelineEditSummaryFfi.editCount`): one edit is 1.
-    /// An edit applied live (`applyingEdit`) keeps the previous count, so it can still read 0.
     let editCount: UInt64
     let isOutgoing: Bool
     let reactions: [MessageReaction]
@@ -73,13 +65,11 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     var unreactMayRemoveSeveralReactions: Bool {
         omittedReactionKinds > 0 || reactions.lazy.filter(\.isOwn).count > 1
     }
-    var replyContext: MessageReplyContext?
+    let replyContext: MessageReplyContext?
     let mediaAttachments: [MessageMediaAttachment]
     /// The Sonar sticker this kind-9 carries, drawn on its own above any caption. Not an
     /// attachment and not a custom emoji: it names an image in a public pack.
     let sticker: StickerKey?
-    /// The message's NIP-30 `emoji` tags, kept so an edit can re-resolve them against new text.
-    let customEmojiTags: [CustomEmojiTag]
     /// Shortcode → the attachment the text draws inline in its place. See `CustomEmojiTag`.
     let customEmoji: [String: MessageMediaAttachment]
     /// `mediaAttachments` less the ones drawn inline as custom emoji: what the media grid, the
@@ -113,9 +103,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         let expiration = Date(timeIntervalSince1970: TimeInterval(retentionExpiresAt)).formatted(style)
         return String(format: L10n.string("Disappearing messages: %@", locale: locale), expiration)
     }
-
-    /// Whether the bubble should render the parsed Markdown AST instead of plain text.
-    var rendersMarkdown: Bool { contentMarkdown != nil }
 
     /// Group-system changes MarmotKit promotes to chat activity. Mirrors MDK's
     /// `CHAT_LIST_GROUP_ACTIVITY_TYPES`; other system rows (renames, timer changes) are not.
@@ -151,52 +138,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
             inAuthoritativeGroup: isAuthoritativeGroup
         )
     }
-    nonisolated func applyingSenderNickname(_ nickname: String?) -> MessageItem? {
-        let published = publishedSenderName ?? senderName
-        var copy = self
-        if let nickname {
-            copy.senderName = nickname
-            copy.publishedSenderName = nickname == published ? nil : published
-        } else {
-            copy.senderName = published
-            copy.publishedSenderName = nil
-        }
-        return copy == self ? nil : copy
-    }
-
-    /// Relabels this row's mentions of one person — `bech32` is the npub the mention travels as,
-    /// `name` the label it should now read as (nil restores the truncated-bech32 fallback).
-    ///
-    /// Returns nil when neither this row nor the message it quotes mentions them, so a rename
-    /// touches only the bubbles that actually name the renamed person instead of re-rendering the
-    /// window. The rewrite works off the `nostr:` link the projection put on every mention run, so
-    /// it also upgrades a mention that was rendered before the roster was known and is still
-    /// showing truncated bech32. A quote is re-flattened from its parse with the new name.
-    nonisolated func applyingMentionLabel(bech32: String, name: String?) -> MessageItem? {
-        var mentionNames = mentionNames
-        mentionNames[bech32] = name
-        let relabeledBody = contentMarkdown?.relabelingMention(bech32: bech32, name: name)
-        let relabeledQuote = replyContext?.relabelingMentions(with: mentionNames)
-        guard relabeledBody != nil || relabeledQuote != nil else { return nil }
-        var copy = self
-        if let relabeledBody { copy.contentMarkdown = relabeledBody }
-        if let relabeledQuote { copy.replyContext = relabeledQuote }
-        // Kept in step with the rendered runs: `mentionNames` is what equality compares, and it is
-        // what the next projection of this window will be built from.
-        copy.mentionNames = mentionNames
-        return copy
-    }
-
-    /// Relabels the sender of the message this row quotes. A quote stores a resolved name rather
-    /// than an account id, so the timeline store resolves the quoted row and hands over its
-    /// post-relabel `senderName`. Returns nil when nothing changes.
-    nonisolated func applyingReplyContextSenderName(_ senderName: String) -> MessageItem? {
-        guard var context = replyContext, context.senderName != senderName else { return nil }
-        context.senderName = senderName
-        var copy = self
-        copy.replyContext = context
-        return copy
-    }
 
     /// A single rendered emoji, including multi-scalar flags, skin tones, keycaps, and
     /// joined families. Used by the chat row to opt into the large, bubble-free treatment.
@@ -211,13 +152,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
 
     /// The sender's avatar URL, passed through the remote-image policy for incoming-bubble avatars.
     var senderSanitizedPictureURL: URL? { RemoteImageURLPolicy.sanitizedURL(from: senderPictureURL) }
-
-    /// Plain text and a single Markdown paragraph reserve the metadata slot at the
-    /// end of the final text line (under the bottom-trailing overlay). Structured
-    /// Markdown reserves a separate row so its block semantics remain intact.
-    var supportsInlineMetadata: Bool {
-        contentMarkdown == nil || contentMarkdown?.inlineParagraph != nil
-    }
 
     /// Body text shown when the bubble uses the plain `Text` fallback instead of the
     /// pre-rendered Markdown AST. Strips bidi embedding/override/isolate controls while
@@ -312,7 +246,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         senderPictureURL: String? = nil,
         senderImagePayload: DownloadedMediaPayload? = nil,
         body: String,
-        wireBody: String? = nil,
         contentMarkdown: MarkdownDocumentFfi? = nil,
         mentionNames: MarkdownMentionNames = [:],
         sentAt: Date,
@@ -358,7 +291,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.senderPictureURL = senderPictureURL
         self.senderImagePayload = senderImagePayload
         self.body = body
-        self.wireBody = wireBody ?? body
         // Built here — once, off-main — rather than during a body pass, so a layout pass never
         // rewrites it (whitenoise-mac#205). It no longer needs to know which bubble it will land
         // in: a mention takes the mentioned person's accent, which reads on either one.
@@ -403,7 +335,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.replyContext = replyContext
         self.mediaAttachments = mediaAttachments
         self.sticker = sticker
-        self.customEmojiTags = customEmojiTags
         self.customEmoji = customEmoji
         self.contentMediaAttachments = contentMediaAttachments
         self.visualMediaAttachments = partitionedAttachments.visual
@@ -449,65 +380,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// when this Mac holds none of them, the sheet says so itself.
     var offersEditHistory: Bool {
         editCount > 0 || isEdited
-    }
-
-    /// `contentTokens` is the core's Markdown parse of `editedPlaintext`; with it the edited bubble
-    /// keeps rendering Markdown and mention links instead of collapsing to plain text.
-    func applyingEdit(plaintext editedPlaintext: String, contentTokens: MarkdownDocumentFfi? = nil) -> MessageItem {
-        let wireBody = MessageItem.displayText(
-            presentation: presentation,
-            plaintext: editedPlaintext,
-            tags: [],
-            deleted: isDeleted,
-            hasMediaAttachments: !mediaAttachments.isEmpty
-        )
-        let body = MentionDisplayResolver.resolve(in: wireBody, mentionNames: mentionNames)
-        return MessageItem(
-            id: id,
-            groupIdHex: groupIdHex,
-            sourceMessageIdHex: sourceMessageIdHex,
-            recipientConfirmed: recipientConfirmed,
-            importSource: importSource,
-            sourceEpoch: sourceEpoch,
-            retentionSeconds: retentionSeconds,
-            retentionExpiresAt: retentionExpiresAt,
-            replyTargetIdHex: replyTargetIdHex,
-            senderAccountIdHex: senderAccountIdHex,
-            senderName: senderName,
-            publishedSenderName: publishedSenderName,
-            senderPictureURL: senderPictureURL,
-            senderImagePayload: senderImagePayload,
-            body: body,
-            wireBody: wireBody,
-            contentMarkdown: contentTokens.flatMap {
-                MessageItem.renderableMarkdown(
-                    document: $0,
-                    displayedBody: wireBody,
-                    deleted: isDeleted,
-                    presentation: presentation
-                )
-            },
-            mentionNames: mentionNames,
-            sentAt: sentAt,
-            timelineAt: timelineAt,
-            timelineKind: timelineKind,
-            isDeleted: isDeleted,
-            hasReports: hasReports,
-            invalidationStatus: invalidationStatus,
-            isEdited: true,
-            editCount: editCount,
-            isOutgoing: isOutgoing,
-            reactions: reactions,
-            reactionTotalCount: reactionTotalCount,
-            omittedReactionKinds: omittedReactionKinds,
-            replyContext: replyContext,
-            mediaAttachments: mediaAttachments,
-            sticker: sticker,
-            customEmojiTags: customEmojiTags,
-            presentation: presentation,
-            poll: poll,
-            unsupportedEvent: unsupportedEvent
-        )
     }
 
     nonisolated private static func partitionMediaAttachments(_ attachments: [MessageMediaAttachment]) -> (
@@ -787,7 +659,6 @@ extension MessageItem {
             && lhs.senderPictureURL == rhs.senderPictureURL
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
-            && lhs.wireBody == rhs.wireBody
             && lhs.showsSameNames(as: rhs)
             && lhs.sentAt == rhs.sentAt
             && lhs.timelineAt == rhs.timelineAt
@@ -802,7 +673,7 @@ extension MessageItem {
             && lhs.omittedReactionKinds == rhs.omittedReactionKinds
             && lhs.replyContext == rhs.replyContext
             && lhs.mediaAttachments == rhs.mediaAttachments
-            && lhs.customEmojiTags == rhs.customEmojiTags
+            && lhs.customEmoji == rhs.customEmoji
             && lhs.presentation == rhs.presentation
             && lhs.poll == rhs.poll
             && lhs.unsupportedEvent == rhs.unsupportedEvent
@@ -813,14 +684,14 @@ extension MessageItem {
             && lhs.metadataLabel == rhs.metadataLabel
     }
 
-    /// Whether an item with the same `wireBody` names the people in it the same. `mentionNames` holds
+    /// Whether an item with the same `body` names the people in it the same. `mentionNames` holds
     /// everyone mentioned in the loaded messages, and a change to someone else's name there does not
     /// make this a different row.
     nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
         mentionNames == other.mentionNames
             || [mentionNames, other.mentionNames].allSatisfy { names in
                 names.keys.allSatisfy { bech32 in
-                    mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+                    mentionNames[bech32] == other.mentionNames[bech32] || !body.contains(bech32)
                 }
             }
     }

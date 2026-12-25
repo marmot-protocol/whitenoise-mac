@@ -30,17 +30,12 @@ extension WorkspaceState {
         let rosterMember = selectedChat.flatMap { chat in
             groupMemberDetailsCache[chat.id]?.first { $0.memberIdHex == accountIdHex }
         }
-        let rosterName = rosterMember.flatMap { PeerDisplayText.sanitize($0.displayName) }
-        let name =
-            firstNonBlank([
-                PeerDisplayText.sanitize(resolved?.profileDisplayName),
-                PeerDisplayText.sanitize(resolved?.profileName),
-                rosterName,
-                PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-            ]) ?? DisplayText.short(accountIdHex)
+        let name = activeContactNicknames.displayName(
+            forContactAccountIdHex: accountIdHex,
+            published: PublishedName.resolve(resolved, rosterName: rosterMember?.displayName))
         return ReactionReactorDisplay(
             accountIdHex: accountIdHex,
-            name: name,
+            name: name ?? DisplayText.short(accountIdHex),
             sanitizedPictureURL: RemoteImageURLPolicy.sanitizedURL(from: resolved?.profilePicture),
             isSelf: false
         )

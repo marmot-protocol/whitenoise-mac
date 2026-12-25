@@ -14,10 +14,6 @@ import Observation
 import SwiftUI
 import UserNotifications
 
-private nonisolated struct MediaReferenceIndexTaskFailure: Error {
-    let underlying: Error
-}
-
 /// One slot of a concurrently prepared wave. `index` is the position the user chose the file in,
 /// which the group's completion order does not preserve; a nil `attachment` with a nil
 /// `rejection` is a cancelled slot, which is silent by design.
@@ -207,6 +203,14 @@ extension WorkspaceState {
         for cacheID in cacheIDs {
             mediaDiskStoreTasks[cacheID]?.task.cancel()
             mediaDiskStoreTasks[cacheID] = nil
+        }
+    }
+
+    /// Ends the downloads `isDropped` picks, and the writing of their files, before those files are
+    /// removed from the cache. Either would put one back.
+    func cancelMediaDownloads(where isDropped: (MessageMediaDiskCacheKey) -> Bool) {
+        for key in mediaAttachmentDownloads.cancel(where: isDropped) {
+            mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
         }
     }
 
@@ -413,16 +417,6 @@ extension WorkspaceState {
             return cachedDownload
         }
 
-        // Resolve first: the synchronous `listMedia` FFI may stall and must not consume one
-        // of the scarce slots reserved for attachment downloads. Reference resolution bounds
-        // its wait so cancellation or timeout can unwind while the detached FFI work continues.
-        let reference = try await resolvedMediaReference(
-            attachment.reference,
-            accountId: accountId,
-            accountRef: accountRef,
-            groupIdHex: groupIdHex,
-            client: client
-        )
         // Switching accounts cancelled the downloads of this one, so it must not start another.
         guard activeAccountId == accountId else { throw CancellationError() }
 
@@ -432,7 +426,7 @@ extension WorkspaceState {
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
                 messageIdHex: messageIdHex,
-                reference: reference
+                reference: attachment.reference
             )
             return MessageMediaDownload(
                 payload: DownloadedMediaPayload(
@@ -1116,30 +1110,21 @@ extension WorkspaceState {
         [accountId, groupIdHex, attachmentId].joined(separator: "\u{1F}")
     }
 
+    /// Forgets how every tile's download went, except those of the open chat. The downloads go on:
+    /// a Save may still wait for one, whichever chat is open by then.
     func pruneMediaDownloadCache(keeping groupIdHex: String?) {
-        guard let activeAccountId, let groupIdHex else {
-            resetMediaDownloadStateStores()
-            return
-        }
-
-        let groupPrefix = [activeAccountId, groupIdHex, ""].joined(separator: "\u{1F}")
-        let retainedKeys = retainedMediaDownloadKeys(groupIdHex: groupIdHex, accountId: activeAccountId)
-        let removedKeys = mediaDownloads.keys.filter { key in
-            guard key.hasPrefix(groupPrefix) else { return true }
-            return !retainedKeys.contains(key)
-        }
-        for key in removedKeys {
-            guard let store = mediaDownloads[key] else { continue }
+        let retainedKeys = retainedMediaDownloadKeys(groupIdHex: groupIdHex)
+        for (key, store) in mediaDownloads where !retainedKeys.contains(key) {
             // Notify any lingering per-attachment observers before dropping the store.
             store.update(.idle)
             mediaDownloads[key] = nil
         }
     }
 
-    private func retainedMediaDownloadKeys(groupIdHex: String, accountId: String) -> Set<String> {
-        guard let timelineStore = messageTimelineStores[groupIdHex] else { return [] }
+    private func retainedMediaDownloadKeys(groupIdHex: String?) -> Set<String> {
+        guard let accountId = activeAccountId, let groupIdHex else { return [] }
         return Set(
-            timelineStore.messages.flatMap { message in
+            transcript.messages.flatMap { message in
                 message.mediaAttachments.map { attachment in
                     mediaDownloadKey(
                         accountId: accountId,
@@ -1151,123 +1136,10 @@ extension WorkspaceState {
         )
     }
 
+    /// Drops every download, also those a Save waits for.
     func resetMediaDownloadStateStores() {
-        for store in mediaDownloads.values {
-            // Notify any lingering per-attachment observers before clearing the cache.
-            store.update(.idle)
-        }
-        mediaDownloads.removeAll()
+        pruneMediaDownloadCache(keeping: nil)
         mediaAttachmentDownloads.cancel()
-        clearMediaReferenceResolutionCache()
         MessageAudioMetadataCache.shared.clear()
-    }
-
-    func resolvedMediaReference(
-        _ reference: MediaAttachmentReferenceFfi,
-        accountId: String,
-        accountRef: String,
-        groupIdHex: String,
-        client: any MarmotRuntime
-    ) async throws -> MediaAttachmentReferenceFfi {
-        guard reference.sourceEpoch == 0 else {
-            return reference
-        }
-
-        let cacheKey = MediaReferenceCacheKey(accountId: accountId, groupIdHex: groupIdHex)
-        if let cachedIndex = mediaReferenceIndexes[cacheKey] {
-            return cachedIndex.resolvedReference(matching: reference) ?? reference
-        }
-
-        let index = try await mediaReferenceIndex(
-            for: cacheKey,
-            accountRef: accountRef,
-            groupIdHex: groupIdHex,
-            client: client
-        )
-        return index.resolvedReference(matching: reference) ?? reference
-    }
-
-    func mediaReferenceIndex(
-        for cacheKey: MediaReferenceCacheKey,
-        accountRef: String,
-        groupIdHex: String,
-        client: any MarmotRuntime
-    ) async throws -> MediaReferenceIndex {
-        let task: Task<MediaReferenceIndex, Error>
-        if let existing = mediaReferenceIndexTasks[cacheKey] {
-            task = existing
-        } else {
-            let created = Task.detached(priority: .userInitiated) { [client, accountRef, groupIdHex] in
-                let records = try await FFIExecutor.run {
-                    try client.listMedia(accountRef: accountRef, groupIdHex: groupIdHex, limit: nil)
-                }
-                return MediaReferenceIndex(records: records)
-            }
-            task = created
-            mediaReferenceIndexTasks[cacheKey] = created
-        }
-
-        do {
-            // Only the detached FFI task is shared and retained. Each caller can stop waiting
-            // without capturing WorkspaceState until the synchronous `listMedia` call returns.
-            let index = try await withMediaAttachmentDownloadTimeout { [task] in
-                do {
-                    return try await task.value
-                } catch {
-                    throw MediaReferenceIndexTaskFailure(underlying: error)
-                }
-            }
-            if mediaReferenceIndexTasks[cacheKey] == task {
-                mediaReferenceIndexTasks[cacheKey] = nil
-                mediaReferenceIndexes[cacheKey] = index
-            }
-            return index
-        } catch let failure as MediaReferenceIndexTaskFailure {
-            if mediaReferenceIndexTasks[cacheKey] == task {
-                mediaReferenceIndexTasks[cacheKey] = nil
-            }
-            throw failure.underlying
-        } catch let error as CancellationError {
-            // Keep the shared FFI task so a later retry joins it instead of starting another call.
-            throw error
-        } catch let error as MediaAttachmentDownloadTimeoutError {
-            // The synchronous FFI may still complete; preserve it for the same bounded retry path.
-            throw error
-        } catch {
-            if mediaReferenceIndexTasks[cacheKey] == task {
-                mediaReferenceIndexTasks[cacheKey] = nil
-            }
-            throw error
-        }
-    }
-
-    func clearMediaReferenceResolutionCache() {
-        let tasks = Array(mediaReferenceIndexTasks.values)
-        mediaReferenceIndexes.removeAll()
-        mediaReferenceIndexTasks.removeAll()
-        tasks.forEach { $0.cancel() }
-    }
-
-    func clearMediaReferenceResolutionCache(forAccountId accountId: String) {
-        let keys = Set(mediaReferenceIndexes.keys.filter { $0.accountId == accountId })
-            .union(mediaReferenceIndexTasks.keys.filter { $0.accountId == accountId })
-        guard !keys.isEmpty else { return }
-
-        let tasks = keys.compactMap { mediaReferenceIndexTasks[$0] }
-        for key in keys {
-            mediaReferenceIndexes[key] = nil
-            mediaReferenceIndexTasks[key] = nil
-        }
-        tasks.forEach { $0.cancel() }
-    }
-
-    func clearMediaReferenceResolutionCache(forAccountId accountId: String, groupIdHex: String) {
-        let key = MediaReferenceCacheKey(accountId: accountId, groupIdHex: groupIdHex)
-        guard mediaReferenceIndexes[key] != nil || mediaReferenceIndexTasks[key] != nil else { return }
-
-        let task = mediaReferenceIndexTasks[key]
-        mediaReferenceIndexes[key] = nil
-        mediaReferenceIndexTasks[key] = nil
-        task?.cancel()
     }
 }

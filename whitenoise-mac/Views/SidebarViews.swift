@@ -476,8 +476,8 @@ struct ChatListDrawerView: View {
         }
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
         .onChange(of: showsSelectableList) { _, shows in
-            // Selection belongs to the list on screen: settings or the composer
-            // replacing it ends selection mode rather than leaving it armed out of sight.
+            // Selection belongs to the list on screen: the composer replacing it ends selection mode
+            // rather than leaving it armed out of sight.
             if !shows {
                 selection?.end()
                 // Uncovering a draft clears search. Opening New Chat normally keeps the query
@@ -493,8 +493,8 @@ struct ChatListDrawerView: View {
         // leaves Escape to that missing button.
         .onDisappear {
             selection?.end()
-            // Settings (or anything else) in the sidebar's place: stop the message search. The
-            // query stays in the field, and the list's `onAppear` resumes it on the way back.
+            // Stop the message search too. The query stays in the field, and the list's `onAppear`
+            // resumes it on the way back.
             globalSearch?.isFieldFocused = false
             globalSearch?.dismiss()
         }
@@ -1244,6 +1244,24 @@ private struct ChatListPlaceholder: View {
 #Preview("Chat list loading") {
     ChatListPlaceholder(hasLoaded: false, filter: .active)
         .frame(width: 320, height: 240)
+}
+
+struct EmptyDrawerState: View {
+    @Environment(\.locale) private var locale
+
+    let allChatsAreInArchive: Bool
+
+    var body: some View {
+        WNEmptyStateView(
+            title: L10n.string("No Chats", locale: locale),
+            description: L10n.string(
+                allChatsAreInArchive ? "Your chats are in the Archived filter." : "Start a new chat to send a message.",
+                locale: locale
+            ),
+            systemImage: "bubble.left.and.bubble.right"
+        )
+        .padding()
+    }
 }
 
 private struct ArchivedEmptyDrawerState: View {

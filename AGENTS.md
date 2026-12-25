@@ -199,7 +199,7 @@ Expand from your direct unit tests to dependent suites based on change blast rad
 | Changed area | Direct & dependent suites to run during iteration |
 | --- | --- |
 | `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests`, `RealCoreStartupTests`, `AppLanguageTests` |
-| `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationObservationIsolationTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
+| `Features/Conversation/`, `Views/Conversation/`, `Views/Composer/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationObservationIsolationTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
 | `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `ChatListWidthTests`, `SplitDividerLockTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
 | `Features/AddToGroup/`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/`, `GroupsInCommon/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPermissionsTests`, `ChatListTests` |
 | `Features/Attachments/`, `Stickers/`, `CustomEmoji/`, `EmojiSets/`, `WebImageSearch/`, media caches | `MediaTests`, `LargeAttachmentTests`, `AttachmentHandoffTests`, `OutgoingMediaAttachmentPolicyTests`, `StickerTests`, `CustomEmojiTests`, `TimelineTests` |
@@ -263,10 +263,11 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
   `UserDefaults.standard` or creating `.plist` files in `~/Library/Preferences`. Pass an explicit
   `AppPreferencesStore(defaults: EphemeralUserDefaults())` to share preferences across a relaunch
   test.
-- The outgoing-attachment scratch (`PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves
-  to a per-process temporary root under a test run, and `MediaUploadScratch.purge()` — which every
-  `bootstrap()` calls — does nothing there, since parallel suites stage into it. Test the purge
-  through `purge(directories:)`.
+- The plaintext scratch (`MediaPlaybackTempStore`, `OutgoingMediaMetadataTempStore`,
+  `PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves to a per-process temporary root
+  under a test run (`MediaProtectedTempDirectory.applicationSupport`), and `MediaScratch.purge()` —
+  which every `bootstrap()` calls — does nothing there, since parallel suites are using it. Test a
+  purge with directories of its own.
 - `RealCoreStartupTests` is the one integration test that boots a real `MarmotClient` rather than
   `FakeMarmotRuntime`. It asserts `AppFlavor.current == .development` before constructing
   `MarmotClient`, resolves an isolated per-test temporary storage root
@@ -392,9 +393,9 @@ build.
   every report-to-White-Noise affordance on `ModerationReporter.isAvailable`; Block itself never
   depends on it. Retained outcomes (`AcceptedPending`, `CompletionUnknown`) are queued and retried
   by MDK: show them as waiting, never resubmit, and never report to the group twice on a retry.
-- Since 0.17.0 `createGroup` and `inviteMembersDetailed` go ahead with the members MDK can reach and
-  report every requested account in `memberOutcomes`; there is no all-or-nothing mode over the FFI,
-  so never probe the roster with repeated attempts. Read the result through
+- Since 0.17.0 `createGroupWithOptions` and `inviteMembersDetailed` go ahead with the members MDK can
+  reach and report every requested account in `memberOutcomes`; there is no all-or-nothing mode over
+  the FFI, so never probe the roster with repeated attempts. Read the result through
   `MemberResolutionReport` (`Core/MemberResolutionReport.swift`): a missing group id / invite summary
   means nothing changed (mark the unreachable, keep the composer or sheet open); otherwise open the
   chat and name the people left out. `incomplete` is a relay read that did not finish, never an
@@ -467,6 +468,9 @@ build.
 - Settings → Storage → Manage Storage (`ManageStorageViewModel`) reads MDK's attachment storage
   figures and removes in bulk. Bulk removals report counts, not hashes, so every removal runs the
   shell's `attachmentsDidChange` hook, which clears the host media cache.
+- When a chat is deleted from this Mac, MDK leaves the app's decrypted copies of its photos and files
+  to the app. Delete a chat through `ChatDeletion` (`Core/ChatDeletion.swift`), or call the account
+  scope's `chatWasDeleted` hook for it.
 - The account list (`WorkspaceState.accounts`) is MDK's, mirrored by `AccountRoster`
   (`Core/AccountRoster.swift`), its only writer. After changing an account, call
   `accountRoster.reload(from:)` instead of reading `listAccounts` and saving the result: reloads
@@ -491,15 +495,18 @@ build.
   keys.
 - The published macOS XCFramework is `aarch64-apple-darwin` only — there is no
   Intel or universal build upstream, so the app stays arm64-only.
-- `MarmotRuntime` (in `Core/MarmotClient.swift`) is the `nonisolated` protocol the
-  app calls; the concrete `MarmotClient` forwards thinly to the generated `Marmot`
-  object, and `FakeMarmotRuntime` mirrors it. **Adding an FFI method means updating all
-  three.** `FakeMarmotRuntime` is split across `DebugSupport/FakeMarmotRuntime.swift` and domain
-  extensions in `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG` and
-  `// coverage:ignore-file`; keep the class, new extensions, and nested helper types `nonisolated`
-  so Swift 6.2 default `MainActor` isolation does not trap them); the rest of
-  the fake and UI-fixture support lives alongside them in `whitenoise-mac/DebugSupport/`. Tests
-  use the fake through `FakeMarmotRuntime(accounts:)`, which keeps the per-test storage root.
+- `MarmotRuntime` (in `Core/MarmotClient.swift`) is the `nonisolated` protocol the app calls.
+  `MarmotClient` is MarmotKit's generated `Marmot`, opened with White Noise's options, and
+  `FakeMarmotRuntime` stands in for it. **Adding an FFI method means adding it to the protocol,
+  spelled as MarmotKit spells it, and to the fake.** `MarmotClient` needs a method of its own only
+  where the app asks differently, such as reading a subscription; one that shares its name with
+  MarmotKit's calls that one through `super`. `FakeMarmotRuntime` is split across
+  `DebugSupport/FakeMarmotRuntime.swift` and domain extensions in
+  `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG` and `// coverage:ignore-file`; keep the
+  class, new extensions, and nested helper types `nonisolated` so Swift 6.2 default `MainActor`
+  isolation does not trap them); the rest of the fake and UI-fixture support lives alongside them in
+  `whitenoise-mac/DebugSupport/`. Tests use the fake through `FakeMarmotRuntime(accounts:)`, which
+  keeps the per-test storage root.
 - Projection subscriptions are owned below `Session/AccountScope.swift` and use
   cancellation-aware `nextCancellable()` bridges. Since 0.16.0 MarmotKit generates five of them
   (chat list, chat-list window, account attention, conversation window, block list); the

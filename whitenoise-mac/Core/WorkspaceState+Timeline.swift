@@ -63,32 +63,22 @@ extension WorkspaceState {
         }
         guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
-        let editMutations = MessageEditOverlay.mutations(from: page.messages)
-        let currentPaging = timelinePagingByChat[groupIdHex]
-        // Keep "Delete From This Device" hides out of every full window replace, not just the incremental path.
+        // MarmotKit still has what was deleted from this device only, so each window it sends is filtered.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
-        let didChangeMediaAttachments = TimelineSignpost.store.interval(
+        TimelineSignpost.store.interval(
             "replaceMessages", count: visibleMessages.count
         ) {
-            replaceMessages(
-                visibleMessages,
-                groupIdHex: groupIdHex,
-                paging: TimelinePagingState(
-                    hasMoreBefore: page.hasMoreBefore,
-                    hasMoreAfter: page.hasMoreAfter,
-                    isLoadingBefore: currentPaging?.isLoadingBefore ?? false,
-                    isLoadingAfter: currentPaging?.isLoadingAfter ?? false
-                ),
-                editMutations: editMutations
+            // The window is already ordered, deduped, and capped by the runtime subscription.
+            transcript.replace(
+                with: visibleMessages,
+                paging: TimelinePagingState(hasMoreBefore: page.hasMoreBefore, hasMoreAfter: page.hasMoreAfter)
             )
-        }
-        if didChangeMediaAttachments {
-            clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            pruneMediaDownloadCache(keeping: groupIdHex)
         }
         hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
         reconcilePendingOutgoingMessages(
             from: page.messages,
-            visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
+            visibleMessagesById: transcript.lookup,
             accountId: account.id,
             groupIdHex: groupIdHex
         )
@@ -176,7 +166,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalWireBody: message.wireBody,
+            originalWireBody: message.body,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -184,7 +174,7 @@ extension WorkspaceState {
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        draftTextByConversation[draftKey] = message.wireBody
+        draftTextByConversation[draftKey] = message.body
         composerMentionSelectionsByConversation[draftKey] = nil
     }
 
@@ -202,7 +192,7 @@ extension WorkspaceState {
 
     func copyText(of message: MessageItem) {
         guard message.canCopyText else { return }
-        copyText(message.body)
+        copyText(MentionDisplayResolver.resolve(in: message.body, mentionNames: message.mentionNames))
     }
 
     /// Whether the conversation this row belongs to is re-driving its pending sends right now.
@@ -251,7 +241,7 @@ extension WorkspaceState {
         defer { inFlightMessageRetryScopes.remove(retryScope) }
 
         do {
-            // Retry the core's already-committed pending operation. Re-sending `wireBody`
+            // Retry the core's already-committed pending operation. Re-sending the text
             // would create a second MLS commit and a duplicate chat bubble.
             _ = try await client.retryGroupConvergence(
                 accountRef: activeAccount.accountRef,
@@ -273,7 +263,7 @@ extension WorkspaceState {
     }
 
     var selectedTimelineMessagesForAction: [MessageItem] {
-        selectedMessages.filter { selectedTimelineMessageIds.contains($0.id) }
+        transcript.messages.filter { selectedTimelineMessageIds.contains($0.id) }
     }
 
     func beginMessageSelection(_ message: MessageItem) {
@@ -341,10 +331,6 @@ extension WorkspaceState {
     func messageDeletionCapability(_ message: MessageItem) -> MessageDeletionCapability {
         guard let target = messageDeletionTarget(for: message) else { return .none }
         return messageDeletionCapability(target)
-    }
-
-    func canDeleteMessage(_ message: MessageItem) -> Bool {
-        messageDeletionCapability(message).canDelete
     }
 
     /// Adaptive supporting copy for the delete-confirmation surface. Explains the offered scopes
@@ -776,100 +762,6 @@ extension WorkspaceState {
         }
     }
 
-    @discardableResult
-    func replaceMessages(
-        _ messages: [MessageItem],
-        groupIdHex: String,
-        paging: TimelinePagingState? = nil,
-        editMutations: [MessageEditMutation] = []
-    ) -> Bool {
-        // The window is already ordered, deduped, and capped by the runtime subscription,
-        // so render it as-is. The per-chat id/lookup caches live on the store
-        // (`MessageTimelineStore.replace` rebuilds them); we only mark this chat as the one
-        // cached window.
-        let nextPaging = paging ?? timelinePagingByChat[groupIdHex] ?? .empty
-        let timelineStore = ensureMessageTimelineStore(for: groupIdHex)
-
-        for (storeGroupId, store) in messageTimelineStores where storeGroupId != groupIdHex {
-            store.clear()
-        }
-
-        cachedMessageChatIds = [groupIdHex]
-        messageTimelineStores = [groupIdHex: timelineStore]
-        let didChangeMediaAttachments = timelineStore.replace(
-            with: messages,
-            editMutations: editMutations,
-            windowLimit: Self.timelineWindowLimit
-        )
-        if timelinePagingByChat.count == 1, timelinePagingByChat[groupIdHex] != nil {
-            timelinePagingByChat[groupIdHex] = nextPaging
-        } else {
-            timelinePagingByChat = [groupIdHex: nextPaging]
-        }
-        finishTimelineInitialLoad(groupIdHex: groupIdHex)
-        pruneMediaDownloadCache(keeping: groupIdHex)
-        return didChangeMediaAttachments
-    }
-
-    func pruneMessageCache(keeping groupIdHex: String?) {
-        defer {
-            pruneMediaDownloadCache(keeping: groupIdHex)
-        }
-
-        guard let groupIdHex else {
-            for store in messageTimelineStores.values {
-                store.clear()
-            }
-            cachedMessageChatIds = []
-            messageTimelineStores = [:]
-            timelinePagingByChat = [:]
-            timelineInitialLoadGroupId = nil
-            return
-        }
-
-        // Keep only the surviving chat's store and drop the rest. Whether the survivor stays
-        // "cached" mirrors the old behaviour: it was cached iff its window had been recorded
-        // (now tracked by `cachedMessageChatIds`) rather than merely having an empty store.
-        let survivorWasCached = cachedMessageChatIds.contains(groupIdHex)
-        if let timelineStore = messageTimelineStores[groupIdHex] {
-            for (storeGroupId, store) in messageTimelineStores where storeGroupId != groupIdHex {
-                store.clear()
-            }
-            messageTimelineStores = [groupIdHex: timelineStore]
-            cachedMessageChatIds = survivorWasCached ? [groupIdHex] : []
-        } else {
-            for store in messageTimelineStores.values {
-                store.clear()
-            }
-            messageTimelineStores = [:]
-            cachedMessageChatIds = []
-        }
-        if let paging = timelinePagingByChat[groupIdHex] {
-            timelinePagingByChat = [groupIdHex: paging]
-        } else {
-            timelinePagingByChat = [:]
-        }
-        if timelineInitialLoadGroupId != groupIdHex {
-            timelineInitialLoadGroupId = nil
-        } else if messageTimelineStores[groupIdHex]?.isLoaded == true {
-            timelineInitialLoadGroupId = nil
-        }
-    }
-
-    func beginTimelineInitialLoadIfNeeded(groupIdHex: String) {
-        if !ensureMessageTimelineStore(for: groupIdHex).isLoaded {
-            timelineInitialLoadGroupId = groupIdHex
-        } else if timelineInitialLoadGroupId == groupIdHex {
-            timelineInitialLoadGroupId = nil
-        }
-    }
-
-    func finishTimelineInitialLoad(groupIdHex: String) {
-        if timelineInitialLoadGroupId == groupIdHex {
-            timelineInitialLoadGroupId = nil
-        }
-    }
-
     /// Advances the read marker to the newest row MarmotKit counts as unread activity. With
     /// `visibleMessageIds`, only rows the transcript reports on screen are candidates, so rows
     /// loaded below the viewport (under an unread divider, or past a reader scrolled up) stay
@@ -894,10 +786,7 @@ extension WorkspaceState {
         let isAuthoritativeGroup = selectedChat?.isAuthoritativeGroup ?? false
         guard
             let latest = latestReadableActivityMessage(
-                groupIdHex: groupIdHex,
-                isAuthoritativeGroup: isAuthoritativeGroup,
-                within: visibleMessageIds
-            )
+                isAuthoritativeGroup: isAuthoritativeGroup, within: visibleMessageIds)
         else {
             return
         }
@@ -933,12 +822,11 @@ extension WorkspaceState {
         }
     }
 
-    func latestReadableActivityMessage(
-        groupIdHex: String,
+    private func latestReadableActivityMessage(
         isAuthoritativeGroup: Bool,
-        within visibleMessageIds: Set<String>? = nil
+        within visibleMessageIds: Set<String>?
     ) -> MessageItem? {
-        ensureMessageTimelineStore(for: groupIdHex).messages.last { message in
+        transcript.messages.last { message in
             message.countsAsReadActivity(inAuthoritativeGroup: isAuthoritativeGroup) && !message.isDeleted
                 && visibleMessageIds.map { $0.contains(message.id) } ?? true
         }

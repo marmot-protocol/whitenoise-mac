@@ -132,28 +132,6 @@ struct DisplayCopyTests {
         #expect(RelayPublishState.published.label != RelayPublishState.notPublished.label)
     }
 
-    @Test func relayRowsListTheirRolesInCanonicalOrder() {
-        let item = RelayEndpointItem(
-            id: "wss://relay.example",
-            displayName: "relay.example",
-            url: "wss://relay.example",
-            roles: [.inbox, .profile],
-            isInsecure: false,
-            publishState: .published
-        )
-        #expect(item.orderedRoles == RelayRole.allCases)
-
-        let inboxOnly = RelayEndpointItem(
-            id: "wss://inbox.example",
-            displayName: "inbox.example",
-            url: "wss://inbox.example",
-            roles: [.inbox],
-            isInsecure: false,
-            publishState: .notPublished
-        )
-        #expect(inboxOnly.orderedRoles == [.inbox])
-    }
-
     @Test func agentSetupPromptCarriesTheNpubAndTheInstallGuide() {
         let npub = "npub1agentowner"
         let prompt = AIAgentConnector.setupPrompt(npub: npub)

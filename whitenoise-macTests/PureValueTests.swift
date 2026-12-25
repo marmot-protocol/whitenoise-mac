@@ -1262,101 +1262,6 @@ struct PureValueTests {
         #expect(state.canonicalizeMentions(in: "hey @NVK") == "hey @npub1nvk")
     }
 
-    @Test func editedMessageAndHistoryResolveCanonicalMentionsButRetainWireText() async throws {
-        let npub = "npub1qqqq"
-        let base = MessageItem(
-            id: "message",
-            senderAccountIdHex: "sender",
-            senderName: "Sender",
-            body: "Original @\(npub)",
-            mentionNames: [npub: "Alex"],
-            sentAt: Date(timeIntervalSince1970: 1),
-            timelineAt: 1,
-            isOutgoing: false
-        )
-        let edited = base.applyingEdit(plaintext: "Edited @\(npub)")
-        #expect(edited.body == "Edited @Alex")
-        #expect(edited.wireBody == "Edited @\(npub)")
-
-        let store = await MessageTimelineStore.loaded(with: [base])
-        await store.replace(
-            with: [base],
-            editMutations: [
-                .upsert(
-                    MessageEditOverlay(
-                        targetMessageIdHex: base.id,
-                        editMessageIdHex: "edit",
-                        sender: "sender",
-                        plaintext: "Edited @\(npub)",
-                        timelineAt: 2
-                    )
-                )
-            ]
-        )
-        let history = await store.editHistory(forTarget: base.id)
-        #expect(history.map(\.text) == ["Original @Alex", "Edited @Alex"])
-    }
-
-    /// Regression: a live edit overlay used to render as plain text, dropping the edited
-    /// message's Markdown. The edit record's own `contentTokens` now travel with the overlay.
-    @MainActor
-    @Test func editOverlayKeepsTheEditsMarkdownAndMentionLinks() throws {
-        let npub = "npub1qqqq"
-        let tokens = MarkdownDocumentFfi(
-            blocks: [
-                .paragraph(inlines: [
-                    .emph(children: [.text(content: "Edited")]),
-                    .text(content: " "),
-                    .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub)),
-                ])
-            ],
-            truncated: false
-        )
-        let editRecord = timelineMessage(
-            id: "edit",
-            groupIdHex: "group",
-            sender: "sender",
-            plaintext: "*Edited* nostr:\(npub)",
-            kind: 1009,  // MarmotTimelineKind.messageEdit
-            tags: [MessageTagFfi(values: ["e", "message"])],
-            recordedAt: 2,
-            contentTokens: tokens
-        )
-        let mutations = MessageEditOverlay.mutations(from: [editRecord])
-        guard case .upsert(let overlay) = try #require(mutations.first) else {
-            Issue.record("expected an upsert")
-            return
-        }
-        #expect(overlay.contentTokens == tokens)
-
-        let base = MessageItem(
-            id: "message",
-            senderAccountIdHex: "sender",
-            senderName: "Sender",
-            body: "Original",
-            mentionNames: [npub: "Alex"],
-            sentAt: Date(timeIntervalSince1970: 1),
-            timelineAt: 1,
-            isOutgoing: false
-        )
-        let store = MessageTimelineStore.loaded(with: [base])
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: mutations,
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-
-        let edited = try #require(store.lookup["message"])
-        #expect(edited.isEdited)
-        #expect(edited.wireBody == "*Edited* nostr:\(npub)")
-        let paragraph = try #require(edited.contentMarkdown?.inlineParagraph)
-        #expect(String(paragraph.characters).contains("Alex"))
-        #expect(!String(paragraph.characters).contains(npub))
-        #expect(paragraph.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
-    }
-
     @MainActor
     @Test func disappearingMessageCustomLabelFormatsCoreUInt64Value() async throws {
         // Regression for whitenoise-mac#212: values can originate from the core as
@@ -2052,7 +1957,7 @@ struct PureValueTests {
         #expect(!deleted.canEdit)
     }
 
-    @Test func aCaptionedAttachmentIsEditableAndTheEditKeepsItsMedia() throws {
+    @Test func aCaptionedAttachmentIsEditable() throws {
         func item(_ body: String, _ fileName: String, _ mediaType: String, isOutgoing: Bool = true) -> MessageItem {
             MessageItem(
                 id: fileName, senderName: "You", body: body, sentAt: .now, isOutgoing: isOutgoing,
@@ -2062,18 +1967,11 @@ struct PureValueTests {
                 ])
         }
 
-        let photo = item("Old caption", "photo.png", "image/png")
-        #expect(photo.canEdit)
+        #expect(item("Old caption", "photo.png", "image/png").canEdit)
         #expect(item("Old caption", "notes.pdf", "application/pdf").canEdit)
         #expect(!item("Old caption", "theirs.png", "image/png", isOutgoing: false).canEdit)
         // Without a caption there is no text to replace.
         #expect(!item("", "bare.png", "image/png").canEdit)
-
-        let edited = photo.applyingEdit(plaintext: "New caption")
-        #expect(edited.body == "New caption")
-        #expect(edited.isEdited)
-        #expect(edited.contentMediaAttachments == photo.contentMediaAttachments)
-        #expect(edited.canEdit)
     }
 
     @Test func mediaDurationLabelClampsNonFiniteAndOversizedDurations() async throws {
@@ -2181,7 +2079,7 @@ struct PureValueTests {
         let ownDirectMessage = ChatItem(
             row: chatRow(groupName: "", sender: selfIdHex, senderDisplayName: "Alice", plaintext: "On my way"),
             activeAccountIdHex: selfIdHex,
-            directPeer: ChatPeerProfile(accountIdHex: aliceIdHex, displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceIdHex, publishedName: "Alice", pictureURL: nil)
         )
         #expect(ownDirectMessage.isDirect)
         #expect(ownDirectMessage.preview == String(format: L10n.string("You: %@"), "On my way"))
@@ -2460,7 +2358,7 @@ struct PureValueTests {
         let selfIdHex = String(repeating: "5", count: 64)
         let peer = ChatPeerProfile(
             accountIdHex: aliceIdHex,
-            displayName: "Alice",
+            publishedName: "Alice",
             pictureURL: "https://example.com/alice.png"
         )
 
@@ -2488,8 +2386,8 @@ struct PureValueTests {
             activeAccountIdHex: selfIdHex,
             directPeer: ChatPeerProfile(
                 accountIdHex: aliceIdHex,
-                displayName: "Mum",
-                publishedDisplayName: "Alice",
+                publishedName: "Alice",
+                nickname: "Mum",
                 pictureURL: nil
             )
         )
@@ -2618,7 +2516,7 @@ struct PureValueTests {
     @Test func messageTimelineStoreToleratesDuplicateMessageIds() async throws {
         // Regression for whitenoise-mac#309: full-list index rebuilds keyed on FFI-derived
         // MessageItem.id must not trap on a duplicate id from runtime/relay/FFI. The store
-        // resolves duplicates last-wins, mirroring applyProjection/upsert semantics.
+        // resolves duplicates last-wins.
         func message(id: String, body: String) -> MessageItem {
             MessageItem(
                 id: id,
@@ -2631,75 +2529,12 @@ struct PureValueTests {
 
         let duplicates = [message(id: "dup", body: "first"), message(id: "dup", body: "second")]
 
-        // init path does not trap, resolves the later item, and keeps observed arrays unique.
-        let store = MessageTimelineStore.loaded(with: duplicates)
+        let store = MessageTimelineStore()
+        store.replace(with: duplicates)
+
         #expect(store.messages.map(\.body) == ["second"])
         #expect(store.messageIDs == ["dup"])
         #expect(store.lookup["dup"]?.body == "second")
-
-        // replace() (rebuildIndexes) path behaves identically.
-        let replaced = MessageTimelineStore()
-        replaced.replace(with: duplicates)
-        #expect(replaced.messages.map(\.body) == ["second"])
-        #expect(replaced.messageIDs == ["dup"])
-        #expect(replaced.lookup["dup"]?.body == "second")
-
-        // Later incremental upserts update the single retained row instead of leaving a stale twin.
-        _ = replaced.applyProjection(
-            upserts: [message(id: "dup", body: "third")],
-            removals: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(replaced.messages.map(\.body) == ["third"])
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreTrimsSaturatedWindowWithoutStaleIndexes() async throws {
-        // Regression for whitenoise-mac#422: once the live window is saturated, appending one
-        // newer message should trim only the oldest row and keep the lookup/index structures
-        // aligned without a full dedup/index rebuild on every message.
-        func message(id: String, timelineAt: UInt64, body: String? = nil) -> MessageItem {
-            MessageItem(
-                id: id,
-                senderName: "sender",
-                body: body ?? id,
-                sentAt: Date(timeIntervalSince1970: TimeInterval(timelineAt)),
-                timelineAt: timelineAt,
-                isOutgoing: false
-            )
-        }
-
-        let store = MessageTimelineStore.loaded(with: [
-            message(id: "m0", timelineAt: 0),
-            message(id: "m1", timelineAt: 1),
-            message(id: "m2", timelineAt: 2),
-        ])
-
-        let result = store.applyProjection(
-            upserts: [message(id: "m3", timelineAt: 3)],
-            removals: [],
-            anchoredToNewest: true,
-            windowLimit: 3
-        )
-
-        #expect(result.didTrimOlderMessages)
-        #expect(store.messages.map(\.id) == ["m1", "m2", "m3"])
-        #expect(store.messageIDs == ["m1", "m2", "m3"])
-        #expect(!store.containsMessage(id: "m0"))
-        #expect(store.lookup["m0"] == nil)
-        #expect(store.lookup["m1"]?.body == "m1")
-
-        _ = store.applyProjection(
-            upserts: [message(id: "m1", timelineAt: 1, body: "updated")],
-            removals: [],
-            anchoredToNewest: true,
-            windowLimit: 3
-        )
-
-        #expect(store.messages.map(\.body) == ["updated", "m2", "m3"])
-        #expect(store.messageIDs == ["m1", "m2", "m3"])
-        #expect(store.lookup["m1"]?.body == "updated")
     }
 
     @MainActor
@@ -2707,646 +2542,45 @@ struct PureValueTests {
         // Regression for whitenoise-mac#394: decrypted attachment payloads for messages that
         // leave the selected timeline window must be released instead of staying resident until
         // the user switches conversations.
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let staleAttachment = MessageMediaAttachment(
-            id: "stale-attachment",
-            reference: mediaReference(fileName: "stale.png", mediaType: "image/png")
-        )
-        let retainedAttachment = MessageMediaAttachment(
-            id: "retained-attachment",
-            reference: mediaReference(fileName: "retained.png", mediaType: "image/png")
-        )
-        let staleMessage = MessageItem(
-            id: "stale-message",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Scrolled away",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false,
-            mediaAttachments: [staleAttachment]
-        )
-        let retainedMessage = MessageItem(
-            id: "retained-message",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Still visible",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false,
-            mediaAttachments: [retainedAttachment]
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [staleMessage, retainedMessage]],
-            localNotificationCenter: NoopLocalNotificationCenter(),
-            appActivityProvider: { false },
-            conversationWindowVisibilityProvider: { false }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
-
-        let staleKey = state.mediaDownloadKey(message: staleMessage, attachment: staleAttachment)
-        let retainedKey = state.mediaDownloadKey(message: retainedMessage, attachment: retainedAttachment)
-        let staleStore = mediaDownloadStore(
-            plaintext: Data("stale decrypted plaintext".utf8),
-            fileName: "stale.png",
-            payloadId: "stale-payload"
-        )
-        let retainedStore = mediaDownloadStore(
-            plaintext: Data("retained decrypted plaintext".utf8),
-            fileName: "retained.png",
-            payloadId: "retained-payload"
-        )
-        state.mediaDownloads[staleKey] = staleStore
-        state.mediaDownloads[retainedKey] = retainedStore
-
-        state.replaceMessages([retainedMessage], groupIdHex: chat.id)
-
-        #expect(state.mediaDownloads[staleKey] == nil)
-        #expect(staleStore.state == .idle)
-        let retained = try #require(state.mediaDownloads[retainedKey])
-        #expect(retained === retainedStore)
-        let retainedData: Data?
-        if case .loaded(let download) = retained.state {
-            retainedData = download.data
-        } else {
-            retainedData = nil
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        func show(_ messageIds: [String]) async {
+            let messages = messageIds.map { id in
+                timelineMessage(
+                    id: id, groupIdHex: "group", sender: "alice", plaintext: "", recordedAt: 1_700_000_000,
+                    media: [mediaReference(fileName: "\(id).png", mediaType: "image/png")])
+            }
+            await state.applyTimelineWindow(
+                TimelinePageFfi(messages: messages, hasMoreBefore: false, hasMoreAfter: false),
+                groupIdHex: "group", account: activeAccount, client: runtime)
         }
-        #expect(retainedData == Data("retained decrypted plaintext".utf8))
-    }
-
-    @MainActor
-    @Test func detachedWindowSuppressesUpsertNewerThanPostRemovalHead() async throws {
-        // Regression for whitenoise-mac#331: applyProjection must recompute the window head
-        // *after* removals. In a detached (scrolled-back) window, a delta that removes the
-        // current newest row and upserts a row newer than the post-removal head must suppress
-        // that upsert — a detached window must not grow a new head — matching the runtime's
-        // apply_projection_to_window.
-        func message(
-            id: String,
-            timelineAt: UInt64,
-            mediaAttachments: [MessageMediaAttachment] = []
-        ) -> MessageItem {
-            MessageItem(
-                id: id,
-                senderName: "sender",
-                body: id,
-                sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-                timelineAt: timelineAt,
-                isOutgoing: false,
-                mediaAttachments: mediaAttachments
-            )
+        func download(of messageId: String) throws -> (key: String, store: MediaDownloadStateStore) {
+            let message = try #require(state.transcript.lookup[messageId])
+            let attachment = try #require(message.mediaAttachments.first)
+            let store = mediaDownloadStore(
+                plaintext: Data(messageId.utf8), fileName: "\(messageId).png", payloadId: messageId)
+            return (state.mediaDownloadKey(message: message, attachment: attachment), store)
         }
+        await show(["stale", "retained"])
+        let stale = try download(of: "stale")
+        let retained = try download(of: "retained")
+        state.mediaDownloads[stale.key] = stale.store
+        state.mediaDownloads[retained.key] = retained.store
 
-        // Window (oldest→newest): L(95), M(100). We are scrolled back, so anchoredToNewest == false.
-        let store = MessageTimelineStore.loaded(with: [
-            message(id: "L", timelineAt: 95),
-            message(id: "M", timelineAt: 100),
-        ])
+        await show(["retained"])
 
-        // The delta removes the current newest row M and upserts N(98). After M is gone the true
-        // head is L(95); N(98) is strictly newer and must not become a new head.
-        let suppressedMedia = MessageMediaAttachment(
-            id: "suppressed-attachment",
-            reference: mediaReference(fileName: "suppressed.png", mediaType: "image/png")
-        )
-        let result = store.applyProjection(
-            upserts: [message(id: "N", timelineAt: 98, mediaAttachments: [suppressedMedia])],
-            removals: ["M"],
-            anchoredToNewest: false,
-            windowLimit: 10
-        )
-
-        #expect(store.messages.map(\.id) == ["L"])
-        #expect(!store.containsMessage(id: "N"))
-        #expect(result.didChange)
-        #expect(!result.didChangeMediaAttachments)
-
-        // #631: media added by unrelated backward pagination must not consume the pending
-        // invalidation. It fires once the suppressed media row is actually retained.
-        let olderMedia = MessageMediaAttachment(
-            id: "older-attachment",
-            reference: mediaReference(fileName: "older.png", mediaType: "image/png")
-        )
-        let pagingOlderMedia = store.replace(with: [
-            message(id: "O", timelineAt: 90, mediaAttachments: [olderMedia]),
-            message(id: "L", timelineAt: 95),
-        ])
-        #expect(!pagingOlderMedia)
-
-        let retainedSuppressedMedia = store.replace(with: [
-            message(id: "L", timelineAt: 95),
-            message(id: "N", timelineAt: 98, mediaAttachments: [suppressedMedia]),
-        ])
-        #expect(retainedSuppressedMedia)
-        #expect(
-            !store.replace(with: [
-                message(id: "L", timelineAt: 95),
-                message(id: "N", timelineAt: 98, mediaAttachments: [suppressedMedia]),
-            ]))
-    }
-
-    /// An edited row carries no Markdown — `applyingEdit` drops it and resolves the mention into
-    /// plain text from the base's `mentionNames` — so relabeling only the base would leave the
-    /// bubble on the old label until the next full recomputation.
-    @MainActor
-    @Test func relabelingAMentionRerendersEditedRowsFromTheirBase() async throws {
-        let npub = "npub1alyce"
-        let store = MessageTimelineStore.loaded(with: [
-            MessageItem(
-                id: "target",
-                senderAccountIdHex: "alice",
-                senderName: "alice",
-                body: "ping @\(npub)",
-                contentMarkdown: MarkdownDocumentFfi(
-                    blocks: [
-                        .paragraph(inlines: [
-                            .text(content: "ping "),
-                            .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub)),
-                        ])
-                    ],
-                    truncated: false
-                ),
-                mentionNames: [npub: "Alice"],
-                sentAt: Date(timeIntervalSince1970: 1_800_000_000),
-                timelineAt: 1_800_000_000,
-                isOutgoing: false
-            )
-        ])
-        // The edit republishes the same mention token, so the label the row shows comes purely
-        // from the map the base carries.
-        let applied = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-1", plaintext: "ping @\(npub) again", timelineAt: 1_800_000_060)
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(applied.didChange)
-        #expect(store.lookup["target"]?.body == "ping @Alice again")
-        #expect(store.lookup["target"]?.isEdited == true)
-
-        #expect(store.relabelMention(bech32: npub, name: "Mum"))
-        #expect(store.lookup["target"]?.body == "ping @Mum again")
-        #expect(store.displayItems.first?.message.body == "ping @Mum again")
-        // Still an edit, still rendered from the same base.
-        #expect(store.lookup["target"]?.isEdited == true)
-
-        // Clearing drops the entry, so the edited row's plain text falls back to the raw token —
-        // exactly what `applyingEdit` produces from an empty map, which is the parity that matters.
-        #expect(store.relabelMention(bech32: npub, name: nil))
-        #expect(store.lookup["target"]?.body == "ping @\(npub) again")
-
-        // And re-applying the same label is reported as no change rather than churning the row.
-        #expect(!store.relabelMention(bech32: npub, name: nil))
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreAppliesEditOverlaysToTargets() async throws {
-        // Regression for whitenoise-mac#419: standalone edit overlays patch materialized targets,
-        // reject forged senders, and stay pending until the target is inserted or replaced.
-        let overlay = makeEditOverlay(
-            editId: "edit-new",
-            plaintext: "Edited body",
-            timelineAt: 1_800_000_060
-        )
-
-        let materialized = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        let applied = materialized.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(overlay)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(applied.didChange)
-        let patched = try #require(materialized.lookup["target"])
-        #expect(patched.body == "Edited body")
-        #expect(patched.isEdited)
-        #expect(patched.metadataLabel.contains("Edited"))
-
-        let forged = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        let rejected = forged.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(
-                        editId: "mallory-edit",
-                        sender: "mallory",
-                        plaintext: "Forged",
-                        timelineAt: 1_800_000_030
-                    )
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(!rejected.didChange)
-        let untouched = try #require(forged.lookup["target"])
-        #expect(untouched.body == "Original")
-        #expect(!untouched.isEdited)
-
-        let pending = MessageTimelineStore()
-        let pendingOnly = pending.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(overlay)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(!pendingOnly.didChange)
-        #expect(pending.messages.isEmpty)
-
-        let inserted = pending.applyProjection(
-            upserts: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(inserted.didChange)
-        let deferred = try #require(pending.lookup["target"])
-        #expect(deferred.body == "Edited body")
-        #expect(deferred.isEdited)
-
-        let poisoned = MessageTimelineStore()
-        _ = poisoned.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(
-                        editId: "alice-edit",
-                        plaintext: "Legitimate",
-                        timelineAt: 1_800_000_030
-                    )
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let forgedFlood = (0..<200).map { index in
-            editUpsert(
-                makeEditOverlay(
-                    editId: "mallory-edit-\(index)",
-                    sender: "mallory",
-                    plaintext: "Forged \(index)",
-                    timelineAt: 1_800_000_060 + UInt64(index)
-                )
-            )
+        #expect(state.mediaDownloads[stale.key] == nil)
+        #expect(stale.store.state == .idle)
+        #expect(state.mediaDownloads[retained.key] === retained.store)
+        guard case .loaded(let download) = retained.store.state else {
+            Issue.record("Expected the media of a message still shown to stay")
+            return
         }
-        _ = poisoned.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: forgedFlood,
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        _ = poisoned.applyProjection(
-            upserts: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let unpoisoned = try #require(poisoned.lookup["target"])
-        #expect(unpoisoned.body == "Legitimate")
-        #expect(unpoisoned.isEdited)
-
-        let replacedStore = MessageTimelineStore()
-        replacedStore.replace(
-            with: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            editMutations: [editUpsert(overlay)]
-        )
-        let replaced = try #require(replacedStore.lookup["target"])
-        #expect(replaced.body == "Edited body")
-        #expect(replaced.isEdited)
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreIndexesEditCandidatesByTarget() async throws {
-        // Regression for whitenoise-mac#586: rendering one materialized row must inspect only
-        // that target's candidates, not every retained edit in the timeline window.
-        let store = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        var mutations = (0..<199).map { index in
-            editUpsert(
-                makeEditOverlay(
-                    target: "unrelated-\(index)",
-                    editId: "unrelated-edit-\(index)",
-                    plaintext: "Unrelated \(index)",
-                    timelineAt: 1_800_000_001 + UInt64(index)
-                )
-            )
-        }
-        mutations.append(
-            editUpsert(
-                makeEditOverlay(
-                    editId: "target-edit",
-                    plaintext: "Edited",
-                    timelineAt: 1_800_000_200
-                )
-            )
-        )
-
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: mutations,
-            anchoredToNewest: true,
-            windowLimit: 200
-        )
-
-        #expect(store.lookup["target"]?.body == "Edited")
-        #expect(store.lastRenderEditCandidateVisitCount == 1)
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreReplaceReappliesStoredEditsAcrossWindowChanges() async throws {
-        // Regression for whitenoise-mac#419: replace() rebuilds indexes before validating targets,
-        // and stored overlays survive authoritative replaces that omit the edit record.
-        let overlay = makeEditOverlay(
-            editId: "edit-new",
-            plaintext: "Edited",
-            timelineAt: 300
-        )
-
-        let staleIndexStore = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", sender: "mallory", body: "Wrong row", timelineAt: 100),
-            chatMessage(id: "other", sender: "bob", body: "Other", timelineAt: 200),
-        ])
-        staleIndexStore.replace(
-            with: [
-                chatMessage(id: "a", sender: "alice", body: "A", timelineAt: 10),
-                chatMessage(id: "target", sender: "alice", body: "Original", timelineAt: 20),
-            ],
-            editMutations: [editUpsert(overlay)]
-        )
-        let reindexed = try #require(staleIndexStore.lookup["target"])
-        #expect(reindexed.body == "Edited")
-        #expect(reindexed.isEdited)
-
-        let crossWindowStore = MessageTimelineStore()
-        _ = crossWindowStore.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-new", plaintext: "Edited later", timelineAt: 1_800_000_060)
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(crossWindowStore.messages.isEmpty)
-
-        crossWindowStore.replace(
-            with: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            editMutations: []
-        )
-        let reapplied = try #require(crossWindowStore.lookup["target"])
-        #expect(reapplied.body == "Edited later")
-        #expect(reapplied.isEdited)
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreEditFallbackOnCandidateRetraction() async throws {
-        // Regression for whitenoise-mac#419: removing the newest edit event falls back to the
-        // next-newest valid candidate, then to the unedited base.
-        let store = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-old", plaintext: "Edited older", timelineAt: 1_800_000_030)
-                ),
-                editUpsert(
-                    makeEditOverlay(editId: "edit-new", plaintext: "Edited newer", timelineAt: 1_800_000_060)
-                ),
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(store.lookup["target"]?.body == "Edited newer")
-
-        let removedNewest = store.applyProjection(
-            upserts: [],
-            removals: ["edit-new"],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(removedNewest.didChange)
-        #expect(store.lookup["target"]?.body == "Edited older")
-        #expect(store.lookup["target"]?.isEdited == true)
-
-        let removedOlder = store.applyProjection(
-            upserts: [],
-            removals: ["edit-old"],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(removedOlder.didChange)
-        let restored = try #require(store.lookup["target"])
-        #expect(restored.body == "Original")
-        #expect(!restored.isEdited)
-
-        let reprojected = store.applyProjection(
-            upserts: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-new", plaintext: "Edited newer", timelineAt: 1_800_000_060)
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(reprojected.didChange)
-        let afterReupsert = try #require(store.lookup["target"])
-        #expect(afterReupsert.body == "Edited newer")
-        #expect(afterReupsert.isEdited)
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreEditOverlayLifecycleAndRetention() async throws {
-        let pendingEdit = makeEditOverlay(
-            editId: "edit-new",
-            plaintext: "Edited later",
-            timelineAt: 1_800_000_060
-        )
-
-        let cleared = MessageTimelineStore()
-        _ = cleared.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(pendingEdit)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        cleared.clear()
-        _ = cleared.applyProjection(
-            upserts: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let afterClear = try #require(cleared.lookup["target"])
-        #expect(afterClear.body == "Original")
-        #expect(!afterClear.isEdited)
-
-        let removed = MessageTimelineStore()
-        _ = removed.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(pendingEdit)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        _ = removed.applyProjection(
-            upserts: [],
-            removals: ["target"],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        _ = removed.applyProjection(
-            upserts: [chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let afterRemoval = try #require(removed.lookup["target"])
-        #expect(afterRemoval.body == "Original")
-        #expect(!afterRemoval.isEdited)
-
-        let invalidTarget = MessageTimelineStore()
-        _ = invalidTarget.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(pendingEdit)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        _ = invalidTarget.applyProjection(
-            upserts: [chatMessage(id: "target", sender: "mallory", body: "Original", timelineAt: 1_800_000_000)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let mismatched = try #require(invalidTarget.lookup["target"])
-        #expect(mismatched.body == "Original")
-        #expect(!mismatched.isEdited)
-
-        let invalidated = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        _ = invalidated.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editUpsert(pendingEdit)],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        let retractInvalid = invalidated.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [editRetract("edit-new")],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(retractInvalid.didChange)
-        let afterInvalidation = try #require(invalidated.lookup["target"])
-        #expect(afterInvalidation.body == "Original")
-        #expect(!afterInvalidation.isEdited)
-
-        let trimmed = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 0),
-            chatMessage(id: "m1", timelineAt: 1),
-        ])
-        _ = trimmed.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(makeEditOverlay(editId: "edit-new", plaintext: "Edited later", timelineAt: 2))
-            ],
-            anchoredToNewest: true,
-            windowLimit: 2
-        )
-        #expect(trimmed.lookup["target"]?.body == "Edited later")
-        _ = trimmed.applyProjection(
-            upserts: [chatMessage(id: "m2", timelineAt: 2)],
-            removals: [],
-            editMutations: [],
-            anchoredToNewest: true,
-            windowLimit: 2
-        )
-        #expect(!trimmed.containsMessage(id: "target"))
-        trimmed.replace(
-            with: [
-                chatMessage(id: "target", body: "Original", timelineAt: 0),
-                chatMessage(id: "m1", timelineAt: 1),
-            ],
-            editMutations: []
-        )
-        let afterTrim = try #require(trimmed.lookup["target"])
-        #expect(afterTrim.body == "Edited later")
-        #expect(afterTrim.isEdited)
-    }
-
-    @MainActor
-    @Test func messageTimelineStoreEditBodyNormalizationMatchesDisplayText() async throws {
-        let unsupported = L10n.string("Unsupported message")
-        let store = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        _ = store.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-trim", plaintext: "  trimmed  ", timelineAt: 1_800_000_010)
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(store.lookup["target"]?.body == "trimmed")
-
-        let whitespaceOnly = MessageTimelineStore.loaded(with: [
-            chatMessage(id: "target", body: "Original", timelineAt: 1_800_000_000)
-        ])
-        _ = whitespaceOnly.applyProjection(
-            upserts: [],
-            removals: [],
-            editMutations: [
-                editUpsert(
-                    makeEditOverlay(editId: "edit-empty", plaintext: "   ", timelineAt: 1_800_000_010)
-                )
-            ],
-            anchoredToNewest: true,
-            windowLimit: 10
-        )
-        #expect(whitespaceOnly.lookup["target"]?.body == unsupported)
-        #expect(whitespaceOnly.lookup["target"]?.isEdited == true)
+        #expect(download.data == Data("retained".utf8))
     }
 
     @MainActor
@@ -3976,20 +3210,6 @@ struct PureValueTests {
             WorkspaceState.nostrAddressVerdict(reference: npub, accountIdHex: hex, npub: nil) == .unverified)
     }
 
-    /// `OnboardingLayout` forwards its field metrics to `WNInput`, which now owns them. Asserted
-    /// because the sign-up pane budgets a 620pt window against these numbers by the *old* names —
-    /// a forward that silently stopped forwarding would be a pane measured against a fiction.
-    @MainActor
-    @Test func theOnboardingFieldMetricsAreTheOnesWNInputDraws() {
-        #expect(OnboardingLayout.fieldLabelSpacing == WNInputMetrics.labelSpacing)
-        #expect(OnboardingLayout.fieldHorizontalPadding == WNInputMetrics.horizontalPadding)
-        #expect(OnboardingLayout.fieldVerticalPadding == WNInputMetrics.verticalPadding)
-        #expect(OnboardingLayout.singleLineFieldHeight == WNInputMetrics.singleLineHeight)
-        #expect(OnboardingLayout.multilineFieldCornerRadius == WNInputMetrics.multilineCornerRadius)
-        #expect(
-            OnboardingLayout.fieldHeight(forLineLimit: 3) == WNInputMetrics.height(forLineLimit: 3))
-    }
-
     @Test func downsampledImageSizingCeilsAndBucketsRequestedPixels() async throws {
         #expect(DownsampledImageSizing.requestedPixelSize(0) == 1)
         #expect(DownsampledImageSizing.requestedPixelSize(63.1) == 64)
@@ -4005,43 +3225,6 @@ struct PureValueTests {
                 displayScale: 2
             ) == 768
         )
-    }
-
-    @Test func downsampledImageKeyDistinguishesBothURLAndSize() async throws {
-        let key = DownsampledImageTaskKey(url: URL(string: "https://example.com/a.png"), size: 128)
-
-        #expect(DownsampledImageTaskKey(url: key.url, size: 128) == key)
-        #expect(DownsampledImageTaskKey(url: URL(string: "https://example.com/b.png"), size: 128) != key)
-        // A size change has to invalidate too: the decoded image is cached per URL *and* pixel
-        // budget, so a key that only tracked the URL would hand back a decode of the wrong size.
-        #expect(DownsampledImageTaskKey(url: key.url, size: 256) != key)
-        #expect(DownsampledImageTaskKey(url: nil, size: 128) != key)
-    }
-
-    @Test func downsampledImageGateDropsAnImageLoadedForAnotherKey() async throws {
-        // The bug this pins: `.task(id:)` restarts the task, not the view's identity, so SwiftUI
-        // carries `@State image` across a rebind and evaluates `body` for the new key *first*.
-        // The conversation header avatar therefore drew the previous chat's picture for a pass
-        // before `loadImage(for:)` cleared it. Nothing loaded for another key may reach `content`.
-        let showing = DownsampledImageTaskKey(url: URL(string: "https://example.com/a.png"), size: 128)
-        let previous = DownsampledImageTaskKey(url: URL(string: "https://example.com/b.png"), size: 128)
-
-        #expect(DownsampledImageGate.value("a", loadedFor: showing, showing: showing) == "a")
-        #expect(DownsampledImageGate.value("b", loadedFor: previous, showing: showing) == nil)
-        #expect(DownsampledImageGate.value("b", loadedFor: nil, showing: showing) == nil)
-    }
-
-    @Test func downsampledDataImageGateDropsAnImageLoadedForAnotherPayload() async throws {
-        // Same defect in the local-attachment twin, reached from the same header avatar: the
-        // group-image branch has no shared-cache fallback, so a stale pass shows the previous
-        // chat's picture outright.
-        let showing = DownsampledDataImageTaskKey(payloadID: "payload-a", size: 128)
-        let previous = DownsampledDataImageTaskKey(payloadID: "payload-b", size: 128)
-
-        #expect(DownsampledDataImageTaskKey(payloadID: "payload-a", size: 128) == showing)
-        #expect(DownsampledDataImageTaskKey(payloadID: "payload-a", size: 256) != showing)
-        #expect(DownsampledImageGate.value("a", loadedFor: showing, showing: showing) == "a")
-        #expect(DownsampledImageGate.value("b", loadedFor: previous, showing: showing) == nil)
     }
 
     @Test func relayValidatorAcceptsSecureWssRelays() async throws {
@@ -4958,10 +4141,9 @@ struct PureValueTests {
         #expect(items.last?.blocks.isEmpty == false)
     }
 
-    /// The in-place mention relabel has to reach every inline run in the tree, not just the
-    /// top-level paragraph a one-line message renders as — a mention inside a quote, a list item,
-    /// or a table cell is the same person under the same label.
-    @Test func mentionRelabelRewritesEveryNestedRunAndLeavesOtherReferencesAlone() async throws {
+    /// Not just in the paragraph a one-line message is: a mention inside a quote, a list item or a
+    /// table cell is the same person under the same name.
+    @Test func aMentionIsNamedWhereverItStandsInAMessage() {
         let alice = "npub1alyce"
         let note = "note1someeventreference0000"
         let mention: MarkdownInlineFfi = .nostrMention(
@@ -4992,24 +4174,11 @@ struct PureValueTests {
             ),
             mentionNames: [alice: "Alice"]
         )
-        #expect(markdownDisplayText(document).contains("@Alice"))
-
-        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
-        let text = markdownDisplayText(relabeled)
-        #expect(!text.contains("@Alice"))
+        let text = markdownDisplayText(document)
         // One run each in the paragraph, heading, quote, list item, table header, and table body.
-        #expect(text.components(separatedBy: "@Mum").count - 1 == 6)
-        // An unrelated reference keeps its own rendering, and the document's own flags survive.
+        #expect(text.components(separatedBy: "@Alice").count - 1 == 6)
+        // A reference to something else keeps its own rendering.
         #expect(text.contains(MarkdownMentionText.shortBech32(note)))
-        #expect(relabeled.truncated == document.truncated)
-        #expect(relabeled.blocks.map(\.id) == document.blocks.map(\.id))
-
-        // Clearing the label falls back to the truncated reference, and a document that never
-        // mentions this person is reported as unchanged rather than copied.
-        let cleared = try #require(relabeled.relabelingMention(bech32: alice, name: nil))
-        #expect(markdownDisplayText(cleared).contains("@\(MarkdownMentionText.shortBech32(alice))"))
-        #expect(cleared.relabelingMention(bech32: "npub1nobody", name: "Nobody") == nil)
-        #expect(relabeled.relabelingMention(bech32: alice, name: "Mum") == nil)
     }
 
     @Test func detailsBlockMapsSummaryOpenStateAndBoundsNestingDepth() {
@@ -5074,7 +4243,7 @@ struct PureValueTests {
         #expect(markdownDisplayNodeCount(budgetBounded) <= MarkdownDisplayDocument.maxDisplayNodes)
     }
 
-    @Test func detailsBlockSupportsMentionRelabelTimestampsLinksAndCollapseFields() throws {
+    @Test func detailsBlockSupportsMentionsTimestampsLinksAndCollapseFields() throws {
         let alice = "npub1alyce"
         let mention: MarkdownInlineFfi = .nostrMention(
             entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alice)
@@ -5130,10 +4299,7 @@ struct PureValueTests {
             markdownDisplayText(MarkdownDisplayDocument(blocks: earlyBody, truncated: false))
                 != markdownDisplayText(MarkdownDisplayDocument(blocks: laterBody, truncated: false)))
 
-        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
-        let flattened = markdownDisplayText(relabeled)
-        #expect(!flattened.contains("@Alice"))
-        #expect(flattened.components(separatedBy: "@Mum").count - 1 == 2)
+        #expect(markdownDisplayText(document).components(separatedBy: "@Alice").count - 1 == 2)
 
         let linkTexts = LinkPreviewMetadata.texts(in: document.blocks.map(\.block))
         #expect(linkTexts.contains { String($0.characters).contains("https://example.com/details") })
@@ -5318,30 +4484,6 @@ struct PureValueTests {
             timelineAt: timelineAt,
             isOutgoing: false
         )
-    }
-
-    private func makeEditOverlay(
-        target: String = "target",
-        editId: String,
-        sender: String = "alice",
-        plaintext: String,
-        timelineAt: UInt64
-    ) -> MessageEditOverlay {
-        MessageEditOverlay(
-            targetMessageIdHex: target,
-            editMessageIdHex: editId,
-            sender: sender,
-            plaintext: plaintext,
-            timelineAt: timelineAt
-        )
-    }
-
-    private func editUpsert(_ overlay: MessageEditOverlay) -> MessageEditMutation {
-        .upsert(overlay)
-    }
-
-    private func editRetract(_ editMessageIdHex: String) -> MessageEditMutation {
-        .retract(editMessageIdHex: editMessageIdHex)
     }
 
     private func groupImageResult(imageURL: String, thumbnailURL: String?) -> GroupImageSearchResult {
@@ -6207,10 +5349,10 @@ struct PureValueTests {
     /// Regression for the report that opened this: an unnamed group's leave dialog read
     /// `Leave “Unnamed group”? Are you sure you want to leave…`.
     ///
-    /// The assertion is about the *sentences* rather than about one placeholder string, because the
-    /// two surfaces feed the dialog different stand-ins — the localized "Unnamed group" from the
-    /// inspector, MDK's raw conversation id from the sidebar — so pinning either one alone would
-    /// leave the other free to come back.
+    /// The assertion is about the *sentences* rather than about one placeholder string, because an
+    /// unnamed chat has several: "Unnamed group" on prepared rows and in the inspector, the
+    /// conversation's shortened id on a bare storage row. Pinning either one alone would leave the
+    /// other free to come back.
     @MainActor
     @Test func noConfirmationSentenceQuotesAStandInForAnUnnamedChat() {
         let unnamedId = String(repeating: "a", count: 64)
@@ -6218,14 +5360,13 @@ struct PureValueTests {
             row: confirmationRow(groupIdHex: unnamedId, groupName: "", conversationKind: .group),
             activeAccountIdHex: nil
         )
-        // What the sidebar row shows for a group nobody titled, and exactly why quoting it failed.
-        #expect(chat.title == unnamedId)
+        #expect(chat.title == DisplayText.short(unnamedId))
         #expect(chat.confirmationSubject == .unnamedGroup)
 
         for subject: ChatConfirmationSubject in [.unnamedGroup, .unnamedChat] {
             for sentence in confirmationSentences(of: subject) {
                 #expect(!sentence.contains(L10n.string("Unnamed group")), "\(subject): \(sentence)")
-                #expect(!sentence.contains(unnamedId), "\(subject): \(sentence)")
+                #expect(!sentence.contains(chat.title), "\(subject): \(sentence)")
                 // The other way a dropped name shows up: the quotes stay and the slot is empty.
                 #expect(!sentence.contains("“”"), "\(subject): \(sentence)")
             }
@@ -6240,7 +5381,7 @@ struct PureValueTests {
         let chat = ChatItem(
             row: confirmationRow(groupIdHex: "dm", groupName: "", conversationKind: .direct),
             activeAccountIdHex: nil,
-            directPeer: ChatPeerProfile(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: "alice", publishedName: "Alice", pictureURL: nil)
         )
         #expect(chat.confirmationSubject == .directChat(peerName: "Alice"))
 
@@ -6784,9 +5925,12 @@ struct PureValueTests {
         )
 
         let updated = original.replacingPeerPresentation(
-            displayName: "Ali",
-            publishedDisplayName: "Alice Cooper",
-            pictureURL: "https://example.com/new.png"
+            with: ChatPeerProfile(
+                accountIdHex: hex("a"),
+                publishedName: "Alice Cooper",
+                nickname: "Ali",
+                pictureURL: "https://example.com/new.png"
+            )
         )
 
         #expect(updated.title == "Ali")
@@ -6825,9 +5969,7 @@ struct PureValueTests {
         )
 
         let updated = original.replacingPeerPresentation(
-            displayName: "Alice Cooper",
-            publishedDisplayName: nil,
-            pictureURL: nil
+            with: ChatPeerProfile(accountIdHex: hex("a"), publishedName: "Alice Cooper", pictureURL: nil)
         )
 
         #expect(updated.title == "Alice Cooper")

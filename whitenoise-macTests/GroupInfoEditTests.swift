@@ -532,6 +532,22 @@ struct GroupInfoEditTests {
 
     // MARK: - One commit at a time
 
+    @Test func aSecondSaveWhileTheFirstRunsSendsNothing() async throws {
+        let (runtime, model, _, _) = Self.fixture()
+        model.name = "Design Guild"
+        runtime.groupMutationGateEnabled = true
+        defer { runtime.releaseGroupMutationGate() }
+        let first = Task { await model.save() }
+        try #require(await waitFor { runtime.didReachGroupMutationGate })
+
+        #expect(!model.canSave)
+        #expect(!(await model.save()))
+
+        runtime.releaseGroupMutationGate()
+        #expect(await first.value)
+        #expect(runtime.updateGroupProfileCallCount == 1)
+    }
+
     @Test func anotherGroupCommitInFlightHoldsTheSave() async {
         let (runtime, model, log, _) = Self.fixture()
         model.name = "Design Guild"

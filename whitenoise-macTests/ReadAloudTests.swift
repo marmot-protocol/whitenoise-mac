@@ -591,7 +591,7 @@ struct ReadAloudTests {
         translation.request(
             MessageTranslationRequest(
                 messageId: message.id, text: message.trimmedBody,
-                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)))
+                sourceDigest: MessageTranslationSource.digest(of: message.body)))
         await translation.drain(using: FakeMessageTranslator())
         guard case .translated(let translated, _) = translation.phase(for: message.id) else {
             Issue.record("expected a translation")
@@ -614,7 +614,7 @@ struct ReadAloudTests {
         translation.request(
             MessageTranslationRequest(
                 messageId: message.id, text: message.trimmedBody,
-                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)))
+                sourceDigest: MessageTranslationSource.digest(of: message.body)))
         let translator = FakeMessageTranslator()
         translator.translatedText = { _ in "https://example.com" }
         await translation.drain(using: translator)

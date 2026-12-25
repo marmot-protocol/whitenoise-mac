@@ -139,19 +139,13 @@ extension GroupDetailsSnapshot {
 }
 
 extension ChatItem {
-    /// How a leave/delete confirmation names this chat.
-    ///
-    /// `title` cannot be quoted blind. When nothing has named a conversation, MDK projects its raw
-    /// conversation id as the title (`chat_title` in the storage layer's chat-list projection), and
-    /// every fallback this app layers on top is derived from that same id — so `title == id` is
-    /// precisely "nothing named this row", whether that is a group nobody titled or a direct chat
-    /// whose peer profile has not arrived. Anything else is a real name: the group's own for a
-    /// group, and the peer's — or the private nickname overriding them — for a direct chat.
+    /// How a leave/delete confirmation names this chat: by its `name`, never by the title that
+    /// stands in when it has none.
     ///
     /// `nonisolated` because `ChatItem` is, and an extension would otherwise pick up the module's
     /// MainActor default.
     nonisolated var confirmationSubject: ChatConfirmationSubject {
-        guard title != id, let name = PeerDisplayText.sanitize(title) else {
+        guard let name else {
             return isDirect ? .unnamedChat : .unnamedGroup
         }
         return isDirect ? .directChat(peerName: name) : .namedGroup(name)
@@ -165,9 +159,8 @@ extension ChatItem {
 /// `Leave “Unnamed group”? Are you sure you want to leave…`:
 ///
 /// * A group the user named is quoted, because the name is the group's own.
-/// * A group with no name has nothing to quote. Its row label is a stand-in — the localized
-///   "Unnamed group" in the inspector, MDK's raw conversation id in the sidebar — and a stand-in
-///   reads as a name in a list but as noise in a sentence, so the sentence drops the slot instead.
+/// * A group with no name has nothing to quote. "Unnamed group" labels its row and its info, but
+///   quoted in a sentence it reads as a name, so the sentence drops the slot instead.
 /// * A one-to-one chat is named by the person on the other end, and a person is addressed rather
 ///   than quoted like a group title.
 /// * A one-to-one chat whose peer has never resolved has nobody to address either.

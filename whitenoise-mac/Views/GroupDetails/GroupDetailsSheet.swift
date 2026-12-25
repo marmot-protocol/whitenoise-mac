@@ -54,7 +54,7 @@ struct GroupDetailsSheet: View {
     private func memberAvatars(for members: [GroupMemberItem]) -> [String: GroupMemberAvatar] {
         let payloads = ContactAvatarPayload.index(
             for: Set(members.map(\.id)),
-            messages: workspace.messageTimelineStores[chat.id]?.messages ?? [],
+            messages: workspace.transcript.messages,
             chats: workspace.activeChats
         )
         return Dictionary(
@@ -282,7 +282,9 @@ struct GroupDetailsSheet: View {
 
                     // An admin's Reports: a navigation row beside the other navigation rows (M-27).
                     if canModerate {
-                        GroupModerationSection(model: safetyModel)
+                        GroupModerationSection(model: safetyModel) {
+                            workspace.reactionReactorDisplay(accountIdHex: $0).name
+                        }
                     }
 
                     // Giving up your own admin role: neutral and reversible, so it sits with the

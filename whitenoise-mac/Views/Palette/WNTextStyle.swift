@@ -37,19 +37,8 @@ import SwiftUI
 struct WNTextStyle: Equatable, Sendable {
     let weight: WNFontWeight
     let size: CGFloat
-    var usesMonospacedDigits = false
 
-    var font: Font {
-        let face = Font.system(size: size, weight: weight.swiftUI)
-        return usesMonospacedDigits ? face.monospacedDigit() : face
-    }
-
-    /// Fixed-width digits, for counters and timers that would otherwise jitter as they tick.
-    func monospacedDigit() -> Self {
-        var copy = self
-        copy.usesMonospacedDigits = true
-        return copy
-    }
+    var font: Font { .system(size: size, weight: weight.swiftUI) }
 }
 
 // MARK: - The ladder

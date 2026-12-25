@@ -248,17 +248,13 @@ extension WorkspaceState {
         }
     }
 
-    func invalidateSidebarMessageSearch(clearQuery: Bool, restart: Bool = false) {
+    func invalidateSidebarMessageSearch(clearQuery: Bool) {
         sidebarMessageSearchTask?.cancel()
         sidebarMessageSearchTask = nil
         sidebarMessageSearchResultsByGroupId = [:]
         sidebarMessageSearchResultQuery = ""
         isSearchingSidebarMessages = false
-        if clearQuery {
-            searchText = ""
-        } else if restart, MessageSearchQuery.needle(from: searchText) != nil {
-            scheduleSidebarMessageSearch()
-        }
+        if clearQuery { searchText = "" }
     }
 
     func sidebarMessageSearchResult(for chat: ChatItem, blockedSenders: Set<String> = []) -> GlobalMessageSearchResult?

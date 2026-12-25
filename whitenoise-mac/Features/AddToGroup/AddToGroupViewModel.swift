@@ -20,11 +20,11 @@ nonisolated struct AddableGroup: Identifiable, Equatable {
 /// Pure decisions behind the Add to Group list.
 enum AddToGroup {
     /// The conversations worth reading a roster for: the groups you are in (the same set Groups in
-    /// Common checks, newest first), less unnamed ones, whose title is only their raw id, and
+    /// Common checks, newest first), less unnamed ones, which a list of names can't tell apart, and
     /// ended ones, which take no new members.
     static func candidates(from chats: [ChatItem]) -> [ChatItem] {
         GroupsInCommon.candidates(from: chats, excludingGroupIdHex: nil).filter {
-            $0.title != $0.id && PeerDisplayText.sanitize($0.title) != nil && $0.lifecycle.allowsMessaging
+            $0.name != nil && $0.lifecycle.allowsMessaging
         }
     }
 

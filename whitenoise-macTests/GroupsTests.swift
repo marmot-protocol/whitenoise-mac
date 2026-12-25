@@ -2230,7 +2230,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         state.selection = .chat(groupChat.id)
@@ -2245,7 +2245,7 @@ struct GroupsTests: WorkspaceTestSupport {
         }
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         #expect(state.activeAccountId == "Backup Account")
         #expect(state.groupMemberDetailsCache.isEmpty)
 
@@ -2288,15 +2288,12 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func groupDetailsProfileSaveAndInviteUseBindings() async throws {
+    @Test func groupDetailsShowTheGroupAndAnInviteAddsAMember() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer",
-            accountIdHex: "new1234567890new1234567890new1234567890new1234567890new1",
-            npub: "npub1newmemzer"
-        )
+        let person = Self.carolDraftRecipient()
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2314,26 +2311,10 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.groupDetailsSnapshot?.adminIds == [account.accountIdHex])
         #expect(state.groupDetailsSnapshot?.pendingConfirmation == false)
 
-        state.groupProfileDraftName = "Renamed Group"
-        state.groupProfileDraftDescription = "Planning room"
-        await state.saveGroupProfile()
+        #expect(await state.inviteMembers([person]) == .invited)
 
-        #expect(
-            runtime.updatedGroupProfile
-                == UpdatedGroupProfile(
-                    groupIdHex: "group",
-                    name: "Renamed Group",
-                    description: "Planning room"
-                ))
-        #expect(state.groupDetailsSnapshot?.name == "Renamed Group")
-        #expect(state.activeChats.first?.title == "Renamed Group")
-
-        state.groupInviteMemberQuery = "npub1newmemzer"
-        await state.inviteMemberToSelectedGroup()
-
-        #expect(runtime.invitedMemberRefs == ["npub1newmemzer"])
-        #expect(state.groupInviteMemberQuery.isEmpty)
-        #expect(state.groupDetailsSnapshot?.members.contains { $0.npub == "npub1newmemzer" } == true)
+        #expect(runtime.invitedMemberRefs == [person.npub])
+        #expect(state.groupDetailsSnapshot?.members.contains { $0.npub == person.npub } == true)
     }
 
     @MainActor
@@ -2355,7 +2336,7 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: groupChat)
         #expect(state.groupDetailsSnapshot?.pendingConfirmation == true)
 
-        await state.acceptSelectedGroupInvite()
+        await state.acceptGroupInvite(for: groupChat)
 
         #expect(runtime.acceptedInviteGroupIds == ["group"])
         #expect(state.isGroupDetailsPresented)
@@ -2379,7 +2360,7 @@ struct GroupsTests: WorkspaceTestSupport {
         }
         await state.showGroupDetails(for: groupChat)
 
-        await state.declineSelectedGroupInvite()
+        await state.declineGroupInvite(for: groupChat)
 
         #expect(runtime.declinedInviteGroupIds == ["group"])
         #expect(!state.isGroupDetailsPresented)
@@ -2458,7 +2439,7 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: groupChat)
 
         runtime.groupInviteGateEnabled = true
-        async let firstAccept: Void = state.acceptSelectedGroupInvite()
+        async let firstAccept = state.acceptGroupInvite(for: groupChat)
         while !(state.isAcceptingGroupInvite && runtime.didReachGroupInviteGate) {
             await Task.yield()
         }
@@ -2472,7 +2453,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.declineGroupInviteCallCount == 0)
 
         runtime.releaseGroupInviteGate()
-        await firstAccept
+        _ = await firstAccept
 
         #expect(runtime.acceptGroupInviteCallCount == 1)
         #expect(runtime.declineGroupInviteCallCount == 0)
@@ -2555,7 +2536,7 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: groupChat)
 
         runtime.groupInviteGateEnabled = true
-        async let firstDecline: Void = state.declineSelectedGroupInvite()
+        async let firstDecline = state.declineGroupInvite(for: groupChat)
         while !(state.isDecliningGroupInvite && runtime.didReachGroupInviteGate) {
             await Task.yield()
         }
@@ -2569,7 +2550,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.acceptGroupInviteCallCount == 0)
 
         runtime.releaseGroupInviteGate()
-        await firstDecline
+        _ = await firstDecline
 
         #expect(runtime.declineGroupInviteCallCount == 1)
         #expect(runtime.acceptGroupInviteCallCount == 0)
@@ -2773,103 +2754,6 @@ struct GroupsTests: WorkspaceTestSupport {
         return state
     }
 
-    /// An unnamed group's editor starts empty rather than holding the "Unnamed group" placeholder,
-    /// and saving only its description keeps it unnamed. Seeding the placeholder used to publish
-    /// it, localized, as the group's real name the first time anyone edited the description.
-    @MainActor
-    @Test func savingAnUnnamedGroupsDescriptionLeavesItUnnamed() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        var details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
-        details.group.name = ""
-        runtime.installGroupDetails(details)
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-
-        #expect(state.groupDetailsSnapshot?.customName == nil)
-        #expect(state.groupProfileDraftName.isEmpty)
-
-        state.groupProfileDraftDescription = "Planning room"
-        await state.saveGroupProfile()
-
-        #expect(state.lastError == nil)
-        #expect(
-            runtime.updatedGroupProfile
-                == UpdatedGroupProfile(groupIdHex: details.group.groupIdHex, name: nil, description: "Planning room"))
-        #expect(state.groupDetailsSnapshot?.customName == nil)
-    }
-
-    /// Emptying the name field is still refused for a group that has a name: there is no "remove
-    /// the name" gesture, and an empty save must not quietly publish only the description.
-    @MainActor
-    @Test func savingANamedGroupWithAnEmptyNameIsRefused() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-
-        #expect(state.groupProfileDraftName == state.groupDetailsSnapshot?.customName)
-        state.groupProfileDraftName = "  "
-        await state.saveGroupProfile()
-
-        #expect(state.lastError == L10n.string("Group name cannot be empty."))
-        #expect(runtime.updateGroupProfileCallCount == 0)
-    }
-
-    @MainActor
-    @Test func saveGroupProfileDropsOverlappingDuplicateInvocation() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-
-        state.groupProfileDraftName = "Renamed Group"
-        state.groupProfileDraftDescription = "Planning room"
-        runtime.groupMutationGateEnabled = true
-
-        async let firstSave: Void = state.saveGroupProfile()
-        while !(state.isSavingGroupProfile && runtime.didReachGroupMutationGate) {
-            await Task.yield()
-        }
-
-        await state.saveGroupProfile()
-        #expect(runtime.updateGroupProfileCallCount == 1)
-
-        runtime.releaseGroupMutationGate()
-        await firstSave
-
-        #expect(runtime.updateGroupProfileCallCount == 1)
-        #expect(!state.isSavingGroupProfile)
-    }
-
-    @MainActor
-    @Test func saveGroupProfileDropsWhileMemberMutationIsInFlight() async throws {
-        // PR #418 review: a profile save triggers loadGroupDetails(), which must not start a
-        // newer details generation while a member mutation owns the apply window for its result.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-        let member = try #require(state.groupDetailsSnapshot?.members.first(where: { !$0.isSelf }))
-
-        runtime.groupMutationGateEnabled = true
-        async let firstPromote: Void = state.promoteGroupMember(member)
-        while !(state.mutatingGroupMemberId == member.id && runtime.didReachGroupMutationGate) {
-            await Task.yield()
-        }
-
-        state.groupProfileDraftName = "Renamed While Mutating"
-        state.groupProfileDraftDescription = "Should be ignored until mutation finishes"
-        await state.saveGroupProfile()
-        #expect(runtime.updateGroupProfileCallCount == 0)
-        #expect(state.isSavingGroupProfile == false)
-
-        runtime.releaseGroupMutationGate()
-        await firstPromote
-
-        #expect(runtime.promoteAdminDetailedCallCount == 1)
-        #expect(state.groupDetailsSnapshot?.members.first(where: { $0.id == member.id })?.isAdmin == true)
-    }
-
     @MainActor
     @Test func mutateGroupMemberDropsWhileProfileSaveIsInFlight() async throws {
         let account = desktopAccount()
@@ -2878,26 +2762,14 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let member = try #require(state.groupDetailsSnapshot?.members.first(where: { !$0.isSelf }))
 
-        state.groupProfileDraftName = "Renamed Group"
-        state.groupProfileDraftDescription = "Planning room"
-        runtime.groupMutationGateEnabled = true
-        async let save: Void = state.saveGroupProfile()
-        let reachedProfileSaveGate = await waitFor {
-            state.isSavingGroupProfile && runtime.didReachGroupMutationGate
-        }
-        #expect(reachedProfileSaveGate)
-        guard reachedProfileSaveGate else {
-            runtime.releaseGroupMutationGate()
-            await save
-            return
-        }
-
-        #expect(state.hasInFlightGroupCommit)
+        // Edit Group Info holds this while it saves (`GroupInfoEditHooks.inspector`).
+        state.isSavingGroupProfile = true
         await state.promoteGroupMember(member)
         #expect(runtime.promoteAdminDetailedCallCount == 0)
 
-        runtime.releaseGroupMutationGate()
-        await save
+        state.isSavingGroupProfile = false
+        await state.promoteGroupMember(member)
+        #expect(runtime.promoteAdminDetailedCallCount == 1)
     }
 
     @MainActor
@@ -2927,7 +2799,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
-        case closed, openWithDraft, closesWhileReading, closesDuringChatReload
+        case closed, open, closesWhileReading, closesDuringChatReload
     }
 
     @MainActor
@@ -2942,19 +2814,14 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
         runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
         let state = try await openInstalledGroupDetails(runtime: runtime)
-        if inspector == .closed {
-            state.closeGroupDetails()
-        } else {
-            state.groupProfileDraftName = "Edited name"
-            state.groupProfileDraftDescription = "Edited description"
-        }
+        if inspector == .closed { state.closeGroupDetails() }
         let model = AddToGroupViewModel(person: person, source: .workspace(state))
 
         await model.load()
         let group = try #require(model.groups.first)
         // Hold an inspector read with the old roster, then let it finish during the
         // post-invite chat reload. The picker must still recognize the committed invitation.
-        let overlapsChatReload = inspector == .openWithDraft || inspector == .closesDuringChatReload
+        let overlapsChatReload = inspector == .open || inspector == .closesDuringChatReload
         defer {
             runtime.releaseGroupDetailsGate()
             runtime.presentedChatListGate.release()
@@ -2975,8 +2842,6 @@ struct GroupsTests: WorkspaceTestSupport {
             try #require(await waitFor { runtime.presentedChatListGate.didReach })
             runtime.releaseGroupDetailsGate()
             await olderLoad.value
-            #expect(state.groupProfileDraftName == "Edited name")
-            #expect(state.groupProfileDraftDescription == "Edited description")
             if inspector == .closesDuringChatReload { state.closeGroupDetails() }
             runtime.presentedChatListGate.release()
         } else if inspector == .closesWhileReading {
@@ -2986,10 +2851,8 @@ struct GroupsTests: WorkspaceTestSupport {
         }
         #expect(await invite.value)
         #expect(model.inviteError == nil)
-        if inspector == .openWithDraft {
+        if inspector == .open {
             #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
-            #expect(state.groupProfileDraftName == "Edited name")
-            #expect(state.groupProfileDraftDescription == "Edited description")
         } else {
             #expect(state.groupDetailsSnapshot == nil)
             #expect(!state.isGroupDetailsPresented)
@@ -3023,7 +2886,6 @@ struct GroupsTests: WorkspaceTestSupport {
             state.closeGroupDetails()
         } else {
             await state.loadGroupDetails(groupIdHex: group.id)
-            state.groupProfileDraftName = "Unsubmitted edit"
         }
         runtime.releaseGroupMutationGate()
 
@@ -3035,7 +2897,6 @@ struct GroupsTests: WorkspaceTestSupport {
             #expect(state.groupDetailsSnapshot == nil)
         } else {
             #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
-            #expect(state.groupProfileDraftName == "Unsubmitted edit")
         }
         await model.load()
         #expect(!model.groups.contains { $0.id == group.id })
@@ -3605,57 +3466,15 @@ struct GroupsTests: WorkspaceTestSupport {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer",
-            accountIdHex: "new1234567890new1234567890new1234567890new1234567890new1",
-            npub: "npub1newmemzer"
-        )
         let state = try await openInstalledGroupDetails(runtime: runtime)
 
-        state.groupProfileDraftName = "Renamed Group"
-        state.groupProfileDraftDescription = "Planning room"
-        state.groupInviteMemberQuery = "npub1newmemzer"
-        runtime.groupMutationGateEnabled = true
-        async let save: Void = state.saveGroupProfile()
-        let reachedProfileSaveGate = await waitFor {
-            state.isSavingGroupProfile && runtime.didReachGroupMutationGate
-        }
-        #expect(reachedProfileSaveGate)
-        guard reachedProfileSaveGate else {
-            runtime.releaseGroupMutationGate()
-            await save
-            return
-        }
-
-        await state.inviteMemberToSelectedGroup()
+        // Edit Group Info holds this while it saves (`GroupInfoEditHooks.inspector`).
+        state.isSavingGroupProfile = true
+        #expect(await state.inviteMembers([Self.carolDraftRecipient()]) == .ignored)
         #expect(runtime.inviteMembersDetailedCallCount == 0)
 
-        runtime.releaseGroupMutationGate()
-        await save
-    }
-
-    @MainActor
-    @Test func aTypedInviteThatAddsNobodyKeepsTheDraftAndNamesWhatWasTyped() async throws {
-        // No commit was made, so the group details are not re-applied over an unsaved profile
-        // draft, the identifier stays in the field, and the error names it rather than a short id.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer", accountIdHex: Self.daveAccountIdHex, npub: "npub1newmemzer")
-        runtime.missingKeyPackageAccountIdHexByMemberRef["npub1newmemzer"] = Self.daveAccountIdHex
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-        state.groupProfileDraftName = "Unsaved Name"
-        state.groupInviteMemberQuery = "npub1newmemzer"
-
-        await state.inviteMemberToSelectedGroup()
-
-        #expect(state.groupProfileDraftName == "Unsaved Name")
-        #expect(state.groupInviteMemberQuery == "npub1newmemzer")
-        #expect(
-            state.lastError
-                == String(
-                    format: L10n.string("%@ isn't on White Noise yet, so they can't be added."), "npub1newmemzer"))
+        state.isSavingGroupProfile = false
+        #expect(await state.inviteMembers([Self.carolDraftRecipient()]) == .invited)
     }
 
     @MainActor
@@ -3663,26 +3482,20 @@ struct GroupsTests: WorkspaceTestSupport {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer",
-            accountIdHex: "new1234567890new1234567890new1234567890new1234567890new1",
-            npub: "npub1newmemzer"
-        )
         let state = try await openInstalledGroupDetails(runtime: runtime)
 
-        state.groupInviteMemberQuery = "npub1newmemzer"
         runtime.groupMutationGateEnabled = true
 
-        async let firstInvite: Void = state.inviteMemberToSelectedGroup()
+        async let firstInvite = state.inviteMembers([Self.carolDraftRecipient()])
         while !(state.isInvitingGroupMember && runtime.didReachGroupMutationGate) {
             await Task.yield()
         }
 
-        await state.inviteMemberToSelectedGroup()
+        #expect(await state.inviteMembers([Self.carolDraftRecipient()]) == .ignored)
         #expect(runtime.inviteMembersDetailedCallCount == 1)
 
         runtime.releaseGroupMutationGate()
-        await firstInvite
+        #expect(await firstInvite == .invited)
 
         #expect(runtime.inviteMembersDetailedCallCount == 1)
         #expect(!state.isInvitingGroupMember)
@@ -3693,11 +3506,6 @@ struct GroupsTests: WorkspaceTestSupport {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer",
-            accountIdHex: "new1234567890new1234567890new1234567890new1234567890new1",
-            npub: "npub1newmemzer"
-        )
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let member = try #require(state.groupDetailsSnapshot?.members.first(where: { !$0.isSelf }))
 
@@ -3707,8 +3515,7 @@ struct GroupsTests: WorkspaceTestSupport {
             await Task.yield()
         }
 
-        state.groupInviteMemberQuery = "npub1newmemzer"
-        await state.inviteMemberToSelectedGroup()
+        #expect(await state.inviteMembers([Self.carolDraftRecipient()]) == .ignored)
         #expect(runtime.inviteMembersDetailedCallCount == 0)
 
         runtime.releaseGroupMutationGate()
@@ -3720,17 +3527,11 @@ struct GroupsTests: WorkspaceTestSupport {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        runtime.installNormalizedMemberRef(
-            query: "npub1newmemzer",
-            accountIdHex: "new1234567890new1234567890new1234567890new1234567890new1",
-            npub: "npub1newmemzer"
-        )
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let member = try #require(state.groupDetailsSnapshot?.members.first(where: { !$0.isSelf }))
 
-        state.groupInviteMemberQuery = "npub1newmemzer"
         runtime.groupMutationGateEnabled = true
-        async let firstInvite: Void = state.inviteMemberToSelectedGroup()
+        async let firstInvite = state.inviteMembers([Self.carolDraftRecipient()])
         while !(state.isInvitingGroupMember && runtime.didReachGroupMutationGate) {
             await Task.yield()
         }
@@ -3739,7 +3540,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.promoteAdminDetailedCallCount == 0)
 
         runtime.releaseGroupMutationGate()
-        await firstInvite
+        _ = await firstInvite
     }
 
     @MainActor
@@ -3935,37 +3736,6 @@ struct GroupsTests: WorkspaceTestSupport {
         await firstPromote
     }
 
-    @MainActor
-    @Test func saveGroupProfileDropsWhileRetentionUpdateIsInFlight() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
-        let state = try await openInstalledGroupDetails(runtime: runtime)
-        let groupIdHex = try #require(state.groupDetailsSnapshot?.groupIdHex)
-
-        runtime.groupMutationGateEnabled = true
-        async let firstRetention: Void = state.setDisappearingMessages(groupIdHex: groupIdHex, seconds: 86_400)
-        let didSuspendRetention = await waitFor {
-            state.isUpdatingDisappearingMessages && runtime.didReachGroupMutationGate
-        }
-        guard didSuspendRetention else {
-            runtime.groupMutationGateEnabled = false
-            runtime.releaseGroupMutationGate()
-            await firstRetention
-            Issue.record("Expected retention update to reach the test gate")
-            return
-        }
-
-        state.groupProfileDraftName = "Renamed While Retaining"
-        state.groupProfileDraftDescription = "Should be ignored until retention finishes"
-        await state.saveGroupProfile()
-        #expect(runtime.updateGroupProfileCallCount == 0)
-        #expect(!state.isSavingGroupProfile)
-
-        runtime.releaseGroupMutationGate()
-        await firstRetention
-    }
-
     /// Preparing a leave deliberately does **not** consult `hasInFlightGroupCommit`: that token is
     /// the group-details panel's own mutual exclusion, and gating on it would let an unrelated
     /// in-flight commit block leaving a different chat from the sidebar. The per-chat
@@ -3989,20 +3759,8 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         let state = try await openInstalledGroupDetails(runtime: runtime)
 
-        state.groupProfileDraftName = "Renamed Group"
-        state.groupProfileDraftDescription = "Planning room"
-        runtime.groupMutationGateEnabled = true
-        async let firstSave: Void = state.saveGroupProfile()
-        let didSuspendSave = await waitFor {
-            state.isSavingGroupProfile && runtime.didReachGroupMutationGate
-        }
-        guard didSuspendSave else {
-            runtime.groupMutationGateEnabled = false
-            runtime.releaseGroupMutationGate()
-            await firstSave
-            Issue.record("Expected profile save to reach the test gate")
-            return
-        }
+        // Edit Group Info holds this while it saves (`GroupInfoEditHooks.inspector`).
+        state.isSavingGroupProfile = true
 
         // The confirmation still opens; nothing has been published yet, because publishing waits on
         // the user's confirmation rather than on the unrelated save.
@@ -4010,9 +3768,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.chatPendingLeave?.groupIdHex == details.group.groupIdHex)
         #expect(runtime.leaveGroupCallCount == 0)
         #expect(!state.isLeavingGroup)
-
-        runtime.releaseGroupMutationGate()
-        await firstSave
     }
 
     @MainActor
@@ -4675,34 +4430,6 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func secureDeleteExpiredMessagesDropsOverlappingDuplicateInvocation() async throws {
-        // Issue #216: secure-delete is destructive, so overlapping invocations must be dropped
-        // before they issue duplicate FFI calls.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-
-        runtime.secureDeleteExpiredGateEnabled = true
-        async let firstDelete: Void = state.secureDeleteExpiredMessages(groupIdHex: "group")
-        while !(state.isSecureDeletingExpired && runtime.didReachSecureDeleteExpiredGate) {
-            await Task.yield()
-        }
-
-        // The overlapping call should return at the WorkspaceState guard before suspending
-        // in the fake FFI gate, so the runtime invocation count must stay unchanged.
-        await state.secureDeleteExpiredMessages(groupIdHex: "group")
-        #expect(runtime.secureDeleteExpiredCallCount == 1)
-
-        runtime.releaseSecureDeleteExpiredGate()
-        await firstDelete
-
-        #expect(runtime.secureDeleteExpiredCallCount == 1)
-        #expect(!state.isSecureDeletingExpired)
-    }
-
-    @MainActor
     @Test func groupDetailsSelfDemoteUsesDetailedMutation() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -5040,35 +4767,6 @@ struct GroupsTests: WorkspaceTestSupport {
                 == "Exported 1 transcript event to \(files.destination.path)."
         )
         #expect(state.groupTranscriptExportTask == nil)
-    }
-
-    @MainActor
-    @Test func startingNewChatCreatesAndSelectsConversation() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        state.showNewChat()
-        state.newChatQuery = "npub1alyce"
-        state.newChatName = "Project Room"
-        state.newChatDescription = "planning space"
-        await state.createNewChat()
-
-        #expect(runtime.createdGroupMemberRefs == ["npub1alyce"])
-        #expect(runtime.createdGroupName == "Project Room")
-        #expect(runtime.createdGroupDescription == "planning space")
-        #expect(state.selection == .chat("created-group"))
-        #expect(!state.isNewChatComposerVisible)
-        #expect(state.activeChats.map(\.id) == ["created-group"])
     }
 
     @MainActor
@@ -5734,7 +5432,7 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         try #require(state.archivedChats.first?.directPeerAccountIdHex == peer)
 
@@ -5743,7 +5441,7 @@ struct GroupsTests: WorkspaceTestSupport {
         while !runtime.didReachGroupMutationGate {
             await Task.yield()
         }
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         #expect(state.activeAccountId == "Backup Account")
         // The fake serves every account the same groups, so the backup account's own initial pick
         // could land on "direct-group" too. A chat already open under it rules that out: only the
@@ -5978,70 +5676,8 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func startingDirectChatReusesExistingConversation() async throws {
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installNormalizedMemberRef(query: "npub1alice", accountIdHex: aliceId, npub: "npub1alice")
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        state.showNewChat()
-        state.newChatQuery = "npub1alice"
-        await state.createNewChat()
-
-        #expect(runtime.createdGroupMemberRefs.isEmpty)
-        #expect(state.selection == .chat("direct-group"))
-        #expect(!state.isNewChatComposerVisible)
-    }
-
-    @MainActor
-    @Test func createNewChatIncludesPendingQueryAlongsideAddedMembers() async throws {
-        // Regression: a pubkey typed into the input but not yet committed via
-        // return/+ must not be silently dropped when confirmed members already
-        // exist — createNewChat resolves the pending query and folds it in.
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installNormalizedMemberRef(query: "npub1alyce", accountIdHex: aliceId, npub: "npub1alyce")
-        runtime.installNormalizedMemberRef(query: "npub1p0p", accountIdHex: bobId, npub: "npub1p0p")
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        state.showNewChat()
-
-        // Commit the first member the normal way (this clears the input).
-        state.newChatQuery = "npub1alyce"
-        _ = await state.addCurrentNewChatRecipient()
-        #expect(state.newChatRecipients.map(\.accountIdHex) == [aliceId])
-        #expect(state.newChatQuery.isEmpty)
-
-        // Leave the second pubkey pending in the input, then create directly.
-        state.newChatQuery = "npub1p0p"
-        await state.createNewChat()
-
-        #expect(runtime.createdGroupMemberRefs == ["npub1alyce", "npub1p0p"])
-        #expect(state.selection == .chat("created-group"))
-    }
-
-    @MainActor
-    @Test func createNewChatDoesNotGraftGroupOntoAccountSwitchedToMidCreate() async throws {
-        // Issue #229: `createNewChat()` suspends across `createGroup`/`reloadChats`. If the active
+    @Test func aGroupCreatedUnderASupersededAccountStaysOutOfTheNewAccount() async throws {
+        // Issue #229: `createGroupFromDraft()` suspends across the create and `reloadChats`. If the active
         // account changes (e.g. a notification tap) while suspended, the group created under
         // account A must not be inserted into / selected / loaded under account B's context. The
         // post-await `activeAccountId == accountId` guard drops the stale UI mutations.
@@ -6070,12 +5706,12 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.activeAccountId == "Desktop Account")
 
         state.showNewChat()
-        state.newChatQuery = "npub1alyce"
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
         state.newChatName = "Project Room"
 
-        // Arm the gate so the create suspends in-flight inside `createGroup`.
+        // Arm the gate so the create suspends in-flight.
         runtime.createGroupGateEnabled = true
-        async let pendingCreate: Void = state.createNewChat()
+        async let pendingCreate: Void = state.createGroupFromDraft()
         while !runtime.didReachCreateGroupGate {
             await Task.yield()
         }
@@ -6339,38 +5975,6 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func createNewChatResolvesPendingNIP05Query() async throws {
-        let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installNormalizedMemberRef(query: aliceId, accountIdHex: aliceId, npub: "npub1alyce")
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice NIP-05",
-                about: nil,
-                picture: nil,
-                nip05: "alice@example.com",
-                lud16: nil
-            )
-        )
-        let state = WorkspaceState(
-            nip05Resolver: StubNIP05Resolver(accountReferences: ["alice@example.com": aliceId]),
-            clientFactory: { runtime }
-        )
-
-        await state.bootstrap()
-        state.showNewChat()
-        state.newChatQuery = "alice@example.com"
-        await state.createNewChat()
-
-        #expect(runtime.createdGroupMemberRefs == [aliceId])
-        #expect(runtime.createdGroupName == "Alice NIP-05")
-        #expect(state.selection == .chat("created-group"))
-    }
-
-    @MainActor
     @Test func openingNostrProfileLinkShowsNewChatComposerAndResolvesRecipient() async throws {
         let account = desktopAccount()
         let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
@@ -6410,15 +6014,13 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func openingProfileLinkPreservesInProgressNewChatComposition() async throws {
         // Issue #421: profile autolinks/deep links must not wipe an in-progress New Chat
-        // draft (recipients, group name, description) when the composer is already visible.
+        // draft (recipients, group name) when the composer is already visible.
         let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1234567890"
         let carolId = "carol1234567890carol1234567890carol1234567890carol1234567890"
         let nprofile = "nprofile1p0p"
         let query = "nostr:\(nprofile)"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installNormalizedMemberRef(query: "npub1alyce", accountIdHex: aliceId, npub: "npub1alyce")
         runtime.installNormalizedMemberRef(query: query, accountIdHex: bobId, npub: "npub1p0p")
         runtime.installNormalizedMemberRef(query: "npub1car0l", accountIdHex: carolId, npub: "npub1car0l")
         runtime.installProfile(
@@ -6436,10 +6038,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         state.showNewChat()
-        state.newChatQuery = "npub1alyce"
-        _ = await state.addCurrentNewChatRecipient()
+        state.appendNewChatRecipient(Self.aliceDraftRecipient())
         state.newChatName = "Project Room"
-        state.newChatDescription = "planning space"
         state.newChatQuery = "npub1car0l"
         await state.resolveNewChatQuery()
         #expect(state.resolvedNewChatRecipient?.accountIdHex == carolId)
@@ -6451,9 +6051,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(added)
         #expect(state.isNewChatComposerVisible)
-        #expect(state.newChatRecipients.map(\.accountIdHex) == [aliceId, bobId])
+        #expect(state.newChatRecipients.map(\.accountIdHex) == [Self.aliceAccountIdHex, bobId])
         #expect(state.newChatName == "Project Room")
-        #expect(state.newChatDescription == "planning space")
         #expect(state.newChatQuery == "npub1car0l")
         #expect(state.resolvedNewChatRecipient?.accountIdHex == carolId)
     }
@@ -6508,11 +6107,9 @@ struct GroupsTests: WorkspaceTestSupport {
         // Issue #510: OS-delivered marmot:// links are untrusted and must not silently append
         // an attacker-chosen recipient to a draft that the user is already composing.
         let account = desktopAccount()
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1234567890"
         let routedQuery = "nostr:npub1p0p"
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installNormalizedMemberRef(query: "npub1alyce", accountIdHex: aliceId, npub: "npub1alyce")
         runtime.installNormalizedMemberRef(query: routedQuery, accountIdHex: bobId, npub: "npub1p0p")
         let activationRecorder = AppActivationRecorder()
         let state = WorkspaceState(
@@ -6522,10 +6119,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         state.showNewChat()
-        state.newChatQuery = "npub1alyce"
-        _ = await state.addCurrentNewChatRecipient()
+        state.appendNewChatRecipient(Self.aliceDraftRecipient())
         state.newChatName = "Project Room"
-        state.newChatDescription = "planning space"
 
         state.handleDeepLinkURL(URL(string: "marmot://profile/npub1p0p?from=qr")!)
         let blocked = await waitFor {
@@ -6534,9 +6129,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(blocked)
         #expect(state.isNewChatComposerVisible)
-        #expect(state.newChatRecipients.map(\.accountIdHex) == [aliceId])
+        #expect(state.newChatRecipients.map(\.accountIdHex) == [Self.aliceAccountIdHex])
         #expect(state.newChatName == "Project Room")
-        #expect(state.newChatDescription == "planning space")
         #expect(!runtime.refreshedProfileIds.contains(bobId))
         #expect(activationRecorder.requests == [false])
     }

@@ -159,7 +159,6 @@ enum AccountExit {
         let departingAccountIdHex =
             workspace.accounts.first(where: { $0.id == accountId })?.accountIdHex ?? accountId
         workspace.clearComposerDrafts(forAccountId: accountId)
-        workspace.clearMediaReferenceResolutionCache(forAccountId: accountId)
         await linkPreviewLoader.purgeAccount(departingAccountIdHex)
         do {
             try await workspace.accountRoster.reload(from: client)

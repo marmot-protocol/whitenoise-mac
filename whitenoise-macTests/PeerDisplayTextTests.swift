@@ -127,7 +127,7 @@ struct PeerDisplayTextTests {
         let alice = String(repeating: "a", count: 64)
         let spoofedName = "\(rtlOverride)Trusted Admin\(ltrIsolate)"
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: spoofedName, pictureURL: nil)
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: spoofedName, pictureURL: nil)
         ]
         let page = TimelinePageFfi(
             messages: [
@@ -152,7 +152,7 @@ struct PeerDisplayTextTests {
     @Test func timelineMappingSanitizesGroupRenameNamesAndIsolatesTemplateFragments() async throws {
         let alice = String(repeating: "a", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil)
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil)
         ]
         let maliciousOld = "\(rtlOverride)Team One\(ltrIsolate)"
         let maliciousNew = "\(ltrIsolate)Team Two\(rtlOverride)"
@@ -226,29 +226,6 @@ struct PeerDisplayTextTests {
         #expect(!containsBidiEmbeddingOrIsolate(message.rawBubbleDisplayBody))
         #expect(message.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200D })
         #expect(message.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200C })
-    }
-
-    @Test func applyingEditStripsBidiForRawBubbleDisplay() async throws {
-        let zwj = "\u{200D}"
-        let zwnj = "\u{200C}"
-        let maliciousPlaintext = "\(rtlOverride)safe.txt\(ltrIsolate)👨\(zwj)👩\(zwnj)👧"
-        let base = MessageItem(
-            id: "message",
-            senderName: "Alice",
-            body: "Original",
-            sentAt: Date(timeIntervalSince1970: 1),
-            isOutgoing: false
-        )
-        let edited = base.applyingEdit(plaintext: maliciousPlaintext)
-        let expectedDisplay = "safe.txt👨\(zwj)👩\(zwnj)👧"
-
-        #expect(edited.contentMarkdown == nil)
-        #expect(edited.isEdited)
-        #expect(edited.body == maliciousPlaintext)
-        #expect(edited.rawBubbleDisplayBody == expectedDisplay)
-        #expect(!containsBidiEmbeddingOrIsolate(edited.rawBubbleDisplayBody))
-        #expect(edited.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200D })
-        #expect(edited.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200C })
     }
 
     @Test func legacyGroupSystemPayloadTextIsSanitized() async throws {

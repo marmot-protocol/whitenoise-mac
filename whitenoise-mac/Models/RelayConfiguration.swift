@@ -131,12 +131,6 @@ struct RelayEndpointItem: Identifiable, Equatable, Sendable {
     /// relay this app can actually see, and it is a security statement rather than a style.
     let isInsecure: Bool
     let publishState: RelayPublishState
-
-    /// The roles in `RelayRole.allCases` order, so two rows never disagree about the order
-    /// they name the same pair in.
-    var orderedRoles: [RelayRole] {
-        RelayRole.allCases.filter { roles.contains($0) }
-    }
 }
 
 /// The name a relay is listed under.

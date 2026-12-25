@@ -432,21 +432,11 @@ private let voiceNote = Data("voice note".utf8)
     }
 
     @Test func aRecordingsKeyComesFromItsReferenceNotItsDownload() {
-        func attachment(plaintext: String, ciphertext: String) -> MessageMediaAttachment {
-            MessageMediaAttachment(
-                id: "a1",
-                reference: MediaAttachmentReferenceFfi(
-                    locators: [], ciphertextSha256: ciphertext, plaintextSha256: plaintext, nonceHex: "",
-                    fileName: "note.m4a", mediaType: "audio/mp4", version: .v2, sourceEpoch: 0, dim: nil,
-                    thumbhash: nil))
-        }
-        let both = AudioTranscriptionKey(messageID: "m1", attachment: attachment(plaintext: "pt", ciphertext: "ct"))
-        #expect(both == key(content: "pt"))
-        let noPlaintext = AudioTranscriptionKey(
-            messageID: "m1", attachment: attachment(plaintext: " ", ciphertext: "ct"))
-        #expect(noPlaintext == key(content: "ct"))
-        let neither = AudioTranscriptionKey(messageID: "m1", attachment: attachment(plaintext: "", ciphertext: ""))
-        #expect(neither == key(content: "note.m4a"))
+        let recording = MessageMediaAttachment(
+            id: "a1",
+            reference: mediaAttachmentReference(
+                mediaType: "audio/mp4", fileName: "note.m4a", plaintextSha256: "pt"))
+        #expect(AudioTranscriptionKey(messageID: "m1", attachment: recording) == key(content: "pt"))
     }
 
     @Test func aMacWithoutTheRecognizerOffersNothing() {

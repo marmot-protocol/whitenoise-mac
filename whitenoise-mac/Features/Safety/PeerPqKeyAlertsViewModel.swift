@@ -98,8 +98,14 @@ final class PeerPqKeyAlertsViewModel {
         await readNow()
     }
 
-    /// Resolved display name for an alert's peer, computed off the view body during refresh.
-    func displayName(forAccountIdHex peerAccountIdHex: String, fallback: String? = nil) -> String {
+    /// What to call an alert's peer: your nickname, else the name read during refresh, off the view
+    /// body.
+    func displayName(
+        forAccountIdHex peerAccountIdHex: String, nicknames: ContactNicknames, fallback: String? = nil
+    ) -> String {
+        if let nickname = nicknames.nickname(forContactAccountIdHex: peerAccountIdHex) {
+            return nickname
+        }
         if let resolved = peerDisplayNames[peerAccountIdHex.lowercased()] {
             return resolved
         }
@@ -228,18 +234,13 @@ final class PeerPqKeyAlertsViewModel {
 
     private func runEventsLoop() async {
         guard let runtime else { return }
-        do {
-            let subscription = try runtime.subscribeEvents()
-            while !Task.isCancelled && !isStopped {
-                guard let event = try await runtime.nextEvent(subscription: subscription) else { return }
-                if case .peerPqKeyAlertsChanged(let eventAccountIdHex, _) = event,
-                    eventAccountIdHex.lowercased() == accountIdHex
-                {
-                    refresh()
-                }
+        for await event in runtime.events() {
+            guard !isStopped else { return }
+            if case .peerPqKeyAlertsChanged(let eventAccountIdHex, _) = event,
+                eventAccountIdHex.lowercased() == accountIdHex
+            {
+                refresh()
             }
-        } catch {
-            // Cancelled or runtime shut down.
         }
     }
 }

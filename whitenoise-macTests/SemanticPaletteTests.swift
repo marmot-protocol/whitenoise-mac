@@ -445,7 +445,7 @@ struct SemanticPaletteTests {
 
     // MARK: - Helpers
 
-    /// A bubble's fill as it lands on the transcript's surface (`MessagesTranscriptBackground`).
+    /// A bubble's fill as it lands on the transcript's surface (`MessagesWindowBackground`).
     private static func bubbleSurface(_ polarity: MessageBubblePolarity, in appearance: NSAppearance) throws -> NSColor
     {
         try composited(polarity.nsFill, over: WNNSColor.backgroundPrimary, in: appearance)

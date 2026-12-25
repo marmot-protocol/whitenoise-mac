@@ -134,6 +134,27 @@ struct AgentItemTests {
         #expect(transcript.mainItems.map(\.id) == [F.eventId(1)])
     }
 
+    /// In a group with several agents, the name is what tells their rows apart.
+    @Test func anAgentsRowIsUnderItsOwnName() throws {
+        func row(_ profile: ChatPeerProfile?) throws -> MessageItem {
+            let record = F.record(id: F.eventId(1), event: ["type": "turn", "title": "Working"])
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: F.person, senderProfiles: profile.map { [F.agent: $0] } ?? [:]
+                ).first)
+        }
+        let codex = ChatPeerProfile(accountIdHex: F.agent, publishedName: "Codex", pictureURL: nil)
+        let renamed = ChatPeerProfile(
+            accountIdHex: F.agent, publishedName: "Codex", nickname: "Release bot", pictureURL: nil)
+
+        #expect(try row(nil).senderName == L10n.string("Agent"))
+        #expect(try row(codex).senderName == "Codex")
+        #expect(try row(renamed).senderName == "Release bot")
+        // The contact card opens with the name the agent publishes.
+        #expect(try row(renamed).publishedSenderName == "Codex")
+    }
+
     @Test func anItemWhoseFirstEventIsMissingSaysSo() throws {
         let rows = Self.items([
             F.record(id: F.eventId(1), event: Self.event(Self.approvalAllowed[3]), version: 3, firstEventMissing: true)
@@ -211,6 +232,33 @@ struct AgentItemTests {
                         ["question": "q1", "options": [], "text": "hunter2"],
                     ],
                 ])
+    }
+
+    /// Opening another chat, say to look something up, closes this one. The answer half given here has
+    /// to be there when it opens again.
+    @Test func aHalfGivenAnswerSurvivesOpeningAnotherChat() async throws {
+        let record = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "question", "state": "waiting",
+                "body": ["answer_via": "request", "questions": [["id": "q1", "text": "Which one?"]]],
+            ])
+        let item = try #require(Self.items([record]).first?.agent?.item)
+        guard case .question(let question) = item.body else {
+            Issue.record("expected a question")
+            return
+        }
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: FakeMarmotRuntime(accounts: []))
+        let answers = {
+            scope.selectConversation(groupIdHex: F.groupIdHex).agents
+                .actions(memberCount: 2, isDirect: true, copyText: { _ in }).answerDrafts
+        }
+        answers()[item, question]["q1"] = AgentAnswerDraft(typed: "The staging one")
+
+        scope.selectConversation(groupIdHex: "another")
+
+        #expect(answers()[item, question]["q1"]?.typed == "The staging one")
+        await scope.cancelAll()
     }
 
     @Test func aPressIsSentAsKind1202AndRemembered() async throws {

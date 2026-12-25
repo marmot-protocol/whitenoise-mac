@@ -8,11 +8,7 @@ import Testing
 /// Disappearing messages go when their time is up: for every signed-in profile, however busy it is,
 /// and with this app's copies of their attachments. MDK decides what has expired and when.
 @MainActor
-struct RetentionSweepTests: WorkspaceTestSupport {
-    private static let otherProfile = AccountSummaryFfi(
-        label: "Other Account", accountIdHex: String(repeating: "7", count: 64), localSigning: true,
-        externalSigning: false, signedOut: false, running: false, unlinked: false)
-
+struct RetentionSweepTests: CachedMediaTestSupport {
     /// Each event used to push the waiting sweep back by the whole minimum gap, so a profile that
     /// kept receiving anything never reached it.
     @Test func aDueSweepRunsWhileTheProfileStaysBusy() async {
@@ -291,71 +287,12 @@ struct RetentionSweepTests: WorkspaceTestSupport {
                 accountIdHex: account.accountIdHex, accountLabel: account.accountRef, groupIdHex: "group"))
     }
 
-    /// A workspace signed in to two profiles, launched on the first.
-    private func launched() async -> (WorkspaceState, FakeMarmotRuntime, MessageMediaDiskCache) {
-        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.otherProfile])
-        runtime.installGroups([messageGroup()])
-        let cache = MessageMediaDiskCache.makeIsolated()
-        let workspace = WorkspaceState(mediaDiskCache: cache, clientFactory: { runtime })
-        await workspace.bootstrap()
-        return (workspace, runtime, cache)
-    }
-
-    private func cachePhoto(
-        _ byte: UInt8, of account: AccountItem, in cache: MessageMediaDiskCache
-    ) async -> MessageMediaDiskCacheKey {
-        let plaintext = Data("photo \(byte)".utf8)
-        let key = MessageMediaDiskCacheKey(
-            accountId: account.id, groupIdHex: "group",
-            reference: mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: byte))
-        await cache.store(
-            MessageMediaDownload(
-                data: plaintext, fileName: "photo.bin", mediaType: "application/octet-stream",
-                sizeBytes: UInt64(plaintext.count), payloadId: key.payloadID),
-            for: key)
-        return key
-    }
-
-    /// Starts the open profile's download of a photo and holds it at the media download gate.
-    private func startDownload(
-        in workspace: WorkspaceState, on runtime: FakeMarmotRuntime
-    ) async throws -> (photo: MessageMediaDiskCacheKey, load: Task<Void, Never>) {
-        let account = try #require(workspace.activeAccount)
-        let plaintext = Data("photo".utf8)
-        let reference = mediaDiskCacheReference(plaintext: plaintext, ciphertextByte: 0xab)
-        runtime.installMediaRecord(
-            MediaRecordFfi(
-                messageIdHex: "expiring", attachmentIndex: 0, direction: "inbound", groupIdHex: "group",
-                sender: "peer", reference: reference, caption: nil, recordedAt: 1, receivedAt: 1),
-            download: MediaDownloadResultFfi(
-                plaintext: plaintext, fileName: "photo.bin", mediaType: "application/octet-stream",
-                sizeBytes: UInt64(plaintext.count)))
-        let attachment = MessageMediaAttachment(id: "expiring#0", reference: reference)
-        let message = MessageItem(
-            id: "expiring", groupIdHex: "group", senderName: "Peer", body: "", sentAt: .now, isOutgoing: false,
-            mediaAttachments: [attachment])
-        workspace.selection = .chat("group")
-        workspace.replaceMessages([message], groupIdHex: "group")
-        runtime.mediaDownloadGateEnabled = true
-        let load = Task { await workspace.loadMediaAttachment(attachment, for: message) }
-        #expect(await waitFor { runtime.didReachMediaDownloadGate })
-        return (MessageMediaDiskCacheKey(accountId: account.id, groupIdHex: "group", reference: reference), load)
-    }
-
     private func pruned(_ photos: [MessageMediaDiskCacheKey]) -> RetentionSweepReportFfi {
         RetentionSweepReportFfi(groups: [
             RetentionSweepGroupOutcomeFfi(
                 groupIdHex: "group", status: .pruned, prunedMessages: UInt64(photos.count), secretsDeleted: 0,
                 mediaCiphertextSha256: photos.map(\.ciphertextSha256), failureKind: nil)
         ])
-    }
-
-    private func eventually(_ condition: () async -> Bool) async -> Bool {
-        for _ in 0..<100 {
-            if await condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return false
     }
 }
 

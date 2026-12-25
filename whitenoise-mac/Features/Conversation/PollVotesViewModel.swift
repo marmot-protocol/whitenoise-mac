@@ -184,13 +184,10 @@ final class PollVotesViewModel: Identifiable {
     func start() {
         reload()
         guard eventsTask == nil, let runtime, let groupIdHex else { return }
-        let subscription = runtime.subscribeEvents()
+        let events = runtime.events()
         eventsTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
-                if Self.isPollResponse(event, groupIdHex: groupIdHex) {
-                    self?.refresh()
-                }
+            for await event in events where Self.isPollResponse(event, groupIdHex: groupIdHex) {
+                self?.refresh()
             }
         }
     }

@@ -121,16 +121,6 @@
             var bootstrapRelays: [String]
             var inboxRelays: [String]
         }
-        func createIdentityWithProfile(
-            defaultRelays: [String], bootstrapRelays: [String], inboxRelays: [String]
-        ) async throws -> IdentityCreationResultFfi {
-            accountRelayArguments.append(
-                .init(defaultRelays: defaultRelays, bootstrapRelays: bootstrapRelays, inboxRelays: inboxRelays))
-            guard let createdAccount else { throw FakeMarmotRuntimeError.missingCreatedAccount }
-            await createIdentityGate.passIfArmed()
-            addOrReplaceAccount(createdAccount)
-            return IdentityCreationResultFfi(account: createdAccount, profile: profile, readiness: setupReadiness)
-        }
         func createIdentityWithInitialProfile(
             profile initialProfile: UserProfileMetadataFfi, defaultRelays: [String], bootstrapRelays: [String],
             inboxRelays: [String]
@@ -312,7 +302,7 @@
         func releaseLoginGate() {
             loginGate.release()
         }
-        /// Mirrors the real runtime: `login` / `createIdentityWithProfile` add the account to
+        /// Mirrors the real runtime: `login` / `createIdentityWithInitialProfile` add the account to
         /// the known set (replacing any existing entry with the same id) rather
         /// than discarding accounts already brought up this session. The account is
         /// not marked `running` here — only `start()` brings accounts online, which
@@ -351,7 +341,6 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
-            relayListsGate.passIfArmed()
             if let relayListsError { throw relayListsError }
             return relayLists
         }
@@ -404,9 +393,11 @@
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1
-            return keyPackages.map {
+            let inventory = keyPackages.map {
                 AccountKeyPackageInventoryEntryFfi(record: $0, localState: $0.local ? .current : .notLocal)
             }
+            localKeyPackagesGate.passIfArmed()
+            return inventory
         }
         func refreshAccountKeyPackages(accountRef: String, bootstrapRelays: [String]) async throws
             -> [AccountKeyPackageInventoryEntryFfi]
@@ -434,6 +425,7 @@
             }
         }
         func deviceSecurityStatus(accountRef: String) async throws -> DeviceSecurityStatusFfi {
+            try Task.checkCancellation()
             if let configured = deviceSecurityStatusByAccountRef[accountRef] {
                 return configured
             }

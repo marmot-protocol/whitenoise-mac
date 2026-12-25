@@ -7,7 +7,7 @@
 //  MDK's guide asks hosts to format at render time instead, refreshing on locale, time zone and
 //  clock changes and keeping visible `relative` timestamps ticking. Every timestamp run carries
 //  its instant and style as a `MarkdownTimestampAttribute`, so a view can rewrite just those runs
-//  for the moment it draws, the way `MarkdownMentionRelabeling` rewrites mention runs.
+//  for the moment it draws.
 //
 
 import Foundation

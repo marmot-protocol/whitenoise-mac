@@ -1,9 +1,9 @@
 import Foundation
 import MarmotKit
 
+/// What the main window's detail pane shows. Settings has a window of its own.
 enum WorkspaceSelection: Equatable {
     case chat(String)
-    case settings(SettingsPage)
 }
 
 nonisolated enum SettingsPage: Equatable, Hashable, Identifiable, Sendable {

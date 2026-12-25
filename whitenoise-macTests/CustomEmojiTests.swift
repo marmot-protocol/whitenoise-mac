@@ -157,24 +157,6 @@ struct CustomEmojiTests {
         #expect(message.visualMediaAttachments == [party])
     }
 
-    @Test func anEditReResolvesTheTagsAgainstTheNewText() {
-        let party = Self.attachment("party.png")
-        let message = MessageItem(
-            id: "message",
-            senderName: "alice",
-            body: "first",
-            sentAt: .now,
-            isOutgoing: false,
-            mediaAttachments: [party],
-            customEmojiTags: [CustomEmojiTag(shortcode: "party", url: "https://blob.example/party.png")]
-        )
-
-        let edited = message.applyingEdit(plaintext: "now :party:")
-
-        #expect(edited.customEmoji == ["party": party])
-        #expect(edited.visualMediaAttachments.isEmpty)
-    }
-
     @Test func timelineMappingKeepsChatEmojiTagsAndDropsThemFromDeletedRows() throws {
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
         let emojiTag = MessageTagFfi(values: ["emoji", "party", "https://blob.example/party.png"])
@@ -182,10 +164,10 @@ struct CustomEmojiTests {
             messages: [
                 timelineMessage(
                     id: "live", groupIdHex: "group", sender: "alice", plaintext: "yay :party:",
-                    tags: [emojiTag], recordedAt: 1, mediaJson: mediaJson(for: reference)),
+                    tags: [emojiTag], recordedAt: 1, media: [reference]),
                 timelineMessage(
                     id: "deleted", groupIdHex: "group", sender: "alice", plaintext: "yay :party:",
-                    tags: [emojiTag], recordedAt: 2, mediaJson: mediaJson(for: reference), deleted: true),
+                    tags: [emojiTag], recordedAt: 2, media: [reference], deleted: true),
             ],
             hasMoreBefore: false,
             hasMoreAfter: false
@@ -195,7 +177,7 @@ struct CustomEmojiTests {
 
         #expect(messages.first { $0.id == "live" }?.customEmoji.keys.sorted() == ["party"])
         #expect(messages.first { $0.id == "live" }?.visualMediaAttachments.isEmpty == true)
-        #expect(messages.first { $0.id == "deleted" }?.customEmojiTags.isEmpty == true)
+        #expect(messages.first { $0.id == "deleted" }?.customEmoji.isEmpty == true)
     }
 
     // MARK: - Reactions
@@ -248,10 +230,7 @@ struct CustomEmojiTests {
     @Test func loadsAMessageEmojiOnceAndServesItFromTheStore() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "message", index: 0, reference: reference),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         let store = Self.store(runtime: runtime)
 
         store.load(reference, messageIdHex: "message")
@@ -269,10 +248,7 @@ struct CustomEmojiTests {
     @Test func aLoadedEmojiIsNeverWrittenToTheMediaDiskCache() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "message", index: 0, reference: reference),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         let diskCache = MessageMediaDiskCache.makeIsolated()
         let store = CustomEmojiImageStore(
             accountId: "account", accountRef: "account", groupIdHex: "group", runtime: runtime,
@@ -307,11 +283,10 @@ struct CustomEmojiTests {
     @Test func bytesThatAreNotAnImageAreGivenUpWithoutARetry() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "broken.png")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "message", index: 0, reference: reference),
-            download: MediaDownloadResultFfi(
-                plaintext: Data("not an image".utf8), fileName: "broken.png", mediaType: "image/png", sizeBytes: 12)
-        )
+        runtime.installMediaDownload(
+            MediaDownloadResultFfi(
+                plaintext: Data("not an image".utf8), fileName: "broken.png", mediaType: "image/png", sizeBytes: 12),
+            for: reference)
         let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10)])
 
         store.load(reference, messageIdHex: "message")
@@ -327,11 +302,8 @@ struct CustomEmojiTests {
         let references = ["a", "b", "c"].map {
             mediaAttachmentReference(mediaType: "image/png", fileName: "\($0).png", plaintextSha256: $0)
         }
-        for (index, reference) in references.enumerated() {
-            runtime.installMediaRecord(
-                Self.record(messageIdHex: "m\(index)", index: 0, reference: reference),
-                download: try Self.pngDownload()
-            )
+        for reference in references {
+            runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         }
         runtime.mediaDownloadGateEnabled = true
         let store = Self.store(runtime: runtime, limiter: MediaAttachmentDownloadLimiter(maxConcurrent: 1))
@@ -347,36 +319,11 @@ struct CustomEmojiTests {
         #expect(runtime.downloadMediaCallCount == 3)
     }
 
-    /// Photos ahead of it in line used to cost an emoji its image: a minute's wait counted as a failure.
-    @MainActor
-    @Test func anEmojiThatWaitsLongInLineIsDrawnOnceItArrives() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "message", index: 0, reference: reference), download: try Self.pngDownload())
-        let limiter = MediaAttachmentDownloadLimiter(maxConcurrent: 1)
-        try await limiter.acquire()
-        let store = Self.store(runtime: runtime, limiter: limiter)
-
-        MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
-            store.load(reference, messageIdHex: "message")
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(!store.isUnavailable(reference))
-        await limiter.release()
-
-        #expect(await waitFor { store.image(for: reference) != nil })
-        #expect(runtime.downloadMediaCallCount == 1)
-    }
-
     @MainActor
     @Test func cancellingTheStoreDropsADownloadInFlightWithoutGivingUpOnIt() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "message", index: 0, reference: reference),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         runtime.mediaDownloadGateEnabled = true
         let store = Self.store(runtime: runtime)
 
@@ -491,7 +438,6 @@ struct CustomEmojiTests {
         #expect(loaded)
         #expect(store.reactionImage(for: unicode) == nil)
         #expect(runtime.reactionAttachmentRequests == ["kind7"])
-        #expect(runtime.listMediaCallCount == 0)
     }
 
     @MainActor
@@ -575,8 +521,7 @@ struct CustomEmojiTests {
         _ runtime: FakeMarmotRuntime, reactionMessageIdHex: String, reference: MediaAttachmentReferenceFfi
     ) throws {
         runtime.reactionAttachments[reactionMessageIdHex] = reactionEntry(reactionMessageIdHex, reference: reference)
-        runtime.installMediaRecord(
-            record(messageIdHex: reactionMessageIdHex, index: 0, reference: reference), download: try pngDownload())
+        runtime.installMediaDownload(try pngDownload(), for: reference)
     }
 
     /// Cancelling an earlier fetch via `cancelAll()` while a replacement load is already running
@@ -587,8 +532,7 @@ struct CustomEmojiTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(
             mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-reopen")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "m1", index: 0, reference: reference), download: try Self.pngDownload())
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         let firstGate = AsyncFfiGate()
         firstGate.isEnabled = true
         let secondGate = AsyncFfiGate()
@@ -631,8 +575,7 @@ struct CustomEmojiTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(
             mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-early-cancel")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "m1", index: 0, reference: reference), download: try Self.pngDownload())
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         let store = Self.store(runtime: runtime)
 
         store.load(reference, messageIdHex: "m1")
@@ -657,10 +600,7 @@ struct CustomEmojiTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(
             mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-blocked")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "unblocked-msg", index: 0, reference: reference),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         runtime.blockedMediaMessageIds = ["blocked-msg"]
         let store = Self.store(runtime: runtime, retryDelays: [.milliseconds(10), .milliseconds(10)])
 
@@ -686,10 +626,7 @@ struct CustomEmojiTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let reference = mediaAttachmentReference(
             mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-concurrent")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "unblocked-msg", index: 0, reference: reference),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: reference)
         let gate = AsyncFfiGate()
         gate.isEnabled = true
         defer { gate.release() }
@@ -713,10 +650,7 @@ struct CustomEmojiTests {
         // Recovery on the SAME message after unblocking releases its hold.
         let secondRef = mediaAttachmentReference(
             mediaType: "image/png", fileName: "wave.png", plaintextSha256: "sha-wave-unblock")
-        runtime.installMediaRecord(
-            Self.record(messageIdHex: "same-msg", index: 0, reference: secondRef),
-            download: try Self.pngDownload()
-        )
+        runtime.installMediaDownload(try Self.pngDownload(), for: secondRef)
         runtime.blockedMediaMessageIds = ["same-msg"]
         store.load(secondRef, messageIdHex: "same-msg")
         #expect(await waitFor { store.isUnavailable(secondRef) })
@@ -773,24 +707,6 @@ struct CustomEmojiTests {
     }
 
     // MARK: - Helpers
-
-    private static func record(
-        messageIdHex: String,
-        index: UInt32,
-        reference: MediaAttachmentReferenceFfi
-    ) -> MediaRecordFfi {
-        MediaRecordFfi(
-            messageIdHex: messageIdHex,
-            attachmentIndex: index,
-            direction: "inbound",
-            groupIdHex: "group",
-            sender: "alice",
-            reference: reference,
-            caption: nil,
-            recordedAt: 1,
-            receivedAt: 1
-        )
-    }
 
     @MainActor
     private static func store(

@@ -49,7 +49,6 @@ struct PendingOutgoingMessageBubble: View {
 
     var body: some View {
         content
-            .overlay(alignment: .leading) { retryControl }
             .contextMenu {
                 if message.state == .failed, !workspace.isTimelineSelectionMode {
                     MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
@@ -106,76 +105,75 @@ struct PendingOutgoingMessageBubble: View {
             // same send announced twice, and the dim would fade the inline one along with the row.
             // The committed row's media shell (M-197): media, then the caption on the text
             // column, 6 pt in from the sent bubble's edge.
-            if isFilesOnly {
-                // Files alone, as the committed row: the shell hugs the widest file name or the
-                // caption, between the card's minimum and the album's width.
-                MessageBubbleColumn(
-                    spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
-                ) {
-                    if let replyContext = message.replyContext {
-                        // Spans the shell, never widens it: the column offers it the widest card's
-                        // width, as on the committed row.
-                        replyQuote(replyContext)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+            Group {
+                if isFilesOnly {
+                    // Files alone, as the committed row: the shell hugs the widest file name or the
+                    // caption, between the card's minimum and the album's width.
+                    MessageBubbleColumn(
+                        spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
+                    ) {
+                        if let replyContext = message.replyContext {
+                            // Spans the shell, never widens it: the column offers it the widest card's
+                            // width, as on the committed row.
+                            replyQuote(replyContext)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
+                        ForEach(message.nonvisualAttachments) { attachment in
+                            PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                                // The committed card's width rule, so the bubble keeps its width when the send lands.
+                                .frame(
+                                    idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
+                                    maxWidth: .infinity, alignment: .leading
+                                )
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
+                        if !message.caption.isEmpty {
+                            PendingOutgoingMessageCaption(caption: message.caption)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                        }
                     }
-                    ForEach(message.nonvisualAttachments) { attachment in
-                        PendingOutgoingMediaAttachmentRow(attachment: attachment)
-                            // The committed card's width rule, so the bubble keeps its width when the send lands.
-                            .frame(
-                                idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
-                                maxWidth: .infinity, alignment: .leading
-                            )
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    .overlay(alignment: .center) {
+                        if dimsForSend {
+                            PendingOutgoingUploadIndicator()
+                        }
                     }
-                    if !message.caption.isEmpty {
-                        PendingOutgoingMessageCaption(caption: message.caption)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
-                    }
-                }
-                .overlay(alignment: .center) {
-                    if dimsForSend {
-                        PendingOutgoingUploadIndicator()
-                    }
-                }
-                .padding(MessageReplyMediaLayout.outerInset)
-                .background {
-                    BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
-                    // Above the media at the media's inset, as the committed row draws it; the
-                    // shell's fixed width below keeps a caption-less bubble at the media's width.
-                    if let replyContext = message.replyContext {
-                        replyQuote(replyContext)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                    }
+                } else {
+                    VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                        // Above the media at the media's inset, as the committed row draws it; the
+                        // shell's fixed width below keeps a caption-less bubble at the media's width.
+                        if let replyContext = message.replyContext {
+                            replyQuote(replyContext)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                        }
 
-                    if let audio = message.inlineLoadingAudioAttachment {
-                        PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
-                    } else {
-                        attachments
-                            .opacity(dimsForSend ? 0.55 : 1)
-                            .overlay(alignment: .center) {
-                                if dimsForSend {
-                                    PendingOutgoingUploadIndicator()
+                        if let audio = message.inlineLoadingAudioAttachment {
+                            PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
+                        } else {
+                            attachments
+                                .opacity(dimsForSend ? 0.55 : 1)
+                                .overlay(alignment: .center) {
+                                    if dimsForSend {
+                                        PendingOutgoingUploadIndicator()
+                                    }
                                 }
-                            }
-                    }
+                        }
 
-                    if !message.caption.isEmpty {
-                        PendingOutgoingMessageCaption(caption: message.caption)
-                            .opacity(dimsForSend ? 0.55 : 1)
+                        if !message.caption.isEmpty {
+                            PendingOutgoingMessageCaption(caption: message.caption)
+                                .opacity(dimsForSend ? 0.55 : 1)
+                        }
                     }
-                }
-                .frame(width: shellWidth, alignment: .leading)
-                .padding(MessageReplyMediaLayout.outerInset)
-                .background {
-                    BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
+                    .frame(width: shellWidth, alignment: .leading)
                 }
             }
+            .padding(MessageReplyMediaLayout.outerInset)
+            .background {
+                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
+            }
+            .overlay(alignment: .leading) { retryControl }
 
             // A failed send offers Retry beside its status, as the committed row does (M-196).
             metadata
@@ -267,6 +265,7 @@ struct PendingOutgoingMessageBubble: View {
         PendingOutgoingMessageMetadata(
             createdAt: message.createdAt,
             isFailed: message.state == .failed,
+            failureReason: message.failureReason,
             timestampReferenceDate: timestampReferenceDate,
             timestampLocale: timestampLocale,
             onRetry: workspace.isTimelineSelectionMode
@@ -283,7 +282,7 @@ private struct PendingOutgoingMessageCaption: View {
     var body: some View {
         Text(caption)
             .font(MessageTypography.body)
-            .foregroundStyle(MessagesPalette.sentBubbleContent)
+            .foregroundStyle(MessageBubblePolarity.sent.content)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12 - MessageReplyMediaLayout.outerInset)
@@ -352,31 +351,51 @@ private struct PendingOutgoingUploadIndicator: View {
         .background(Color.gray)
 }
 
+#Preview("Not delivered, and why") {
+    var message = PendingOutgoingTextMessage(text: "Ok")
+    message.markFailed(
+        reason: L10n.string("This conversation needs to be rejoined before you can send messages."),
+        needsFreshClientTokenOnRetry: false)
+    return PendingOutgoingTextBubble(message: message, timestampReferenceDate: Date(), timestampLocale: .current)
+        .padding()
+        .frame(width: 600)
+        .environment(WorkspaceState.preview())
+}
+
 /// Delivery marker plus timestamp, matching `MessageBubble.compactMetadata` — a pending row is a
 /// send that has not been confirmed yet, so it wears the same marker the core-committed ones do,
-/// and a failed one says "Not delivered" where its time would be.
+/// and a failed one says "Not delivered" where its time would be, and why on the line below.
 private struct PendingOutgoingMessageMetadata: View {
     let createdAt: Date
     let isFailed: Bool
+    let failureReason: String?
     let timestampReferenceDate: Date
     let timestampLocale: Locale
     let onRetry: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 3) {
-            MessageDeliveryMarker(indicator: isFailed ? .failed : .sending)
-                .foregroundStyle(isFailed ? WNColor.backgroundContentDestructiveSecondary : tint)
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 3) {
+                MessageDeliveryMarker(indicator: isFailed ? .failed : .sending)
+                    .foregroundStyle(isFailed ? WNColor.backgroundContentDestructiveSecondary : tint)
 
-            if isFailed {
-                Text(L10n.string("Not delivered"))
-                    .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
-                if let onRetry { MessageSendFailureActions(onRetry: onRetry) }
-            } else {
-                // Time only, as on the committed row that replaces it: the day header above names
-                // the day, and the full date shows on hover.
-                Text(DisplayText.messageTime(for: createdAt, locale: timestampLocale))
-                    .monospacedDigit()
-                    .help(DisplayText.messageDateTime(for: createdAt, locale: timestampLocale))
+                if isFailed {
+                    Text(L10n.string("Not delivered"))
+                        .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
+                    if let onRetry { MessageSendFailureActions(onRetry: onRetry) }
+                } else {
+                    // Time only, as on the committed row that replaces it: the day header above names
+                    // the day, and the full date shows on hover.
+                    Text(DisplayText.messageTime(for: createdAt, locale: timestampLocale))
+                        .monospacedDigit()
+                        .help(DisplayText.messageDateTime(for: createdAt, locale: timestampLocale))
+                }
+            }
+            if let failureReason {
+                Text(failureReason)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: MessageVisualMediaGrid.width, alignment: .trailing)
             }
         }
         .font(MessageTypography.footer)
@@ -510,7 +529,7 @@ private struct PendingOutgoingMediaAttachmentRow: View {
 /// The bubble a text message wears while the core cannot speak for it: queued behind an earlier send,
 /// or rolled back after its publish failed.
 ///
-/// Shaped by the same `MessageBubbleShape`/`sentBubble` pair as a media caption and a committed own
+/// Drawn on the same `BubbleBackground` in the sent polarity as a media caption and a committed own
 /// row, so the swap to the real row does not change the row's shape. Deliberately *not* dimmed the
 /// way a pending media bubble is: there is no preview here whose readiness is in question, only the
 /// user's own sentence, and the footer marker already says it is on its way.
@@ -534,6 +553,7 @@ struct PendingOutgoingTextBubble: View {
             PendingOutgoingMessageMetadata(
                 createdAt: message.createdAt,
                 isFailed: message.state == .failed,
+                failureReason: message.failureReason,
                 timestampReferenceDate: timestampReferenceDate,
                 timestampLocale: timestampLocale,
                 onRetry: workspace.isTimelineSelectionMode
@@ -567,7 +587,7 @@ struct PendingOutgoingTextBubble: View {
     private var bubble: some View {
         Text(displayText)
             .font(MessageTypography.body)
-            .foregroundStyle(MessagesPalette.sentBubbleContent)
+            .foregroundStyle(MessageBubblePolarity.sent.content)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)

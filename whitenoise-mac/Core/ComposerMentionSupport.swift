@@ -10,19 +10,6 @@
 import Foundation
 import MarmotKit
 
-nonisolated enum MentionPublishedName {
-    static func resolve(
-        profileDisplayName: String?,
-        profileName: String?,
-        rosterDisplayName: String?,
-        directoryDisplayName: String?
-    ) -> String? {
-        [profileDisplayName, profileName, rosterDisplayName, directoryDisplayName]
-            .compactMap(PeerDisplayText.sanitize)
-            .first
-    }
-}
-
 nonisolated struct ComposerMentionCandidate: Identifiable, Equatable, Sendable {
     let id: String
     let memberIdHex: String
