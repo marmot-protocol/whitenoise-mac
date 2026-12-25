@@ -1060,6 +1060,7 @@
         }
         func nextRetentionSweepDue(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepDueFfi {
             recordedStateLock.withLock { _nextRetentionSweepDueCallCount += 1 }
+            await nextRetentionSweepDueGate.passIfArmed()
             if let nextRetentionSweepDueError { throw nextRetentionSweepDueError }
             return nextRetentionSweepDueResult
         }
