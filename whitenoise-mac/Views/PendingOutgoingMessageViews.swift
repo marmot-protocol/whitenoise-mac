@@ -49,7 +49,6 @@ struct PendingOutgoingMessageBubble: View {
 
     var body: some View {
         content
-            .overlay(alignment: .leading) { retryControl }
             .contextMenu {
                 if message.state == .failed, !workspace.isTimelineSelectionMode {
                     MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
@@ -144,6 +143,7 @@ struct PendingOutgoingMessageBubble: View {
                 .background {
                     BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
                 }
+                .overlay(alignment: .leading) { retryControl }
             } else {
                 VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
                     // Above the media at the media's inset, as the committed row draws it; the
@@ -175,6 +175,7 @@ struct PendingOutgoingMessageBubble: View {
                 .background {
                     BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
                 }
+                .overlay(alignment: .leading) { retryControl }
             }
 
             // A failed send offers Retry beside its status, as the committed row does (M-196).
@@ -267,6 +268,7 @@ struct PendingOutgoingMessageBubble: View {
         PendingOutgoingMessageMetadata(
             createdAt: message.createdAt,
             isFailed: message.state == .failed,
+            failureReason: message.failureReason,
             timestampReferenceDate: timestampReferenceDate,
             timestampLocale: timestampLocale,
             onRetry: workspace.isTimelineSelectionMode
@@ -352,31 +354,51 @@ private struct PendingOutgoingUploadIndicator: View {
         .background(Color.gray)
 }
 
+#Preview("Not delivered, and why") {
+    var message = PendingOutgoingTextMessage(text: "Ok")
+    message.markFailed(
+        reason: L10n.string("This conversation needs to be rejoined before you can send messages."),
+        needsFreshClientTokenOnRetry: false)
+    return PendingOutgoingTextBubble(message: message, timestampReferenceDate: Date(), timestampLocale: .current)
+        .padding()
+        .frame(width: 600)
+        .environment(WorkspaceState.preview())
+}
+
 /// Delivery marker plus timestamp, matching `MessageBubble.compactMetadata` — a pending row is a
 /// send that has not been confirmed yet, so it wears the same marker the core-committed ones do,
-/// and a failed one says "Not delivered" where its time would be.
+/// and a failed one says "Not delivered" where its time would be, and why on the line below.
 private struct PendingOutgoingMessageMetadata: View {
     let createdAt: Date
     let isFailed: Bool
+    let failureReason: String?
     let timestampReferenceDate: Date
     let timestampLocale: Locale
     let onRetry: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 3) {
-            MessageDeliveryMarker(indicator: isFailed ? .failed : .sending)
-                .foregroundStyle(isFailed ? WNColor.backgroundContentDestructiveSecondary : tint)
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 3) {
+                MessageDeliveryMarker(indicator: isFailed ? .failed : .sending)
+                    .foregroundStyle(isFailed ? WNColor.backgroundContentDestructiveSecondary : tint)
 
-            if isFailed {
-                Text(L10n.string("Not delivered"))
-                    .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
-                if let onRetry { MessageSendFailureActions(onRetry: onRetry) }
-            } else {
-                // Time only, as on the committed row that replaces it: the day header above names
-                // the day, and the full date shows on hover.
-                Text(DisplayText.messageTime(for: createdAt, locale: timestampLocale))
-                    .monospacedDigit()
-                    .help(DisplayText.messageDateTime(for: createdAt, locale: timestampLocale))
+                if isFailed {
+                    Text(L10n.string("Not delivered"))
+                        .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
+                    if let onRetry { MessageSendFailureActions(onRetry: onRetry) }
+                } else {
+                    // Time only, as on the committed row that replaces it: the day header above names
+                    // the day, and the full date shows on hover.
+                    Text(DisplayText.messageTime(for: createdAt, locale: timestampLocale))
+                        .monospacedDigit()
+                        .help(DisplayText.messageDateTime(for: createdAt, locale: timestampLocale))
+                }
+            }
+            if let failureReason {
+                Text(failureReason)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: MessageVisualMediaGrid.width, alignment: .trailing)
             }
         }
         .font(MessageTypography.footer)
@@ -534,6 +556,7 @@ struct PendingOutgoingTextBubble: View {
             PendingOutgoingMessageMetadata(
                 createdAt: message.createdAt,
                 isFailed: message.state == .failed,
+                failureReason: message.failureReason,
                 timestampReferenceDate: timestampReferenceDate,
                 timestampLocale: timestampLocale,
                 onRetry: workspace.isTimelineSelectionMode

@@ -2962,6 +2962,8 @@ struct SettingsTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
+        // Launch already opened the only chat.
+        state.selection = nil
         notificationCenter.simulateResponse([
             "accountRef": account.label,
             "accountIdHex": account.accountIdHex,
@@ -2969,7 +2971,7 @@ struct SettingsTests: WorkspaceTestSupport {
         ])
 
         #expect(state.activeAccountId == account.label)
-        #expect(state.selection == .chat("direct-group"))
+        #expect(await waitFor { state.selection == .chat("direct-group") })
     }
 
     @MainActor
@@ -3865,12 +3867,18 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func aRefreshOfTheKeyPackagesDuringAReadStays() async {
+    @Test func aRefreshOfTheKeyPackagesDuringAReadStays() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.localKeyPackagesGate.isEnabled = true
+        // The gate blocks a thread, so nothing may be left waiting at it when the test gives up.
+        defer {
+            runtime.localKeyPackagesGate.isEnabled = false
+            runtime.localKeyPackagesGate.release()
+        }
         let model = KeyPackageSettingsViewModel(accountRef: "account", runtime: runtime)
         let read = Task { await model.loadLocalInventory() }
-        #expect(await waitFor { runtime.localKeyPackagesGate.didReach })
+        let isHeld = await waitFor { runtime.localKeyPackagesGate.didReach }
+        try #require(isHeld)
 
         runtime.keyPackages = [
             AccountKeyPackageFfi(

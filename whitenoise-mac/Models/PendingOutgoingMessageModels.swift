@@ -44,6 +44,8 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
     /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
     /// Retry starts a fresh submission instead of resending a permanently refused token.
     var needsFreshClientTokenOnRetry: Bool
+    /// Why the last attempt failed, said on the failed row.
+    private(set) var failureReason: String?
 
     init(
         id: UUID = UUID(),
@@ -72,34 +74,14 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
             clientToken = UUID().uuidString.lowercased()
             needsFreshClientTokenOnRetry = false
         }
+        failureReason = nil
         state = .uploading
     }
 
-    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+    mutating func markFailed(reason: String?, needsFreshClientTokenOnRetry: Bool) {
         state = .failed
+        failureReason = reason
         self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
-            && lhs.clientToken == rhs.clientToken
-            && lhs.attachments == rhs.attachments
-            && lhs.caption == rhs.caption
-            && lhs.replyContext == rhs.replyContext
-            && lhs.createdAt == rhs.createdAt
-            && lhs.state == rhs.state
-            && lhs.needsFreshClientTokenOnRetry == rhs.needsFreshClientTokenOnRetry
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-        hasher.combine(clientToken)
-        hasher.combine(attachments)
-        hasher.combine(caption)
-        hasher.combine(replyContext)
-        hasher.combine(createdAt)
-        hasher.combine(state)
-        hasher.combine(needsFreshClientTokenOnRetry)
     }
 
     /// Attachments that render as grid tiles, matching `MessageItem.visualMediaAttachments` so a
@@ -174,6 +156,8 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
     /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
     /// Retry starts a fresh submission instead of resending a permanently refused token.
     var needsFreshClientTokenOnRetry: Bool
+    /// Why the last attempt failed, said on the failed row.
+    private(set) var failureReason: String?
 
     init(
         id: UUID = UUID(),
@@ -200,11 +184,13 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
             clientToken = UUID().uuidString.lowercased()
             needsFreshClientTokenOnRetry = false
         }
+        failureReason = nil
         state = .publishing
     }
 
-    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+    mutating func markFailed(reason: String?, needsFreshClientTokenOnRetry: Bool) {
         state = .failed
+        failureReason = reason
         self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 }
