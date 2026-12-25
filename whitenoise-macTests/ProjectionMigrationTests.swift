@@ -1018,6 +1018,48 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         model.stop()
     }
 
+    /// MarmotKit ends a stream for good when it replaces the worker behind it. The reopened stream
+    /// starts at the revision already installed when the list has not changed, and Block and Unblock
+    /// stay disabled until that snapshot counts as loaded.
+    @Test func blockListReopensAfterItsStreamEnds() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let snapshot = BlockListSnapshotFfi(
+            revision: 4,
+            users: [BlockedUserFfi(publicKey: "blocked", isPrivate: true, createdAtMs: 1)]
+        )
+        runtime.subscribeBlockedUsersHandler = { call in
+            FakeBlockListSubscription(initial: snapshot, updates: [], endsAfterUpdates: call == 1)
+        }
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { runtime.subscribeBlockedUsersCallCount == 2 && model.isLoaded }
+
+        #expect(runtime.subscribeBlockedUsersCallCount == 2)
+        #expect(model.canMutate(accountID: "someone-else"))
+        #expect(model.isBlocked(accountID: "blocked"))
+    }
+
+    /// Everyone's media and message text is held until the list has been read, so one failed first
+    /// read must not hold them until the next launch.
+    @Test func blockListRetriesAFailedFirstRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.subscribeBlockedUsersHandler = { call in
+            guard call > 1 else { throw MarmotKitError.AccountWorkerResponseTimedOut }
+            return FakeBlockListSubscription(
+                initial: BlockListSnapshotFfi(revision: 1, users: []), updates: [])
+        }
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.isKnown }
+
+        #expect(model.knownBlockedAccountIDs == [])
+        #expect(model.error == nil)
+    }
+
     @Test func blockedDirectPeerContentIsReplacedInPreparedChatRows() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.blockedUsers = [BlockedUserFfi(publicKey: "PEER", isPrivate: true, createdAtMs: 1)]
@@ -3164,6 +3206,165 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
         #expect(presentedTitles == ["First Open", "Reopened", "Fresh Update"])
         #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "gen-2", sequence: 2))
+    }
+
+    /// A conversation that opens the given windows in turn, then one that stays open.
+    @MainActor
+    private final class ReopeningConversation {
+        let model: ConversationViewModel
+        let reopened = FakeConversationWindowSubscription(
+            initial: ProjectionMigrationTests.conversationSnapshot(
+                generation: "reopened", sequence: 1, title: "Reopened"))
+        /// Where each window was asked to open.
+        var targets: [String] { openedAt.withLock { $0 } }
+        private let openedAt = OSAllocatedUnfairLock(initialState: [String]())
+
+        init(
+            _ windows: [Result<FakeConversationWindowSubscription, MarmotKitError>],
+            recorder: ProductAnalyticsRecorder? = nil
+        ) {
+            let account = desktopAccount()
+            let runtime = FakeMarmotRuntime(accounts: [account])
+            runtime.installGroup(messageGroup())
+            runtime.openConversationWindowHandler = { [openedAt, reopened] callIndex, _, mode, messageIdHex in
+                openedAt.withLock { $0.append("\(mode) \(messageIdHex ?? "-")") }
+                return callIndex > windows.count ? reopened : try windows[callIndex - 1].get()
+            }
+            model = ConversationViewModel(
+                account: AccountItem(summary: account),
+                groupIdHex: "group",
+                runtime: runtime,
+                productAnalytics: recorder
+            )
+        }
+
+        /// Closes `window` while the reader sees `visible`, and waits for the one that replaces it.
+        func reopen(
+            after window: FakeConversationWindowSubscription, visible: Set<String>, isAtBottom: Bool
+        ) async {
+            await ProjectionMigrationTests.waitUntil { self.model.snapshot != nil }
+            model.setVisibleMessageIds(visible, isAtBottom: isAtBottom)
+            window.close()
+            await ProjectionMigrationTests.waitUntil(timeout: .seconds(5)) {
+                self.model.snapshot?.revision.generation == "reopened"
+            }
+        }
+    }
+
+    /// The window of a chat showing messages a to e.
+    private static func lettersWindow(hasMoreAfter: Bool = false) -> FakeConversationWindowSubscription {
+        var snapshot = conversationSnapshot(sequence: 1, title: "Open", hasMoreAfter: hasMoreAfter)
+        snapshot.messages = ["a", "b", "c", "d", "e"].map { id in
+            conversationMessage(
+                timelineMessage(
+                    id: id, direction: "inbound", groupIdHex: "group", sender: "sender", plaintext: id, recordedAt: 1))
+        }
+        return FakeConversationWindowSubscription(initial: snapshot)
+    }
+
+    /// MarmotKit ends a window for good when it replaces the worker behind it, and expects the host
+    /// to open another. The open chat used to stop receiving messages until the reader left it.
+    @MainActor
+    @Test func conversationReopensAWindowMarmotKitClosed() async throws {
+        let closing = FakeConversationWindowSubscription(
+            initial: Self.conversationSnapshot(
+                sequence: 7, title: "Open", unreadCount: 2, firstUnreadMessageIdHex: "unread")
+        )
+        let conversation = ReopeningConversation([.success(closing)])
+        let model = conversation.model
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.snapshot != nil }
+        let divider = try #require(model.unreadDivider)
+
+        closing.close()
+        await Self.waitUntil { model.snapshot?.revision.generation == "reopened" }
+        conversation.reopened.push(Self.conversationSnapshot(generation: "reopened", sequence: 2, title: "Arrival"))
+        await Self.waitUntil { model.snapshot?.revision.sequence == 2 }
+
+        #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "reopened", sequence: 2))
+        #expect(model.unreadDivider == divider)
+    }
+
+    /// Reopening keeps the messages on screen: at the newest ones only when the reader is at the end of
+    /// the chat, which the ids on screen cannot tell, and otherwise around a message they can see.
+    @MainActor
+    @Test(arguments: [
+        ReaderPlace(name: "reading back", visible: ["b", "c", "d"], reopensAt: "message c"),
+        ReaderPlace(name: "partway through a tall last message", visible: ["e"], reopensAt: "message e"),
+        ReaderPlace(
+            name: "at the end, below which a blocked person's message is hidden", visible: ["c", "d"],
+            isAtBottom: true, reopensAt: "latest -"),
+        ReaderPlace(
+            name: "at the end of older messages", visible: ["d", "e"], isAtBottom: true, hasMoreAfter: true,
+            reopensAt: "message e"),
+    ])
+    func conversationReopensWhereTheReaderWas(_ reader: ReaderPlace) async {
+        let closing = Self.lettersWindow(hasMoreAfter: reader.hasMoreAfter)
+        let conversation = ReopeningConversation([.success(closing)])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: reader.visible, isAtBottom: reader.isAtBottom)
+
+        #expect(conversation.targets == ["automatic -", reader.reopensAt])
+    }
+
+    struct ReaderPlace: Sendable, CustomTestStringConvertible {
+        let name: String
+        let visible: Set<String>
+        var isAtBottom = false
+        var hasMoreAfter = false
+        let reopensAt: String
+        var testDescription: String { name }
+    }
+
+    /// Once MarmotKit no longer holds the message on screen, reopening settles on the newest messages
+    /// instead of asking for the missing one again after an unrelated failure.
+    @MainActor
+    @Test func conversationReopensAtTheNewestMessagesWhenTheOneOnScreenIsGone() async {
+        let closing = Self.lettersWindow()
+        let conversation = ReopeningConversation([
+            .success(closing), .failure(.ConversationWindowMessageNotRetained),
+            .failure(.AccountWorkerResponseTimedOut),
+        ])
+        conversation.model.start()
+        defer { conversation.model.stop() }
+
+        await conversation.reopen(after: closing, visible: ["b"], isAtBottom: false)
+
+        #expect(conversation.targets == ["automatic -", "message b", "latest -", "latest -"])
+    }
+
+    /// A chat whose first open failed showed its loading spinner until the reader left and came back.
+    @MainActor
+    @Test func conversationRetriesAWindowThatFailedToOpen() async {
+        let model = ReopeningConversation([.failure(.AccountWorkerResponseTimedOut)]).model
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.snapshot != nil }
+
+        #expect(model.snapshot != nil)
+        #expect(model.error == nil)
+    }
+
+    /// The opening time covers the first attempt only: a window that closed before its messages could
+    /// be read is a failed open, not one that took as long as the retry.
+    @MainActor
+    @Test func aWindowClosedBeforeItsFirstSnapshotIsTimedAsAFailedOpen() async {
+        let outcomes = OSAllocatedUnfairLock(initialState: [HostPerformanceOutcomeFfi]())
+        let recorder = ProductAnalyticsRecorder()
+        recorder.activate(event: { _ in }, timing: { _, _, outcome in outcomes.withLock { $0.append(outcome) } })
+        let closed = FakeConversationWindowSubscription(initial: nil)
+        let model = ReopeningConversation([.success(closed)], recorder: recorder).model
+        model.start()
+        defer { model.stop() }
+
+        await Self.waitUntil { model.snapshot != nil && outcomes.withLock { !$0.isEmpty } }
+
+        #expect(model.snapshot != nil)
+        #expect(outcomes.withLock { $0 } == [.failure])
     }
 
     @MainActor

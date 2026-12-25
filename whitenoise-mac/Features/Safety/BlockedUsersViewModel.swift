@@ -116,32 +116,40 @@ final class BlockedUsersViewModel {
         }
     }
 
+    /// Follows the block list until `stop()`. MarmotKit ends a stream for good when it replaces the
+    /// worker behind it, and a read can fail, so this keeps opening another.
     private func observe() async {
-        do {
-            let subscription = try await FFIExecutor.run { [runtime, accountRef] in
-                try runtime.subscribeBlockedUsers(accountRef: accountRef)
-            }
-            try Task.checkCancellation()
-            if let initial = runtime.blockedUsersSnapshot(subscription: subscription) {
-                await install(initial)
-            }
-            while let replacement = try await runtime.nextBlockedUsersSnapshot(subscription: subscription) {
+        var retry = StreamRetryDelay()
+        while !Task.isCancelled {
+            do {
+                let subscription = try await FFIExecutor.run { [runtime, accountRef] in
+                    try runtime.subscribeBlockedUsers(accountRef: accountRef)
+                }
                 try Task.checkCancellation()
-                await install(replacement)
+                if let initial = runtime.blockedUsersSnapshot(subscription: subscription) {
+                    await install(initial, reopening: true)
+                    retry.reset()
+                }
+                while let replacement = try await runtime.nextBlockedUsersSnapshot(subscription: subscription) {
+                    try Task.checkCancellation()
+                    await install(replacement)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if uncertainIntent == nil {
+                    self.error = UserFacingError.message(for: error)
+                }
             }
-            if !Task.isCancelled {
-                isLoaded = false
-            }
-        } catch is CancellationError {
-            return
-        } catch {
+            guard !Task.isCancelled else { return }
             isLoaded = false
-            self.error = UserFacingError.message(for: error)
+            try? await retry.wait()
         }
     }
 
-    private func install(_ snapshot: BlockListSnapshotFfi) async {
-        guard revision == nil || snapshot.revision > revision! else { return }
+    /// `reopening` accepts a stream's first snapshot whatever its revision: an unchanged list comes
+    /// back with the revision already installed.
+    private func install(_ snapshot: BlockListSnapshotFfi, reopening: Bool = false) async {
+        guard reopening || revision == nil || snapshot.revision > revision! else { return }
         revision = snapshot.revision
         users = snapshot.users
         isLoaded = true
