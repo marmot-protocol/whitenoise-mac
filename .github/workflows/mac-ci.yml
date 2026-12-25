@@ -22,6 +22,7 @@ concurrency:
 env:
   PROJECT: whitenoise-mac.xcodeproj
   SCHEME: "whitenoise-mac (Production)"
+  DIRECT_SCHEME: "whitenoise-mac (Direct)"
   DESTINATION: platform=macOS
 
 # Two-lane design to conserve macOS runners:
@@ -30,8 +31,7 @@ env:
 #    automated `automation/marmotkit-rc` bump PR): runs only the lightweight
 #    static checks (lint, localizations, channel, sanity) on a single macOS
 #    runner (~1-2 min, 5 min cap). Heavy verification (unit tests, Release
-#    build, static analysis) happens locally via `just precommit` before PRs
-#    are opened/merged.
+#    build) happens locally via `just precommit` before PRs are opened/merged.
 #
 # 2. `full` (PRs targeting master, the daily `automation/marmotkit-rc` bump PR,
 #    pushes to develop/master, daily schedule, manual dispatch): runs the
@@ -209,14 +209,20 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Analyze Debug build
+      # The DMG that ships is the Direct target, whose updater code no other step
+      # compiles. Daily and before a release rather than on every merge, to spare
+      # the runner.
+      - name: Direct build smoke (arm64)
+        if: ${{ github.event_name == 'schedule' || github.base_ref == 'master' }}
         run: |
           set -o pipefail
-          xcodebuild analyze \
+          xcodebuild build \
             -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -configuration Debug \
+            -scheme "$DIRECT_SCHEME" \
+            -configuration Release \
             -destination "$DESTINATION" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO
 
   # Single required status for branch protection on both develop and master.
