@@ -28,12 +28,14 @@ enum RelaySettingsError: Equatable {
 @MainActor
 @Observable
 final class RelaySettingsViewModel {
-    private(set) var settings = RelaySettingsSnapshot.defaults
+    /// The account's relay lists, nil until they are read. A change publishes a whole list, so none is
+    /// made without them.
+    private(set) var settings: RelaySettingsSnapshot?
     private(set) var isLoading = false
     private(set) var isSaving = false
     private(set) var error: RelaySettingsError?
 
-    var endpoints: [RelayEndpointItem] { settings.endpoints }
+    var endpoints: [RelayEndpointItem] { settings?.endpoints ?? [] }
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
@@ -74,7 +76,7 @@ final class RelaySettingsViewModel {
     func addRelay(
         _ url: String, roles: Set<RelayRole>, onFailure: ((RelaySettingsError) -> Void)? = nil
     ) async -> Bool {
-        guard isActive else { return false }
+        guard isActive, let settings else { return false }
         let relay = RelayURLValidator.normalized(url)
         guard !relay.isEmpty, !roles.isEmpty else { return false }
         let reportFailure = onFailure ?? { self.error = $0 }
@@ -96,7 +98,7 @@ final class RelaySettingsViewModel {
     }
 
     func removeRelay(_ url: String) async {
-        guard isActive else { return }
+        guard isActive, let settings else { return }
         if let role = settings.rolesDependingOnly(on: url).first {
             error = .lastRelay(role)
             return
@@ -114,7 +116,7 @@ final class RelaySettingsViewModel {
     }
 
     func setRole(_ role: RelayRole, isEnabled: Bool, forRelay url: String) async {
-        guard isActive else { return }
+        guard isActive, let settings else { return }
         let relay = RelayURLValidator.normalized(url)
         let key = RelayURLValidator.identity(relay)
         var relays = settings.relays(for: role)
@@ -138,7 +140,7 @@ final class RelaySettingsViewModel {
     }
 
     func restoreDefaults() async {
-        guard isActive else { return }
+        guard isActive, let settings else { return }
         let lists = Dictionary(
             uniqueKeysWithValues: RelayRole.allCases.compactMap { role in
                 settings.relays(for: role).map(RelayURLValidator.identity)
@@ -153,7 +155,7 @@ final class RelaySettingsViewModel {
     private func publish(
         _ lists: [RelayRole: [String]], fallback: String? = nil, onFailure: ((RelaySettingsError) -> Void)? = nil
     ) async -> Bool {
-        guard isActive, let runtime, !lists.isEmpty, !isSaving else { return false }
+        guard isActive, let runtime, let previous = settings, !lists.isEmpty, !isSaving else { return false }
         guard lists.values.allSatisfy({ !$0.isEmpty }) else { return false }
         let reportFailure = onFailure ?? { self.error = $0 }
         guard lists.values.joined().allSatisfy(RelayURLValidator.isAcceptable) else {
@@ -161,8 +163,7 @@ final class RelaySettingsViewModel {
             return false
         }
 
-        let previous = settings
-        var optimistic = settings
+        var optimistic = previous
         for role in RelayRole.allCases {
             if let relays = lists[role] { optimistic.setRelays(relays, for: role) }
         }
@@ -208,5 +209,11 @@ final class RelaySettingsViewModel {
 
     func deactivate() {
         isActive = false
+    }
+
+    static func preview() -> RelaySettingsViewModel {
+        let model = RelaySettingsViewModel(accountRef: "preview", runtime: nil)
+        model.settings = .defaults
+        return model
     }
 }

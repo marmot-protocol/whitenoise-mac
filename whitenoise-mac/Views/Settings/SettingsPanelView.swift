@@ -118,7 +118,7 @@ struct SettingsPanelView: View {
         .task(id: loadKey) {
             guard page.usesLegacyWorkspaceSettings,
                 let accountID = workspace.activeAccountId,
-                loadedLegacyAccountID != accountID
+                loadedLegacyAccountID != accountID || workspace.publishedProfile == nil
             else { return }
             loadedLegacyAccountID = accountID
             await workspace.loadSettingsData()

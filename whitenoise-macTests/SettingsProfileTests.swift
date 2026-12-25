@@ -296,6 +296,49 @@ import Testing
         #expect(workspace.activeAccount?.displayName == "Alice Updated")
     }
 
+    /// No fields over a profile that could not be read. The page offers to read it again, and coming
+    /// back to it does so too, since moving through Settings clears the reason it gives.
+    @Test func profilePageShowsNoFieldsForAProfileItCouldNotRead() async throws {
+        let account = AccountSummaryFfi(
+            label: "Alice",
+            accountIdHex: String(repeating: "1", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        settings.open(at: .profile, show: {})
+        runtime.userProfileError = FakeMarmotRuntimeError.unused
+
+        let host = HostedViewWindow(
+            CurrentSettingsPage(settings: settings)
+                .environment(workspace)
+                .environment(SessionState())
+                .environment(settings),
+            size: CGSize(width: 760, height: 640)
+        )
+        defer { host.close() }
+        func editableFields() -> Int {
+            host.window.contentView.map { Self.textFields(in: $0).filter(\.isEditable).count } ?? 0
+        }
+
+        #expect(await host.settle { settings.lastError != nil && !workspace.isLoadingSettings })
+        _ = await host.steadyDrawing()
+        #expect(editableFields() == 0)
+
+        settings.navigate(to: .appearance)
+        _ = await host.steadyDrawing()
+        runtime.userProfileError = nil
+        settings.navigate(to: .profile)
+        let isOpen = await host.settle { workspace.isProfileFormEnabled && editableFields() == 3 }
+        #expect(isOpen)
+    }
+
     // MARK: - #1108 Privacy & Notifications safe rendering
 
     @Test func privacyAndNotificationsViewsRenderWithoutMutatingPreferencesOrRequestingPermissions() async {
@@ -660,5 +703,14 @@ import Testing
             if let found = tableView(in: subview) { return found }
         }
         return nil
+    }
+}
+
+/// The Settings window's detail pane, following the window through its pages.
+private struct CurrentSettingsPage: View {
+    let settings: SettingsWindowCoordinator
+
+    var body: some View {
+        SettingsPanelView(model: .preview(), deviceLinking: .preview(), page: settings.page)
     }
 }

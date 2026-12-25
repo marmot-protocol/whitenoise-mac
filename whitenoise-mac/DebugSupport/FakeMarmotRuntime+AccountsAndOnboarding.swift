@@ -57,6 +57,7 @@
             let result: UserProfileMetadataFfi? =
                 accountIdsMissingProfiles.contains(accountIdHex) ? nil : (profilesByAccountId[accountIdHex] ?? profile)
             userProfileGate.passIfArmed()
+            if let userProfileError { throw userProfileError }
             return result
         }
         func releaseUserProfileGate() {
@@ -350,6 +351,7 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
+            if let relayListsError { throw relayListsError }
             return relayLists
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {

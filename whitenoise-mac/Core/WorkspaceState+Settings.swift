@@ -159,10 +159,11 @@ extension WorkspaceState {
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            profileDraft = ProfileDraft(fallbackName: formFallbackName)
-            // A profile that could not be read is not a profile with unsaved edits in it. Without
-            // this the page would open showing Cancel and Save over a form nobody has touched.
-            publishedProfile = profileDraft
+            // Without `publishedProfile` the form stays closed: MarmotKit publishes blank fields too,
+            // so saving this draft would clear the profile nobody could read. An earlier read stays.
+            if publishedProfile == nil {
+                profileDraft = ProfileDraft(fallbackName: formFallbackName)
+            }
             let displayName =
                 (try? await FFIExecutor.run {
                     client.displayName(accountIdHex: accountIdHex)
@@ -314,7 +315,7 @@ extension WorkspaceState {
     }
 
     func saveProfile() async {
-        guard let client, let activeAccount, !isSavingProfile else { return }
+        guard let client, let activeAccount, publishedProfile != nil, !isSavingProfile else { return }
         // Normalized on the way out rather than on every keystroke: `NIP05Identifier` lowercases
         // the local part and canonicalizes the domain, and doing that under the cursor would
         // rewrite what someone is halfway through typing.
@@ -384,9 +385,9 @@ extension WorkspaceState {
     /// what it reads, so anything typed before it lands is discarded without a word. That window
     /// used to be unreachable: the page opened read-only and its Edit button was disabled while
     /// loading. With the fields live from the moment the page appears, the window is exactly when
-    /// somebody arrives and starts typing.
+    /// somebody arrives and starts typing. Off, too, when the profile could not be read.
     var isProfileFormEnabled: Bool {
-        !isSavingProfile && !isLoadingSettings
+        publishedProfile != nil && !isSavingProfile && !isLoadingSettings
     }
 
     /// Whether the form as typed can be published: a name, and an address that is either absent or

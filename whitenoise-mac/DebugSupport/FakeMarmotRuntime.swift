@@ -839,6 +839,10 @@
         var uploadedProfileImageBlossomServer: String?
         var uploadedProfileImageURL = "https://blossom.example/profile-image.jpg"
         var relayPublishErrors: [RelayRole: Error] = [:]
+        /// Thrown by `accountRelayLists` while set.
+        var relayListsError: Error?
+        /// Thrown by `userProfile` while set.
+        var userProfileError: Error?
         var lastSetInboxBootstrapRelays: [String] = []
         var lastSetNip65BootstrapRelays: [String] = []
         var refreshedProfileIds: [String] {

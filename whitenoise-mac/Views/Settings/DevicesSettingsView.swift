@@ -197,7 +197,9 @@ private struct LinkedDevicesSection: View {
             title: L10n.string("Your Devices"),
             footer: footer
         ) {
-            if model.devices.isEmpty {
+            if model.devices.isEmpty, let error = model.devicesReadError {
+                SettingsRetryRow(message: error) { Task { await model.refreshAll() } }
+            } else if model.devices.isEmpty {
                 Text(L10n.string("Not linked to other devices yet"))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             } else {
@@ -658,7 +660,10 @@ private struct SignInsSection: View {
                 ? L10n.string("You started fresh on this Mac. Only chats you’re invited to from now on are here.")
                 : L10n.string("Sign-ins to your profile that none of your devices recognizes.")
         ) {
-            if model.signIns.isEmpty {
+            if model.signIns.isEmpty, let error = model.signInsReadError {
+                // Check Now, under the list, is its Try Again.
+                SettingsStatusNote(text: error, intention: .failure)
+            } else if model.signIns.isEmpty {
                 Text(L10n.string("No unrecognized sign-ins"))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }

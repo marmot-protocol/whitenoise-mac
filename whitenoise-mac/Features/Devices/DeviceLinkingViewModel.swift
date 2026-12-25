@@ -80,6 +80,11 @@ final class DeviceLinkingViewModel {
     private(set) var closedLinkedDeviceChats: [ChatClosedToLinkedDevicesFfi] = []
     private(set) var removedDeviceLeftoverChats: UInt32 = 0
     private(set) var startedFresh = false
+    /// Why the last read of a part failed, until one succeeds. Its list stays as last read, so an
+    /// empty one with a reason here is unknown rather than empty.
+    private var readErrors: [Part: String] = [:]
+    var devicesReadError: String? { readErrors[.devices] }
+    var signInsReadError: String? { readErrors[.signIns] }
 
     var chatsClosedToLinkedDevices: UInt32 { UInt32(closedLinkedDeviceChats.count) }
     /// Each held chat's history from another of the account's devices, by group id.
@@ -1207,6 +1212,7 @@ final class DeviceLinkingViewModel {
             })
         {
             signIns = next
+            readErrors[.signIns] = nil
         }
     }
 
@@ -1451,8 +1457,11 @@ final class DeviceLinkingViewModel {
                 historyImports = Dictionary(
                     next.map { ($0.groupIdHex.lowercased(), $0.state) }, uniquingKeysWith: { _, latest in latest })
             }
+            readErrors[part] = nil
+        } catch is CancellationError {
         } catch {
             // Keep the last answer: an unreadable refresh is not evidence the state went away.
+            readErrors[part] = DeviceLinkPresentation.errorMessage(for: error)
         }
     }
 
