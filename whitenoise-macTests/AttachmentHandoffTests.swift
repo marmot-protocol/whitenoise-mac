@@ -295,7 +295,7 @@ struct AttachmentHandoffTests {
         )
     }
 
-    private static func document(index: UInt32?) -> MessageMediaAttachment {
+    private static func document(index: UInt32) -> MessageMediaAttachment {
         MessageMediaAttachment(
             id: "doc",
             reference: mediaAttachmentReference(mediaType: "application/pdf", fileName: "Report.pdf"),
@@ -316,16 +316,10 @@ struct AttachmentHandoffTests {
         #expect(Self.document(index: 0).localTarget(in: Self.message(source: nil)) == nil)
     }
 
-    /// References parsed locally from a record that predates FFI media resolution carry no slot.
-    @Test func aLocallyParsedReferenceHasNoSlot() {
-        #expect(Self.document(index: nil).localTarget(in: Self.message(source: "2")) == nil)
-    }
-
     @Test func timelineMediaKeepsTheSlotMDKResolved() {
         let reference = mediaAttachmentReference(mediaType: "application/pdf", fileName: "Report.pdf")
-        let attachments = MessageMediaParser.attachments(
-            resolvedMedia: [.accepted(attachmentIndex: 3, reference: reference)],
-            mediaJson: nil, tags: [], messageIdHex: "m1")
+        let attachments = MessageMediaAttachment.attachments(
+            [.accepted(attachmentIndex: 3, reference: reference)], messageIdHex: "m1")
         #expect(attachments.first?.attachmentIndex == 3)
     }
 

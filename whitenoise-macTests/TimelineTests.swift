@@ -7331,7 +7331,7 @@ struct TimelineTests: WorkspaceTestSupport {
                         sender: account.accountIdHex,
                         plaintext: "Project notes",
                         recordedAt: 1_700_000_010,
-                        mediaJson: mediaJson(for: reference)
+                        media: [reference]
                     )
                 ],
                 hasMoreBefore: false,

@@ -182,10 +182,10 @@ struct CustomEmojiTests {
             messages: [
                 timelineMessage(
                     id: "live", groupIdHex: "group", sender: "alice", plaintext: "yay :party:",
-                    tags: [emojiTag], recordedAt: 1, mediaJson: mediaJson(for: reference)),
+                    tags: [emojiTag], recordedAt: 1, media: [reference]),
                 timelineMessage(
                     id: "deleted", groupIdHex: "group", sender: "alice", plaintext: "yay :party:",
-                    tags: [emojiTag], recordedAt: 2, mediaJson: mediaJson(for: reference), deleted: true),
+                    tags: [emojiTag], recordedAt: 2, media: [reference], deleted: true),
             ],
             hasMoreBefore: false,
             hasMoreAfter: false

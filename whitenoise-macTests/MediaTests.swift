@@ -2415,7 +2415,7 @@ struct MediaTests: WorkspaceTestSupport {
                     sender: "alice",
                     plaintext: "",
                     recordedAt: 1_700_000_000,
-                    mediaJson: mediaJson(for: reference)
+                    media: [reference]
                 )
             ],
             hasMoreBefore: false,
@@ -2432,77 +2432,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(message.mediaAttachments.first?.reference.plaintextSha256 == reference.plaintextSha256)
         #expect(message.canReply)
         #expect(!message.canCopyText)
-    }
-
-    @MainActor
-    @Test func fallbackMediaJSONCapsWideAttachmentArrays() async throws {
-        // Regression for whitenoise-mac#404: the depth guard bounds nesting only. A flat
-        // legacy `mediaJson` array must also be capped so one message cannot allocate and
-        // render an unbounded number of fallback attachment tiles.
-        let cap = OutgoingMediaDraftProcessor.maxAttachmentCount
-        let references = (0..<(cap + 15)).map { index in
-            mediaAttachmentReference(mediaType: "image/png", fileName: "wide-\(index).png")
-        }
-        let mediaObjects: [[String: Any]] = references.map { reference in
-            ["imeta": [mediaIMetaTag(for: reference).values]]
-        }
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "wide-media-json",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: mediaObjects)
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-
-        #expect(message.mediaAttachments.count == cap)
-        #expect(message.mediaAttachments.map(\.reference.fileName) == Array(references.prefix(cap)).map(\.fileName))
-    }
-
-    @MainActor
-    @Test func resolvedMediaBypassesFallbackAttachmentCap() async throws {
-        // The fallback cap is intentionally local to legacy `mediaJson`/`imeta` parsing.
-        // Non-empty core-resolved media is already validated upstream and remains intact.
-        let cap = OutgoingMediaDraftProcessor.maxAttachmentCount
-        let resolvedReferences = (0..<(cap + 2)).map { index in
-            mediaAttachmentReference(mediaType: "image/png", fileName: "resolved-\(index).png")
-        }
-        let fallbackReferences = (0..<(cap + 15)).map { index in
-            mediaAttachmentReference(mediaType: "image/png", fileName: "fallback-\(index).png")
-        }
-        let mediaObjects: [[String: Any]] = fallbackReferences.map { reference in
-            ["imeta": [mediaIMetaTag(for: reference).values]]
-        }
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "resolved-media",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: mediaObjects),
-                    media: resolvedReferences
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-
-        #expect(message.mediaAttachments.count == resolvedReferences.count)
-        #expect(message.mediaAttachments.map(\.reference.fileName) == resolvedReferences.map(\.fileName))
     }
 
     @MainActor
@@ -2592,488 +2521,6 @@ struct MediaTests: WorkspaceTestSupport {
 
         let chat = ChatItem(row: row, activeAccountIdHex: "self")
         #expect(chat.preview == literalText)
-    }
-
-    @MainActor
-    @Test func imetaInsideJSONReadsSourceEpochInBothSpellings() async throws {
-        // Regression for whitenoise-mac#137: the imeta-within-object branch must
-        // accept both snake_case `source_epoch` and camelCase `sourceEpoch` so a
-        // camelCase payload does not silently default the epoch to 0.
-        let reference = mediaAttachmentReference(sourceEpoch: 7, mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "snake-epoch",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJson(for: reference, sourceEpochKey: "source_epoch")
-                ),
-                timelineMessage(
-                    id: "camel-epoch",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_001,
-                    mediaJson: mediaJson(for: reference, sourceEpochKey: "sourceEpoch")
-                ),
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-
-        #expect(messages.count == 2)
-        #expect(messages.allSatisfy { $0.mediaAttachments.first?.reference.sourceEpoch == 7 })
-    }
-
-    @MainActor
-    @Test func imetaBlurhashFieldDoesNotDropAttachment() async throws {
-        // Regression for whitenoise-mac#208: `blurhash` is a standard optional NIP-92
-        // imeta field. The macOS client does not consume it, but its presence must not
-        // make the local-parse fallback discard the whole media attachment.
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "blurhash-imeta",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJson(
-                        for: reference,
-                        appendingIMetaField: "blurhash LEHV6nWB2yk8pyo0adR*.7kCMdnj"
-                    )
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(message.mediaAttachments.first?.reference.fileName == reference.fileName)
-        #expect(message.mediaAttachments.first?.reference.thumbhash == nil)
-    }
-
-    @MainActor
-    @Test func invalidNumericSourceEpochFallsBackToZeroInsteadOfWrapping() async throws {
-        // Regression for whitenoise-mac#179: a peer-controlled `source_epoch` is the MLS
-        // decryption epoch, so a negative (`-1` would wrap to `UInt64.max`), fractional
-        // (`3.9` would truncate to `3`), out-of-range (`1e30` would saturate), or boolean
-        // (`true` would parse as `1`) JSON value must be rejected by `unsignedInteger(_:)`
-        // instead of flowing through as a garbage epoch. Rejected values default the parsed
-        // attachment epoch to 0, matching `nil` from `unsignedInteger`.
-        let reference = mediaAttachmentReference(sourceEpoch: 0, mediaType: "image/png", fileName: "photo.png")
-        let invalidEpochs: [NSNumber] = [
-            NSNumber(value: -1),
-            NSNumber(value: 3.9),
-            NSNumber(value: 1e30),
-            NSNumber(value: true),
-            NSNumber(value: false),
-        ]
-        let page = TimelinePageFfi(
-            messages: invalidEpochs.enumerated().flatMap { index, rawEpoch in
-                ["source_epoch", "sourceEpoch"].enumerated().map { keyIndex, key in
-                    timelineMessage(
-                        id: "invalid-epoch-\(index)-\(keyIndex)",
-                        groupIdHex: "group",
-                        sender: "alice",
-                        plaintext: "",
-                        recordedAt: 1_700_000_000 + UInt64(index * 2 + keyIndex),
-                        mediaJson: mediaJson(for: reference, sourceEpochKey: key, rawSourceEpoch: rawEpoch)
-                    )
-                }
-            },
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-
-        #expect(messages.count == invalidEpochs.count * 2)
-        #expect(messages.allSatisfy { $0.mediaAttachments.count == 1 })
-        #expect(messages.allSatisfy { $0.mediaAttachments.first?.reference.sourceEpoch == 0 })
-    }
-
-    @MainActor
-    @Test func booleanMediaJSONStringFieldsDoNotFabricateAttachmentReference() async throws {
-        // Regression for whitenoise-mac#246: JSON booleans bridge back from
-        // JSONSerialization as CFBoolean-backed NSNumber values. Required string fields
-        // must reject them instead of accepting NSNumber.stringValue ("1"/"0").
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "boolean-media-json-fields",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: [
-                        "ciphertext_sha256": true,
-                        "plaintext_sha256": true,
-                        "nonce": true,
-                        "file_name": true,
-                        "media_type": true,
-                        "version": true,
-                        "locators": [
-                            ["kind": "blossom", "value": "https://blob.example/bool"]
-                        ],
-                    ])
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-
-        #expect(message.mediaAttachments.isEmpty)
-    }
-
-    @MainActor
-    @Test func directMediaJSONLocatorKeepsValidSiblingsWhenMalformedElementPresent() async throws {
-        // Regression for whitenoise-mac#364: a single malformed locator sibling must not
-        // make the direct-reference JSON parser drop every valid locator in the array.
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "mixed-locator-elements",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: [
-                        "ciphertext_sha256": reference.ciphertextSha256,
-                        "plaintext_sha256": reference.plaintextSha256,
-                        "nonce": reference.nonceHex,
-                        "file_name": reference.fileName,
-                        "media_type": reference.mediaType,
-                        "version": mediaVersionJSONString(reference.version),
-                        "locators": [
-                            ["kind": "blossom", "value": "https://blob.example/valid"],
-                            0,
-                        ] as [Any],
-                    ])
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-        let locator = try #require(attachment.reference.locators.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.locators.count == 1)
-        #expect(locator.kind == "blossom")
-        #expect(locator.value == "https://blob.example/valid")
-    }
-
-    @MainActor
-    @Test func directMediaJSONCapsWideLocatorArrays() async throws {
-        // Regression for whitenoise-mac#629: attachment count is capped, but a single direct
-        // JSON reference must also bound its `locators` array so one attachment cannot retain
-        // an unbounded locator list for equality and rendering.
-        let cap = OutgoingMediaDraftProcessor.maxAttachmentCount
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let locators: [[String: String]] = (0..<(cap + 15)).map { index in
-            ["kind": "blossom", "value": "https://blob.example/locator-\(index)"]
-        }
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "wide-direct-locators",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: [
-                        "ciphertext_sha256": reference.ciphertextSha256,
-                        "plaintext_sha256": reference.plaintextSha256,
-                        "nonce": reference.nonceHex,
-                        "file_name": reference.fileName,
-                        "media_type": reference.mediaType,
-                        "version": mediaVersionJSONString(reference.version),
-                        "locators": locators,
-                    ])
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.locators.count == cap)
-        #expect(
-            attachment.reference.locators.map(\.value)
-                == (0..<cap).map { "https://blob.example/locator-\($0)" }
-        )
-    }
-
-    @MainActor
-    @Test func imetaFallbackCapsWideLocatorFields() async throws {
-        // Regression for whitenoise-mac#629: excess `locator` imeta fields must be capped
-        // without dropping the attachment when required fields follow the wide locator run.
-        let cap = OutgoingMediaDraftProcessor.maxAttachmentCount
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        var tagValues = ["imeta"]
-        tagValues.append(
-            contentsOf: (0..<(cap + 15)).map { index in
-                "locator blossom https://blob.example/locator-\(index)"
-            }
-        )
-        tagValues.append(contentsOf: [
-            "ciphertext_sha256 \(reference.ciphertextSha256)",
-            "plaintext_sha256 \(reference.plaintextSha256)",
-            "nonce \(reference.nonceHex)",
-            "filename \(reference.fileName)",
-            "m \(reference.mediaType)",
-            "v \(mediaVersionJSONString(reference.version))",
-        ])
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "wide-imeta-locators",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    tags: [MessageTagFfi(values: tagValues)],
-                    recordedAt: 1_700_000_000
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.locators.count == cap)
-        #expect(
-            attachment.reference.locators.map(\.value)
-                == (0..<cap).map { "https://blob.example/locator-\($0)" }
-        )
-        #expect(attachment.reference.fileName == reference.fileName)
-    }
-
-    @MainActor
-    @Test func directMediaJSONBoundsFallbackLocatorUTF8Bytes() async throws {
-        // Regression for whitenoise-mac#673: reject oversized locators whole; limits are UTF-8 bytes.
-        let twoByte = "é"
-        let boundaryKind = String(repeating: twoByte, count: 32)
-        let overKind = String(repeating: twoByte, count: 33)
-        let boundaryValue = String(repeating: twoByte, count: 1024)
-        let overValue = String(repeating: twoByte, count: 1025)
-        #expect(boundaryKind.utf8.count == 64)
-        #expect(overKind.utf8.count == 66)
-        #expect(boundaryValue.utf8.count == 2048)
-        #expect(overValue.utf8.count == 2050)
-
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "bounded-direct-locators",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: [
-                        "ciphertext_sha256": reference.ciphertextSha256,
-                        "plaintext_sha256": reference.plaintextSha256,
-                        "nonce": reference.nonceHex,
-                        "file_name": reference.fileName,
-                        "media_type": reference.mediaType,
-                        "version": mediaVersionJSONString(reference.version),
-                        "locators": [
-                            ["kind": overKind, "value": "https://blob.example/over-kind"],
-                            ["kind": "blossom", "value": overValue],
-                            ["kind": boundaryKind, "value": boundaryValue],
-                            ["kind": "blossom", "value": "https://blob.example/valid"],
-                        ],
-                    ])
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.locators.count == 2)
-        #expect(attachment.reference.locators[0].kind == boundaryKind)
-        #expect(attachment.reference.locators[0].value == boundaryValue)
-        #expect(attachment.reference.locators[1].kind == "blossom")
-        #expect(attachment.reference.locators[1].value == "https://blob.example/valid")
-    }
-
-    @MainActor
-    @Test func imetaFallbackBoundsLocatorUTF8Bytes() async throws {
-        // Regression for whitenoise-mac#673: same locator bounds for imeta fallback parsing.
-        let twoByte = "é"
-        let boundaryKind = String(repeating: twoByte, count: 32)
-        let overKind = String(repeating: twoByte, count: 33)
-        let boundaryValue = String(repeating: twoByte, count: 1024)
-        let overValue = String(repeating: twoByte, count: 1025)
-        #expect(boundaryKind.utf8.count == 64)
-        #expect(overKind.utf8.count == 66)
-        #expect(boundaryValue.utf8.count == 2048)
-        #expect(overValue.utf8.count == 2050)
-
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "bounded-imeta-locators",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    tags: [
-                        MessageTagFfi(values: [
-                            "imeta",
-                            "locator \(overKind) https://blob.example/over-kind",
-                            "locator blossom \(overValue)",
-                            "locator \(boundaryKind) \(boundaryValue)",
-                            "locator blossom https://blob.example/valid",
-                            "ciphertext_sha256 \(reference.ciphertextSha256)",
-                            "plaintext_sha256 \(reference.plaintextSha256)",
-                            "nonce \(reference.nonceHex)",
-                            "filename \(reference.fileName)",
-                            "m \(reference.mediaType)",
-                            "v \(mediaVersionJSONString(reference.version))",
-                        ])
-                    ],
-                    recordedAt: 1_700_000_000
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.locators.count == 2)
-        #expect(attachment.reference.locators[0].kind == boundaryKind)
-        #expect(attachment.reference.locators[0].value == boundaryValue)
-        #expect(attachment.reference.locators[1].kind == "blossom")
-        #expect(attachment.reference.locators[1].value == "https://blob.example/valid")
-        #expect(attachment.reference.fileName == reference.fileName)
-    }
-
-    @MainActor
-    @Test func booleanMediaJSONStringAliasValuesFallThroughAndBadLocatorsAreDropped() async throws {
-        // `string(_:keys:)` searches aliases in order. A boolean at an earlier alias
-        // should be treated as malformed for that key, not as "1" and not as a reason
-        // to reject a later valid alias.
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "boolean-media-json-aliases",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJSONString(fromJSONObject: [
-                        "ciphertext_sha256": true,
-                        "ciphertextSha256": reference.ciphertextSha256,
-                        "plaintext_sha256": true,
-                        "plaintextSha256": reference.plaintextSha256,
-                        "nonce_hex": true,
-                        "nonceHex": true,
-                        "nonce": reference.nonceHex,
-                        "file_name": true,
-                        "fileName": true,
-                        "filename": reference.fileName,
-                        "media_type": true,
-                        "mediaType": true,
-                        "m": reference.mediaType,
-                        "version": true,
-                        "v": mediaVersionJSONString(reference.version),
-                        "dim": true,
-                        "thumbhash": true,
-                        "locators": [
-                            ["kind": true, "value": "https://blob.example/bad-kind"],
-                            ["kind": "blossom", "value": true],
-                            ["kind": "blossom", "value": "https://blob.example/valid"],
-                        ],
-                    ])
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-        let attachment = try #require(message.mediaAttachments.first)
-        let locator = try #require(attachment.reference.locators.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(attachment.reference.ciphertextSha256 == reference.ciphertextSha256)
-        #expect(attachment.reference.plaintextSha256 == reference.plaintextSha256)
-        #expect(attachment.reference.nonceHex == reference.nonceHex)
-        #expect(attachment.reference.fileName == reference.fileName)
-        #expect(attachment.reference.mediaType == reference.mediaType)
-        #expect(attachment.reference.version == reference.version)
-        #expect(attachment.reference.dim == nil)
-        #expect(attachment.reference.thumbhash == nil)
-        #expect(attachment.reference.locators.count == 1)
-        #expect(locator.kind == "blossom")
-        #expect(locator.value == "https://blob.example/valid")
-    }
-
-    @MainActor
-    @Test func mediaJSONObjectWithIMetaAndFlatKeysMapsSingleAttachment() async throws {
-        // Regression for whitenoise-mac#185: a single peer-controlled object carrying
-        // both an `imeta` array and the flat direct-reference keys must not emit both the
-        // imeta-derived reference and a separate direct reference for the same logical
-        // attachment. Object branches are mutually exclusive (`imeta`, else `media`, else
-        // flat), so the object maps to exactly one attachment instead of rendering twice.
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "imeta-and-flat",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJsonWithIMetaAndFlatKeys(for: reference)
-                )
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-        let message = try #require(messages.first)
-
-        #expect(message.mediaAttachments.count == 1)
-        #expect(message.mediaAttachments.first?.reference.plaintextSha256 == reference.plaintextSha256)
-        #expect(message.mediaAttachments.first?.reference.fileName == reference.fileName)
     }
 
     /// iOS's `MessageMediaGridPresentation.layout` reference frames at its 256 pt width, 2 pt seams.
@@ -3264,42 +2711,6 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func deeplyNestedMediaJSONDoesNotProduceAttachments() async throws {
-        // Regression for whitenoise-mac#120: mediaJson is decrypted peer content.
-        // Overly deep objects/arrays must be ignored instead of recursively walking
-        // attacker-controlled nesting on the timeline mapping path.
-        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "nested.png")
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "deep-media-objects",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_000,
-                    mediaJson: mediaJson(for: reference, mediaObjectDepth: 40)
-                ),
-                timelineMessage(
-                    id: "deep-media-arrays",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_001,
-                    mediaJson: mediaJson(for: reference, arrayDepth: 40)
-                ),
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-
-        #expect(messages.count == 2)
-        #expect(messages.allSatisfy { $0.mediaAttachments.isEmpty })
-        #expect(messages.allSatisfy { $0.body == "Unsupported message" })
-    }
-
-    @MainActor
     @Test func deeplyNestedTimelinePayloadJSONFallsBackWithoutDecoding() async throws {
         // Regression for whitenoise-mac#403: agent/group-system plaintext JSON is peer content.
         // Overly deep nesting must be rejected before JSONDecoder runs on the timeline path.
@@ -3361,45 +2772,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(messages[1].body == deepOperationJSON)
         #expect(messages[2].body == deepSystemJSON)
         #expect(messages[3].body == "Thinking")
-    }
-
-    @MainActor
-    @Test func boundedNestedMediaJSONStillProducesAttachments() async throws {
-        // Base helper shape is object + imeta array + tag array, so 29 wrappers
-        // reaches the current raw nesting limit of 32 without exceeding it.
-        let reference = mediaAttachmentReference(
-            mediaType: "image/png",
-            fileName: "bounded-[literal-{brackets}].png"
-        )
-        let page = TimelinePageFfi(
-            messages: [
-                timelineMessage(
-                    id: "bounded-media-objects",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_002,
-                    mediaJson: mediaJson(for: reference, mediaObjectDepth: 29)
-                ),
-                timelineMessage(
-                    id: "bounded-media-arrays",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    plaintext: "",
-                    recordedAt: 1_700_000_003,
-                    mediaJson: mediaJson(for: reference, arrayDepth: 29)
-                ),
-            ],
-            hasMoreBefore: false,
-            hasMoreAfter: false
-        )
-
-        let messages = MessageItem.timeline(from: page, activeAccountIdHex: "self")
-
-        #expect(messages.count == 2)
-        #expect(messages.allSatisfy { $0.body.isEmpty })
-        #expect(messages.allSatisfy { $0.mediaAttachments.count == 1 })
-        #expect(messages.allSatisfy { $0.mediaAttachments.first?.reference.fileName == reference.fileName })
     }
 
     @MainActor
@@ -4526,7 +3898,7 @@ struct MediaTests: WorkspaceTestSupport {
                         sender: "alice",
                         plaintext: "",
                         recordedAt: 1_700_000_001,
-                        mediaJson: mediaJson(for: timelineReference)
+                        media: [timelineReference]
                     )
                 ],
                 hasMoreBefore: false,
@@ -4591,7 +3963,6 @@ struct MediaTests: WorkspaceTestSupport {
 
         // Seed the store with the media message. This first window is a genuine new-media
         // event, so it is *expected* to invalidate the (empty) cache.
-        let mediaJsonPayload = mediaJson(for: timelineReference)
         await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
@@ -4601,7 +3972,7 @@ struct MediaTests: WorkspaceTestSupport {
                         sender: "alice",
                         plaintext: "",
                         recordedAt: 1_700_000_001,
-                        mediaJson: mediaJsonPayload
+                        media: [timelineReference]
                     )
                 ],
                 hasMoreBefore: false,
@@ -4663,7 +4034,7 @@ struct MediaTests: WorkspaceTestSupport {
                         sender: "alice",
                         plaintext: "",
                         recordedAt: 1_700_000_001,
-                        mediaJson: mediaJsonPayload
+                        media: [timelineReference]
                     )
                 ],
                 hasMoreBefore: false,
@@ -4824,7 +4195,7 @@ struct MediaTests: WorkspaceTestSupport {
                 sender: "alice",
                 plaintext: "",
                 recordedAt: 1_700_000_100,
-                mediaJson: mediaJson(for: inboundReference)
+                media: [inboundReference]
             ),
         ]
         await state.applyTimelineWindow(
@@ -5216,7 +4587,7 @@ struct MediaTests: WorkspaceTestSupport {
                     sender: "alice",
                     plaintext: "",
                     recordedAt: 1_700_000_000,
-                    mediaJson: mediaJson(for: reference)
+                    media: [reference]
                 )
             ],
             hasMoreBefore: false,
