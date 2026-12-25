@@ -80,10 +80,10 @@
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
                     $0.keyPackageRefreshOverdue = true
                 },
-                screen(
+                DebugScreen(
                     "chats that can’t sync yet", "Every reason a chat stays off linked devices.",
-                    DebugLinkingScenario(
-                        surface: .settings,
+                    scenario(
+                        in: .settings,
                         report: {
                             $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
                             $0.chatsClosedToLinkedDevices = closedChatRecords
@@ -94,19 +94,13 @@
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
                     $0.snapshot.moves = moves
                 },
-                screen(
-                    "request for another profile", "Review would switch to that profile.",
-                    DebugLinkingScenario(
-                        surface: .settings,
-                        otherProfileRequests: [
-                            .init(accountIdHex: DebugFixtures.otherAccountIdHex, profileName: "Bob")
-                        ],
-                        report: { $0.devices = [DebugFixtures.thisMac()] }
-                    )),
-                screen(
+                DebugScreen(
+                    "request for another profile", "Review switches to that profile and opens the request.",
+                    requestForOtherProfile(in: .settings)),
+                DebugScreen(
                     "button failed", "Check for sign-ins was pressed and failed.",
-                    DebugLinkingScenario(
-                        surface: .settings,
+                    scenario(
+                        in: .settings,
                         report: { $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()] },
                         act: {
                             $0.state.nextActionError = MarmotKitError.TransportClosed
@@ -120,7 +114,7 @@
             _ title: String, _ note: String,
             report: @escaping @MainActor (FakeDeviceLinkingState) -> Void
         ) -> DebugScreen {
-            screen(title, note, DebugLinkingScenario(surface: .settings, report: report))
+            DebugScreen(title, note, scenario(in: .settings, report: report))
         }
 
         private static var moves: [DeviceGroupMoveViewFfi] {
@@ -141,24 +135,21 @@
 
         // MARK: - Chats that can’t take linked devices
 
-        /// Named chats, so the list reads like a real one.
-        static let closedChats: [(name: String, record: ChatClosedToLinkedDevicesFfi)] = {
-            let reasons: [(String, ChatClosedToLinkedDevicesReasonFfi, AccountDevicesActivationFfi)] = [
-                ("Book Club", .accountDevicesOff, .eligible),
-                ("Climbing", .accountDevicesOff, .notAdmin),
-                ("Family", .accountDevicesOff, .membersNeedUpdate),
-                ("Garden Share", .accountDevicesOff, .devicesNeedReplacement),
-                ("Neighbours", .accountDevicesOff, .legacyGroup),
-                ("Open Studio", .accountDevicesOff, .deviceLimitExceeded),
-                ("Sunday Football", .chatRelays, .alreadyEnabled),
-                ("Travel Plans", .deviceLimitReached, .alreadyEnabled),
+        /// Every reason, one for each of the made-up chats.
+        static let closedChatRecords: [ChatClosedToLinkedDevicesFfi] = {
+            let reasons: [(ChatClosedToLinkedDevicesReasonFfi, AccountDevicesActivationFfi)] = [
+                (.accountDevicesOff, .eligible),
+                (.accountDevicesOff, .notAdmin),
+                (.accountDevicesOff, .membersNeedUpdate),
+                (.accountDevicesOff, .devicesNeedReplacement),
+                (.accountDevicesOff, .legacyGroup),
+                (.accountDevicesOff, .deviceLimitExceeded),
+                (.chatRelays, .alreadyEnabled),
+                (.deviceLimitReached, .alreadyEnabled),
             ]
-            return reasons.enumerated().map { index, item in
-                let id = String(repeating: "\(index)f", count: 32)
-                return (item.0, ChatClosedToLinkedDevicesFfi(groupIdHex: id, reason: item.1, activation: item.2))
+            return zip(DebugChats.all, reasons).map { chat, item in
+                ChatClosedToLinkedDevicesFfi(groupIdHex: chat.id, reason: item.0, activation: item.1)
             }
         }()
-
-        static var closedChatRecords: [ChatClosedToLinkedDevicesFfi] { closedChats.map { $0.record } }
     }
 #endif

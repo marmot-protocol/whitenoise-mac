@@ -1,0 +1,371 @@
+// coverage:ignore-file
+//
+//  DebugApp.swift
+//
+//  A whole White Noise over made-up data: the app's own workspace, session and coordinators on
+//  `FakeMarmotRuntime`, put together as `whitenoise_macApp` puts them together. When that wiring
+//  changes there, it changes here too.
+//
+
+#if DEBUG
+    import AppKit
+    import MarmotKit
+    import SwiftUI
+
+    @Observable
+    final class DebugApp {
+        let scenario: DebugScenario
+        let runtime: FakeMarmotRuntime
+        let workspace: WorkspaceState
+        let session = SessionState()
+        let settings: SettingsWindowCoordinator
+        let addProfile = AddProfileSheetModel()
+        /// The window it shows in, for what is found by scrolling.
+        @ObservationIgnored weak var window: NSWindow?
+        /// Leaves the next profile signed in to waiting for its setup to load.
+        @ObservationIgnored var holdsNextProfile = false
+        @ObservationIgnored private let conversationProjection = ConversationProjectionCoordinator()
+        @ObservationIgnored private var accountUpdate: Task<Void, Never>?
+        @ObservationIgnored private var acting: Task<Void, Never>?
+        private(set) var isFinished = false
+        private(set) var content: Content
+
+        enum Content { case standIn, nothing, app }
+
+        init(_ scenario: DebugScenario, appearance: AppearancePreference = .system) {
+            self.scenario = scenario
+            content = scenario.standIn == nil ? .app : .standIn
+            let profiles: [AccountSummaryFfi]
+            if case .signedOut = scenario.start {
+                profiles = scenario.profiles ?? []
+            } else {
+                profiles = scenario.profiles ?? [DebugFixtures.account]
+            }
+            runtime = DebugFixtures.makeRuntime(accounts: profiles)
+            if case .chats = scenario.start, let owner = profiles.first {
+                DebugChats.install(on: runtime, for: owner)
+            }
+            workspace = DebugFixtures.makeWorkspace(runtime: runtime, appearance: appearance)
+            workspace.isOffline = scenario.isOffline
+            settings = SettingsWindowCoordinator(workspace: workspace)
+            settings.installAddProfileAction { [weak workspace, addProfile] in
+                if let workspace { addProfile.begin(in: workspace) }
+            }
+        }
+
+        // MARK: - Opening
+
+        /// Brings the app to the state's starting point, as `WorkspaceState.bootstrap()` does. That
+        /// one isn't called: it also clears the development app's own temporary media.
+        func open() async {
+            workspace.client = runtime
+            workspace.storageRootPath = runtime.storageRootPath
+            workspace.hiddenMessageStore = HiddenMessageFileStore(storageRootPath: runtime.storageRootPath)
+            workspace.pinnedChatStore = PinnedChatFileStore(storageRootPath: runtime.storageRootPath)
+            workspace.contactNicknameStore = ContactNicknameFileStore(storageRootPath: runtime.storageRootPath)
+            workspace.directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: runtime.storageRootPath)
+            workspace.loadHiddenMessages()
+            workspace.loadContactNicknames()
+            workspace.loadRememberedDirectPeers()
+            _ = try? await workspace.accountRoster.reload(from: runtime)
+            workspace.restoreOrSelectFirstAccount()
+            await workspace.configureObservabilityRuntimeBestEffort()
+
+            switch scenario.start {
+            case .signedOut, .setup:
+                workspace.phase = .onboarding
+                scenario.prepare(self)
+            case .launching(let failure):
+                workspace.phase = failure.map { .failed(UserFacingError.message(for: $0)) } ?? .bootstrapping
+                scenario.prepare(self)
+                return
+            case .chats, .noChats:
+                scenario.prepare(self)
+                try? await runtime.start()
+                if case .chats = scenario.start { workspace.selection = .chat(DebugFixtures.groupIdHex) }
+                await workspace.activateReadyState()
+            }
+            await synchronizeAccountScope()
+            await scenario.arrange(self)
+        }
+
+        /// The window is on screen: do what the user would.
+        func begin() {
+            guard !isFinished, acting == nil else { return }
+            acting = Task { [weak self, act = scenario.act] in
+                if let self { await act(self) }
+            }
+        }
+
+        /// Goes on to the app’s own content. Nothing shows for a moment in between: each onboarding card
+        /// shapes the window and puts it back, so two must never share it.
+        func closeStandIn() {
+            guard content == .standIn else { return }
+            content = .nothing
+            Task {
+                try? await Task.sleep(for: .milliseconds(100))
+                content = .app
+            }
+        }
+
+        /// Stops everything the state started and lets go of anything it holds open.
+        func finish() {
+            guard !isFinished else { return }
+            isFinished = true
+            acting?.cancel()
+            accountUpdate?.cancel()
+            conversationProjection.invalidate()
+            workspace.remoteSignerSignIn.reset()
+            workspace.leaveActiveConversation()
+            workspace.stopNotificationListener()
+            workspace.cancelChatListReload()
+            workspace.cancelChatListEnrichment()
+            runtime.loginGate.release()
+            runtime.createIdentityGate.release()
+            runtime.onboardingRunGate.release()
+            runtime.deviceLinking.linkReplyGate.release()
+            Task { [session, root = runtime.storageRootPath] in
+                await session.deactivate()
+                try? FileManager.default.removeItem(atPath: root)
+            }
+        }
+
+        // MARK: - What the app's scene does
+
+        func accountDidChange() {
+            accountUpdate?.cancel()
+            accountUpdate = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                await self?.synchronizeAccountScope()
+            }
+        }
+
+        func synchronizeConversationProjection() async {
+            guard !isFinished else { return }
+            await conversationProjection.synchronize(scope: session.accountScope, workspace: workspace)
+        }
+
+        /// `whitenoise_macApp.synchronizeAccountScope()`, for this workspace.
+        private func synchronizeAccountScope() async {
+            guard !isFinished, !holdsNextProfile else { return }
+            conversationProjection.invalidate()
+            let activatingAccountID = workspace.activeAccountId
+            await session.activate(
+                account: workspace.activeAccount,
+                runtime: workspace.client,
+                connectivityAvailable: !workspace.isOffline,
+                preferences: workspace.preferences,
+                ownerAuthenticator: scenario.ownerAuthenticator,
+                relayListsDidChange: { [weak workspace] in
+                    guard let workspace, let accountID = activatingAccountID else { return }
+                    workspace.peerProfileLookupRelaysByAccountId[accountID] = nil
+                },
+                attachmentsDidChange: { [weak workspace] in
+                    await workspace?.clearMediaCache(includeLinkPreviews: false)
+                },
+                removeAccount: DeleteProfileRemoval.remover(for: workspace, session: session),
+                groupDisbandHooks: GroupDisbandHooks(
+                    isOtherGroupCommitInFlight: { [weak workspace] in workspace?.hasInFlightGroupCommit ?? false },
+                    groupDetailsDidChange: { [weak workspace] in await workspace?.reloadSelectedGroupDetails() },
+                    chatListDidChange: { [weak workspace] in await workspace?.reloadChats(forceFreshSnapshot: true) }
+                ),
+                chatsDidChange: { [weak workspace] changes in
+                    guard let workspace, workspace.activeAccountId == activatingAccountID else { return }
+                    if let open = workspace.groupDetailsSnapshot?.groupIdHex, changes.removedGroupIds.contains(open) {
+                        workspace.closeGroupDetails()
+                    }
+                    if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
+                        workspace.leaveActiveConversation()
+                        workspace.selection = nil
+                    }
+                    await workspace.reloadChats(forceFreshSnapshot: true)
+                },
+                chatWasDeleted: { [weak workspace] groupIdHex in
+                    guard let workspace, let accountID = activatingAccountID else { return }
+                    await ChatDeletion.cleanUp(after: groupIdHex, accountId: accountID, in: workspace)
+                },
+                globalMessageSearchScopes: { [weak workspace] in
+                    guard let workspace, let accountID = activatingAccountID, workspace.activeAccountId == accountID
+                    else { return [] }
+                    return workspace.activeChats.map { chat in
+                        GlobalMessageSearchScope(
+                            groupId: chat.id, title: chat.title,
+                            hiddenMessageIDs: workspace.hiddenMessageIds(accountId: accountID, groupIdHex: chat.id))
+                    }
+                },
+                globalMessageSearchNicknames: { [weak workspace] in workspace?.activeContactNicknames ?? .none },
+                isRecordingVoiceMessage: { [weak workspace] in
+                    guard let workspace else { return false }
+                    return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+                }
+            )
+            guard let scope = session.accountScope else { return }
+            let account = scope.account
+            let chatListModel = scope.chatListModel
+            chatListModel.rememberedDirectPeer = { [weak workspace] groupIdHex in
+                workspace?.rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
+            }
+            chatListModel.cachedRoster = { [weak workspace] groupIdHex in
+                workspace?.groupMemberDetailsCache[groupIdHex]
+            }
+            await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] snapshot in
+                guard let workspace, let chatListModel else { return }
+                await workspace.applyPresentedChatListSnapshot(
+                    snapshot, account: account, avatarBytesByReference: chatListModel.avatarBytesByReference)
+            }
+            await synchronizeConversationProjection()
+        }
+
+        // MARK: - For the states
+
+        var onboarding: OnboardingCoordinator? { session.accountScope?.onboarding }
+
+        func wait(until condition: () -> Bool) async {
+            while !Task.isCancelled, !condition() {
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
+
+        /// Changes the open chat's own record. For `prepare`: the app reads it once it opens.
+        func changeOpenChat(_ change: (inout AppGroupRecordFfi) -> Void) {
+            guard var details = runtime.groupDetailsById[DebugFixtures.groupIdHex] else { return }
+            change(&details.group)
+            runtime.installGroupDetailsRecord(details)
+        }
+
+        /// Changes what the open chat shows. For `prepare`: the app reads it once it opens.
+        func changeOpenConversation(_ change: (inout ConversationWindowSnapshotFfi) -> Void) {
+            guard var snapshot = runtime.conversationWindowInitialSnapshots[DebugFixtures.groupIdHex] else { return }
+            change(&snapshot)
+            runtime.conversationWindowInitialSnapshots[DebugFixtures.groupIdHex] = snapshot
+        }
+
+        /// The open chat, once the app shows it.
+        func openConversation() async -> ConversationViewModel? {
+            await wait { self.session.accountScope?.selectedConversationModel?.snapshot != nil }
+            return session.accountScope?.selectedConversationModel
+        }
+
+        /// Opens Chat Info for the open chat, as clicking its name does, and scrolls down it for a state
+        /// that shows at its end.
+        func openChatInfo(scrollingToEnd: Bool = false) async {
+            await wait { self.workspace.selectedChat != nil }
+            guard let chat = workspace.selectedChat else { return }
+            await workspace.showGroupDetails(for: chat)
+            guard scrollingToEnd else { return }
+            // The pane slides in, then fills up.
+            var height: CGFloat = 0
+            var steadyLooks = 0
+            for _ in 0..<40 where steadyLooks < 5 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+                guard let list = chatInfoList else { continue }
+                list.scroll(NSPoint(x: 0, y: list.bounds.maxY))
+                steadyLooks = list.bounds.height == height ? steadyLooks + 1 : 0
+                height = list.bounds.height
+            }
+        }
+
+        /// What scrolls in Chat Info: the outermost list in the window's trailing half.
+        private var chatInfoList: NSView? {
+            guard let content = window?.contentView else { return nil }
+            var views = [content]
+            while !views.isEmpty {
+                let view = views.removeFirst()
+                if let scroll = view as? NSScrollView,
+                    scroll.convert(scroll.bounds, to: content).minX > content.bounds.midX
+                {
+                    return scroll.documentView
+                }
+                views += view.subviews
+            }
+            return nil
+        }
+    }
+
+    /// The app window's content for one state: the app's real main window, kept up to date the way
+    /// `whitenoise_macApp` keeps its own.
+    struct DebugAppContent: View {
+        let app: DebugApp
+
+        var body: some View {
+            Group {
+                switch app.content {
+                case .standIn:
+                    app.scenario.standIn?(app)
+                        .environment(\.locale, app.workspace.preferredLocale)
+                case .nothing:
+                    DebugEmptyWindow()
+                case .app:
+                    ContentView(settings: app.settings, addProfile: app.addProfile)
+                }
+            }
+            .environment(app.workspace)
+            .environment(app.session)
+            .modifier(DebugAppUpdates(app: app))
+        }
+    }
+
+    /// The window between two states, at the size the app opens in.
+    struct DebugEmptyWindow: View {
+        var body: some View {
+            Color.clear.frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
+        }
+    }
+
+    private struct DebugAppUpdates: ViewModifier {
+        let app: DebugApp
+
+        func body(content: Content) -> some View {
+            let workspace = app.workspace
+            let session = app.session
+            content
+                .onChange(of: workspace.phase) {
+                    app.settings.synchronize()
+                    app.addProfile.synchronize(with: workspace)
+                    if workspace.phase == .ready, session.needsScope(forAccountId: workspace.activeAccount?.id) {
+                        app.accountDidChange()
+                    }
+                }
+                .onChange(of: workspace.showsMessengerChrome) { app.settings.synchronize() }
+                .onChange(of: workspace.isOffline) { session.updateConnectivity(available: !workspace.isOffline) }
+                .onChange(of: workspace.developerMode) { app.settings.synchronize() }
+                .onChange(of: workspace.signedInAccounts.map(\.id)) {
+                    app.settings.synchronize()
+                    app.addProfile.synchronize(with: workspace)
+                }
+                .onChange(of: workspace.activeAccountId) {
+                    app.settings.synchronize()
+                    app.accountDidChange()
+                }
+                .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
+                    session.deviceUnlinks.remind(about: workspace.accounts)
+                }
+                .task(id: workspace.selectedChat?.id) { await app.synchronizeConversationProjection() }
+                .task {
+                    await session.deviceUnlinks.observe(app.runtime) { [weak workspace] accountID in
+                        guard let workspace else { return }
+                        await AccountExit.leaveSignedOutAccount(accountIdHex: accountID, in: workspace)
+                    }
+                }
+                .task(id: workspace.signedInAccounts.map(\.id)) {
+                    await session.linkRequests.observe(
+                        app.runtime,
+                        accounts: { [weak workspace] in workspace?.signedInAccounts ?? [] },
+                        noticeStore: session.linkedDevicesNoticeStore(for: app.runtime),
+                        requestLedger: DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
+                    )
+                }
+        }
+    }
+
+    #Preview("Between two states") {
+        DebugEmptyWindow()
+    }
+
+    #Preview("Chats") {
+        @Previewable @State var app = DebugApp(DebugScenario())
+        DebugAppContent(app: app)
+            .task { await app.open() }
+    }
+#endif

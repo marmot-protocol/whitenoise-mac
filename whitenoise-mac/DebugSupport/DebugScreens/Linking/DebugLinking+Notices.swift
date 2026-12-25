@@ -20,27 +20,15 @@
                     $0.snapshot.prompts = [DebugFixtures.prompt(.comparing(code: DebugFixtures.code))]
                 }
                 .council("notice-device"),
-                screen(
+                DebugScreen(
                     "repeated requests", "Two or more requests in an hour went unanswered.",
-                    DebugLinkingScenario(surface: .sidebar, unansweredRequests: 3)),
-                screen(
-                    "request for another profile", "Review would switch to that profile.",
-                    DebugLinkingScenario(
-                        surface: .sidebar,
-                        otherProfileRequests: [
-                            .init(accountIdHex: DebugFixtures.otherAccountIdHex, profileName: "Bob")
-                        ]
-                    )),
-                screen(
+                    scenario(unansweredRequests: 3)),
+                DebugScreen(
+                    "request for another profile", "Review switches to that profile and opens the request.",
+                    requestForOtherProfile()),
+                DebugScreen(
                     "repeated requests for another profile", "Someone keeps asking there.",
-                    DebugLinkingScenario(
-                        surface: .sidebar,
-                        otherProfileRequests: [
-                            .init(
-                                accountIdHex: DebugFixtures.otherAccountIdHex, profileName: "Bob",
-                                hasRepeatedRequests: true)
-                        ]
-                    )),
+                    requestForOtherProfile(isRepeated: true)),
                 sidebar("device just linked", "Shown for three days, or until dismissed.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(linkedDaysAgo: 0.1)]
                 },
@@ -80,7 +68,7 @@
             _ title: String, _ note: String,
             report: @escaping @MainActor (FakeDeviceLinkingState) -> Void
         ) -> DebugScreen {
-            screen(title, note, DebugLinkingScenario(surface: .sidebar, report: report))
+            DebugScreen(title, note, scenario(report: report))
         }
 
         private static func afterLinking(
@@ -109,30 +97,44 @@
                     addToAllChats: false),
                 receiving("earlier messages arriving", "Shown over the composer.", retrying: false),
                 receiving("still trying", "The other device went away.", retrying: true),
-                DebugScreen("end of synced history", "A named device, an unnamed one, and a backup.") {
-                    VStack(spacing: 24) {
-                        ImportedHistoryDivider(
-                            source: .device(slotIdHex: DebugFixtures.phoneSlot, label: ""), deviceName: "Alice’s iPhone"
-                        )
-                        ImportedHistoryDivider(
-                            source: .device(slotIdHex: DebugFixtures.phoneSlot, label: ""), deviceName: nil)
-                        ImportedHistoryDivider(source: .backup, deviceName: nil)
-                    }
-                    .padding(28)
-                    .frame(width: 520)
-                    .background(.background)
-                },
+                DebugScreen(
+                    "end of synced history", "A named device, an unnamed one, and a backup, up in the chat.",
+                    importedHistory),
             ]
+        }
+
+        /// Lines drawn where messages that came from elsewhere end, so some are marked as such.
+        private static var importedHistory: DebugScenario {
+            var scenario = scenario(report: {
+                $0.devices = [DebugFixtures.thisMac(linkedIn: true), DebugFixtures.phone(isFounding: true)]
+            })
+            let report = scenario.prepare
+            scenario.prepare = { app in
+                report(app)
+                app.changeOpenConversation { snapshot in
+                    for (index, slot) in [(0, DebugFixtures.phoneSlot), (2, DebugFixtures.otherMacSlot)] {
+                        snapshot.messages[index].timeline.importedFrom = HistoryImportSourceFfi(
+                            deviceSlotIdHex: slot, deviceLabel: "")
+                        snapshot.messages[index].timeline.historyImportProvenance = .device(deviceSlotIdHex: slot)
+                    }
+                    snapshot.messages[4].timeline.historyImportProvenance = .backup(
+                        source: BackupHistorySourceFfi(
+                            recoveryPublicKeyHex: String(repeating: "8b", count: 32),
+                            backupIdHex: String(repeating: "8c", count: 32),
+                            headSha256Hex: String(repeating: "8d", count: 32), writtenAt: DebugFixtures.daysAgo(3)))
+                }
+            }
+            return scenario
         }
 
         private static func emptyChats(
             _ title: String, _ note: String, _ progress: LinkChatProgressFfi?,
             addToAllChats: Bool = true
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugLinkingScenario(
-                    surface: .emptyChats,
+                scenario(
+                    in: .noChats,
                     report: {
                         $0.devices = [
                             DebugFixtures.thisMac(linkedIn: true, addToAllChats: addToAllChats),
@@ -146,10 +148,9 @@
         private static func receiving(
             _ title: String, _ note: String, retrying: Bool
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugLinkingScenario(
-                    surface: .chatNotice,
+                scenario(
                     report: {
                         $0.historyImports = [
                             ChatHistoryImportFfi(
@@ -173,18 +174,19 @@
                 ("too many devices", .deviceLimitExceeded, .deviceLimitExceeded),
             ]
             return states.map { title, activation, ownBlock in
-                DebugScreen(title, "The Linked devices line in a group’s Chat Info.") {
-                    Form {
-                        GroupLinkedDevicesStatusSection(
-                            model: .preview(
-                                activation, ownAccount: ownBlock,
+                DebugScreen(
+                    title, "The Linked devices line, near the end of a group’s Chat Info.",
+                    DebugScenario(
+                        prepare: { app in
+                            app.runtime.accountDevicesReadiness[DebugFixtures.groupIdHex] = AccountDevicesReadinessFfi(
+                                activation: activation, ownAccount: ownBlock,
                                 blockingAccounts: ownBlock.map {
                                     [AccountDevicesBlockerFfi(accountIdHex: DebugFixtures.accountIdHex, block: $0)]
-                                } ?? []))
-                    }
-                    .formStyle(.grouped)
-                    .frame(width: 440, height: 320)
-                }
+                                } ?? [])
+                            if activation == .notAdmin { DebugChats.makeCarolTheAdmin(on: app.runtime) }
+                        },
+                        act: { await $0.openChatInfo(scrollingToEnd: true) }
+                    ))
             }
         }
 
@@ -192,9 +194,9 @@
 
         static var alerts: [DebugScreen] {
             [
-                DebugScreen("this Mac was unlinked", "Another device removed this Mac.") {
-                    DebugUnlinkedAlertStage()
-                },
+                DebugScreen(
+                    "this Mac was unlinked", "Another device removed this Mac.",
+                    DebugScenario(start: .signedOut, profiles: [DebugFixtures.makeAccount(unlinked: true)])),
                 wipe("signed out, devices not told", "The other devices couldn’t be reached.") {
                     $0.siblingsNotReached = true
                 },
@@ -217,43 +219,19 @@
             _ title: String, _ note: String,
             change: @escaping @MainActor (inout WipeOutcomeFfi) -> Void
         ) -> DebugScreen {
-            DebugScreen(title, note) {
-                var outcome = WipeOutcomeFfi(
-                    groupsLeft: 0, groupLeaveFailures: [], keyPackagesDeleted: 0, keyPackageFailures: [],
-                    localCleanup: LocalCleanupReportFfi(completed: true, reason: nil), groupsLeftToSiblings: 0,
-                    siblingsNotReached: false)
-                change(&outcome)
-                return DebugWipeReportStage(outcome: outcome)
-            }
-        }
-    }
-
-    // MARK: - Stages
-
-    private struct DebugUnlinkedAlertStage: View {
-        @State private var monitor = DeviceUnlinkMonitor()
-
-        var body: some View {
-            DebugEndCard(title: "The alert is closed")
-                .deviceUnlinkAlert(
-                    monitor, accountName: { _ in DebugFixtures.profileName }, onRemove: { _ in }, onLater: { _ in }
-                )
-                .onAppear {
-                    monitor.receive(
-                        DeviceUnlinkMonitor.Notice(
-                            accountIdHex: DebugFixtures.accountIdHex, accountLabel: DebugFixtures.account.label))
-                }
-        }
-    }
-
-    private struct DebugWipeReportStage: View {
-        let outcome: WipeOutcomeFfi
-        @State private var session = SessionState()
-
-        var body: some View {
-            DebugEndCard(title: "The alert is closed")
-                .accountWipeReportAlert(session)
-                .onAppear { session.reportWipe(outcome) }
+            DebugScreen(
+                title, note,
+                DebugScenario(
+                    start: .signedOut,
+                    act: { app in
+                        var outcome = WipeOutcomeFfi(
+                            groupsLeft: 0, groupLeaveFailures: [], keyPackagesDeleted: 0, keyPackageFailures: [],
+                            localCleanup: LocalCleanupReportFfi(completed: true, reason: nil), groupsLeftToSiblings: 0,
+                            siblingsNotReached: false)
+                        change(&outcome)
+                        app.session.reportWipe(outcome)
+                    }
+                ))
         }
     }
 #endif

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct AppLaunchConfiguration {
     let uiFixtureName: String?
@@ -47,7 +47,14 @@ struct AppLaunchConfiguration {
             }
         #endif
 
-        let workspace = WorkspaceState()
+        #if DEBUG
+            // Debug Screens opens a second app window: a chat in it isn't being read.
+            let workspace = WorkspaceState(conversationWindowVisibilityProvider: {
+                !DebugWindows.owns(NSApp.keyWindow) && WorkspaceState.defaultConversationWindowVisibilityProvider()
+            })
+        #else
+            let workspace = WorkspaceState()
+        #endif
         AppLanguage.setDefaults(workspace.preferences.defaults)
         return workspace
     }

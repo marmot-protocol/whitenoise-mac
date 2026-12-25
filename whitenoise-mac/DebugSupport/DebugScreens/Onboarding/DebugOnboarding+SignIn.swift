@@ -14,23 +14,23 @@
 
         static var welcome: [DebugScreen] {
             [
-                screen(
+                DebugScreen(
                     "first launch",
-                    "First launch, or after the last profile left this Mac. Its ✕ closes the app’s main window, not this one.",
-                    DebugOnboardingScenario()
+                    "First launch, or after the last profile left this Mac. ✕ closes the window; choose a state to open it again.",
+                    scenario()
                 )
                 .council("onb-welcome"),
-                screen(
+                DebugScreen(
                     "offline", "No network, so neither way in can start.",
-                    DebugOnboardingScenario(isOffline: true)),
-                screen(
+                    scenario(isOffline: true)),
+                DebugScreen(
                     "adding another profile", "Someone already signed in chose Add Profile. ✕ goes back.",
-                    DebugOnboardingScenario(hasOtherProfile: true)
+                    addingProfile()
                 )
                 .council("onb-add-profile-sheet"),
-                screen(
+                DebugScreen(
                     "with an error", "The app’s data couldn’t be opened before signing in.",
-                    DebugOnboardingScenario(prepare: {
+                    scenario(prepare: {
                         $0.workspace.lastError = UserFacingError.message(
                             for: MarmotKitError.KeystoreUnavailable(details: ""))
                     })),
@@ -44,7 +44,7 @@
                 signInPane("empty", "Nothing pasted yet.")
                     .council("onb-signin"),
                 signInPane(
-                    "key entered", "Ready to sign in. Sign In opens the chats here.",
+                    "key entered", "Ready to sign in. Sign In opens the chats.",
                     typed: DebugFixtures.privateKey
                 )
                 .council("onb-signin-typed"),
@@ -59,9 +59,9 @@
                 signInPane(
                     "wrong signer link", "Part of the link is missing.",
                     typed: DebugFixtures.invalidSignerLink),
-                screen(
+                DebugScreen(
                     "signing in", "The key was accepted and the profile is being opened.",
-                    DebugOnboardingScenario(
+                    scenario(
                         prepare: {
                             $0.workspace.showLogin()
                             $0.workspace.loginIdentity = DebugFixtures.privateKey
@@ -71,9 +71,9 @@
                     )
                 )
                 .council("onb-signin-loading"),
-                screen(
+                DebugScreen(
                     "couldn’t sign in", "Signing in failed. The key is cleared, so it’s pasted again.",
-                    DebugOnboardingScenario(
+                    scenario(
                         prepare: {
                             $0.workspace.showLogin()
                             $0.workspace.loginIdentity = DebugFixtures.privateKey
@@ -81,9 +81,9 @@
                         },
                         act: { await $0.session.signInFromWindow(in: $0.workspace) }
                     )),
-                screen(
+                DebugScreen(
                     "this Mac was removed", "Another of the profile’s devices removed this Mac.",
-                    DebugOnboardingScenario(
+                    scenario(
                         prepare: {
                             $0.workspace.showLogin()
                             $0.workspace.loginIdentity = DebugFixtures.privateKey
@@ -93,9 +93,9 @@
                         },
                         act: { await $0.session.signInFromWindow(in: $0.workspace) }
                     )),
-                screen(
+                DebugScreen(
                     "offline", "The key can be pasted, but not sent.",
-                    DebugOnboardingScenario(
+                    scenario(
                         isOffline: true,
                         prepare: {
                             $0.workspace.showLogin()
@@ -108,9 +108,9 @@
         private static func signInPane(
             _ title: String, _ note: String, typed: String = ""
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugOnboardingScenario(prepare: {
+                scenario(prepare: {
                     $0.workspace.showLogin()
                     $0.workspace.loginIdentity = typed
                 }))
@@ -129,28 +129,28 @@
                 signerLink(
                     "private key, not a link", "The wrong thing was pasted.",
                     typed: DebugFixtures.privateKey),
-                screen(
+                DebugScreen(
                     "link refused", "The link looked right but couldn’t be used.",
-                    DebugOnboardingScenario(prepare: {
+                    scenario(prepare: {
                         $0.runtime.nip46SessionFactory = { _ in throw Nip46ErrorFfi.Invalid }
                         $0.workspace.showRemoteSigner(pastedLink: DebugFixtures.signerLink)
                     })),
-                screen(
+                DebugScreen(
                     "permissions", "What the signer will be asked to allow, before connecting.",
-                    DebugOnboardingScenario(act: {
+                    scenario(act: {
                         await $0.openSignerPermissions(DebugFixtures.signer(answersAfter: .seconds(1.5)))
                     })),
-                screen(
+                DebugScreen(
                     "connecting", "Waiting for the signer to answer.",
-                    DebugOnboardingScenario(act: {
+                    scenario(act: {
                         await $0.connectSigner(DebugFixtures.signer(answersAfter: .seconds(3_600)))
                     })),
-                screen(
+                DebugScreen(
                     "approve in the browser", "The signer wants the connection approved on its page.",
-                    DebugOnboardingScenario(act: { await $0.connectSigner(DebugFixtures.signerWantingApproval()) })),
-                screen(
+                    scenario(act: { await $0.connectSigner(DebugFixtures.signerWantingApproval()) })),
+                DebugScreen(
                     "approved, waiting", "Approved in the browser, not confirmed yet.",
-                    DebugOnboardingScenario(act: { stage in
+                    scenario(act: { stage in
                         let handle = FakeNip46SessionHandle()
                         handle.onConnect = { handle in
                             handle.currentStatus = DebugFixtures.approvalStatus
@@ -164,15 +164,15 @@
                         // Still the same question: only the signer’s answer ends it.
                         handle.currentStatus = DebugFixtures.approvalStatus
                     })),
-                screen(
+                DebugScreen(
                     "finishing sign-in", "The signer connected and the profile is being opened.",
-                    DebugOnboardingScenario(act: {
+                    scenario(act: {
                         $0.runtime.loginGate.isEnabled = true
                         await $0.connectSigner(DebugFixtures.signer(answersAfter: .milliseconds(200)))
                     })),
-                screen(
+                DebugScreen(
                     "this Mac was removed", "Another of the profile’s devices removed this Mac.",
-                    DebugOnboardingScenario(act: {
+                    scenario(act: {
                         $0.runtime.storedAccounts = [DebugFixtures.makeAccount(external: true, unlinked: true)]
                         $0.runtime.beginNip46OnboardingError = MarmotKitError.AccountUnlinked(
                             accountRef: DebugFixtures.account.label)
@@ -184,9 +184,9 @@
         private static func signerLink(
             _ title: String, _ note: String, typed: String = ""
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugOnboardingScenario(prepare: {
+                scenario(prepare: {
                     $0.workspace.showRemoteSigner()
                     $0.workspace.remoteSignerSignIn.bunkerLink = typed
                 }))
@@ -206,9 +206,9 @@
                 ("something else went wrong", .Unsupported),
             ]
             return failures.map { title, error in
-                screen(
+                DebugScreen(
                     "failed, \(title)", "Connecting to the signer ended with this message.",
-                    DebugOnboardingScenario(act: { await $0.connectSigner(DebugFixtures.failingSigner(error)) }))
+                    scenario(act: { await $0.connectSigner(DebugFixtures.failingSigner(error)) }))
             }
         }
 
@@ -228,9 +228,9 @@
                     fill($0)
                     $0.workspace.isUploadingProfileImage = true
                 },
-                screen(
+                DebugScreen(
                     "creating", "The profile is being created.",
-                    DebugOnboardingScenario(
+                    scenario(
                         prepare: {
                             $0.workspace.showSignUp()
                             fill($0)
@@ -250,9 +250,9 @@
                     $0.workspace.signUpCreatedAccountRef = DebugFixtures.account.label
                     $0.workspace.lastError = UserFacingError.message(for: MarmotKitError.Publish(details: ""))
                 },
-                screen(
+                DebugScreen(
                     "offline", "Can be filled in, but not sent.",
-                    DebugOnboardingScenario(
+                    scenario(
                         isOffline: true,
                         prepare: {
                             $0.workspace.showSignUp()
@@ -264,17 +264,17 @@
 
         private static func signUpPane(
             _ title: String, _ note: String,
-            with change: @escaping @MainActor (DebugOnboardingStageModel) -> Void = { _ in }
+            with change: @escaping @MainActor (DebugApp) -> Void = { _ in }
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugOnboardingScenario(prepare: {
+                scenario(prepare: {
                     $0.workspace.showSignUp()
                     change($0)
                 }))
         }
 
-        private static func fill(_ stage: DebugOnboardingStageModel) {
+        private static func fill(_ stage: DebugApp) {
             stage.workspace.signUpDraft.displayName = DebugFixtures.profileName
             stage.workspace.signUpDraft.about = "Designer and weekend baker."
         }

@@ -85,6 +85,7 @@ final class AccountScope {
         linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
         translationSettingsStore: (any MessageTranslationSettingsStoring)? = nil,
         translationCatalog: MessageTranslationLanguageCatalog? = nil,
+        ownerAuthenticator: any DeviceOwnerAuthenticating = LocalAuthenticationDeviceOwnerAuthenticator(),
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -200,7 +201,8 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime,
             noticeStore: linkedDevicesNotices,
-            requestLedger: DeviceLinkRequestLedger(defaults: resolvedPreferences.defaults)
+            requestLedger: DeviceLinkRequestLedger(defaults: resolvedPreferences.defaults),
+            ownerAuthenticator: ownerAuthenticator
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,

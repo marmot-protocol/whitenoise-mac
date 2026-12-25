@@ -15,11 +15,11 @@
             _ title: String, _ note: String, _ step: OnboardingStepStateFfi,
             proposal: OnboardingRepairProposalFfi? = nil, opensStep: Bool = true,
             mode: AccountSetupRelayStep.Mode = .overview, refusal: MarmotKitError? = nil,
-            act: @escaping @MainActor (DebugOnboardingStageModel) async -> Void = { _ in }
+            act: @escaping @MainActor (DebugApp) async -> Void = { _ in }
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugOnboardingScenario(
+                scenario(
                     setup: .init(
                         snapshot: DebugSetup.snapshot(at: step, proposal: proposal),
                         reviewing: opensStep ? step.step : nil,
@@ -34,9 +34,16 @@
 
         static var checklist: [DebugScreen] {
             [
-                DebugScreen("loading", "A new profile’s setup is being read.") {
-                    OnboardingCard { OnboardingLoadingPane() }
-                },
+                DebugScreen(
+                    "loading", "A new profile was added and its setup is being read.",
+                    addingProfile { app in
+                        guard let presentationID = app.addProfile.presentationID else { return }
+                        app.workspace.showLogin()
+                        app.workspace.loginIdentity = DebugFixtures.privateKey
+                        app.holdsNextProfile = true
+                        await app.session.signInForAddProfile(
+                            app.addProfile, in: app.workspace, presentationID: presentationID)
+                    }),
                 setup(
                     "checking first step", "Right after signing in.",
                     DebugSetup.step(.profile, .checking), opensStep: false),
@@ -61,30 +68,30 @@
                     "secure messaging needs fixing", "The last step failed.",
                     DebugSetup.step(.keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry]),
                     opensStep: false),
-                screen(
+                DebugScreen(
                     "step skipped", "The profile was skipped and setup went on.",
-                    DebugOnboardingScenario(setup: .init(snapshot: skippedProfile))),
-                screen(
+                    scenario(setup: .init(snapshot: skippedProfile))),
+                DebugScreen(
                     "check failed", "Setup couldn’t run. Try Again starts it once more.",
-                    DebugOnboardingScenario(
+                    scenario(
                         setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.step(.relays, .pending))),
                         prepare: { $0.runtime.runOnboardingError = MarmotKitError.TransportClosed },
                         act: { stage in
-                            await stage.wait { stage.coordinator?.error != nil }
+                            await stage.wait { stage.onboarding?.error != nil }
                             stage.runtime.runOnboardingError = nil
                         }
                     )),
-                screen(
+                DebugScreen(
                     "approve in the browser",
                     "A remote signer wants a step approved in the browser.", signerApproval),
-                screen(
+                DebugScreen(
                     "closing sign-in", "Sign-in was cancelled and is being wrapped up.",
-                    DebugOnboardingScenario(
+                    scenario(
                         setup: .init(
                             snapshot: DebugSetup.snapshot(at: DebugSetup.step(.relays, .checking), cancelling: true)))),
-                screen(
+                DebugScreen(
                     "ready to chat", "Every step is done.",
-                    DebugOnboardingScenario(setup: .init(snapshot: lastStepWaiting))
+                    scenario(setup: .init(snapshot: lastStepWaiting))
                 )
                 .council("onb-setup-done"),
             ]
@@ -102,8 +109,8 @@
             DebugSetup.snapshot(at: DebugSetup.step(.keyPackage, .pending))
         }
 
-        private static var signerApproval: DebugOnboardingScenario {
-            DebugOnboardingScenario(
+        private static var signerApproval: DebugScenario {
+            scenario(
                 setup: .init(
                     snapshot: DebugSetup.snapshot(at: DebugSetup.step(.keyPackage, .pending)), isExternalSigner: true),
                 prepare: {
@@ -286,10 +293,10 @@
         private static func deviceNotice(
             _ title: String, _ discovery: OnboardingDeviceDiscoveryFfi
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 "\(title) (not used)",
                 "People don’t see this today: with device linking on, setup moves past it by itself.",
-                DebugOnboardingScenario(
+                scenario(
                     setup: .init(
                         snapshot: DebugSetup.snapshot(
                             at: DebugSetup.step(.singleDevice, .needsInput, actions: [.continueAnyway, .retry]),

@@ -15,33 +15,59 @@
 
         static let brokenChat: [DebugScreen] = [
             DebugScreen(
-                "message not delivered", "All a failed message says, whatever went wrong. Retry does nothing here."
-            ) {
-                DebugChatFoot(showsFailedMessage: true)
-            },
+                "message not delivered", "All a failed message says, whatever went wrong.",
+                DebugScenario(act: { failMessage(in: $0) })),
             failure(
                 "needs to be rejoined", .GroupUnrecoverableRepairRequired(groupIdHex: DebugFixtures.groupIdHex),
-                note: "After Retry, a reaction or an edit failed. In the app, the message field is right below it."),
+                note: "After Retry, a reaction or an edit failed."),
             failure(
                 "too far behind to send", .GroupSendQueueFull(groupIdHex: DebugFixtures.groupIdHex),
                 note: "After Retry, a reaction or an edit failed while the chat is still catching up."),
-            DebugScreen("upgraded chat on its way", "The chat moved to a new one, which hasn’t arrived yet.") {
-                DebugChatFoot(upgrade: .awaiting)
-            },
-            DebugScreen("upgraded chat didn’t arrive", "The new chat never came. Dismiss leaves this one read-only.") {
-                DebugChatFoot(upgrade: .notReceived)
-            },
-            DebugScreen("couldn’t dismiss", "Dismiss was pressed and failed.") {
-                DebugChatFoot(
-                    upgrade: .notReceived,
-                    dismissFailure: UserFacingError.message(for: MarmotKitError.TransportClosed))
-            },
+            upgraded(
+                "upgraded chat on its way", "The chat moved to a new one, which hasn’t arrived yet.", .awaiting),
+            upgraded(
+                "upgraded chat didn’t arrive", "The new chat never came. Dismiss leaves this one read-only.",
+                .notReceived),
+            upgraded("couldn’t dismiss", "Dismiss was pressed and failed.", .notReceived, dismissFails: true),
         ]
 
+        private static func failMessage(in app: DebugApp) {
+            guard let chat = app.workspace.selectedComposerDraftKey else { return }
+            app.workspace.pendingOutgoingTextMessagesByConversation[chat] = [
+                PendingOutgoingTextMessage(text: "See you at seven?", state: .failed)
+            ]
+        }
+
         private static func failure(_ title: String, _ error: MarmotKitError, note: String) -> DebugScreen {
-            DebugScreen(title, note) {
-                DebugChatFoot(showsFailedMessage: true, failure: UserFacingError.message(for: error))
-            }
+            DebugScreen(
+                title, note,
+                DebugScenario(act: { app in
+                    let conversation = await app.openConversation()
+                    failMessage(in: app)
+                    conversation?.actionFailure = UserFacingError.message(for: error)
+                }))
+        }
+
+        private static func upgraded(
+            _ title: String, _ note: String, _ status: ReInitSuccessorStatusFfi, dismissFails: Bool = false
+        ) -> DebugScreen {
+            DebugScreen(
+                title, note,
+                DebugScenario(
+                    prepare: { app in
+                        app.changeOpenChat {
+                            $0.reinitialized = true
+                            $0.successorStatus = status
+                        }
+                        app.changeOpenConversation { $0.header.lifecycle = .reinitialized }
+                        app.runtime.dismissReinitSuccessorError = dismissFails ? MarmotKitError.TransportClosed : nil
+                    },
+                    act: { app in
+                        guard dismissFails, let conversation = await app.openConversation() else { return }
+                        await app.wait { conversation.reinitSuccessorStatus != nil }
+                        await conversation.dismissReinitSuccessorNotice()
+                    }
+                ))
         }
 
         // MARK: - Changing the group
@@ -64,15 +90,14 @@
                 ("update replaced", "update_group_data", "abandoned"),
             ]
             let asked: [DebugScreen] = [
-                DebugScreen("chat may be out of date", "Asked before a change while the chat is catching up.") {
-                    DebugAdvisoryStage(advisory: .catchingUp, isInvite: false)
-                },
-                DebugScreen("chat may be out of date, inviting", "The same, with a stronger warning.") {
-                    DebugAdvisoryStage(advisory: .catchingUp, isInvite: true)
-                },
-                DebugScreen("last change not delivered", "Asked before the next change.") {
-                    DebugAdvisoryStage(advisory: .commitUndelivered, isInvite: false)
-                },
+                DebugScreen(
+                    "chat may be out of date", "Asked before a change while the chat is catching up.",
+                    asking(.catchingUp)),
+                DebugScreen(
+                    "chat may be out of date, inviting", "The same, with a stronger warning.",
+                    asking(.catchingUp, isInvite: true)),
+                DebugScreen(
+                    "last change not delivered", "Asked before the next change.", asking(.commitUndelivered)),
             ]
             let droppedChanges = refused.map { title, kind, reason, artifact in
                 dropped(
@@ -87,98 +112,24 @@
             return asked + droppedChanges + undoneChanges
         }()
 
+        private static func asking(_ advisory: GroupChangeAdvisory, isInvite: Bool = false) -> DebugScenario {
+            DebugScenario(act: { app in
+                _ = await app.session.accountScope?.groupChangeAdvisory.requestConsent(
+                    for: advisory, isInvite: isInvite)
+            })
+        }
+
         /// The words follow the app's language, so they are read when the state is shown.
         private static func dropped(
             _ name: String, title: @autoclosure @escaping () -> String,
             message: @autoclosure @escaping () -> String
         ) -> DebugScreen {
-            DebugScreen(name, "In the window’s corner for six seconds. Start Over shows it again.") {
-                DebugDroppedChangeStage(title: title(), message: message())
-            }
+            DebugScreen(
+                name, "In the window’s corner for six seconds. Start Over shows it again.",
+                DebugScenario(act: { app in
+                    app.session.accountScope?.refusedIntents.announce(
+                        intentIdHex: "debug-change", title: title(), message: message())
+                }))
         }
-    }
-
-    // MARK: - Stages
-
-    /// The end of a chat: its last message and what stands over, or in place of, the message field.
-    private struct DebugChatFoot: View {
-        var showsFailedMessage = false
-        var failure: String?
-        var upgrade: ReInitSuccessorStatusFfi?
-        var dismissFailure: String?
-        @State private var isDismissed = false
-
-        init(
-            showsFailedMessage: Bool = false, failure: String? = nil, upgrade: ReInitSuccessorStatusFfi? = nil,
-            dismissFailure: String? = nil
-        ) {
-            self.showsFailedMessage = showsFailedMessage
-            self.failure = failure
-            self.upgrade = upgrade
-            self.dismissFailure = dismissFailure
-        }
-
-        var body: some View {
-            DebugLazyStage {
-                DebugFixtures.makeWorkspace(
-                    runtime: DebugFixtures.makeRuntime(accounts: [DebugFixtures.account]), signedIn: true)
-            } content: { workspace in
-                VStack(spacing: 12) {
-                    Spacer()
-                    if showsFailedMessage {
-                        PendingOutgoingTextBubble(
-                            message: PendingOutgoingTextMessage(text: "See you at seven?", state: .failed),
-                            timestampReferenceDate: .now, timestampLocale: AppLanguage.currentLocale)
-                    }
-                    if let failure, !isDismissed {
-                        ComposerNotice(message: failure, onDismiss: { isDismissed = true })
-                    }
-                    if let upgrade {
-                        GroupLifecycleComposerNotice(
-                            lifecycle: .reinitialized,
-                            reinitSuccessorStatus: isDismissed ? .dismissed : upgrade,
-                            dismissReinitNoticeFailure: dismissFailure,
-                            onDismissReinitNotice: { isDismissed = dismissFailure == nil })
-                    }
-                }
-                .padding(16)
-                .frame(width: 720, height: 420)
-                .background(.background)
-                .environment(workspace)
-            }
-        }
-    }
-
-    private struct DebugAdvisoryStage: View {
-        let advisory: GroupChangeAdvisory
-        let isInvite: Bool
-        @State private var prompter = GroupChangeAdvisoryPrompter()
-
-        var body: some View {
-            DebugEndCard(title: "The alert is closed")
-                .groupChangeAdvisoryAlert(prompter)
-                .task { _ = await prompter.requestConsent(for: advisory, isInvite: isInvite) }
-        }
-    }
-
-    private struct DebugDroppedChangeStage: View {
-        let title: String
-        let message: String
-        @State private var model = RefusedIntentNoticesViewModel(
-            accountIdHex: DebugFixtures.accountIdHex, runtime: nil)
-
-        var body: some View {
-            RefusedIntentToast(model: model)
-                .frame(width: 720, height: 420, alignment: .bottomLeading)
-                .background(.background)
-                .onAppear { model.announce(intentIdHex: "debug-change", title: title, message: message) }
-        }
-    }
-
-    #Preview("Needs to be rejoined") {
-        DebugChatFoot(
-            showsFailedMessage: true,
-            failure: UserFacingError.message(
-                for: MarmotKitError.GroupUnrecoverableRepairRequired(groupIdHex: DebugFixtures.groupIdHex)))
     }
 #endif

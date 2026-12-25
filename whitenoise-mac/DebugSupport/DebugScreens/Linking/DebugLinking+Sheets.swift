@@ -36,19 +36,17 @@
                 newDevice(
                     "linked", "Done, and this Mac already has a name.", .linked,
                     devices: [DebugFixtures.thisMac(linkedIn: true), DebugFixtures.phone(isFounding: true)]),
-                screen(
+                DebugScreen(
                     "couldn’t start", "The request couldn’t be sent.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         act: {
                             $0.state.nextActionError = refusal("sign_ins_unchecked")
                             await $0.linking.startLink()
                         }
                     )),
-                screen(
+                DebugScreen(
                     "couldn’t confirm match", "They Match was pressed and failed.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         report: { $0.snapshot.newDevice = .comparing(code: DebugFixtures.code) },
                         act: {
                             $0.linking.showNewDeviceLink()
@@ -68,10 +66,9 @@
         private static func offer(
             _ title: String, _ note: String, otherKey: Bool = false
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugLinkingScenario(
-                    surface: .sheet,
+                scenario(
                     report: {
                         var signIn = DebugFixtures.signIn(slot: DebugFixtures.phoneSlot, before: true)
                         signIn.otherPqKey = otherKey
@@ -84,15 +81,14 @@
 
         private static func newDevice(
             _ title: String, _ note: String, _ state: NewDeviceLinkStateFfi,
-            devices: [LinkedDeviceFfi] = []
+            devices: @autoclosure @escaping () -> [LinkedDeviceFfi] = []
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugLinkingScenario(
-                    surface: .sheet,
+                scenario(
                     report: {
                         $0.snapshot.newDevice = state
-                        $0.devices = devices
+                        $0.devices = devices()
                     },
                     act: { $0.linking.showNewDeviceLink() }
                 ))
@@ -103,10 +99,9 @@
         static var approve: [DebugScreen] {
             let comparing = DeviceLinkPromptStateFfi.comparing(code: DebugFixtures.code)
             return [
-                screen(
+                DebugScreen(
                     "how to start", "Explains how to start, and waits for the request.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         report: { $0.devices = [DebugFixtures.thisMac()] },
                         act: { $0.linking.showAddNewDevice() }
                     )),
@@ -160,19 +155,18 @@
         }
 
         private static func prompt(
-            _ title: String, _ note: String, _ state: DeviceLinkPromptStateFfi,
-            devices: [LinkedDeviceFfi] = [DebugFixtures.thisMac()], closedChats: Int = 0,
+            _ title: String, _ note: String, _ state: @autoclosure @escaping () -> DeviceLinkPromptStateFfi,
+            devices: @autoclosure @escaping () -> [LinkedDeviceFfi] = [DebugFixtures.thisMac()], closedChats: Int = 0,
             authentication: DebugOwnerAuthenticator.Answer = .approve, verified: Bool = false,
             refusal: MarmotKitError? = nil
         ) -> DebugScreen {
-            screen(
+            DebugScreen(
                 title, note,
-                DebugLinkingScenario(
-                    surface: .sheet,
+                scenario(
                     authentication: authentication,
                     report: {
-                        $0.snapshot.prompts = [DebugFixtures.prompt(state)]
-                        $0.devices = devices
+                        $0.snapshot.prompts = [DebugFixtures.prompt(state())]
+                        $0.devices = devices()
                         $0.chatsClosedToLinkedDevices = Array(closedChatRecords.prefix(closedChats))
                     },
                     act: {
@@ -190,20 +184,18 @@
 
         static var warnings: [DebugScreen] {
             [
-                screen(
+                DebugScreen(
                     "request reported", "The request was turned down and the sign-in refused.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         report: { reportRequest($0) },
                         act: {
                             $0.linking.showPrompt(DebugFixtures.promptId)
                             await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
                         }
                     )),
-                screen(
+                DebugScreen(
                     "couldn’t report", "The refusal didn’t go through. Retry works.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         report: { reportRequest($0) },
                         act: {
                             $0.linking.showPrompt(DebugFixtures.promptId)
@@ -211,10 +203,9 @@
                             await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
                         }
                     )),
-                screen(
+                DebugScreen(
                     "someone keeps asking", "Several requests in an hour were turned down at once.",
-                    DebugLinkingScenario(
-                        surface: .sheet,
+                    scenario(
                         unansweredRequests: 3,
                         report: { reportRequest($0) },
                         act: { await $0.linking.handleRepeatedLinkRequests() }

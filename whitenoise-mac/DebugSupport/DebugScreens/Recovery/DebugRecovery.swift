@@ -28,17 +28,42 @@
 
         private static let setup: [DebugScreen] = [
             DebugScreen(
-                "needs recovery", "The saved setup can’t be read. Recovering signs out and goes back to Welcome."
-            ) {
-                DebugSetupRecoveryStage()
-            },
-            DebugScreen("needs recovery, remote signer", "The same, for a profile that uses a remote signer.") {
-                DebugSetupRecoveryStage(isExternalSigner: true)
-            },
-            DebugScreen("recovery failed", "Tick the box and press the button: it fails with an error.") {
-                DebugSetupRecoveryStage(refusal: .TransportClosed)
-            },
+                "needs recovery", "The saved setup can’t be read. Recovering signs out and goes back to Welcome.",
+                unreadableSetup()),
+            DebugScreen(
+                "needs recovery, remote signer", "The same, for a profile that uses a remote signer.",
+                unreadableSetup(isExternalSigner: true)),
+            DebugScreen(
+                "recovery failed", "Tick the box and press the button: it fails with an error.",
+                unreadableSetup(refusal: .TransportClosed)),
         ]
+
+        private static func unreadableSetup(
+            isExternalSigner: Bool = false, refusal: MarmotKitError? = nil
+        ) -> DebugScenario {
+            DebugScenario(
+                start: .setup,
+                profiles: [DebugFixtures.makeAccount(external: isExternalSigner)],
+                prepare: { app in
+                    let steps: [OnboardingStepFfi] = [
+                        .profile, .follows, .relays, .inboxRelays, .singleDevice, .keyPackage,
+                    ]
+                    app.runtime.onboardingState = OnboardingSnapshotFfi(
+                        accountIdHex: DebugFixtures.accountIdHex, recoveryEpoch: "debug-epoch", revision: 1,
+                        ready: false,
+                        steps: steps.map {
+                            OnboardingStepStateFfi(
+                                step: $0, status: .pending, findings: [], actions: [], checkedAt: nil)
+                        },
+                        proposal: nil, singleDeviceNotice: nil, cancellationPending: false)
+                    app.runtime.onboardingScript = { _, snapshot in
+                        try await Task.sleep(for: .milliseconds(800))
+                        if let refusal { throw refusal }
+                        return snapshot
+                    }
+                }
+            )
+        }
 
         // MARK: - History
 
@@ -55,31 +80,45 @@
                 ("before rejoining", .beforeRejoin),
             ]
             return causes.map { title, cause in
-                DebugScreen(title, "Above the chat list, until dismissed.") {
-                    DebugMissingHistoryStage(causes: [cause])
-                }
-                .council("notice-history")
+                DebugScreen(title, "Above the chat list, until dismissed.", history(missing: [cause]))
+                    .council("notice-history")
             } + [
-                DebugScreen("two at once", "Each is dismissed on its own.") {
-                    DebugMissingHistoryStage(causes: [.deliveryLoss, .incrementalHistory])
-                },
-                DebugScreen("couldn’t dismiss", "Dismiss was pressed and failed.") {
-                    DebugMissingHistoryStage(causes: [.deliveryLoss], dismissFails: true)
-                },
+                DebugScreen(
+                    "two at once", "Each is dismissed on its own.",
+                    history(missing: [.deliveryLoss, .incrementalHistory])),
+                DebugScreen(
+                    "couldn’t dismiss", "Dismiss was pressed and failed.",
+                    history(missing: [.deliveryLoss], dismissFails: true)),
             ]
         }()
 
+        private static func history(
+            missing causes: [HistoryNoticeCauseFfi], dismissFails: Bool = false
+        ) -> DebugScenario {
+            DebugScenario(
+                prepare: { app in
+                    app.runtime.recoveryActionError = dismissFails ? .TransportClosed : nil
+                    app.runtime.historyNoticeRecords = causes.enumerated().map { index, cause in
+                        HistoryNoticeFfi(noticeId: "debug-\(index)", cause: cause, groupIdHex: nil, parkedAtMs: nil)
+                    }
+                },
+                act: { app in
+                    guard dismissFails, let notices = app.session.accountScope?.historyNotices else { return }
+                    await app.wait { !notices.notices.isEmpty }
+                    await notices.dismiss(["debug-0"])
+                }
+            )
+        }
+
         private static let catchingUp: [DebugScreen] = [
-            DebugScreen("above the chat list", "Fetching what arrived while this Mac was offline.") {
-                DebugSidebarColumn { AccountCatchingUpRow(model: .preview(inboxCatchingUp: true)) }
-            }
+            DebugScreen(
+                "above the chat list", "Fetching what arrived while this Mac was offline. Shows after two seconds.",
+                DebugScenario(prepare: { $0.runtime.inboxCatchingUp = true })
+            )
             .council("notice-catching-up"),
-            DebugScreen("in a chat’s header", "The same, under the name of a chat that’s open.") {
-                ConversationToolbarIdentity(chat: ChatItem.samples[0], metadata: nil, isCatchingUp: true)
-                    .padding(12)
-                    .frame(width: 320, alignment: .leading)
-                    .background(.background)
-            },
+            DebugScreen(
+                "in a chat’s header", "The same, under the name of a chat that’s open. Shows after two seconds.",
+                DebugScenario(prepare: { $0.runtime.catchingUpGroupIds = [DebugFixtures.groupIdHex] })),
         ]
 
         // MARK: - Chat Info
@@ -117,7 +156,7 @@
         ]
 
         private static let invitation = GroupRejoinInvitationFfi(
-            welcomeIdHex: String(repeating: "7a", count: 32), welcomerAccountIdHex: DebugFixtures.otherAccountIdHex,
+            welcomeIdHex: String(repeating: "7a", count: 32), welcomerAccountIdHex: DebugChats.Person.carol.id,
             epoch: 12, localStateToken: "debug")
 
         private static func chat(
@@ -129,26 +168,60 @@
                 failedReinvites: 0, rejoinInvitations: [])
             change(&status)
             let shown = status
-            return DebugScreen(title, note) {
-                DebugChatRecoveryStage(status: shown, actionError: actionError, readFails: readFails)
-            }
+            return DebugScreen(
+                title, note,
+                DebugScenario(
+                    prepare: { app in
+                        app.runtime.groupRecoveryStatuses[shown.groupIdHex] = shown
+                        app.runtime.recoveryReadError = readFails ? .TransportClosed : nil
+                        app.runtime.recoveryActionError = actionError
+                        app.runtime.historyNoticeRecords = shown.historyNoticeIds.map {
+                            HistoryNoticeFfi(
+                                noticeId: $0, cause: .epochGap, groupIdHex: shown.groupIdHex, parkedAtMs: nil)
+                        }
+                    },
+                    act: { await $0.openChatInfo() }
+                ))
         }
 
         // MARK: - Quarantined groups
 
         private static let quarantined: [DebugScreen] = [
-            DebugScreen("every reason", "Settings → Developer Tools. Retry Recovery brings a group back.") {
-                DebugQuarantineStage(reasons: quarantineReasons)
-            }
+            DebugScreen(
+                "every reason", "Settings → Developer Tools. Retry Recovery brings a group back.",
+                quarantine(quarantineReasons)
+            )
             .council("set-quarantined"),
-            DebugScreen("none", "The usual, empty state.") { DebugQuarantineStage(reasons: []) },
-            DebugScreen("couldn’t load", "The list couldn’t be read. Retry Loading fails too.") {
-                DebugQuarantineStage(reasons: [], readFails: true)
-            },
-            DebugScreen("retry failed", "Retry Recovery was pressed and failed.") {
-                DebugQuarantineStage(reasons: quarantineReasons, retryFails: true)
-            },
+            DebugScreen("none", "The usual, empty state.", quarantine([])),
+            DebugScreen(
+                "couldn’t load", "The list couldn’t be read. Retry Loading fails too.", quarantine([], readFails: true)),
+            DebugScreen(
+                "retry failed", "Retry Recovery was pressed and failed.",
+                quarantine(quarantineReasons, retryFails: true)),
         ]
+
+        private static func quarantine(
+            _ reasons: [AppGroupHydrationQuarantineReasonFfi], readFails: Bool = false, retryFails: Bool = false
+        ) -> DebugScenario {
+            DebugScenario(
+                settingsPage: .quarantinedGroups,
+                prepare: { app in
+                    app.workspace.developerMode = true
+                    app.runtime.recoveryReadError = readFails ? .TransportClosed : nil
+                    app.runtime.recoveryActionError = retryFails ? .TransportClosed : nil
+                    app.runtime.quarantinedGroupRecords = reasons.enumerated().map { index, reason in
+                        AppQuarantinedGroupFfi(groupIdHex: String(repeating: "\(index)c", count: 32), reason: reason)
+                    }
+                },
+                act: { app in
+                    guard retryFails, let model = app.session.accountScope?.settingsModel.quarantinedGroups else {
+                        return
+                    }
+                    await app.wait { !model.groups.isEmpty }
+                    if let group = model.groups.first { await model.retry(group.groupIdHex) }
+                }
+            )
+        }
 
         private static let quarantineReasons: [AppGroupHydrationQuarantineReasonFfi] = [
             .openMlsLoadFailed, .openMlsGroupMissing, .memberValidationFailed, .groupRecordLoadFailed,

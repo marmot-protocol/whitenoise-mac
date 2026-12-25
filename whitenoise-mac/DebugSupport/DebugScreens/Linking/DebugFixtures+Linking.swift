@@ -70,28 +70,4 @@
                 reason: reason, slotIdHex: unknownSlot, keyPackageRefHex: nil, occurredAt: minutesAgo(45))
         }
     }
-
-    /// Answers the Touch ID question without asking it.
-    nonisolated final class DebugOwnerAuthenticator: DeviceOwnerAuthenticating {
-        enum Answer: Sendable { case approve, cancel, fail, wait }
-        private let answer: Answer
-
-        init(_ answer: Answer) { self.answer = answer }
-
-        func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
-            switch answer {
-            case .approve:
-                try? await Task.sleep(for: .milliseconds(500))
-                return .authenticated
-            case .cancel:
-                try? await Task.sleep(for: .milliseconds(500))
-                return .cancelled
-            case .fail:
-                return .failed(message: L10n.string("Authentication isn’t available on this Mac."))
-            case .wait:
-                try? await Task.sleep(for: .seconds(3_600))
-                return .cancelled
-            }
-        }
-    }
 #endif

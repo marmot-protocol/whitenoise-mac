@@ -23,31 +23,24 @@
                 DebugSection("Chats After Linking", chats),
                 DebugSection("Linked Devices in Chat Info", chatInfoDevices),
                 DebugSection("Unlink and Sign Out", alerts),
-            ],
-            hasSheets: true
+            ]
         )
-
-        static func screen(_ title: String, _ note: String, _ scenario: DebugLinkingScenario) -> DebugScreen {
-            DebugScreen(title, note) { DebugLinkingStage(scenario: scenario) }
-        }
 
         // MARK: - Whole flows
 
         private static let flows: [DebugScreen] = [
-            screen(
+            DebugScreen(
                 "link this Mac",
                 "This Mac is the new device. The other device answers a moment after each of your steps.",
-                DebugLinkingScenario(
-                    surface: .sheet,
+                scenario(
                     report: { $0.signIns = [DebugFixtures.signIn(slot: DebugFixtures.phoneSlot, before: true)] },
                     act: { $0.linking.presentedSheet = .linkSuggestion },
                     plays: .approvesThisMac
                 )),
-            screen(
+            DebugScreen(
                 "approve another device",
                 "This Mac is already set up. A new iPhone asks to be linked after a moment.",
-                DebugLinkingScenario(
-                    surface: .sheet,
+                scenario(
                     report: { $0.devices = [DebugFixtures.thisMac()] },
                     act: { $0.linking.showAddNewDevice() },
                     plays: .asksThisMac

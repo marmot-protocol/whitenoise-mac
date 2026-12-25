@@ -33,17 +33,13 @@
             ]
         )
 
-        static func screen(_ title: String, _ note: String, _ scenario: DebugOnboardingScenario) -> DebugScreen {
-            DebugScreen(title, note) { DebugOnboardingStage(scenario: scenario) }
-        }
-
         // MARK: - Whole flows
 
         private static let flows: [DebugScreen] = [
-            screen(
+            DebugScreen(
                 "sign in and set up",
-                "From Welcome to the chats. Choose Sign In, then paste the test private key from the toolbar. Setup stops at the profile and the relays.",
-                DebugOnboardingScenario(
+                "From Welcome to the chats. Choose Sign In, then paste the test private key from Copy Test Value. Setup stops at the profile and the relays.",
+                scenario(
                     script: DebugSetupScript(firstAnswers: [
                         .profile: DebugSetup.addProfile, .relays: DebugSetup.relayDefaults,
                     ]),
@@ -57,17 +53,17 @@
                         stage.runtime.loginGate.release()
                     }
                 )),
-            screen(
+            DebugScreen(
                 "sign in with a remote signer",
-                "Choose Sign In, then the remote signer, and paste the test signer link from the toolbar. The signer asks for approval in the browser.",
-                DebugOnboardingScenario(prepare: {
+                "Choose Sign In, then the remote signer, and paste the test signer link from Copy Test Value. The signer asks for approval in the browser.",
+                scenario(prepare: {
                     $0.runtime.onboardingState = DebugSetup.untouched
                     $0.runtime.nip46SessionFactory = { _ in DebugFixtures.signerWantingApproval() }
                 })),
-            screen(
+            DebugScreen(
                 "create a profile",
                 "Choose Create Profile, type a name, and continue.",
-                DebugOnboardingScenario(
+                scenario(
                     prepare: { $0.runtime.createIdentityGate.isEnabled = true },
                     act: { stage in
                         await stage.runtime.createIdentityGate.waitUntilReached()
@@ -80,18 +76,15 @@
         // MARK: - App launch
 
         private static let launch: [DebugScreen] = [
-            DebugScreen("starting", "While the app opens its data, before anything else shows.") {
-                StartupView()
-                    .background(.background)
-            },
-            DebugScreen("Keychain locked", "The Mac’s Keychain can’t be read.") {
-                FailureView(message: UserFacingError.message(for: MarmotKitError.KeystoreUnavailable(details: "")))
-                    .background(.background)
-            },
-            DebugScreen("no storage left", "The disk is full.") {
-                FailureView(message: UserFacingError.message(for: MarmotKitError.StorageFull(details: "")))
-                    .background(.background)
-            },
+            DebugScreen(
+                "starting", "While the app opens its data, before anything else shows.",
+                DebugScenario(start: .launching(failure: nil))),
+            DebugScreen(
+                "Keychain locked", "The Mac’s Keychain can’t be read.",
+                DebugScenario(start: .launching(failure: .KeystoreUnavailable(details: "")))),
+            DebugScreen(
+                "no storage left", "The disk is full.",
+                DebugScenario(start: .launching(failure: .StorageFull(details: "")))),
         ]
     }
 #endif

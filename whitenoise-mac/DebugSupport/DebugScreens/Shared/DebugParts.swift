@@ -18,8 +18,6 @@
         let sections: [DebugSection]
         /// Made-up values to paste while trying this part.
         var valuesToPaste: [DebugPasteValue] = []
-        /// Whether its sheets can also be shown as real sheets, over a dimmed window.
-        var hasSheets = false
     }
 
     struct DebugPasteValue: Identifiable {
@@ -44,19 +42,18 @@
         let title: String
         /// When someone would see it.
         let note: String
+        /// What the app window shows for it.
+        let scenario: DebugScenario
         /// The id the design council's state list uses for the same state.
         private(set) var councilID: String?
         private(set) var name: String
-        let stage: @MainActor () -> AnyView
         var id: String { name }
 
-        init<Content: View>(
-            _ title: String, _ note: String, @ViewBuilder content: @escaping @MainActor () -> Content
-        ) {
+        init(_ title: String, _ note: String, _ scenario: DebugScenario) {
             self.title = title
             self.note = note
+            self.scenario = scenario
             name = title
-            stage = { AnyView(content()) }
         }
 
         func council(_ id: String) -> DebugScreen {
@@ -70,10 +67,5 @@
             screen.name = "\(section): \(title)"
             return screen
         }
-    }
-
-    extension EnvironmentValues {
-        /// Whether a part that `hasSheets` shows them as real sheets.
-        @Entry var debugUsesRealSheets = false
     }
 #endif

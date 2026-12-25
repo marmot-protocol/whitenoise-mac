@@ -13,6 +13,8 @@
 
     nonisolated final class FakeDeviceLinkingState: @unchecked Sendable {
         var snapshot = DeviceLinkSnapshotFfi(newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false)
+        /// What one profile reports instead of `snapshot`, by account ref.
+        var snapshotsByAccountRef: [String: DeviceLinkSnapshotFfi] = [:]
         var activity: [DeviceLinkAttemptFfi]? = []
         var devices: [LinkedDeviceFfi] = []
         var signIns: [UnrecognizedSignInFfi] = []
@@ -101,7 +103,7 @@
         func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             deviceLinking.countSnapshotRead()
             try deviceLinking.read()
-            let snapshot = deviceLinking.snapshot
+            let snapshot = deviceLinking.snapshotsByAccountRef[accountRef] ?? deviceLinking.snapshot
             await deviceLinking.snapshotReadGate.passIfArmed()
             return snapshot
         }

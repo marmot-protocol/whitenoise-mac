@@ -22,6 +22,9 @@ final class AppLifecycleObserver {
         center.publisher(for: NSWindow.willCloseNotification)
             .sink { [weak workspace] notification in
                 guard ConversationWindowIdentity.matches(notification.object) else { return }
+                #if DEBUG
+                    if DebugWindows.owns(notification.object as? NSWindow) { return }
+                #endif
                 workspace?.leaveActiveConversation()
             }
             .store(in: &cancellables)
@@ -309,12 +312,7 @@ struct whitenoise_macApp: App {
 
         #if DEBUG
             // Opened from the Window menu only; see DebugSupport/DebugScreens/README.md.
-            Window(Text(verbatim: "Debug Screens"), id: DebugScreensWindow.id) {
-                DebugScreensWindow()
-            }
-            .defaultSize(width: 1180, height: 900)
-            .restorationBehavior(.disabled)
-            .defaultLaunchBehavior(.suppressed)
+            DebugScreensScenes()
         #endif
     }
 

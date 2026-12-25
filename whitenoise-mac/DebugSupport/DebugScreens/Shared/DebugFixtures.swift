@@ -3,7 +3,7 @@
 //  DebugFixtures.swift
 //
 //  The made-up profiles, runtime and workspace every part of Debug Screens builds on. Nothing here
-//  reads or writes the development app's data, keychain, preferences or notifications.
+//  touches the development app's data, keychain or notifications, and its preferences are only read.
 //
 
 #if DEBUG
@@ -15,7 +15,9 @@
         static let accountIdHex = String(repeating: "a11c", count: 16)
         static let profileName = "Alice"
         static let otherAccountIdHex = String(repeating: "b0b0", count: 16)
-        static let groupIdHex = String(repeating: "9d", count: 32)
+        static let otherProfileName = "Bob"
+        /// The chat that is open in the app window.
+        static var groupIdHex: String { DebugChats.all[0].id }
 
         static let account = makeAccount()
         static let otherAccount = AccountSummaryFfi(
@@ -53,17 +55,14 @@
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("whitenoise-debug-screens-\(UUID().uuidString)", isDirectory: true)
             let runtime = FakeMarmotRuntime(accounts: accounts, createdAccount: account, storageRootPath: root.path)
-            runtime.installProfile(
-                accountIdHex: accountIdHex,
-                profile: UserProfileMetadataFfi(
-                    name: profileName,
-                    displayName: profileName,
-                    about: nil,
-                    picture: nil,
-                    nip05: nil,
-                    lud16: nil
-                )
-            )
+            for (id, name) in [(accountIdHex, profileName), (otherAccountIdHex, otherProfileName)] {
+                runtime.installProfile(accountIdHex: id, profile: profile(name))
+            }
+            // Nothing shared yet. Unset, it reads as shared media that can't be loaded.
+            runtime.attachmentHistoryPageResult = .page(
+                page: AttachmentPageFfi(
+                    entries: [], version: AttachmentHistoryVersion(noPointer: .init()), nextCursor: nil,
+                    hasMore: false))
             // Answered, so the diagnostics question never covers a screen.
             runtime.usageSettings.decision = .declined
             // As every released MarmotKit is.
@@ -71,7 +70,11 @@
             return runtime
         }
 
-        static func group(id: String = groupIdHex, name: String) -> AppGroupRecordFfi {
+        static func profile(_ name: String) -> UserProfileMetadataFfi {
+            UserProfileMetadataFfi(name: name, displayName: name, about: nil, picture: nil, nip05: nil, lud16: nil)
+        }
+
+        static func group(id: String, name: String) -> AppGroupRecordFfi {
             AppGroupRecordFfi(
                 groupIdHex: id,
                 endpoint: "",
@@ -96,25 +99,26 @@
 
         // MARK: - Workspace
 
-        /// A workspace on `runtime` that keeps everything it stores in throwaway places.
+        /// A signed-out workspace on `runtime` that keeps everything it stores in throwaway places. It
+        /// starts in the development app's language, which the app's own words follow everywhere.
         @MainActor
-        static func makeWorkspace(runtime: FakeMarmotRuntime, signedIn: Bool = false) -> WorkspaceState {
+        static func makeWorkspace(
+            runtime: FakeMarmotRuntime, appearance: AppearancePreference = .system
+        ) -> WorkspaceState {
             let cacheRoot = URL(fileURLWithPath: runtime.storageRootPath)
                 .appendingPathComponent("media-cache", isDirectory: true)
             let cacheKey = SymmetricKey(size: .bits256)
-            let workspace = WorkspaceState(
-                accounts: signedIn ? runtime.storedAccounts.map { AccountItem(summary: $0) } : [],
+            let preferences = AppPreferencesStore.makeEphemeral()
+            preferences.languagePreference = AppPreferencesStore.makeDefaultForCurrentProcess().languagePreference
+            preferences.appearancePreference = appearance
+            return WorkspaceState(
                 localNotificationCenter: DebugNotificationCenter(),
-                appActivityProvider: { true },
-                appActivationHandler: { _ in },
-                conversationWindowVisibilityProvider: { false },
                 mediaDiskCache: MessageMediaDiskCache(
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),
-                preferences: AppPreferencesStore.makeEphemeral(),
+                preferences: preferences,
                 clientFactory: { runtime }
             )
-            return workspace
         }
     }
 

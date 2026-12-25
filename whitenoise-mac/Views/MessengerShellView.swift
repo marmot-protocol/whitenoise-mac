@@ -505,7 +505,7 @@ private struct OnboardingEntryTrigger: Equatable {
     let canEnterChats: Bool
 }
 
-struct StartupView: View {
+private struct StartupView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -530,7 +530,7 @@ struct StartupView: View {
     }
 }
 
-struct FailureView: View {
+private struct FailureView: View {
     @Environment(\.locale) private var locale
     let message: String
 
