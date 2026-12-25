@@ -71,14 +71,6 @@ nonisolated enum StickerPackPresentation {
         packs.filter { !$0.installed && !installed.contains($0.coordinate) && !$0.stickers.isEmpty }
     }
 
-    /// A pasted link, coordinate or `naddr`, or nil when there is nothing to look up. MDK parses
-    /// and validates it; this only trims and bounds it.
-    static func lookupInput(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.utf8.count <= 2_048 else { return nil }
-        return trimmed
-    }
-
     static func title(_ pack: StickerPackFfi) -> String {
         guard let title = PeerDisplayText.sanitize(pack.title) else { return L10n.string("Sticker Pack") }
         return String(title.prefix(80))

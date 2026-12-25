@@ -81,15 +81,12 @@ final class StickerLibrary {
         }
     }
 
-    /// Refreshes discovery and the installed list from relays: once per account unless `force`.
-    /// The installed packs on screen stay usable if it fails. A caller arriving while a sync runs
-    /// waits for that one and gets its outcome.
-    func sync(force: Bool = false) async throws {
-        if let syncing {
-            try await syncing.value
-            if !force { return }
-        }
-        guard force || !hasSynced, let runtime else { return }
+    /// Refreshes discovery and the installed list from relays, once per account: one that failed is
+    /// tried again by the next request. The installed packs on screen stay usable meanwhile. A
+    /// caller arriving while a sync runs waits for that one and gets its outcome.
+    func sync() async throws {
+        if let syncing { return try await syncing.value }
+        guard !hasSynced, let runtime else { return }
         let task = Task { [accountRef] in
             _ = try await runtime.syncStickerPacks(accountRef: accountRef)
         }
@@ -221,116 +218,29 @@ final class StickerLibrary {
     }
 }
 
-/// Loads and caches decoded sticker images for one account.
-///
-/// MDK keeps no copy of a sticker image, so this keeps a bounded in-memory cache. Concurrent
-/// requests for one sticker share one download. A failed load stays failed until an explicit
-/// retry, so a broken sticker never re-dials its server from scrolling.
-@MainActor
-@Observable
-final class StickerAssetStore {
-    struct Loaded: Equatable {
-        let image: NSImage
-        let sticker: StickerFfi
+/// A decoded sticker image and what its pack says about it.
+struct LoadedSticker {
+    let image: NSImage
+    let sticker: StickerFfi
+}
 
-        static func == (lhs: Loaded, rhs: Loaded) -> Bool {
-            lhs.image === rhs.image && lhs.sticker == rhs.sticker
-        }
-    }
+/// One account's decoded stickers. MDK keeps no copy of a sticker image, so nothing else caches it.
+typealias StickerAssetStore = OnDemandImageStore<StickerKey, LoadedSticker>
 
-    /// How many decoded stickers stay in memory.
-    static let imageLimit = 96
-    /// Large enough for a timeline sticker at 2x.
-    static let pixelSize: CGFloat = 320
-
-    private(set) var images: [StickerKey: Loaded] = [:]
-    private(set) var failures: Set<StickerKey> = []
-    private(set) var loading: Set<StickerKey> = []
-
-    @ObservationIgnored private let accountRef: String
-    @ObservationIgnored private let runtime: (any MarmotRuntime)?
-    @ObservationIgnored private var order: [StickerKey] = []
-    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` is asynchronous:
-    /// `cancelAll()` clears `tasks` and `loading` immediately so a fresh `load(_:)` can register a
-    /// replacement before the cancelled task unwinds its `defer` block or resumes past an `await`.
-    /// Cancellation alone cannot prevent the unwinding task from removing the replacement's entry
-    /// and `loading` indicator; each fetch checks its token before decoding, mutating, or cleaning
-    /// up.
-    @ObservationIgnored private var nextTaskToken: UInt64 = 0
-    @ObservationIgnored private var tasks: [StickerKey: (token: UInt64, task: Task<Void, Never>)] = [:]
-
-    init(accountRef: String, runtime: (any MarmotRuntime)?) {
-        self.accountRef = accountRef
-        self.runtime = runtime
-    }
-
-    func image(for sticker: StickerKey) -> Loaded? {
-        images[sticker]
-    }
-
-    func hasFailed(_ sticker: StickerKey) -> Bool {
-        failures.contains(sticker)
-    }
-
-    func isLoading(_ sticker: StickerKey) -> Bool {
-        loading.contains(sticker)
-    }
-
-    /// Downloads the sticker unless it is loaded, loading, or already failed.
-    func load(_ sticker: StickerKey) {
-        guard runtime != nil, images[sticker] == nil, !failures.contains(sticker), tasks[sticker] == nil else {
+extension OnDemandImageStore where Key == StickerKey, Image == LoadedSticker {
+    convenience init(accountRef: String, runtime: (any MarmotRuntime)?) {
+        guard let runtime else {
+            self.init(limit: 0, fetch: nil)
             return
         }
-        loading.insert(sticker)
-        nextTaskToken &+= 1
-        let token = nextTaskToken
-        tasks[sticker] = (
-            token: token,
-            task: Task { [weak self] in
-                await self?.fetch(sticker, token: token)
-            }
-        )
-    }
-
-    /// Clears an earlier failure and downloads again, for an explicit click.
-    func retry(_ sticker: StickerKey) {
-        failures.remove(sticker)
-        load(sticker)
-    }
-
-    func cancelAll() {
-        for entry in tasks.values { entry.task.cancel() }
-        tasks.removeAll()
-        loading.removeAll()
-    }
-
-    private func fetch(_ sticker: StickerKey, token: UInt64) async {
-        defer {
-            if tasks[sticker]?.token == token {
-                tasks[sticker] = nil
-                loading.remove(sticker)
-            }
-        }
-        let loaded: Loaded?
-        do {
-            guard let runtime else { throw CancellationError() }
+        self.init(limit: 96) { sticker in
             let asset = try await runtime.fetchStickerAsset(accountRef: accountRef, stickerRef: sticker.ref)
             try Task.checkCancellation()
-            guard tasks[sticker]?.token == token else { return }
-            let payload = DownloadedMediaPayload(id: "sticker-\(UUID().uuidString)", data: asset.bytes)
-            loaded = await RemoteImageLoader.shared.image(for: payload, maxPixelSize: Self.pixelSize)
-                .map { Loaded(image: $0.nsImage, sticker: asset.sticker) }
-        } catch {
-            loaded = nil
-        }
-        guard !Task.isCancelled, tasks[sticker]?.token == token else { return }
-        guard let loaded else {
-            failures.insert(sticker)
-            return
-        }
-        if images.updateValue(loaded, forKey: sticker) == nil { order.append(sticker) }
-        while order.count > Self.imageLimit {
-            images[order.removeFirst()] = nil
+            // Large enough for a timeline sticker at 2x.
+            return await RemoteImageLoader.shared.image(
+                for: DownloadedMediaPayload(id: "sticker-\(UUID().uuidString)", data: asset.bytes),
+                maxPixelSize: 320
+            ).map { LoadedSticker(image: $0.nsImage, sticker: asset.sticker) }
         }
     }
 }

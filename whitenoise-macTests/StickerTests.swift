@@ -100,12 +100,6 @@ struct StickerTests {
                 == .loading)
     }
 
-    @Test func aLookupIsTrimmedAndBounded() {
-        #expect(StickerPackPresentation.lookupInput("  naddr1abc \n") == "naddr1abc")
-        #expect(StickerPackPresentation.lookupInput("   ") == nil)
-        #expect(StickerPackPresentation.lookupInput(String(repeating: "x", count: 2_049)) == nil)
-    }
-
     @Test func aBlankPackTitleFallsBackToAGenericOne() {
         #expect(StickerPackPresentation.title(Self.pack(title: " \n")) == L10n.string("Sticker Pack"))
     }
@@ -132,16 +126,13 @@ struct StickerTests {
     }
 
     @MainActor
-    @Test func relaysAreSyncedOncePerAccountUnlessForced() async throws {
+    @Test func relaysAreSyncedOncePerAccount() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let library = StickerLibrary(accountRef: "account", runtime: runtime)
 
         try await library.sync()
         try await library.sync()
         #expect(runtime.syncStickerPacksCallCount == 1)
-
-        try await library.sync(force: true)
-        #expect(runtime.syncStickerPacksCallCount == 2)
     }
 
     @MainActor

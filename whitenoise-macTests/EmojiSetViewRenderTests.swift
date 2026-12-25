@@ -139,7 +139,7 @@ import Testing
         runtime.installEmojiSetGate.release()
         #expect(await host.settle { library.isInstalled(Self.coordinate) && library.installProgress.isEmpty })
         // Installed, the grid reads each emoji from MDK's store instead of the author's host.
-        let installed = library.installedEmoji.map(EmojiSetImageStore.Source.installed)
+        let installed = library.installedEmoji.map(EmojiSetImageSource.installed)
         #expect(installed.count == 2)
         #expect(await host.settle { installed.allSatisfy { library.images.image(for: $0) != nil } })
         let settled = await host.settleDrawing { drawing in
@@ -190,7 +190,7 @@ import Testing
             DrawnPixels.isAbout(DrawnPixels.fixturePixels(in: $0), 2 * Self.cellPixels)
         }
         #expect(drawn != nil)
-        #expect(Set(library.images.images.keys) == Set(library.installedEmoji.map(EmojiSetImageStore.Source.installed)))
+        #expect(Set(library.images.images.keys) == Set(library.installedEmoji.map(EmojiSetImageSource.installed)))
     }
 
     /// An installed set with a newer version stored offers Update in the header, previews the new
@@ -248,7 +248,7 @@ import Testing
 
         #expect(await host.settle { library.hasLoadedInstalled && library.images.images.count == 2 })
         // Read from MDK's store, never previewed from the author's host.
-        #expect(Set(library.images.images.keys) == Set(library.installedEmoji.map(EmojiSetImageStore.Source.installed)))
+        #expect(Set(library.images.images.keys) == Set(library.installedEmoji.map(EmojiSetImageSource.installed)))
         let drawn = try #require(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 })
 
         host.click(at: try #require(DrawnPixels.firstFixturePoint(in: drawn)))
@@ -373,7 +373,7 @@ import Testing
         EmojiSetDetailPage(library: library, initialSet: set, onBack: {})
     }
 
-    private static func preview(_ set: EmojiSetFfi, _ shortcode: String) -> EmojiSetImageStore.Source {
+    private static func preview(_ set: EmojiSetFfi, _ shortcode: String) -> EmojiSetImageSource {
         .preview(coordinate: set.coordinate, eventIdHex: set.eventIdHex, shortcode: shortcode)
     }
 
