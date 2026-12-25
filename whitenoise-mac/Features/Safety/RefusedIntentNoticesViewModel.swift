@@ -83,8 +83,10 @@ final class RefusedIntentNoticesViewModel {
     static let displayDuration: Duration = .seconds(6)
     private static let rememberedIntentLimit = 64
 
-    private(set) var notice: ModerationReportNotice?
+    /// The notice to show now. MDK can report several changes at once, so the others wait behind it.
+    var notice: ModerationReportNotice? { waitingNotices.first }
 
+    private var waitingNotices: [ModerationReportNotice] = []
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
@@ -106,25 +108,25 @@ final class RefusedIntentNoticesViewModel {
     func stop() {
         eventsTask?.cancel()
         eventsTask = nil
-        notice = nil
+        waitingNotices = []
     }
 
     func dismissNotice(_ id: ModerationReportNotice.ID) {
         guard notice?.id == id else { return }
-        notice = nil
+        waitingNotices.removeFirst()
     }
 
-    /// Shows the notice unless this intent was already announced. Returns whether it was shown.
-    @discardableResult
-    func announce(intentIdHex: String, title: String, message: String) -> Bool {
+    /// Shows the notice, after any already waiting, unless this intent was announced before or a waiting
+    /// notice says the same.
+    func announce(intentIdHex: String, title: String, message: String) {
         let intentId = intentIdHex.lowercased()
-        guard !announcedIntentIds.contains(intentId) else { return false }
+        guard !announcedIntentIds.contains(intentId) else { return }
         announcedIntentIds.append(intentId)
         if announcedIntentIds.count > Self.rememberedIntentLimit {
             announcedIntentIds.removeFirst(announcedIntentIds.count - Self.rememberedIntentLimit)
         }
-        notice = ModerationReportNotice(kind: .failure, title: title, message: message)
-        return true
+        guard !waitingNotices.contains(where: { $0.title == title && $0.message == message }) else { return }
+        waitingNotices.append(ModerationReportNotice(kind: .failure, title: title, message: message))
     }
 
     private func observe(_ subscription: EventsSubscription) async {
