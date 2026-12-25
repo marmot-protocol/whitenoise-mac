@@ -2785,7 +2785,7 @@ struct MediaTests: WorkspaceTestSupport {
             running: false,
             unlinked: false
         )
-        let reference = mediaAttachmentReference(sourceEpoch: 7, mediaType: "audio/mp4", fileName: "voice.m4a")
+        let reference = mediaAttachmentReference(sourceEpoch: 0, mediaType: "audio/mp4", fileName: "voice.m4a")
         let download = MediaDownloadResultFfi(
             plaintext: Data([0x00, 0x01, 0x02, 0x03]),
             fileName: "voice.m4a",
@@ -3362,6 +3362,7 @@ struct MediaTests: WorkspaceTestSupport {
         let photo = try #require(message.mediaAttachments.first)
         let tile = state.mediaDownloadStateStore(for: message, attachment: photo)
 
+        // Both are on the main actor, so the task is cancelled before it starts.
         let load = Task { await state.loadMediaAttachment(photo, for: message) }
         load.cancel()
         await load.value

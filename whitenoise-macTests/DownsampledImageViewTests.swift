@@ -8,20 +8,32 @@ import Testing
 @MainActor
 struct DownsampledImageViewTests {
     /// Rows are made anew each time they scroll back into view. A picture that is still decoded must
-    /// not give way to its placeholder first, or every avatar and photo flickers. The load finds nothing
-    /// here: on some systems it is through before the first frame.
-    @Test func aPictureStillInMemoryIsInTheFirstFrame() async throws {
+    /// not give way to its placeholder first, or every avatar and photo flickers.
+    @Test func aPhotoStillInMemoryNeedsNoPlaceholder() async throws {
         let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let payload = DownloadedMediaPayload(id: "photo", data: try #require(DrawnPixels.fixturePNG(side: 40)))
-        let photo = try #require(await loader.image(for: payload, maxPixelSize: 40))
-        let view = DownsampledImage(
-            subject: payload.id, maxPixelSize: 40, wipeSignal: loader.wipeSignal, inMemory: { _ in photo },
-            load: { _ in nil }, content: { $0.resizable() }, placeholder: { Color.gray })
+        let photo = DownloadedMediaPayload(id: "photo", data: try #require(DrawnPixels.fixturePNG(side: 40)))
+        _ = await loader.image(for: photo, maxPixelSize: 40)
 
-        let host = HostedViewWindow(view.frame(width: 40, height: 40), size: CGSize(width: 40, height: 40))
-        defer { host.close() }
+        try expectPictureWithoutPlaceholder { placeholder in
+            DownsampledDataImage(
+                payload: photo, maxPixelSize: 40, loader: loader, content: { $0.resizable() },
+                placeholder: placeholder)
+        }
+    }
 
-        #expect(DrawnPixels.fixturePixels(in: try #require(host.snapshot())) > 0)
+    @Test func aProfilePictureStillInMemoryNeedsNoPlaceholder() async throws {
+        let png = try #require(DrawnPixels.fixturePNG(side: 40))
+        let loader = ProfileImageLoader(
+            decoder: RemoteImageLoader(transport: RemoteMediaFakeHarness().transport), accountRef: "account",
+            download: { _, _, _, _ in png })
+        let url = try #require(URL(string: "https://pictures.example/alice.png"))
+        _ = await loader.image(for: url, profileAccountIdHex: "a1b2", maxPixelSize: 40)
+
+        try expectPictureWithoutPlaceholder { placeholder in
+            ProfilePictureImage(
+                url: url, profileAccountIdHex: "a1b2", maxPixelSize: 40, loader: loader,
+                content: { $0.resizable() }, placeholder: placeholder)
+        }
     }
 
     /// SwiftUI keeps a view's state when it gets something else to show, and draws it before its task
@@ -72,6 +84,23 @@ struct DownsampledImageViewTests {
         var body: some View {
             DownsampledImageViewTests.picture(shown.payload, maxPixelSize: shown.maxPixelSize, loader: loader)
         }
+    }
+
+    /// Asks whether the placeholder was ever made, not what the first frame shows: some systems run a
+    /// view's task before that frame, and then the picture is in it either way.
+    private func expectPictureWithoutPlaceholder(
+        _ view: (_ placeholder: @escaping () -> Color) -> some View
+    ) throws {
+        var placeholders = 0
+        let picture = view {
+            placeholders += 1
+            return Color.gray
+        }
+        let host = HostedViewWindow(picture.frame(width: 40, height: 40), size: CGSize(width: 40, height: 40))
+        defer { host.close() }
+
+        #expect(DrawnPixels.fixturePixels(in: try #require(host.snapshot())) > 0)
+        #expect(placeholders == 0)
     }
 
     static func picture(
