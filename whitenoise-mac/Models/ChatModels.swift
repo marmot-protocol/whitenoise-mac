@@ -543,7 +543,7 @@ extension ChatItem {
         activeAccountIdHex: String,
         nickname: String? = nil,
         nicknames: ContactNicknames = .none,
-        avatarBytes: AvatarBytesFfi? = nil,
+        avatarPayload: DownloadedMediaPayload? = nil,
         isBlockedDirectPeer: Bool = false,
         mentionNames: MarkdownMentionNames = [:],
         departedPeer: RememberedDirectPeer? = nil
@@ -589,7 +589,7 @@ extension ChatItem {
         case .placeholder:
             pictureURL = departedPeer?.pictureURL?.nilIfBlank
         }
-        let avatarBytes = showsNamedRowsPeerPicture ? nil : avatarBytes
+        let avatarPayload = showsNamedRowsPeerPicture ? nil : avatarPayload
 
         // MDK's own placeholder seed and cache key are never used: they are account-scoped and
         // change with a photo, while the header seeds from `init(row:…)`. A blank `peerId` names
@@ -607,7 +607,7 @@ extension ChatItem {
             activeAccountIdHex: activeAccountIdHex,
             directPeer: peer,
             groupAvatarURL: peer == nil ? pictureURL : nil,
-            selectedAvatarPayload: AvatarAssetReads.drawablePayload(avatarBytes),
+            selectedAvatarPayload: avatarPayload,
             mentionNames: mentionNames,
             nicknames: nicknames
         )

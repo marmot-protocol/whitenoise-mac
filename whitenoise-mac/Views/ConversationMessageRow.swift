@@ -246,8 +246,8 @@ struct ConversationMessageRow: View {
     let safetyModel: GroupSafetyViewModel
     let conversationModel: ConversationViewModel
     /// Whether this conversation is a direct chat. Passed by value from `TranscriptRowContext` so
-    /// visible rows never observe `workspace.selectedChat` (which invalidates on unrelated chat
-    /// list updates). Required so callers cannot silently fail open on agent secret answers or
+    /// visible rows never observe `workspace.selectedChat` (which changes with every update of the
+    /// open chat). Required so callers cannot silently fail open on agent secret answers or
     /// misclassify group moderation and sender chrome.
     let isDirect: Bool
     /// Whether this account can vote here; mirrors whether the composer is usable.

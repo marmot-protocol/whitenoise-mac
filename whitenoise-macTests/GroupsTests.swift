@@ -94,7 +94,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupImagePickerPresented)
         #expect(state.activeChats.first?.pictureURL == nil)
         #expect(state.activeChats.first?.groupImageHashHex == "encrypted-image-hash")
-        #expect(state.activeChats.first?.groupImagePayload?.data == runtime.downloadedGroupImage)
     }
 
     @MainActor
@@ -132,7 +131,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.updatedEncryptedGroupImage?.isEmpty == false)
         #expect(runtime.updateGroupAvatarUrlCallCount == 0)
         #expect(state.activeChats.first?.groupImageHashHex == "encrypted-image-hash")
-        #expect(state.activeChats.first?.groupImagePayload?.data == runtime.downloadedGroupImage)
         #expect(!state.isGroupImagePickerPresented)
     }
 

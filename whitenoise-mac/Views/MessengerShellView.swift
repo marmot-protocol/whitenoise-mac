@@ -357,7 +357,7 @@ private struct AudioTranscriptionWindowSync: View {
 }
 
 /// Records the active screen for product analytics in a zero-size observer leaf so reading
-/// `workspace.selectedChat` (which bumps on any chat-list mutation) never invalidates
+/// `workspace.selectedChat` (which changes with every update of the open chat) never invalidates
 /// `MessengerShellView`.
 struct ProductScreenAnalyticsObserver: View {
     let workspace: WorkspaceState

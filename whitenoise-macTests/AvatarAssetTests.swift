@@ -148,7 +148,7 @@ struct AvatarAssetTests {
         let listed = ChatItem(
             presented: presented,
             activeAccountIdHex: selfHex,
-            avatarBytes: Self.bytes(reference: "alice-ref", data: Data([0x89, 0x50, 0x4e, 0x47]))
+            avatarPayload: DownloadedMediaPayload(id: "alice-ref", data: Data([0x89, 0x50, 0x4e, 0x47]))
         )
         let opened = ChatItem(
             row: row,
@@ -177,7 +177,7 @@ struct AvatarAssetTests {
         let chat = ChatItem(
             presented: presented,
             activeAccountIdHex: String(repeating: "f", count: 64),
-            avatarBytes: Self.bytes(reference: "alice-ref", data: bytes)
+            avatarPayload: DownloadedMediaPayload(id: "alice-ref", data: bytes)
         )
 
         #expect(chat.pictureURL == "https://example.com/alice.png")
@@ -195,6 +195,40 @@ struct AvatarAssetTests {
 
         #expect(Set(payloads.keys) == Set(references))
         #expect(runtime.readAvatarReferenceBatches.map(\.count).sorted() == [4, 16])
+    }
+
+    /// A reload follows nearly every action on a chat. Reading each picture again costs MDK a query, a
+    /// file read and a hash, and the list model already hands them over.
+    @Test func reloadingChatsKeepsTheirPicturesWithoutReadingThemAgain() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let active = try #require(workspace.activeAccount)
+        var presented = Self.presentedRow(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "hi", sender: "alice", timelineAt: 1), peerID: nil)
+        presented.avatarAsset = Self.asset(target: "group", reference: "team-ref", byteCount: 1)
+        func snapshot() -> PresentedChatListSnapshotFfi {
+            PresentedChatListSnapshotFfi(
+                rows: [presented],
+                presentationVersion: PresentationVersionFfi(
+                    accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1))
+        }
+        runtime.presentedChatListSnapshot = snapshot()
+        await workspace.applyPresentedChatListSnapshot(
+            snapshot(), account: active,
+            avatarBytesByReference: ["team-ref": Self.bytes(reference: "team-ref", data: Data([1]))])
+
+        await workspace.reloadChats(forceFreshSnapshot: true)
+
+        #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([1])])
+        #expect(runtime.readAvatarReferenceBatches.isEmpty)
+
+        presented.avatarAsset = Self.asset(target: "group", reference: "new-team-ref", byteCount: 1)
+        runtime.presentedChatListSnapshot = snapshot()
+        await workspace.reloadChats(forceFreshSnapshot: true)
+
+        #expect(workspace.activeChats.map(\.groupImagePayload) == [nil])
     }
 
     @Test func conversationRequestsSenderAvatarsTheCoreHasNotFetched() async {

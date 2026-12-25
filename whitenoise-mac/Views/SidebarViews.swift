@@ -162,7 +162,7 @@ struct ChatListDrawerView: View {
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
                         // With no chats, the detail pane's empty state says the same thing.
-                        showsPostLinkNotice: !workspace.hasNoChats,
+                        showsPostLinkNotice: !visibleChats.isEmpty || !workspace.hasNoChats,
                         onReviewOtherProfileLinkRequest: onReviewOtherProfileLinkRequest,
                         onOpenDevicesSettings: onOpenDevicesSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
@@ -802,54 +802,29 @@ extension ChatListDrawerView {
             return (chats, Set(rows.filter(\.row.archived).map(\.row.groupIdHex)))
         }
         let chats: [ChatItem]
-        let activeChats =
-            model?.chats(
-                view: .chats,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.activeChats
-        let archivedChats =
-            model?.chats(
-                view: .archived,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.archivedChats
-        switch filter {
-        case .active:
-            chats = activeChats.filter { !$0.belongsToLeft }
-        case .unread:
+        if let model {
+            // Reads only the rows this tab shows. Every message also replaces the whole list, which
+            // must not redraw an inbox that shows its own window of it.
+            let nicknames = workspace.activeContactNicknames
+            let mentionNames = workspace.cachedMentionNames(groupIdHex:)
             chats =
-                model?.chats(
-                    view: .unread,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
-        case .invites:
-            chats =
-                model?.pendingInvites(
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
-        case .archived:
+                filter == .invites
+                ? model.pendingInvites(nicknames: nicknames, mentionNames: mentionNames)
+                : model.chats(view: filter.chatListView, nicknames: nicknames, mentionNames: mentionNames)
+        } else {
+            switch filter {
+            case .active: chats = workspace.activeChats.filter { !$0.belongsToLeft }
+            case .unread: chats = workspace.activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
+            case .invites: chats = workspace.activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
             // A chat that is archived and left is filed under Left only, as in MDK's views.
-            chats = archivedChats.filter { !$0.belongsToLeft }
-        case .left:
-            chats =
-                model?.chats(
-                    view: .left,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? (activeChats + archivedChats).filter(\.belongsToLeft)
+            case .archived: chats = workspace.archivedChats.filter { !$0.belongsToLeft }
+            case .left: chats = (workspace.activeChats + workspace.archivedChats).filter(\.belongsToLeft)
+            }
         }
         let archivedIds: Set<String>
         switch filter {
         case .archived, .left:
-            archivedIds = model?.archivedGroupIds ?? Set(archivedChats.map(\.id))
+            archivedIds = model?.archivedGroupIds ?? Set(workspace.archivedChats.map(\.id))
         case .active, .unread, .invites:
             archivedIds = []
         }
