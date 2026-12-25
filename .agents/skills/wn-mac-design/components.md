@@ -59,7 +59,6 @@ A screen never mixes two answers for the same role.
 | Component | Use it for | Notes | Path |
 | --- | --- | --- | --- |
 | `SettingsScaffold` | A settings page: header, grouped `Form`, error section, optional back route. | The default for any settings page. | `Views/Settings/SettingsScaffolds.swift` |
-| `SettingsStackScaffold` | A settings page with custom layout in a scrolling column. | Only when Form rows can't express the page. | `Views/Settings/SettingsScaffolds.swift` |
 | `SettingsSection` | One question per group, title above, footer note outside the card. | Instead of `Section` plus a bare `Text`. | `Views/Settings/SettingsGroupedForm.swift` |
 | `SettingsPanelView` | The settings router, one case per `SettingsPage`. | Add new pages here. | `Views/Settings/SettingsPanelView.swift` |
 | `WNCallout` / `WNCalloutIntent` | An inline notice with title and detail. | Neutral unless the state is an error. Not for transient feedback. | `Views/WNCallout.swift` |
@@ -67,8 +66,7 @@ A screen never mixes two answers for the same role.
 | `ProfilePrivacyNote` | The public-profile note below About (S04, S08). | Sign Up, setup and Settings › Profile. | `Views/ProfilePrivacyNote.swift` |
 | `GlassCapsuleBackground` | The flat pill behind reaction chips. | Not behind day headers or system messages (T12). | `Views/MessengerDesign.swift` |
 | `.wnFloatingGlass(in:)` | Floating chrome: glass on macOS 26, material on 15.6. | Not for content surfaces. | `Views/MessengerDesign.swift` |
-| `Messages*Background` / `LiquidGlassBackground` / `GlassFill` | Window, transcript, header and composer surfaces. | Shell chrome only. | `Views/MessengerDesign.swift` |
-| `.glassCard()` / `GlassRoundedBackground` | Legacy material card. | Don't adopt; prefer a Form section or `GroupBox` (F03). | `Views/MessengerDesign.swift` |
+| `MessagesWindowBackground` / `MessagesComposerBarBackground` | The window and composer surfaces. | Shell chrome only. | `Views/MessengerDesign.swift` |
 
 ## Rows
 
@@ -84,7 +82,6 @@ A screen never mixes two answers for the same role.
 | `ChatAvatarPinBadge` | The pin mark on a pinned chat's avatar. | | `Views/MessengerDesign.swift` |
 | `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Develop uses these marks for batch selection. Redesigned chat rows use Finder-style selection without checkmarks (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
 | `UnreadMessagesDivider` | The "New messages" rule in the transcript. | Placed by the transcript. | `Views/UnreadMessagesDivider.swift` |
-| `GlassSeparator` | The hairline between custom regions. | Let List and Form draw their own (G06). | `Views/MessengerDesign.swift` |
 
 ## Feedback
 
@@ -102,18 +99,17 @@ A screen never mixes two answers for the same role.
 | `WNColor` | SwiftUI semantic tokens: `fill*`, `fillContent*`, `border*`, `intention*`, `textPrimary`, `statusError`, `switchOnTint`. | Pair each background with its content token. Never branch on `colorScheme`. | `Views/Palette/WNColor.swift` |
 | `WNNSColor` / `NSColor.wnDynamic` | AppKit twins for the transcript and text views. | Same names as `WNColor`. | `Views/Palette/WNNSColor.swift`, `Views/Palette/NSColor+WNDynamic.swift` |
 | `WNAccentColorSet` | Identity hues for avatars and mentions. | Not app theming (F01). | `Views/Palette/WNAccentColorSet.swift` |
-| `MessagesPalette` / `MessageBubblePolarity` / `MessageEmbeddedCardPalette` / `AttachmentRowPalette` | Bubble fills and everything drawn on them. | Take bubble content colors only from these. | `Views/MessengerDesign.swift` |
+| `MessageBubblePolarity` / `MessageEmbeddedCardPalette` / `AttachmentRowPalette` | Bubble fills and everything drawn on them. | Take bubble content colors only from these. | `Views/MessengerDesign.swift` |
 | `MessageTypography` | Fonts for message body, sender, footer, quote and day divider. | Transcript only. | `Views/MessengerDesign.swift` |
 | `SearchMatchHighlightStyle` | The find highlight in the transcript's Find. | Not for sidebar results: they use bold primary text (N08). | `Views/SearchMatchHighlightStyle.swift` |
-| `WNTextStyle` / `.wnFont(_:)` / `WNNSFont` | Legacy fixed type ladder. | Don't use in new code; use semantic `Font` styles (F04). | `Views/Palette/WNTextStyle.swift`, `Views/Palette/View+WNFont.swift`, `Views/Palette/WNNSFont.swift` |
-| `WNColor.background*`, `WNColorRamp`, `MessagesType` | Legacy palette pieces. | Don't adopt in new code. | `Views/Palette/`, `Views/MessengerDesign.swift` |
+| `WNTextStyle` / `.wnFont(_:)` | Legacy fixed type ladder. | Don't use in new code; use semantic `Font` styles (F04). | `Views/Palette/WNTextStyle.swift`, `Views/Palette/View+WNFont.swift` |
+| `WNColor.background*`, `WNColorRamp` | Legacy palette pieces. | Don't adopt in new code. | `Views/Palette/` |
 
 ## Other
 
 | Component | Use it for | Path |
 | --- | --- | --- |
-| `MessagesLayout` | Shared metrics: titlebar clearance, avatar sizes, circle controls. | `Views/MessengerDesign.swift` |
+| `MessagesLayout` | Shared metrics: avatar sizes, circle controls. | `Views/MessengerDesign.swift` |
 | `MessageBubbleShape` | The bubble outline. | `Views/MessengerDesign.swift` |
 | `ZoomableMediaImage` | Image viewer with zoom and pan. | `Views/ZoomableImageView.swift` |
-| `.sidebarTitlebarClearance()` | Keeps sidebar content clear of the traffic lights. | `Views/WindowTitlebarClearance.swift` |
 | `.menuLabelIcons()` | Shows title and icon for `Label`s in menus. | `Views/MessengerDesign.swift` |

@@ -64,18 +64,6 @@ struct NewChatOwnAccountTests {
         #expect(state.resolvedNewChatRecipient != nil)
     }
 
-    @Test func creatingAChatFromOwnKeyReachesNoCoreCall() async {
-        let (state, runtime) = await Self.signedInWorkspace()
-        state.showNewChat()
-        state.newChatQuery = Self.ownNpub
-
-        await state.createNewChat()
-
-        #expect(state.lastError == ChatCreationFailure.ownAccountMessage)
-        #expect(runtime.createdGroupName == nil)
-        #expect(runtime.startDirectConversationPeers.isEmpty)
-    }
-
     @Test func startingADirectChatWithOwnAccountReachesNoCoreCall() async {
         let (state, runtime) = await Self.signedInWorkspace()
 

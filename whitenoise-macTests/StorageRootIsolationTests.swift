@@ -257,8 +257,8 @@ struct StorageRootIsolationTests {
     @MainActor
     @Test func aWorkspaceBuiltWithNoPreferencesGetsAnIsolatedStore() {
         let standard = UserDefaults.standard
-        let appearanceBefore = standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String
-        let previewBefore = standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String
+        let appearanceBefore = standard.object(forKey: AppPreferencesStore.Key.appearancePreference) as? String
+        let previewBefore = standard.object(forKey: AppPreferencesStore.Key.notificationPreviewMode) as? String
 
         let first = WorkspaceState()
         let second = WorkspaceState()
@@ -273,8 +273,8 @@ struct StorageRootIsolationTests {
 
         #expect(second.appearancePreference == .system)
         #expect(second.notificationPreviewMode == .full)
-        #expect(standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String == appearanceBefore)
-        #expect(standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String == previewBefore)
+        #expect(standard.object(forKey: AppPreferencesStore.Key.appearancePreference) as? String == appearanceBefore)
+        #expect(standard.object(forKey: AppPreferencesStore.Key.notificationPreviewMode) as? String == previewBefore)
     }
 
     @MainActor

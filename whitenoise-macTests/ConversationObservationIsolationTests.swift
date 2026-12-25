@@ -335,7 +335,7 @@ struct ConversationObservationIsolationTests {
         #expect(counter.count == 1)
 
         // Removing an active chat invalidates and re-runs active search without invalidating the parent.
-        workspace.removeChat(groupIdHex: secondChat.id, account: account)
+        workspace.removeChatFromList(chatId: secondChat.id, forAccountId: account.id)
         #expect(await host.settle { !search.isSearching && runnerCalls == 2 })
         #expect(counter.count == 1)
 
@@ -348,7 +348,7 @@ struct ConversationObservationIsolationTests {
         search.activate(initialQuery: "release")
         #expect(await host.settle { !search.isSearching && runnerCalls == 3 })
 
-        workspace.removeChat(groupIdHex: secondChat.id, account: account)
+        workspace.removeChatFromList(chatId: secondChat.id, forAccountId: account.id)
         #expect(await host.settle { !search.isSearching && runnerCalls == 4 })
         #expect(counter.count == 1)
     }

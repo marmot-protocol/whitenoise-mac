@@ -1162,7 +1162,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
 
         #expect(model.unreadCount(accountIdHex: "ready") == 7)
-        #expect(model.mentionCount(accountIdHex: "ready") == 2)
         #expect(model.unreadCount(accountIdHex: "unavailable") == nil)
         model.stop()
     }

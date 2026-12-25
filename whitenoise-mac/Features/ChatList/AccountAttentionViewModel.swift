@@ -45,11 +45,6 @@ final class AccountAttentionViewModel {
         return Int(clamping: ApplicationBadgeCountProjection.contribution(for: total))
     }
 
-    func mentionCount(accountIdHex: String) -> Int? {
-        guard case .ready(let total) = valuesByAccountId[accountIdHex.lowercased()] else { return nil }
-        return Int(clamping: total.unreadMentionCount)
-    }
-
     private func runSubscription() async {
         var retry = StreamRetryDelay()
         while !Task.isCancelled {

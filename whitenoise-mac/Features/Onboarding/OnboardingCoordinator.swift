@@ -273,10 +273,6 @@ final class OnboardingCoordinator {
         }
     }
 
-    func proposeRecommendedRelays(step: OnboardingStepFfi) async {
-        await update { try await $0.proposeOnboardingRecommendedRelays(accountRef: $1, step: step) }
-    }
-
     func setDiscoveryRelays(_ relays: [String]) async {
         await update { try await $0.setOnboardingDiscoveryRelays(accountRef: $1, discoveryRelays: relays) }
     }

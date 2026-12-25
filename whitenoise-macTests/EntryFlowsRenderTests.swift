@@ -131,7 +131,6 @@ import Testing
         let host = HostedViewWindow(
             NameGroupPanelView(draftPicture: .constant(GroupDraftPicture()))
                 .environment(workspace)
-                .environment(\.hasWindowTopNoticeBand, true)
                 .frame(width: size.width, height: size.height),
             size: size
         )

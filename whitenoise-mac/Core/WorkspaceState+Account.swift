@@ -399,43 +399,6 @@ extension WorkspaceState {
         loginIdentity = ""
     }
 
-    func signUp() async {
-        guard !isAuthenticating else { return }
-        lastError = nil
-        authenticationActivity = .signUp
-        defer { authenticationActivity = nil }
-
-        guard let client = await clientForAuthentication() else { return }
-
-        do {
-            let existingAccountLabels = Set(accounts.map(\.accountRef))
-            let creation = try await client.createIdentityWithProfile(
-                defaultRelays: MarmotClient.accountRelays,
-                bootstrapRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            // MDK coalesces generated-identity calls while an earlier account is still
-            // publishing. Never activate an existing identity as though this attempt created it.
-            guard !existingAccountLabels.contains(creation.account.label) else {
-                throw MarmotKitError.AccountSetupRetryRequired
-            }
-            // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
-            // and clears selection; wait until start succeeds so a failure keeps
-            // the previous ready account intact (#333).
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: creation.account)
-            authenticationMode = .landing
-            // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
-            // switch from Settings can land on a different identity. See
-            // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-        } catch {
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
     /// Signs in with the entered private key. Returns the profile on this Mac that key belongs to
     /// when another of its devices unlinked this Mac (`AccountUnlinked`): it can't sign in as it is,
     /// so the shell offers to delete it, after which signing in links this Mac anew.
@@ -599,11 +562,6 @@ extension WorkspaceState {
         } catch {
             return .failed(RemoteSignerErrorCopy.message(for: error))
         }
-    }
-
-    func removeActiveAccount() async {
-        guard let activeAccount else { return }
-        await removeAccount(activeAccount)
     }
 
     /// Reveal the active account's raw private key as an `nsec1…` bech32 string for
@@ -1171,7 +1129,7 @@ extension WorkspaceState {
     /// The runtime an authentication path runs against, recreating it if onboarding tore it down.
     ///
     /// Not `private`: `completeSignUp()` lives in `WorkspaceState+SignUp.swift` and is the same
-    /// kind of caller as `signUp()` and `login()` right here.
+    /// kind of caller as `login()` right here.
     func clientForAuthentication() async -> (any MarmotRuntime)? {
         if let client { return client }
         if let error = await recreateClientForOnboarding() {

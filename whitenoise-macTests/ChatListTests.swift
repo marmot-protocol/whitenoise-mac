@@ -1956,7 +1956,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(await waitFor { !search.isSearching && !search.results.isEmpty })
         #expect(search.results.contains { $0.groupId == deletedChat.id })
 
-        state.removeChat(groupIdHex: deletedChat.id, account: account)
+        state.removeChatFromList(chatId: deletedChat.id, forAccountId: account.id)
         search.handleVisibleChatsChanged(visibleGroupIds: Set(state.activeChats.map(\.id)))
 
         #expect(!state.activeChats.contains { $0.id == deletedChat.id })

@@ -554,47 +554,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(pending.deliverySignature != confirmed.deliverySignature)
     }
 
-    @MainActor
-    @Test func messageMetadataCanShareTheFinalLineOfSimpleText() async throws {
-        let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
-        let plain = MessageItem(
-            id: "plain-inline",
-            senderName: "Alice",
-            body: "Short",
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let paragraph = MessageItem(
-            id: "paragraph-inline",
-            senderName: "Alice",
-            body: "Styled",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [.paragraph(inlines: [.strong(children: [.text(content: "Styled")])])],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-        let structured = MessageItem(
-            id: "structured-blocks",
-            senderName: "Alice",
-            body: "Heading\nBody",
-            contentMarkdown: MarkdownDocumentFfi(
-                blocks: [
-                    .heading(level: 2, inlines: [.text(content: "Heading")]),
-                    .paragraph(inlines: [.text(content: "Body")]),
-                ],
-                truncated: false
-            ),
-            sentAt: sentAt,
-            isOutgoing: true
-        )
-
-        #expect(plain.supportsInlineMetadata)
-        #expect(paragraph.supportsInlineMetadata)
-        #expect(!structured.supportsInlineMetadata)
-    }
-
     /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
     @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
@@ -8078,7 +8037,7 @@ struct TimelineTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-hidden-message-tests-\(UUID().uuidString)", isDirectory: true)
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
         state.clearAllHiddenMessages()
         let message = MessageItem(
@@ -8123,7 +8082,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
+        let hiddenDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
         let preferences = AppPreferencesStore.makeEphemeral()
         let scope = HiddenMessageScope(accountId: account.accountIdHex, groupIdHex: "group")
         preferences.defaults.set(
@@ -8188,7 +8147,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let everyone = L10n.string("Delete for Everyone", locale: locale)
         let local = L10n.string("Delete From This Device", locale: locale)
-        #expect(state.canDeleteMessage(message))
+        #expect(state.messageDeletionCapability(message).canDelete)
         let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
         delete.run()
         let adminAnswer = try #require(state.messagePendingDeletion)
@@ -10002,13 +9961,17 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func removeSelectedChatStopsInProgressVoiceRecordingBeforeAutoReselection() async throws {
-        // #362: subscription deltas can remove the selected chat and auto-select a different
+    @Test func aSelectedChatGoneFromTheListStopsInProgressVoiceRecordingBeforeAutoReselection() async throws {
+        // #362: a new chat list can come without the selected chat and auto-select a different
         // conversation. That implicit navigation must tear down active conversation resources
         // before the composer belongs to the new chat, or finishing would file chat A's audio
         // under chat B and transcript export pagination would continue after leaving chat A.
-        let state = WorkspaceState.preview()
-        let account = AccountItem.samples[0]
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        var other = messageGroup()
+        other.groupIdHex = "other-group"
+        runtime.installGroups([messageGroup(), other])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
         let removedChatId = try #require(state.selectedChat?.id)
         let url = try armInProgressVoiceRecording(on: state)
         let transcriptExportTask = Task {
@@ -10019,7 +9982,8 @@ struct TimelineTests: WorkspaceTestSupport {
         state.groupTranscriptExportTask = transcriptExportTask
         defer { transcriptExportTask.cancel() }
 
-        state.removeChat(groupIdHex: removedChatId, account: account)
+        runtime.installGroups([messageGroup(), other].filter { $0.groupIdHex != removedChatId })
+        await state.reloadChats(forceFreshSnapshot: true)
 
         #expect(state.selection != .chat(removedChatId))
         #expect(state.selectedChat != nil)
@@ -10032,18 +9996,18 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func removingLastSelectedChatClearsSelection() async throws {
-        // Incremental `removeChat` with no replacement chat must clear selection and prune cache.
+        // A new chat list without the selected chat, and with no other to show, clears the selection.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
 
-        state.removeChat(groupIdHex: chat.id, account: activeAccount)
+        runtime.installGroups([])
+        await state.reloadChats(forceFreshSnapshot: true)
 
         #expect(state.activeChats.isEmpty)
         #expect(state.selectedChat == nil)

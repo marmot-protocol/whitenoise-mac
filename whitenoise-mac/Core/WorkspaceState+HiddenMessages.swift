@@ -14,8 +14,6 @@ private let hiddenMessageLogger = Logger(subsystem: "com.whitenoise.storage", ca
 
 @MainActor
 extension WorkspaceState {
-    static let hiddenMessagesDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
-
     private func hiddenMessagesScope(accountId: String, groupIdHex: String) -> HiddenMessageScope {
         HiddenMessageScope(accountId: accountId, groupIdHex: groupIdHex)
     }

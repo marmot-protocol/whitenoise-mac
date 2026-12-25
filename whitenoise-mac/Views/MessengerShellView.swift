@@ -174,7 +174,6 @@ struct MessengerShellView: View {
         .overlay(alignment: .top) {
             BackgroundStatusBanner()
         }
-        .environment(\.hasWindowTopNoticeBand, true)
         .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
         .onExitCommand(perform: batchEscape.map { action in { action.perform() } })

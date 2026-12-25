@@ -84,36 +84,19 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func twelveHourLocaleCacheInvalidatesWithSelectedLanguage() throws {
-        try Self.withIsolatedAppLanguageDefaults { defaults in
-            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-            let spanish = AppLanguage.currentTwelveHourLocale
-
-            defaults.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-            let german = AppLanguage.currentTwelveHourLocale
-
-            #expect(spanish.identifier != german.identifier)
-            #expect(Locale.Components(locale: spanish).hourCycle == .oneToTwelve)
-            #expect(Locale.Components(locale: german).hourCycle == .oneToTwelve)
-            #expect(AppLanguage.twelveHourLocale(for: AppLanguage.currentLocale) == german)
-        }
-    }
-
-    @MainActor
-    @Test func longDateTimeTimestampUsesSelectedAppLanguage() throws {
+    @Test func messageDateTimeUsesSelectedAppLanguage() throws {
         try Self.withIsolatedAppLanguageDefaults { defaults in
             defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
             AppLanguage.refreshCachedLocale()
 
             let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
+            var components = Locale.Components(locale: Locale(identifier: AppLanguage.spanish.rawValue))
+            components.hourCycle = Locale.autoupdatingCurrent.hourCycle
             let expected = messageDate.formatted(
-                Date.FormatStyle(date: .long, time: .shortened)
-                    .locale(Locale(identifier: AppLanguage.spanish.rawValue))
+                Date.FormatStyle(date: .long, time: .shortened).locale(Locale(components: components))
             )
 
-            #expect(DisplayText.longDateTimeTimestamp(for: messageDate) == expected)
+            #expect(DisplayText.messageDateTime(for: messageDate) == expected)
         }
     }
 

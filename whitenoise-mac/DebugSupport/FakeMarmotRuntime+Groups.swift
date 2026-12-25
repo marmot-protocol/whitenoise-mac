@@ -248,7 +248,8 @@
             return MemberResolutionOutcomeFfi(accountIdHex: accountIdHex, status: .selected, selectedDeviceCount: 1)
         }
         /// Mirrors MDK: one call that creates an unnamed group with the peer as a founding admin. Unlike
-        /// `createGroup` it stays all-or-nothing in 0.17, so an unavailable peer is thrown, not reported.
+        /// `createGroupWithOptions` it stays all-or-nothing in 0.17, so an unavailable peer is thrown,
+        /// not reported.
         func startDirectConversation(accountRef: String, peerAccountId: String) async throws -> String {
             startDirectConversationPeers.append(peerAccountId)
             // MDK reuses the account's canonical direct chat with this peer, archived or not.
@@ -259,19 +260,14 @@
                     account: accountIdHex,
                     reason: obsoleteKeyPackageMemberRefs.contains(peerAccountId) ? .obsoleteOnly : .notFound)
             }
-            let result = try await createGroup(
-                accountRef: accountRef, name: "", memberRefs: [peerAccountId], description: nil)
+            let result = try await foundGroup(
+                name: "", memberRefs: [peerAccountId], description: nil, retentionSecs: 0)
             guard let groupIdHex = result.groupIdHex else { throw FakeMarmotRuntimeError.unused }
             return groupIdHex
         }
         /// Mirrors MarmotKit 0.17: the group is created with every member MDK selects, and each
         /// requested member's outcome is reported in request order. A nonempty roster with nobody
         /// selected creates nothing and returns no group id.
-        func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
-            -> GroupCreationResultFfi
-        {
-            try await foundGroup(name: name, memberRefs: memberRefs, description: description, retentionSecs: 0)
-        }
         private func foundGroup(name: String, memberRefs: [String], description: String?, retentionSecs: UInt64)
             async throws -> GroupCreationResultFfi
         {
@@ -294,7 +290,6 @@
             }
             createdGroupMemberRefs = selected
             createdGroupName = name
-            createdGroupDescription = description
             let group = AppGroupRecordFfi(
                 groupIdHex: "created-group",
                 endpoint: "",
@@ -1041,16 +1036,6 @@
             lastRetentionSecs = disappearingMessageSecs
             return SendSummaryFfi(published: 1, messageIds: ["retention"])
         }
-        func secureDeleteExpired(accountRef: String, groupIdHex: String) async throws -> SecureDeleteExpiredResultFfi {
-            secureDeleteExpiredCallCount += 1
-            await secureDeleteExpiredGate.passIfArmed()
-            return SecureDeleteExpiredResultFfi(
-                prunedMessages: 0,
-                secretsDeleted: 0,
-                mediaCiphertextSha256: [],
-                erasurePending: false
-            )
-        }
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
             // Profiles are swept at the same time.
             recordedStateLock.withLock {
@@ -1074,9 +1059,6 @@
                 details.group.successorStatus = .dismissed
                 groupDetailsById[groupIdHex] = details
             }
-        }
-        func releaseSecureDeleteExpiredGate() {
-            secureDeleteExpiredGate.release()
         }
     }
 

@@ -102,12 +102,6 @@ nonisolated enum ChatListOrdering {
         )
     }
 
-    static func isOlder(_ candidate: ChatItem, than current: ChatItem) -> Bool {
-        guard let currentUpdatedAt = current.updatedAt else { return false }
-        guard let candidateUpdatedAt = candidate.updatedAt else { return true }
-        return candidateUpdatedAt < currentUpdatedAt
-    }
-
     private static func canReplaceInPlace(
         _ chat: ChatItem,
         at index: Int,

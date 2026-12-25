@@ -21,7 +21,7 @@
         // extensions can access it; it is guarded by `recordedStateLock`, and tests should use the
         // unprefixed accessors.
         var storedAccounts: [AccountSummaryFfi]
-        /// The account that `login` / `createIdentityWithProfile` will materialise. `var` so a
+        /// The account that `login` / `createIdentityWithInitialProfile` will materialise. `var` so a
         /// test can point the next add at a different account (multi-account flows).
         var createdAccount: AccountSummaryFfi?
         var startCallCount = 0
@@ -506,7 +506,7 @@
         var sentTextClientTokens: [String] = []
         var localSendAcceptance: LocalSendAcceptanceFfi?
         var createdGroupMemberRefs: [String] = []
-        /// Every `createGroup` call in order, refused ones included — `createdGroupMemberRefs` records
+        /// Every group create in order, refused ones included — `createdGroupMemberRefs` records
         /// only the roster that went through, so it cannot show how a refusal was chased down.
         var createGroupAttempts: [[String]] = []
         /// Peers passed to `startDirectConversation`, in call order.
@@ -514,7 +514,6 @@
         /// When set, `startDirectConversation` answers with this existing group instead of creating one.
         var startDirectConversationReusedGroupId: String?
         var createdGroupName: String?
-        var createdGroupDescription: String?
         /// The founding options of the last group created through `createGroupWithOptions`.
         /// Recorded only when a group was created: a create that adds nobody leaves it untouched, as
         /// MDK founds nothing to carry them.
@@ -1052,8 +1051,8 @@
         var didReachGroupManagementStateGate: Bool {
             groupManagementStateGate.didReach
         }
-        /// Issue #229 stale-account-test support: when armed, the first `createGroup` FFI call suspends
-        /// until `releaseCreateGroupGate()` is invoked, holding `createNewChat()` in-flight so a test can
+        /// Issue #229 stale-account-test support: when armed, the first group create suspends until
+        /// `releaseCreateGroupGate()` is invoked, holding `createGroupFromDraft()` in-flight so a test can
         /// switch the active account before the create resolves and assert the freshly created group is
         /// not grafted onto / selected under the switched-to account.
         let createGroupGate = AsyncFfiGate()
@@ -1064,8 +1063,8 @@
         var didReachCreateGroupGate: Bool {
             createGroupGate.didReach
         }
-        /// Hold `createIdentityWithProfile` / `login` in flight so a test can observe which authentication
-        /// path is running while it runs — the state a progress label reads.
+        /// Hold `createIdentityWithInitialProfile` / `login` in flight so a test can observe which
+        /// authentication path is running while it runs — the state a progress label reads.
         let createIdentityGate = AsyncFfiGate()
         var createIdentityGateEnabled: Bool {
             get { createIdentityGate.isEnabled }
@@ -1439,7 +1438,6 @@
         var deleteGroupLocalFailingIds: Set<String> = []
         var updateMessageRetentionCallCount = 0
         var lastRetentionSecs: UInt64?
-        var secureDeleteExpiredCallCount = 0
         /// The profiles `sweepExpiredRetention` ran for, by account ref, in order.
         var sweptRetentionAccountRefs: [String] {
             recordedStateLock.withLock { _sweptRetentionAccountRefs }
@@ -1451,14 +1449,6 @@
         var clearChatMutedCallCount = 0
         var lastMutedUntilMs: Int64?
         var recordedHostPerformance: [(HostPerformanceOperationFfi, UInt64, HostPerformanceOutcomeFfi)] = []
-        let secureDeleteExpiredGate = AsyncFfiGate()
-        var secureDeleteExpiredGateEnabled: Bool {
-            get { secureDeleteExpiredGate.isEnabled }
-            set { secureDeleteExpiredGate.isEnabled = newValue }
-        }
-        var didReachSecureDeleteExpiredGate: Bool {
-            secureDeleteExpiredGate.didReach
-        }
         var accountAttentionFallbackRows: [AccountUnreadFfi] = []
         func parseMarkdown(text: String) -> MarkdownDocumentFfi {
             parseMarkdownCallCount += 1

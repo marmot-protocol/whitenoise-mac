@@ -384,10 +384,6 @@ nonisolated enum DisplayText {
         date.formatted(dateTimeStyle.locale(locale))
     }
 
-    static func longDateTimeTimestamp(for date: Date, locale: Locale = AppLanguage.currentLocale) -> String {
-        date.formatted(longDateTimeStyle.locale(locale))
-    }
-
     /// A day's number on a fixed count, from `calendar`'s civil date (era, year, month, day). Not
     /// the day's ordinal in the era: the era starts on the zone's historical local mean time,
     /// minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".

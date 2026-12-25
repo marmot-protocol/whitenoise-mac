@@ -317,7 +317,7 @@ struct ProfileKeysSourceContractTests {
         #expect(!page.contains("ProfileImageAvatarView("))
         #expect(!page.contains("accountSigningDescription"))
         // Removal moved to the sign-out sheet, whole.
-        #expect(!page.contains("removeActiveAccount"))
+        #expect(!page.contains("removeAccount("))
         #expect(!page.contains("removeAccountConfirmation"))
         #expect(!page.contains("Account Removal"))
 

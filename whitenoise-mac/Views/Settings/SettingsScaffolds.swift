@@ -281,50 +281,6 @@ private struct SettingsErrorSection: View {
     }
 }
 
-/// The scaffold for a settings page that lays its own controls out rather than filling native
-/// grouped `Form` rows: same header, same error surface, but the content sits in a plain
-/// scrolling column.
-struct SettingsStackScaffold<Content: View>: View {
-    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
-    let title: String
-    var subtitle: String?
-    let content: Content
-
-    init(
-        title: String,
-        subtitle: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    content
-
-                    if let error = settings?.lastError {
-                        SettingsErrorView(error: error)
-                    }
-                }
-                // A form reads badly when its fields stretch the full width of a wide window,
-                // so the column is capped and centred while the scroll view keeps the pane.
-                .frame(maxWidth: 460, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-            }
-            // Same capsule as `SettingsScaffold` (M-4).
-            .wnButtonShape(.capsule)
-        }
-        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
 struct SettingsErrorView: View {
     let error: String?
 

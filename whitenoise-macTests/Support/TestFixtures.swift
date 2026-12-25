@@ -539,23 +539,6 @@ func chatListOrderingTestItem(
     )
 }
 
-/// An unanswered invitation as the chat list holds it: no last message, no unread count, and — by
-/// default — a membership that has not ended, which is what makes it worth a badge.
-func pendingInviteChatItem(
-    id: String,
-    selfMembership: ChatSelfMembership = .member
-) -> ChatItem {
-    chatListOrderingTestItem(
-        id: id,
-        title: "Invite \(id)",
-        preview: "",
-        updatedAt: 1_700_000_000,
-        unreadCount: 0,
-        pendingConfirmation: true,
-        selfMembership: selfMembership
-    )
-}
-
 func performanceChatItems(count: Int) -> [ChatItem] {
     (0..<count).map { index in
         let id = "perf-chat-\(index)"
