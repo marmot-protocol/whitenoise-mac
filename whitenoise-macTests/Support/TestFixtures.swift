@@ -601,35 +601,36 @@ func notificationSettings(
     )
 }
 
-/// Serves a fixed body for NIP-05 well-known lookups, optionally advertising Content-Length so
-/// tests can drive either the cheap pre-check or the streaming byte cap.
+/// Answers the NIP-05 well-known lookups of one domain with a fixed body and whatever
+/// Content-Length the test wants announced, so tests can drive either the cheap pre-check or the
+/// streaming byte cap.
+///
+/// The system creates the protocol's objects, so the answers can only be shared by the whole
+/// process. Tests run in parallel: each one answers for a domain of its own.
 final class NIP05URLProtocolStub: URLProtocol {
     private static let lock = NSLock()
-    private static var body = Data()
-    private static var sendContentLength = true
+    private static var answers: [String: (body: Data, contentLength: Int?)] = [:]
 
-    static func configure(body: Data, sendContentLength: Bool) {
-        lock.lock()
-        self.body = body
-        self.sendContentLength = sendContentLength
-        lock.unlock()
+    static func resolver(answering domain: String, body: Data, contentLength: Int?) -> NIP05Resolver {
+        lock.withLock { answers[domain] = (body, contentLength) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NIP05URLProtocolStub.self]
+        return NIP05Resolver(session: URLSession(configuration: configuration))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.lock()
-        let data = Self.body
-        let withLength = Self.sendContentLength
-        Self.lock.unlock()
-
-        let headers = withLength ? ["Content-Length": "\(data.count)"] : [:]
-        let response = HTTPURLResponse(
-            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: headers
-        )!
+        guard let url = request.url, let domain = url.host(), let answer = Self.lock.withLock({ Self.answers[domain] })
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        let headers = answer.contentLength.map { ["Content-Length": "\($0)"] } ?? [:]
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocol(self, didLoad: answer.body)
         client?.urlProtocolDidFinishLoading(self)
     }
 

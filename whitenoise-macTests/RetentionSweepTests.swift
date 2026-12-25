@@ -142,14 +142,21 @@ struct RetentionSweepTests: WorkspaceTestSupport {
 
     @Test func aSweeperEndsWithTheSessionThatOwnsIt() async {
         let runtime = FakeMarmotRuntime(accounts: [])
-        var owned: RetentionSweepScheduler? = scheduler(runtime, minimumGap: .zero) { false }
-        weak let sweeper = owned
-        owned?.start()
-        #expect(await waitFor { runtime.nextRetentionSweepDueCallCount == 1 })
+        let listening = AtomicCounter()
+        let ended = AtomicCounter()
+        runtime.nextEventHandler = { _ in
+            listening.increment()
+            defer { ended.increment() }
+            try await Task.sleep(for: .seconds(60))
+            return nil
+        }
+        var sweeper: RetentionSweepScheduler? = scheduler(runtime, minimumGap: .zero) { false }
+        sweeper?.start()
+        #expect(await waitFor { listening.value == 1 })
 
-        owned = nil
+        sweeper = nil
 
-        #expect(await waitFor { sweeper == nil })
+        #expect(await waitFor { ended.value == 1 })
     }
 
     @Test func everySignedInProfileIsSweptWhicheverOneIsOpen() async throws {

@@ -339,20 +339,20 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        // The loader is a process-wide singleton, so leave it as this test found it.
-        ProfileImageLoader.shared.clearCache()
-        defer { ProfileImageLoader.shared.clearCache() }
+        let pictures = ProfileImageLoader(decoder: RemoteImageLoader())
 
         await state.bootstrap()
         state.showProfileImagePicker()
-        try await state.setProfileImage(croppedImageData: AvatarImageCropSource.data(fromFileURL: imageURL))
+        try await ProfileImageLoader.$shared.withValue(pictures) {
+            try await state.setProfileImage(croppedImageData: AvatarImageCropSource.data(fromFileURL: imageURL))
+        }
 
         let uploaded = try #require(runtime.uploadedProfileImageData)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: state.profileDraft.picture))
         #expect(published.absoluteString == runtime.uploadedProfileImageURL)
         #expect(uploaded.isEmpty == false)
         // The test host installs no runtime, so only the primed bytes can draw this picture.
-        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
+        #expect(await pictures.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// Same for the sign-up path, where the bytes have been drawing the pane's avatar all along:
@@ -375,8 +375,7 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        ProfileImageLoader.shared.clearCache()
-        defer { ProfileImageLoader.shared.clearCache() }
+        let pictures = ProfileImageLoader(decoder: RemoteImageLoader())
 
         await state.bootstrap()
         state.authenticationMode = .signUp
@@ -386,7 +385,7 @@ struct SettingsTests: WorkspaceTestSupport {
         state.signUpDraft.displayName = "Pepi"
         state.signUpDraft.about = "Hola"
 
-        await state.completeSignUp()
+        await ProfileImageLoader.$shared.withValue(pictures) { await state.completeSignUp() }
 
         #expect(state.lastError == nil)
         // The photo is the one reason a sign-up publishes after creating the identity: its URL
@@ -400,7 +399,7 @@ struct SettingsTests: WorkspaceTestSupport {
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: runtime.uploadedProfileImageURL))
         #expect(staged.data.isEmpty == false)
         // The test host installs no runtime, so only the primed bytes can draw this picture.
-        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
+        #expect(await pictures.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// A second picture committed while the first is still saving is refused with an error the

@@ -3025,9 +3025,10 @@ struct ThisDeviceNameTests {
         #expect(model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(await model.rename(slotIdHex: me.slotIdHex, label: "Office Mac"))
         runtime.deviceLinking.renameGate.release()
-        await DeviceLinkingTests.waitUntil { runtime.deviceLinking.renames.count == 2 }
-        await DeviceLinkingTests.waitUntil { !model.isBusy(.device(slotIdHex: me.slotIdHex)) }
+        // The list is read again after the last name is written, when this Mac is no longer busy.
+        await model.waitForThisDeviceNameWrite()
 
+        #expect(!model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(runtime.deviceLinking.renames.map(\.label) == ["Studio Mac", "Office Mac"])
         #expect(model.thisDevice?.label == "Office Mac")
         #expect(model.actionError == nil)
