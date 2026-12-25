@@ -228,29 +228,6 @@ struct PeerDisplayTextTests {
         #expect(message.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200C })
     }
 
-    @Test func applyingEditStripsBidiForRawBubbleDisplay() async throws {
-        let zwj = "\u{200D}"
-        let zwnj = "\u{200C}"
-        let maliciousPlaintext = "\(rtlOverride)safe.txt\(ltrIsolate)👨\(zwj)👩\(zwnj)👧"
-        let base = MessageItem(
-            id: "message",
-            senderName: "Alice",
-            body: "Original",
-            sentAt: Date(timeIntervalSince1970: 1),
-            isOutgoing: false
-        )
-        let edited = base.applyingEdit(plaintext: maliciousPlaintext)
-        let expectedDisplay = "safe.txt👨\(zwj)👩\(zwnj)👧"
-
-        #expect(edited.contentMarkdown == nil)
-        #expect(edited.isEdited)
-        #expect(edited.body == maliciousPlaintext)
-        #expect(edited.rawBubbleDisplayBody == expectedDisplay)
-        #expect(!containsBidiEmbeddingOrIsolate(edited.rawBubbleDisplayBody))
-        #expect(edited.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200D })
-        #expect(edited.rawBubbleDisplayBody.unicodeScalars.contains { $0.value == 0x200C })
-    }
-
     @Test func legacyGroupSystemPayloadTextIsSanitized() async throws {
         let page = TimelinePageFfi(
             messages: [

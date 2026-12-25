@@ -47,17 +47,16 @@ struct ForwardingTests {
         }
         let pending = message()
         let state = WorkspaceState(
-            accounts: [account], chatsByAccount: [account.id: [chat]], messagesByChat: [chat.id: [pending]],
-            clientFactory: { runtime }
+            accounts: [account], chatsByAccount: [account.id: [chat]], clientFactory: { runtime }
         )
         state.client = runtime
         state.activeAccountId = account.id
         state.selection = .chat(chat.id)
+        state.transcript.replace(with: [pending])
         state.startForwarding([pending])
         #expect(state.isForwardPickerPresented)
 
-        _ = state.replaceMessages(
-            [message(invalidationStatus: MessageItem.localPublishFailedStatus)], groupIdHex: chat.id)
+        state.transcript.replace(with: [message(invalidationStatus: MessageItem.localPublishFailedStatus)])
 
         #expect(MessageForwardViewModel.live(workspace: state) == nil)
     }
@@ -420,7 +419,7 @@ struct ForwardingTests {
             id: "text-message", senderName: "Alice", body: "See you there",
             sentAt: fixture.message.sentAt.addingTimeInterval(textFirst ? -1 : 1), isOutgoing: false)
         let messages = textFirst ? [text, fixture.message] : [fixture.message, text]
-        _ = fixture.state.replaceMessages(messages, groupIdHex: "group")
+        fixture.state.transcript.replace(with: messages)
         fixture.state.beginMessageSelection(text)
         fixture.state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: fixture.state))

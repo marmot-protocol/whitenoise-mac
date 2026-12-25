@@ -47,11 +47,12 @@ nonisolated enum FFIExecutor {
         }
     }
 
-    /// Runs an async read to its end even when the caller is cancelled. MarmotKit drops a call whose
-    /// task is cancelled, and a settings page cancels its load when it closes, although a page opened
-    /// meanwhile waits for that read instead of starting its own.
-    static func runToEnd<T: Sendable>(_ read: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await Task { try await read() }.value
+    /// Runs an async call to its end even when the caller is cancelled. MarmotKit gives no answer to a
+    /// call whose task is cancelled. A settings page cancels its load when it closes, although a page
+    /// opened meanwhile waits for that read instead of starting its own. And a delete goes on in
+    /// MarmotKit, so the app has to hear that the chat is gone.
+    static func runToEnd<T: Sendable>(_ call: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await Task { try await call() }.value
     }
 
     /// Runs blocking FFI off the main thread while exposing cancellation to the GCD closure.

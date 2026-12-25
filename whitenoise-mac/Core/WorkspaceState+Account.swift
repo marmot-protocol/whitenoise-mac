@@ -117,33 +117,24 @@ extension WorkspaceState {
     }
 
     /// Handles a rail tap on the avatar that is *already* active. Running the real switch here
-    /// would drop every cached timeline (`pruneMessageCache(keeping: nil)`), stop the chat-list
-    /// listener, reset the filter/search, and re-subscribe through `reloadChats()` — so the open
-    /// conversation blanks and every row re-enriches, reading as a full window reload for a tap
-    /// that changes nothing.
+    /// would drop the open transcript, stop the chat-list listener, reset the filter/search, and
+    /// re-subscribe through `reloadChats()` — so the open conversation blanks and every row
+    /// re-enriches, reading as a full window reload for a tap that changes nothing.
     ///
-    /// Doing literally nothing is not enough, though: this avatar is also the only way back to the
-    /// chats from Settings. So a same-account tap still leaves a non-chat surface, it just gets
-    /// there through the ordinary chat-selection path rather than an account switch.
+    /// Doing literally nothing is not enough, though: with no chat open the tap still opens one, only
+    /// through the ordinary chat-selection path rather than an account switch.
     private func reselectActiveAccount() {
         // The composer covers the chat list, so a rail tap still dismisses it.
         if isNewChatComposerVisible {
             closeNewChatComposer()
         }
         // Already looking at a conversation: leave every cache, listener, and selection alone.
-        guard isShowingSettings || selection == nil else { return }
-        // The avatar is also the way back from Settings, which is where a settings-anchored account
-        // switch leaves the user — so this is the moment that switch's chat decision finally gets
-        // made, and it has to honor the same per-account memory the rail does. It asks without
-        // forgetting: a tap can land while the account's rows are still the stale cache, which is no
-        // basis for deciding a memory is dead.
+        guard selection == nil else { return }
+        // Which chat honors the same per-account memory a switch does. It asks without forgetting: a
+        // tap can land while the account's rows are still the stale cache, which is no basis for
+        // deciding a memory is dead.
         let outcome = rememberedChatOutcomeForActiveAccount()
-        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else {
-            if isShowingSettings {
-                selection = nil
-            }
-            return
-        }
+        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else { return }
         withRememberedChatPreserved(outcome.preservesMemory) { selectChat(chat) }
     }
 
@@ -156,11 +147,8 @@ extension WorkspaceState {
     }
 
     func switchActiveAccount(_ account: AccountItem, finalSelection: WorkspaceSelection?) {
-        prepareForActiveAccountSwitch(to: account, preservingMessageCacheFor: nil)
+        prepareForActiveAccountSwitch(to: account)
         selection = finalSelection
-        if case .chat(let chatId)? = finalSelection {
-            beginTimelineInitialLoadIfNeeded(groupIdHex: chatId)
-        }
         Task {
             await reloadChats()
             // That chat came from rows cached when this account was last active, which miss what
@@ -180,10 +168,7 @@ extension WorkspaceState {
     /// Performs all account-scoped teardown before any chat or message reloads run.
     /// Keeping listener stops, cache pruning, peer-profile invalidation, and
     /// observability refresh together prevents reloads from seeing stale account state.
-    func prepareForActiveAccountSwitch(
-        to account: AccountItem,
-        preservingMessageCacheFor groupIdHex: String?
-    ) {
+    func prepareForActiveAccountSwitch(to account: AccountItem) {
         invalidateSidebarMessageSearch(clearQuery: true)
         leaveActiveConversation()
         cancelChatListReload()
@@ -208,7 +193,8 @@ extension WorkspaceState {
         closeNewChatComposer()
         resetComposeContacts()
         clearFollows()
-        pruneMessageCache(keeping: groupIdHex)
+        // The downloads are those of the profile being left.
+        resetMediaDownloadStateStores()
         clearConversationMetadata()
         // Lookup caches are scoped to the active account's view (directory display names and
         // group membership visibility can differ per account); drop them on switch so the new
@@ -259,12 +245,8 @@ extension WorkspaceState {
 
         let expiredMedia = Set(report.groups.flatMap(\.mediaCiphertextSha256).map { $0.lowercased() })
         if !expiredMedia.isEmpty {
-            // One still downloading, or still being written, would put its file back after the purge.
-            let dropped = mediaAttachmentDownloads.cancel {
+            cancelMediaDownloads {
                 $0.accountId == account.id && expiredMedia.contains($0.ciphertextSha256)
-            }
-            for key in dropped {
-                mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
             }
             await mediaDiskCache.purgeEntries(accountId: account.id, ciphertextSha256s: Array(expiredMedia))
             await refreshMediaCacheFootprint()
@@ -273,13 +255,6 @@ extension WorkspaceState {
         let prunedGroupIds = Set(
             report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }.map(\.groupIdHex))
         if !prunedGroupIds.isEmpty, activeAccountId == account.id {
-            for groupIdHex in prunedGroupIds {
-                // Leave the open chat's timeline store alone: its active ConversationViewModel owns
-                // its window replacement and may already have applied the post-sweep snapshot.
-                if selectedChat?.id != groupIdHex {
-                    messageTimelineStores[groupIdHex]?.clear()
-                }
-            }
             await reloadChats(forceFreshSnapshot: true)
         }
 
@@ -895,12 +870,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         cancelChatListReload()
         cancelChatListEnrichment()
-        cachedMessageChatIds.removeAll()
-        for store in messageTimelineStores.values {
-            store.clear()
-        }
-        messageTimelineStores.removeAll()
-        mediaDownloads.removeAll()
+        startEmptyTranscript()
         peerProfileFFICache.removeAll()
         clearPeerProfileRefreshState()
         clearGroupMemberCache()
@@ -908,7 +878,6 @@ extension WorkspaceState {
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
         RemoteImageCaches.clearAll()
-        timelinePagingByChat.removeAll()
         clearConversationMetadata()
         // Read markers are keyed by groupIdHex; leaving them behind both retains a
         // record of which messages the signed-out identity read and lets a recurring
@@ -1218,11 +1187,6 @@ extension WorkspaceState {
         accountRoster.clear()
         resetChats()
         clearPendingChatDestructiveActions()
-        cachedMessageChatIds = []
-        for store in messageTimelineStores.values {
-            store.clear()
-        }
-        messageTimelineStores = [:]
         resetMediaDownloadStateStores()
         mediaCacheFootprintRefreshGeneration &+= 1
         mediaCacheFootprint = .zero
@@ -1276,8 +1240,6 @@ extension WorkspaceState {
         isSavingNotifications = false
         resetAccountScopedGroupAndNewChatUIState()
         self.storageRootPath = storageRootPath
-        timelinePagingByChat = [:]
-        timelineInitialLoadGroupId = nil
         lastMarkedReadMarkers = [:]
         lastConfirmedReadMarkers = [:]
         deliveredNotificationKeys = []

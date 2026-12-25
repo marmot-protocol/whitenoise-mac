@@ -18,7 +18,7 @@ import UserNotifications
 extension WorkspaceState {
     /// Releases live, conversation-scoped resources whose only stop/cancel UI lives in the
     /// conversation composer or the group-details sheet. Any navigation path that removes
-    /// those from the hierarchy (selecting another chat, opening Settings/new-chat, switching
+    /// those from the hierarchy (selecting another chat, opening New Chat, switching
     /// accounts, wiping data) must run this so the microphone can never stay hot with no
     /// visible way to stop it (#311) and a transcript export cannot keep paginating FFI
     /// calls for a conversation the user has left (#316).
@@ -51,8 +51,6 @@ extension WorkspaceState {
         }
         selection = .chat(chat.id)
         closeNewChatComposer()
-        pruneMessageCache(keeping: chat.id)
-        beginTimelineInitialLoadIfNeeded(groupIdHex: chat.id)
     }
 
     func showNewChat() {
@@ -110,17 +108,5 @@ extension WorkspaceState {
         // unreachable marks are *not* cleared here — they survive chooseMembers ↔ nameGroup
         // hops exactly like the rest of the draft.
         startChatInvitePrompt = nil
-    }
-
-    func showSettings(_ page: SettingsPage = .profile) {
-        leaveActiveConversation()
-        clearEnteredLoginIdentity()
-        // Settings errors live on `SettingsWindowCoordinator`, not global `lastError`, so clearing
-        // here keeps a failure from one Settings pane from following the user into another without
-        // disturbing main-window errors.
-        setSettingsError(nil)
-        selection = .settings(page)
-        closeNewChatComposer()
-        pruneMessageCache(keeping: nil)
     }
 }

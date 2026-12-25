@@ -114,10 +114,12 @@
                 managementState ?? defaultGroupManagementState(for: details)
         }
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
+            let groups = quarantinedGroupRecords
+            await settingsReadGate.passIfArmed()
             // As MarmotKit does for every async call.
             try Task.checkCancellation()
             if let recoveryReadError { throw recoveryReadError }
-            return quarantinedGroupRecords
+            return groups
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
             if let recoveryActionError { throw recoveryActionError }
@@ -1025,12 +1027,15 @@
         }
         func deleteGroupLocal(accountRef: String, groupIdHex: String) async throws -> Bool {
             deleteGroupLocalCallCount += 1
+            await groupMutationGate.passIfArmed()
             if deleteGroupLocalFailingIds.contains(groupIdHex) { throw FakeMarmotRuntimeError.unused }
             locallyDeletedGroupIds.append(groupIdHex)
             guard let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) else { return false }
             groups.remove(at: index)
             groupDetailsById[groupIdHex] = nil
             groupManagementStateById[groupIdHex] = nil
+            // MDK finishes a delete whose caller was cancelled; only the caller hears nothing of it.
+            try Task.checkCancellation()
             return true
         }
         func updateMessageRetention(accountRef: String, groupIdHex: String, disappearingMessageSecs: UInt64)

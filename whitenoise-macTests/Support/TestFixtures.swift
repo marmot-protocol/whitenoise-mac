@@ -1129,22 +1129,6 @@ func firstParagraph(in blocks: [MarkdownDisplayBlockNode]) -> AttributedString? 
     return nil
 }
 
-/// A nickname store rooted in a directory of this test's own.
-///
-/// `bootstrap()` creates a real `ContactNicknameFileStore` under the Marmot storage root when none
-/// is injected, and the fake runtime's root is a fixed path shared by every test — so a test that
-/// writes a nickname and does not inject a store persists it for whatever runs next, which then
-/// reads it back through `loadContactNicknames()`. That is invisible until the suite happens to
-/// order a nickname-writing test ahead of one asserting a published name (it broke
-/// `steadyStatePeerProfileRefreshMakesNoRequestsAcrossWindowsAndDeltas`, which expected
-/// "Alice Cooper" and got "Mum"). Injecting a per-test directory makes the test hermetic in both
-/// directions rather than relying on it to clear up after itself.
-func isolatedContactNicknameStore() -> (store: ContactNicknameFileStore, directoryURL: URL) {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("whitenoise-nicknames-\(UUID().uuidString)", isDirectory: true)
-    return (ContactNicknameFileStore(directoryURL: directory), directory)
-}
-
 /// A directory of this test's own for attachment downloads, so nothing is written into the
 /// running user's Downloads folder and no two tests can collide over a file name.
 /// Every name in `directory`, hidden ones included — a staging file left behind is hidden, and a
@@ -1314,6 +1298,6 @@ func mediaDownloadFixture(
         isOutgoing: false,
         mediaAttachments: messageAttachments
     )
-    state.replaceMessages([message], groupIdHex: "group")
+    state.transcript.replace(with: [message])
     return (state, message, runtime)
 }

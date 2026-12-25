@@ -39,14 +39,7 @@ final class QuarantinedGroupsViewModel {
         guard let runtime, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
-        do {
-            let loaded = try await FFIExecutor.runToEnd { [accountRef] in
-                try await runtime.quarantinedGroups(accountRef: accountRef)
-            }
-            applyLoadedGroups(loaded)
-        } catch {
-            self.error = .unavailable(UserFacingError.message(for: error))
-        }
+        await readGroups(from: runtime)
     }
 
     func retry(_ groupID: String) async {
@@ -76,12 +69,21 @@ final class QuarantinedGroupsViewModel {
             return
         }
         // Still quarantined: the list is read again, and that read fails or succeeds as a read.
+        await readGroups(from: runtime)
+    }
+
+    private func readGroups(from runtime: any MarmotRuntime) async {
         do {
-            let loaded = try await runtime.quarantinedGroups(accountRef: accountRef)
-            guard !Task.isCancelled else { return }
+            var shown: [AppQuarantinedGroupFfi]
+            var loaded: [AppQuarantinedGroupFfi]
+            // A list that was read while a group was recovered may still name it, so it is read again.
+            repeat {
+                shown = groups
+                loaded = try await FFIExecutor.runToEnd { [accountRef] in
+                    try await runtime.quarantinedGroups(accountRef: accountRef)
+                }
+            } while groups != shown
             applyLoadedGroups(loaded)
-        } catch is CancellationError {
-            return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
         }

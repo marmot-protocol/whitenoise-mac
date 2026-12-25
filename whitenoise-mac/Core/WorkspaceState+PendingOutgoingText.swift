@@ -135,6 +135,8 @@ extension WorkspaceState {
                 )
             }
         } catch {
+            // Its row is dropped when its chat is deleted or its profile is left: no failure to report.
+            guard pendingOutgoingTextMessagesByConversation.key(holding: id) != nil else { return }
             var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token instead of creating another semantic send on retry.
@@ -155,10 +157,10 @@ extension WorkspaceState {
                     refusedNewMembers = true
                 }
             }
-            lastError = UserFacingError.message(for: error)
             setPendingOutgoingTextMessageState(
                 .failed,
                 for: id,
+                failureReason: UserFacingError.message(for: error),
                 needsFreshClientTokenOnRetry: refusedNewMembers
             )
             return
@@ -180,6 +182,7 @@ extension WorkspaceState {
     private func setPendingOutgoingTextMessageState(
         _ state: PendingOutgoingTextMessageState,
         for id: PendingOutgoingTextMessage.ID,
+        failureReason: String? = nil,
         needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let draftKey = pendingOutgoingTextMessagesByConversation.key(holding: id),
@@ -187,6 +190,7 @@ extension WorkspaceState {
         else { return }
         if state == .failed {
             pendingOutgoingTextMessagesByConversation[draftKey]?[index].markFailed(
+                reason: failureReason,
                 needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
             )
         } else {

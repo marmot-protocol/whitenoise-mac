@@ -1595,6 +1595,8 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(fileManager.fileExists(atPath: stagingPayloadURL.path))
         #expect(await cache.cachedDownload(for: key) == nil)
+        // It takes up space on this Mac, so the size in Settings counts it too.
+        #expect(await cache.footprint().byteCount >= UInt64(stagedPayload.count))
     }
 
     @Test func messageMediaDiskCacheSerializesConcurrentStorePreparation() async throws {
@@ -1701,7 +1703,8 @@ struct MediaTests: WorkspaceTestSupport {
 
     @Test func messageMediaDiskCacheEntryPurgeRemovesOnlyTheNamedPayloadsForThatAccount() async throws {
         // A discarded failed send names the encrypted payloads it carried; only those go, and only
-        // for its account. The same payload cached by another account, and other media, stay.
+        // for its account. The same payload cached by another account, and other media, stay, and so
+        // does an entry that cannot be read: nothing says it is one of them.
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
             .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
@@ -1728,12 +1731,20 @@ struct MediaTests: WorkspaceTestSupport {
                 for: key)
         }
 
+        let unreadableKey = MessageMediaDiskCacheKey(
+            accountId: "account-a", groupIdHex: "group-b",
+            reference: mediaDiskCacheReference(plaintext: keptPlaintext, ciphertextByte: 0xd3))
+        let unreadableEntry = MessageMediaDiskCache.entryDirectory(for: unreadableKey, root: root)
+        try fileManager.createDirectory(at: unreadableEntry, withIntermediateDirectories: true)
+        try Data("not sealed metadata".utf8).write(to: unreadableEntry.appendingPathComponent("metadata.bin"))
+
         await cache.purgeEntries(
             accountId: "account-a", ciphertextSha256s: [discardedReference.ciphertextSha256.uppercased()])
 
         #expect(await cache.cachedDownload(for: discardedKey) == nil)
         #expect(try #require(await cache.cachedDownload(for: otherAccountKey)).data == discardedPlaintext)
         #expect(try #require(await cache.cachedDownload(for: keptKey)).data == keptPlaintext)
+        #expect(fileManager.fileExists(atPath: unreadableEntry.path))
     }
 
     @Test func messageMediaDiskCacheAccountPurgeCleansUnreadableEntriesAfterAccountPass() async throws {
@@ -2813,7 +2824,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
 
         await state.loadMediaAttachment(attachment, for: message)
         let stateAfterFirstLoad = state.mediaDownloadState(for: message, attachment: attachment)
@@ -3352,6 +3363,28 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
     }
 
+    /// With no chat left open, every download was dropped, whichever chat it was for.
+    @MainActor
+    @Test func aPhotoIsSavedAlsoWhenAnotherChatIsDeletedMeanwhile() async throws {
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(storedURL: folder)
+        )
+        runtime.mediaDownloadGateEnabled = true
+        let save = Task { await state.downloadMediaAttachments(message.mediaAttachments, for: message) }
+        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
+
+        state.selection = .chat("another-chat")
+        await state.deleteGroupLocally(groupIdHex: "another-chat")
+        runtime.releaseMediaDownloadGate()
+
+        let saved = await save.value
+        #expect(saved?.failedCount == 0)
+        #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
+    }
+
     /// It is not a failed photo: it loads once its tile is shown again.
     @MainActor
     @Test func aTileThatScrolledAwayWhileItsPhotoWaitedIsReadyToLoadAgain() async throws {
@@ -3400,8 +3433,8 @@ struct MediaTests: WorkspaceTestSupport {
 
         state.selectAccount(try #require(state.accounts.first { $0.accountRef == other.label }))
         runtime.releaseMediaDownloadGate()
-        _ = await save.value
 
+        #expect(await save.value?.savedFileURLs == [])
         #expect(runtime.downloadMediaCallCount == 1)
     }
 
@@ -3820,7 +3853,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: chat.id)
+        state.transcript.replace(with: [message])
 
         state.suppressAllMediaDiskStores()
         await state.loadMediaAttachment(attachment, for: message)
@@ -3898,7 +3931,7 @@ struct MediaTests: WorkspaceTestSupport {
             ).first
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         // `deleteAllData()` recovery reloads the selected timeline after a failed wipe. Keep this
         // fixture message in that recovered window so the test continues to model a visible tile
         // whose late download is still allowed to publish.
@@ -3987,7 +4020,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         let key = state.mediaDownloadKey(message: message, attachment: attachment)
         let stateStore = state.mediaDownloadStateStore(for: message, attachment: attachment)
         let cacheKey = MessageMediaDiskCacheKey(
@@ -4012,14 +4045,12 @@ struct MediaTests: WorkspaceTestSupport {
         // Model AutomaticMediaDownloadModifier.onDisappear: the tile is gone, but the download it
         // started goes on and must stay joinable by the returning tile.
         load.cancel()
-        state.replaceMessages([], groupIdHex: "group")
-        state.pruneMediaDownloadCache(keeping: "other-group")
         #expect(stateStore.state == .idle)
         #expect(state.mediaDownloads[key] == nil)
         #expect(state.mediaAttachmentDownloads.contains(cacheKey))
 
         state.selection = .chat("group")
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         let recreatedStateStore = state.mediaDownloadStateStore(for: message, attachment: attachment)
         #expect(recreatedStateStore !== stateStore)
         #expect(recreatedStateStore.state == .idle)
@@ -4718,7 +4749,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
 
         await state.loadMediaAttachment(attachment, for: message)
         guard case .failed = state.mediaDownloadState(for: message, attachment: attachment) else {

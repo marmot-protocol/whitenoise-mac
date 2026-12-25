@@ -78,6 +78,9 @@ final class ChatListSelectionViewModel {
     /// legacy chat state, close an inspector showing a chat this account no longer belongs to, and
     /// close a conversation whose local copy is gone.
     @ObservationIgnored private let chatsDidChange: @MainActor (ChatListBatchChanges) async -> Void
+    /// Runs for each chat as soon as MDK has deleted it, so the app removes what it kept of the chat
+    /// also when the account is left before the batch is through.
+    @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
     /// How long a windowed list's rows must be still before its ids are read again.
     @ObservationIgnored private let refreshDelay: Duration
     /// The longest a refresh waits on rows that never go still: past it, a row change no longer
@@ -111,7 +114,8 @@ final class ChatListSelectionViewModel {
         refreshDelay: Duration = .milliseconds(300),
         refreshMaxWait: Duration = .seconds(2),
         failedReadRetryDelay: Duration = .seconds(15),
-        chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in }
+        chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
+        chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in }
     ) {
         self.refreshDelay = refreshDelay
         self.refreshMaxWait = refreshMaxWait
@@ -120,6 +124,7 @@ final class ChatListSelectionViewModel {
         self.runtime = runtime
         self.advisory = advisory
         self.chatsDidChange = chatsDidChange
+        self.chatWasDeleted = chatWasDeleted
     }
 
     // MARK: - Selection
@@ -514,8 +519,12 @@ final class ChatListSelectionViewModel {
                         self.selectedIds.remove(groupIdHex)
                         continue
                     }
-                    _ = try await runtime.deleteGroupLocal(accountRef: self.accountRef, groupIdHex: groupIdHex)
+                    let accountRef = self.accountRef
+                    _ = try await FFIExecutor.runToEnd {
+                        try await runtime.deleteGroupLocal(accountRef: accountRef, groupIdHex: groupIdHex)
+                    }
                     deleted.insert(groupIdHex)
+                    await self.chatWasDeleted(groupIdHex)
                 } catch {
                     failed.insert(groupIdHex)
                 }

@@ -221,7 +221,7 @@ struct MessageRowAction: Identifiable {
             let request = MessageTranslationRequest(
                 messageId: messageId,
                 text: text,
-                sourceDigest: MessageTranslationSource.digest(of: message.wireBody)
+                sourceDigest: MessageTranslationSource.digest(of: message.body)
             )
             return MessageRowAction(
                 kind: .translate, title: L10n.string("Translate"), systemImage: "globe", role: nil
@@ -257,7 +257,7 @@ struct MessageRowAction: Identifiable {
         }
         guard !readAloud.isMicrophoneBusy else { return nil }
         var request: ReadAloudRequest?
-        let sourceDigest = MessageTranslationSource.digest(of: message.wireBody)
+        let sourceDigest = MessageTranslationSource.digest(of: message.body)
         if case .translated(let translated, _) = translation?.phase(for: message.id) {
             // The bubble shows the translation: read that or nothing, never the original behind it.
             guard let text = ReadAloudText.speakable(translated) else { return nil }

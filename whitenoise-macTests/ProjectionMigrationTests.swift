@@ -2847,33 +2847,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(item.body == L10n.string("This message was deleted by an admin."))
     }
 
-    @Test func timelineKeepsAvailableEditHistoryWhenOnlyTheVersionCountChanges() throws {
-        func item(versions: UInt64) throws -> MessageItem {
-            var record = timelineMessage(
-                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Same text", recordedAt: 20)
-            record.edit = TimelineEditSummaryFfi(
-                editCount: versions, latestEditMessageIdHex: "latest-edit", editedAt: 20)
-            return try #require(
-                MessageItem.timeline(
-                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
-                    activeAccountIdHex: "self"
-                ).first)
-        }
-        let store = MessageTimelineStore()
-        store.replace(with: [try item(versions: 1)])
-        _ = store.applyProjection(
-            upserts: [try item(versions: 2)], removals: [], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.editCount == 2)
-
-        let edit = MessageEditOverlay(
-            targetMessageIdHex: "edited", editMessageIdHex: "overlay", sender: "alice",
-            plaintext: "Updated text", timelineAt: 21)
-        _ = store.applyProjection(
-            upserts: [], removals: [], editMutations: [.upsert(edit)], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.body == "Updated text")
-        #expect(store.lookup["edited"]?.editCount == 2)
-    }
-
     /// Regression: the Edited label required `editCount > 1`, so a message edited once showed a
     /// plain label and never opened its history. `editCount` counts edits: one edit is 1.
     @Test func aMessageEditedOnceOffersItsEditHistory() throws {
@@ -2896,11 +2869,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let unedited = try item(edit: nil)
         #expect(!unedited.isEdited)
         #expect(!unedited.offersEditHistory)
-
-        // An edit applied live keeps the previous count (0 here) and still offers history.
-        let editedLive = unedited.applyingEdit(plaintext: "Edited text")
-        #expect(editedLive.editCount == 0)
-        #expect(editedLive.offersEditHistory)
     }
 
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned
@@ -2986,7 +2954,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
         let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
         func row(
-            total: Int = 3, omittedKinds: Int = 0, _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+            total: Int = 3, omittedKinds: Int = 0, publishedName: String = "Alex",
+            _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
         ) -> MessageItem? {
             var record = timelineMessage(
                 id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
@@ -2994,6 +2963,10 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             return MessageItem.timeline(
                 from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
                 activeAccountIdHex: nil,
+                senderProfiles: [
+                    "peer": ChatPeerProfile(
+                        accountIdHex: "peer", publishedName: publishedName, nickname: "Al", pictureURL: nil)
+                ],
                 preparedReactions: [
                     "message": PreparedMessageReactions(
                         reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
@@ -3008,9 +2981,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(row() != row { $0.retentionSeconds = 60 })
         #expect(row() != row { $0.retentionExpiresAt = 99 })
         // The contact card opens with the name the sender publishes, whatever the viewer calls them.
-        var renamed = row()
-        renamed?.publishedSenderName = "Lex"
-        #expect(row() != renamed)
+        #expect(row() != row(publishedName: "Lex"))
     }
 
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
@@ -3811,16 +3782,16 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         // Newer snapshot starts and commits while the older install is still suspended.
         await presenter.install(newerSnapshot)
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
 
         // Resuming the older install must not regress messages or paging state.
         releaseFirstLoad?.resume()
         await olderTask.value
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
     }
 
     @MainActor
@@ -3928,7 +3899,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-y")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let yLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["msg-y"]
+            workspace.transcript.messages.map(\.id) == ["msg-y"]
         }
         #expect(yLoaded)
 
@@ -3936,7 +3907,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-x")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let freshXLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["fresh-coord-x"]
+            workspace.transcript.messages.map(\.id) == ["fresh-coord-x"]
         }
         #expect(freshXLoaded)
 
@@ -3947,14 +3918,47 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             scope.avatarAssets.bytesByReference["avatar-x-ref"] != nil
         }
         #expect(avatarLoadCompleted)
-        #expect(workspace.selectedMessages.map(\.id) == ["fresh-coord-x"])
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreBefore == true)
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreAfter == false)
+        #expect(workspace.transcript.messages.map(\.id) == ["fresh-coord-x"])
+        #expect(workspace.transcript.paging.hasMoreBefore == true)
+        #expect(workspace.transcript.paging.hasMoreAfter == false)
 
         // Clearing selection releases the selected conversation and invalidates the active presenter.
         workspace.selection = nil
         await coordinator.synchronize(scope: scope, workspace: workspace)
         #expect(scope.selectedConversationModel == nil)
+        await scope.cancelAll()
+    }
+
+    /// Blocking someone takes their messages out of the open chat, and unblocking brings them back,
+    /// although MarmotKit sends no new window for either.
+    @MainActor
+    @Test func theOpenChatFollowsTheBlockList() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Group")
+        snapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(id: "alice's", groupIdHex: "group", sender: "alice", plaintext: "Hi", recordedAt: 1)),
+            Self.conversationMessage(
+                timelineMessage(id: "bob's", groupIdHex: "group", sender: "bob", plaintext: "Hello", recordedAt: 2)),
+        ]
+        runtime.conversationWindowInitialSnapshots["group"] = snapshot
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let scope = AccountScope(account: try #require(workspace.activeAccount), runtime: runtime)
+        scope.start(connectivityAvailable: true)
+        workspace.selection = .chat("group")
+        await ConversationProjectionCoordinator().synchronize(scope: scope, workspace: workspace)
+        let opened = await waitFor {
+            workspace.transcript.messages.map(\.id) == ["alice's", "bob's"] && scope.blockedUsers.isLoaded
+        }
+        #expect(opened)
+
+        await scope.blockedUsers.setBlocked(true, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["bob's"])
+
+        await scope.blockedUsers.setBlocked(false, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["alice's", "bob's"])
         await scope.cancelAll()
     }
 
@@ -4014,7 +4018,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         releaseLoad?.resume()
         await installTask.value
-        #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+        #expect(state.transcript.messages.map(\.id) == ["incoming-msg"])
     }
 
     @MainActor

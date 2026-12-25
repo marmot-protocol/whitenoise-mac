@@ -981,15 +981,14 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary])
+        runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Primary Account")
         #expect(state.preferences.savedActiveAccountId == "Primary Account")
-
-        // Simulate the user sitting on a Settings page for the current account.
-        state.selection = .settings(.overview)
+        #expect(state.selection == .chat("group"))
 
         // Add a second account, but make the runtime fail to come online.
         let secondary = AccountSummaryFfi(
@@ -1008,12 +1007,12 @@ struct AccountTests: WorkspaceTestSupport {
         await state.login()
 
         // The switch must have been rolled forward *only* on success: because start() threw,
-        // the active account, its persisted value, and the settings selection stay on Primary.
+        // the active account, its persisted value, and its open chat stay on Primary.
         #expect(state.lastError != nil)
         #expect(runtime.startCallCount == 2)
         #expect(state.activeAccountId == "Primary Account")
         #expect(state.preferences.savedActiveAccountId == "Primary Account")
-        #expect(state.selection == .settings(.overview))
+        #expect(state.selection == .chat("group"))
         #expect(state.phase == .ready)
     }
 
@@ -1031,12 +1030,13 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary])
+        runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Primary Account")
-        state.selection = .settings(.overview)
+        #expect(state.selection == .chat("group"))
 
         let secondary = AccountSummaryFfi(
             label: "Second Identity",
@@ -1055,7 +1055,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.startCallCount == 2)
         #expect(state.activeAccountId == "Primary Account")
         #expect(state.preferences.savedActiveAccountId == "Primary Account")
-        #expect(state.selection == .settings(.overview))
+        #expect(state.selection == .chat("group"))
         #expect(state.phase == .ready)
     }
 
@@ -1138,32 +1138,17 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func navigatingAwayFromAddAccountScrubsEnteredNsec() async throws {
-        let summary = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [summary])
+    @Test func leavingAddAccountForAChatScrubsEnteredNsec() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         // Simulate a typed-but-unsubmitted key in the Add Account field.
         state.loginIdentity = "nsec1faketestkeyfaketestkeyfaketestkeyfaketestkeyfaketest"
 
-        state.showSettings(.overview)
+        state.selectChat(try #require(state.activeChats.first))
         #expect(state.loginIdentity == "")
-
-        // And again when leaving for a chat.
-        state.loginIdentity = "nsec1anotherfakekeyanotherfakekeyanotherfakekeyanotherfake"
-        if let chat = state.activeChats.first {
-            state.selectChat(chat)
-            #expect(state.loginIdentity == "")
-        }
     }
 
     /// Adding an account is the onboarding flow, not a sheet of its own. Settings' switcher used
@@ -1306,17 +1291,18 @@ struct AccountTests: WorkspaceTestSupport {
     /// the way back, and nothing else moved while the panes were up.
     @MainActor
     @Test func cancellingAddAccountReturnsToThePageItWasOpenedFrom() async throws {
-        let state = WorkspaceState(clientFactory: { Self.addAccountRuntime() })
+        let runtime = Self.addAccountRuntime()
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        state.showSettings(.overview)
-        let selectionBeforehand = state.selection
+        try #require(state.selection == .chat("group"))
 
         state.showAccountOnboarding()
         state.leaveAccountOnboarding()
 
         #expect(state.phase == .ready)
         #expect(state.authenticationMode == .landing)
-        #expect(state.selection == selectionBeforehand)
+        #expect(state.selection == .chat("group"))
     }
 
     /// #32 on the exit the sheet's `.onDisappear` used to cover. A key typed into the flow and
@@ -1542,10 +1528,10 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     /// Settings → Delete Profile removes the active profile. When exactly one identity survives,
-    /// the app continues straight into it — a chooser with one row is no choice — and lands on the
-    /// overview, never on the next profile's deletion page.
+    /// the app continues straight into it — a chooser with one row is no choice — and the chat the
+    /// deleted profile had open goes.
     @MainActor
-    @Test func deletingTheActiveProfileFromItsPageLeavesThePage() async throws {
+    @Test func deletingTheActiveProfileWithOneLeftSwitchesToIt() async throws {
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1561,7 +1547,7 @@ struct AccountTests: WorkspaceTestSupport {
         let active = try #require(state.activeAccount)
         #expect(active.id == "Desktop Account")
 
-        state.showSettings(.deleteProfile)
+        state.selection = .chat("group")
         await state.removeAccount(active)
 
         #expect(runtime.removedAccountRefs == ["Desktop Account"])
@@ -1658,7 +1644,7 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        state.showSettings(.overview)
+        state.selection = .chat("group")
         await state.signOutAccount(active)
 
         #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
@@ -1680,8 +1666,8 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     /// Signing out of the active profile with exactly one other still signed in continues straight
-    /// into it: a chooser offering a single profile is no choice. It stays on the settings page the
-    /// sign-out left.
+    /// into it: a chooser offering a single profile is no choice. The chat the signed-out profile had
+    /// open goes.
     @MainActor
     @Test func signingOutTheActiveProfileWithOneLeftSwitchesToIt() async throws {
         let secondary = AccountSummaryFfi(
@@ -1698,7 +1684,7 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        state.showSettings(.overview)
+        state.selection = .chat("group")
         await state.signOutAccount(active)
 
         #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
@@ -1735,7 +1721,7 @@ struct AccountTests: WorkspaceTestSupport {
         let active = try #require(state.activeAccount)
         try #require(active.id == "Desktop Account")
 
-        state.showSettings(.overview)
+        state.selection = .chat("group")
         if removes {
             await state.removeAccount(active)
             #expect(runtime.removedAccountRefs == ["Desktop Account"])
@@ -2358,7 +2344,7 @@ struct AccountTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        state.showSettings(.privacySecurity)
+        state.selection = .chat("group")
         await state.deleteAllData()
 
         #expect(runtime.didDeleteAllLocalData)
@@ -2673,7 +2659,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.isLoadingComposeContacts = true
         state.composeContactsGeneration = 41
 
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
 
         // Live account switches must not inherit groupIdHex-keyed read markers or the
         // previous identity's compose-flow contact directory. See #429/#588.
@@ -2721,7 +2707,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         await state.showGroupDetails(for: groupChat)
@@ -2731,7 +2717,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.groupTranscriptExportStatus = "Exported 1 transcript event to /tmp/transcript.json."
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
 
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
 
         // Live switches are account-boundary teardown: account A's details/transcript-export UI
         // must not stay visible under account B. See #420.
@@ -2789,7 +2775,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         await state.showGroupDetails(for: groupChat)
@@ -2799,7 +2785,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(await waitForSemaphore(exportEntered, timeout: .now() + 2) == .success)
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         releaseExport.signal()
         await exportTask.value
 
@@ -3197,7 +3183,7 @@ struct AccountTests: WorkspaceTestSupport {
     @MainActor
     @Test func tappingTheActiveAccountAvatarWhileReadingChatsChangesNothing() async throws {
         // Tapping the rail avatar that is already selected used to run the full account switch:
-        // every cached timeline was dropped, the chat-list listener was torn down and re-subscribed,
+        // the open transcript was dropped, the chat-list listener was torn down and re-subscribed,
         // and the filter/search were reset — so the window blanked and reloaded for a tap that
         // could not change anything. It must now be inert.
         let state = WorkspaceState.preview()
@@ -3205,15 +3191,14 @@ struct AccountTests: WorkspaceTestSupport {
         let openChat = try #require(state.selectedChat)
         state.chatListFilter = .archived
         state.searchText = "invoice"
-        let cachedChatIdsBefore = state.cachedMessageChatIds
+        let transcriptBefore = state.transcript
         let reloadGenerationBefore = state.reloadChatsGeneration
-        #expect(!cachedChatIdsBefore.isEmpty)
 
         state.selectAccount(active)
 
         #expect(state.activeAccountId == active.id)
         #expect(state.selection == .chat(openChat.id))
-        #expect(state.cachedMessageChatIds == cachedChatIdsBefore)
+        #expect(state.transcript === transcriptBefore)
         #expect(state.chatListFilter == .archived)
         #expect(state.searchText == "invoice")
         // The teardown cancels any in-flight chat-list reload and starts a new one; the generation
@@ -3222,18 +3207,15 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func tappingTheActiveAccountAvatarStillLeavesSettings() async throws {
-        // The rail avatar is the only way back to the chats from Settings, so the same-account tap
-        // cannot be a plain no-op: it still has to leave a non-chat surface, just without the
-        // account-switch teardown.
+    @Test func tappingTheActiveAccountAvatarOpensAChatWhenNoneIsOpen() async throws {
+        // Picking a profile in Settings or in the chooser leaves no chat open, so the same-account
+        // tap cannot be a plain no-op. It opens one without the account-switch teardown.
         let state = WorkspaceState.preview()
         let active = try #require(state.activeAccount)
-        state.showSettings(.overview)
-        #expect(state.isShowingSettings)
+        state.selection = nil
 
         state.selectAccount(active)
 
-        #expect(!state.isShowingSettings)
         #expect(state.activeAccountId == active.id)
         let landedOn = try #require(state.selectedChat)
         #expect(state.activeChats.contains { $0.id == landedOn.id })
@@ -3256,22 +3238,20 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func reselectingTheActiveAccountRowInSettingsKeepsTheSessionLoaded() async throws {
-        // `selectAccountFromSettings` guards the already-active identity: a switch anchored to the
-        // settings page on screen would tear the session down and rebuild it only to land back
-        // there. No view reaches it since the switcher popover went, but the guard is the landing
-        // rule any in-Settings switch wants, so it stays exercised.
+    @Test func choosingTheActiveAccountAgainKeepsTheSessionLoaded() async throws {
+        // `selectAccountFromSettings` guards the already-active identity: a switch would tear the
+        // session down and rebuild it only to land back in the same place, without its chat.
         let state = WorkspaceState.preview()
         let active = try #require(state.activeAccount)
-        state.showSettings(.relays)
-        let cachedChatIdsBefore = state.cachedMessageChatIds
+        let openChat = try #require(state.selection)
+        let transcriptBefore = state.transcript
         let reloadGenerationBefore = state.reloadChatsGeneration
 
         state.selectAccountFromSettings(active)
 
-        #expect(state.selection == .settings(.relays))
+        #expect(state.selection == openChat)
         #expect(state.activeAccountId == active.id)
-        #expect(state.cachedMessageChatIds == cachedChatIdsBefore)
+        #expect(state.transcript === transcriptBefore)
         #expect(state.reloadChatsGeneration == reloadGenerationBefore)
     }
 
@@ -3291,7 +3271,7 @@ struct AccountTests: WorkspaceTestSupport {
             account: active,
             client: runtime
         )
-        #expect(state.cachedMessageChatIds.contains("group"))
+        #expect(state.transcript.isLoaded)
         let chatListReadsBefore = runtime.chatListSubscriptionCount
 
         let reloadGenerationBefore = state.reloadChatsGeneration
@@ -3303,7 +3283,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.chatListSubscriptionCount == chatListReadsBefore)
         #expect(state.reloadChatsGeneration == reloadGenerationBefore)
         #expect(state.selection == .chat("group"))
-        #expect(state.cachedMessageChatIds.contains("group"))
+        #expect(state.transcript.isLoaded)
     }
 
     @MainActor
@@ -3421,6 +3401,47 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.userProfileCallCount > baselineProfileCalls)
     }
 
+    /// Two profiles on this Mac can be in the same group. A banner for the other one opens the group as
+    /// that profile sees it: what the first profile sent would otherwise show as sent by the second.
+    @MainActor
+    @Test func aNotificationForAnotherProfileDropsTheOpenTranscript() async throws {
+        let other = AccountSummaryFfi(
+            label: "other-account",
+            accountIdHex: "2222222222222222222222222222222222222222222222222222222222222222",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), other])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let first = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "mine", groupIdHex: "group", sender: first.accountIdHex, plaintext: "Hello",
+                        recordedAt: 1_700_000_000)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: first,
+            client: runtime
+        )
+        #expect(state.transcript.messages.map(\.id) == ["mine"])
+
+        state.handleNotificationResponse(["groupIdHex": "group", "accountIdHex": other.accountIdHex])
+        #expect(await waitFor { state.selectedChat?.id == "group" && state.activeAccountId != first.id })
+
+        let shown = state.transcript.messages.map(\.id)
+        #expect(shown.isEmpty)
+    }
+
     @MainActor
     @Test func notificationResponseForActiveAccountAllowsUnsyncedGroupBeforeReload() async throws {
 
@@ -3457,7 +3478,7 @@ struct AccountTests: WorkspaceTestSupport {
         // but the current chat-list snapshot has not learned about yet. The tap path must
         // select first and let the reload discover it, not reject it as unavailable.
         state.setChats([], forAccountId: account.label)
-        state.selection = .settings(.overview)
+        state.selection = nil
         runtime.clearTimelineMessageQueries()
 
         state.handleNotificationResponse([

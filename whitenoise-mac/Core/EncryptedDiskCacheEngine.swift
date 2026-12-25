@@ -399,7 +399,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     func purgeAccount(
         _ accountDigest: String,
         removeUnreadable: Bool = true,
-        matching predicate: (@Sendable (Metadata) -> Bool)? = nil
+        matching predicate: (@Sendable (Metadata, _ cacheID: String) -> Bool)? = nil
     ) async {
         await waitForActivePurge()
 
@@ -425,11 +425,14 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             return
         }
 
-        let shouldRemove: @Sendable (Metadata) -> Bool = predicate ?? { $0.accountDigest == accountDigest }
+        let shouldRemove = predicate ?? { metadata, _ in metadata.accountDigest == accountDigest }
         let handle = beginPurge(scope: .account(accountDigest)) { [self] in
-            removeEntries(root: root, symmetricKey: symmetricKey, shouldRemove: shouldRemove)
-            if removeUnreadable {
-                removeUnreadableEntries(root: root, symmetricKey: symmetricKey)
+            removeEntries(root: root, symmetricKey: symmetricKey) { status, cacheID in
+                switch status {
+                case .readable(let metadata): shouldRemove(metadata, cacheID)
+                case .corrupt: removeUnreadable
+                case .unavailable: false
+                }
             }
             trackedFootprint = nil
         }
@@ -456,8 +459,9 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
 
         await Task.detached(priority: .utility) { [self] in
             fileMutationLock.withLock {
-                let removedAny = removeEntries(root: root, symmetricKey: symmetricKey) { metadata in
-                    shouldRemove(metadata, now)
+                let removedAny = removeEntries(root: root, symmetricKey: symmetricKey) { status, _ in
+                    guard case .readable(let metadata) = status else { return false }
+                    return shouldRemove(metadata, now)
                 }
                 if removedAny {
                     trackedFootprint = nil
@@ -480,13 +484,10 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                 return .zero
             }
             return fileMutationLock.withLock {
-                let scan = cacheScan(root: root)
+                let committed = committedFootprint(root: root)
                 return EncryptedDiskCacheFootprint(
-                    entryCount: scan.committedFootprint.entryCount,
-                    byteCount: Self.addingWithSaturation(
-                        scan.committedFootprint.byteCount,
-                        scan.stagingByteCount
-                    )
+                    entryCount: committed.entryCount,
+                    byteCount: Self.addingWithSaturation(committed.byteCount, stagingByteCount(root: root))
                 )
             }
         }.value
@@ -544,12 +545,6 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         let directory: URL
         let lastUsedAtUnixSeconds: TimeInterval
         let byteCount: UInt64
-    }
-
-    private nonisolated struct CacheScan {
-        let removableEntries: [CacheEntry]
-        let committedFootprint: EncryptedDiskCacheFootprint
-        let stagingByteCount: UInt64
     }
 
     private nonisolated enum MetadataStatus {
@@ -750,18 +745,9 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         defer { fileMutationLock.unlock() }
 
         guard isCurrent(start), FileManager.default.fileExists(atPath: entryDirectory.path) else { return }
-        do {
-            try FileManager.default.removeItem(at: entryDirectory)
-            trackedFootprint = nil
-            Self.removeEmptyDirectory(entryDirectory.deletingLastPathComponent())
-            Self.removeEmptyDirectory(root)
-        } catch {
-            if !StorageErrorDiagnostics.isNotFound(error) {
-                log.error(
-                    "Failed to remove corrupt cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-                )
-            }
-        }
+        guard remove(entryDirectory, during: "a failed read") else { return }
+        trackedFootprint = nil
+        Self.removeEmptyDirectory(root)
     }
 
     private func prepareStagedEntry(
@@ -772,9 +758,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         symmetricKey: SymmetricKey,
         cachedAtUnixSeconds: TimeInterval
     ) -> PreparedEntry? {
-        let stagingDirectory =
-            root
-            .appendingPathComponent("staging", isDirectory: true)
+        let stagingDirectory = Self.stagingRoot(in: root)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let finalDirectory = Self.entryDirectory(for: cacheID, root: root)
 
@@ -906,108 +890,31 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     }
 
     private func removeStaleStagingDirectories(root: URL, olderThanUnixSeconds cutoff: TimeInterval) {
-        let stagingRoot = root.appendingPathComponent("staging", isDirectory: true)
-        guard
-            let stagingDirectories = try? FileManager.default.contentsOfDirectory(
-                at: stagingRoot,
-                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey, .creationDateKey],
-                options: [.skipsHiddenFiles]
-            )
-        else { return }
-
-        for stagingDirectory in stagingDirectories {
-            guard Self.isDirectory(stagingDirectory),
-                Self.isStaleStagingDirectory(stagingDirectory, olderThanUnixSeconds: cutoff)
-            else { continue }
-            do {
-                try FileManager.default.removeItem(at: stagingDirectory)
-            } catch  where !StorageErrorDiagnostics.isNotFound(error) {
-                log.error(
-                    "Failed to remove stale staging directory: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-                )
-            } catch {}
+        let stagingRoot = Self.stagingRoot(in: root)
+        for stagingDirectory in directories(in: stagingRoot)
+        where Self.isStaleStagingDirectory(stagingDirectory, olderThanUnixSeconds: cutoff) {
+            remove(stagingDirectory, during: "the staging sweep")
         }
         Self.removeEmptyDirectory(stagingRoot)
         Self.removeEmptyDirectory(root)
     }
 
+    /// Removes the entries `shouldRemove` picks, and returns whether any went.
     @discardableResult
     private func removeEntries(
         root: URL,
         symmetricKey: SymmetricKey,
-        shouldRemove: (Metadata) -> Bool
+        where shouldRemove: (MetadataStatus, _ cacheID: String) -> Bool
     ) -> Bool {
-        guard
-            let shardDirectories = try? FileManager.default.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-        else { return false }
-
         var removedAny = false
-        for shardDirectory in shardDirectories where shardDirectory.lastPathComponent != "staging" {
-            guard
-                let entryDirectories = try? FileManager.default.contentsOfDirectory(
-                    at: shardDirectory,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                )
-            else { continue }
-
-            for entryDirectory in entryDirectories where Self.isDirectory(entryDirectory) {
-                guard case .readable(let metadata) = metadataStatus(in: entryDirectory, symmetricKey: symmetricKey)
-                else { continue }
-                if shouldRemove(metadata) {
-                    do {
-                        try FileManager.default.removeItem(at: entryDirectory)
-                        removedAny = true
-                    } catch  where !StorageErrorDiagnostics.isNotFound(error) {
-                        log.error(
-                            "Failed to remove cache entry during purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-                        )
-                    } catch {}
-                    Self.removeEmptyDirectory(shardDirectory)
-                }
+        for entryDirectory in entryDirectories(in: root) {
+            let status = metadataStatus(in: entryDirectory, symmetricKey: symmetricKey)
+            if shouldRemove(status, entryDirectory.lastPathComponent), remove(entryDirectory, during: "a purge") {
+                removedAny = true
             }
         }
         Self.removeEmptyDirectory(root)
         return removedAny
-    }
-
-    private func removeUnreadableEntries(root: URL, symmetricKey: SymmetricKey) {
-        guard
-            let shardDirectories = try? FileManager.default.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-        else { return }
-
-        for shardDirectory in shardDirectories where shardDirectory.lastPathComponent != "staging" {
-            guard Self.isDirectory(shardDirectory),
-                let entryDirectories = try? FileManager.default.contentsOfDirectory(
-                    at: shardDirectory,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                )
-            else { continue }
-
-            for entryDirectory in entryDirectories where Self.isDirectory(entryDirectory) {
-                guard case .corrupt = metadataStatus(in: entryDirectory, symmetricKey: symmetricKey) else {
-                    continue
-                }
-                do {
-                    try FileManager.default.removeItem(at: entryDirectory)
-                } catch  where !StorageErrorDiagnostics.isNotFound(error) {
-                    log.error(
-                        "Failed to remove unreadable cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-                    )
-                } catch {}
-                Self.removeEmptyDirectory(shardDirectory)
-            }
-        }
-        Self.removeEmptyDirectory(root)
     }
 
     private func metadataStatus(in entryDirectory: URL, symmetricKey: SymmetricKey) -> MetadataStatus {
@@ -1066,17 +973,22 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
 
     private func enforceEvictionPolicy(root: URL) {
         guard let tracked = trackedFootprint else { return }
-        let trackedTotalBytes = Self.addingWithSaturation(tracked.byteCount, stagingByteCount(root: root))
+        let stagedBytes = stagingByteCount(root: root)
         guard
             tracked.entryCount > evictionPolicy.maxEntryCount
-                || trackedTotalBytes > evictionPolicy.maxTotalBytes
+                || Self.addingWithSaturation(tracked.byteCount, stagedBytes) > evictionPolicy.maxTotalBytes
         else { return }
 
-        let scan = cacheScan(root: root)
-        var entries = scan.removableEntries
-        var committedBytes = scan.committedFootprint.byteCount
-        var totalBytes = Self.addingWithSaturation(committedBytes, scan.stagingByteCount)
-        var remainingCount = scan.committedFootprint.entryCount
+        var entries = entryDirectories(in: root).map { directory in
+            CacheEntry(
+                directory: directory,
+                lastUsedAtUnixSeconds: evictionTimestamp(for: directory),
+                byteCount: entryByteCount(at: directory)
+            )
+        }
+        var committedBytes = entries.reduce(0) { Self.addingWithSaturation($0, $1.byteCount) }
+        var totalBytes = Self.addingWithSaturation(committedBytes, stagedBytes)
+        var remainingCount = entries.count
 
         guard remainingCount > evictionPolicy.maxEntryCount || totalBytes > evictionPolicy.maxTotalBytes else {
             trackedFootprint = EncryptedDiskCacheFootprint(entryCount: remainingCount, byteCount: committedBytes)
@@ -1096,91 +1008,18 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                     || totalBytes > evictionPolicy.maxTotalBytes
             else { break }
 
-            do {
-                try FileManager.default.removeItem(at: entry.directory)
-                remainingCount -= 1
-                committedBytes = committedBytes > entry.byteCount ? committedBytes - entry.byteCount : 0
-                totalBytes = totalBytes > entry.byteCount ? totalBytes - entry.byteCount : 0
-                Self.removeEmptyDirectory(entry.directory.deletingLastPathComponent())
-            } catch {
-                if !StorageErrorDiagnostics.isNotFound(error) {
-                    log.error(
-                        "Failed to evict cache entry: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-                    )
-                }
-                continue
-            }
+            guard remove(entry.directory, during: "eviction") else { continue }
+            remainingCount -= 1
+            committedBytes = committedBytes > entry.byteCount ? committedBytes - entry.byteCount : 0
+            totalBytes = totalBytes > entry.byteCount ? totalBytes - entry.byteCount : 0
         }
         Self.removeEmptyDirectory(root)
         trackedFootprint = EncryptedDiskCacheFootprint(entryCount: remainingCount, byteCount: committedBytes)
     }
 
     private func committedFootprint(root: URL) -> EncryptedDiskCacheFootprint {
-        guard
-            let shardDirectories = try? FileManager.default.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-        else { return .zero }
-
-        var entryCount = 0
-        var byteCount: UInt64 = 0
-        for shardDirectory in shardDirectories where shardDirectory.lastPathComponent != "staging" {
-            guard Self.isDirectory(shardDirectory),
-                let entryDirectories = try? FileManager.default.contentsOfDirectory(
-                    at: shardDirectory,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                )
-            else { continue }
-
-            for entryDirectory in entryDirectories where Self.isDirectory(entryDirectory) {
-                entryCount += 1
-                byteCount = Self.addingWithSaturation(byteCount, entryByteCount(at: entryDirectory))
-            }
-        }
-        return EncryptedDiskCacheFootprint(entryCount: entryCount, byteCount: byteCount)
-    }
-
-    private func cacheScan(root: URL) -> CacheScan {
-        let stagedBytes = stagingByteCount(root: root)
-        guard
-            let shardDirectories = try? FileManager.default.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-        else {
-            return CacheScan(removableEntries: [], committedFootprint: .zero, stagingByteCount: stagedBytes)
-        }
-
-        var entries: [CacheEntry] = []
-        var entryCount = 0
-        var byteCount: UInt64 = 0
-        for shardDirectory in shardDirectories where shardDirectory.lastPathComponent != "staging" {
-            guard Self.isDirectory(shardDirectory),
-                let entryDirectories = try? FileManager.default.contentsOfDirectory(
-                    at: shardDirectory,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                )
-            else { continue }
-
-            for entryDirectory in entryDirectories where Self.isDirectory(entryDirectory) {
-                let bytes = entryByteCount(at: entryDirectory)
-                let timestamp = evictionTimestamp(for: entryDirectory)
-                entryCount += 1
-                byteCount = Self.addingWithSaturation(byteCount, bytes)
-                entries.append(
-                    CacheEntry(directory: entryDirectory, lastUsedAtUnixSeconds: timestamp, byteCount: bytes))
-            }
-        }
-        return CacheScan(
-            removableEntries: entries,
-            committedFootprint: EncryptedDiskCacheFootprint(entryCount: entryCount, byteCount: byteCount),
-            stagingByteCount: stagedBytes
-        )
+        let entries = entryDirectories(in: root)
+        return EncryptedDiskCacheFootprint(entryCount: entries.count, byteCount: byteCount(of: entries))
     }
 
     private func evictionTimestamp(for entryDirectory: URL) -> TimeInterval {
@@ -1197,19 +1036,11 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     }
 
     private func stagingByteCount(root: URL) -> UInt64 {
-        let stagingRoot = root.appendingPathComponent("staging", isDirectory: true)
-        guard
-            let stagingDirectories = try? FileManager.default.contentsOfDirectory(
-                at: stagingRoot,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )
-        else { return 0 }
+        byteCount(of: directories(in: Self.stagingRoot(in: root)))
+    }
 
-        return stagingDirectories.reduce(into: UInt64(0)) { byteCount, stagingDirectory in
-            guard Self.isDirectory(stagingDirectory) else { return }
-            byteCount = Self.addingWithSaturation(byteCount, entryByteCount(at: stagingDirectory))
-        }
+    private func byteCount(of directories: [URL]) -> UInt64 {
+        directories.reduce(0) { Self.addingWithSaturation($0, entryByteCount(at: $1)) }
     }
 
     private func entryByteCount(at entryDirectory: URL) -> UInt64 {
@@ -1224,18 +1055,61 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     }
 
     private func discardStagingDirectory(_ stagingDirectory: URL, root: URL) {
-        do {
-            try FileManager.default.removeItem(at: stagingDirectory)
-        } catch  where !StorageErrorDiagnostics.isNotFound(error) {
-            log.error(
-                "Failed to discard staging directory: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
-            )
-        } catch {}
-        Self.removeEmptyDirectory(stagingDirectory.deletingLastPathComponent())
+        remove(stagingDirectory, during: "a discarded write")
         Self.removeEmptyDirectory(root)
     }
 
     // MARK: - Filesystem & Crypto Helpers
+
+    private static var stagingName: String { "staging" }
+
+    private static func stagingRoot(in root: URL) -> URL {
+        root.appendingPathComponent(stagingName, isDirectory: true)
+    }
+
+    /// Every stored entry. They sit one level down, in directories named after the start of their ids.
+    private func entryDirectories(in root: URL) -> [URL] {
+        directories(in: root)
+            .filter { $0.lastPathComponent != Self.stagingName }
+            .flatMap { directories(in: $0) }
+    }
+
+    /// The directories in `parent`, none when it is not there. What cannot be listed stays on disk and is
+    /// not counted, so that is logged.
+    private func directories(in parent: URL) -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(
+                at: parent,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ).filter(Self.isDirectory)
+        } catch {
+            if !StorageErrorDiagnostics.isNotFound(error) {
+                log.error(
+                    "Failed to list a cache directory: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
+            return []
+        }
+    }
+
+    /// Removes a stored or staged entry, and the directory around it once that is empty. Returns whether
+    /// this call removed it.
+    @discardableResult
+    private func remove(_ directory: URL, during operation: StaticString) -> Bool {
+        defer { Self.removeEmptyDirectory(directory.deletingLastPathComponent()) }
+        do {
+            try FileManager.default.removeItem(at: directory)
+            return true
+        } catch {
+            if !StorageErrorDiagnostics.isNotFound(error) {
+                log.error(
+                    "Failed to remove a cache directory during \(operation, privacy: .public): \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
+            return false
+        }
+    }
 
     private func metadataAAD(for cacheID: String) -> Data {
         Data("\(configuration.metadataAADPrefix)|\(cacheID)".utf8)

@@ -173,44 +173,11 @@ nonisolated struct PreparedMessageReactions: Hashable {
 
 nonisolated struct MessageReplyContext: Hashable, Sendable {
     let targetMessageId: String
-    /// `var` so a private-nickname write can relabel a quote already on screen without
-    /// re-projecting the timeline. See `MessageItem.applyingSenderNickname(_:)`.
-    var senderName: String
-    /// `var` so a private-nickname write can relabel a mention in the quote; see
-    /// `relabelingMentions(with:)`.
-    var body: String
+    let senderName: String
+    let body: String
     /// The quoted author's account, so a quote of the viewer's own message can say "You". Nil
     /// where the quote is built without one (a reply draft, a preview).
     var senderAccountIdHex: String? = nil
-    /// The core's parse `body` was flattened from, kept so a nickname change can rename a mention
-    /// in the quote without re-projecting the timeline. Nil when `body` is a label or plaintext.
-    var bodyTokens: MarkdownDocumentFfi? = nil
-
-    /// The quote re-flattened with `mentionNames`, or nil when it has no parse or reads the same.
-    nonisolated func relabelingMentions(with mentionNames: MarkdownMentionNames) -> MessageReplyContext? {
-        guard let bodyTokens, let relabeled = MarkdownPlainText.flatten(bodyTokens, mentionNames: mentionNames),
-            relabeled != body
-        else { return nil }
-        var copy = self
-        copy.body = relabeled
-        return copy
-    }
-
-    // `bodyTokens` is left out: `body` is what it renders to, and comparing the tree would walk it
-    // every time a transcript row is diffed (see `MessageItem`'s `==`).
-    nonisolated static func == (lhs: MessageReplyContext, rhs: MessageReplyContext) -> Bool {
-        lhs.targetMessageId == rhs.targetMessageId
-            && lhs.senderName == rhs.senderName
-            && lhs.body == rhs.body
-            && lhs.senderAccountIdHex == rhs.senderAccountIdHex
-    }
-
-    nonisolated func hash(into hasher: inout Hasher) {
-        hasher.combine(targetMessageId)
-        hasher.combine(senderName)
-        hasher.combine(body)
-        hasher.combine(senderAccountIdHex)
-    }
 }
 
 nonisolated struct MessageEditContext: Hashable {

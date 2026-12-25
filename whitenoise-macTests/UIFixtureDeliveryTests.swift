@@ -30,7 +30,7 @@ struct UIFixtureDeliveryTests {
                 ),
                 marksLatestRowRead: false
             )
-            let messages = state.messagesByChat["ui-fixture-heavy-chat"] ?? []
+            let messages = state.transcript.messages
             let now = Date.now
 
             func indicator(_ index: Int) throws -> MessageDeliveryIndicator {

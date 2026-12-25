@@ -328,7 +328,6 @@ extension WorkspaceState {
         }
         dismissGroupImagePickerIfSelectedChatUnavailable()
         cancelVoiceRecordingIfSelectedMembershipEnded()
-        ensureSelectedMessageTimelineStore()
         if preparedRows.isEmpty {
             startChatListEnrichment(rows: rows, account: account)
         } else if let client {
@@ -486,7 +485,6 @@ extension WorkspaceState {
 
         upsertChat(chat, forAccountId: account.id)
         cancelVoiceRecordingIfSelectedMembershipEnded()
-        ensureSelectedMessageTimelineStore()
         if shouldEnrich {
             startChatListEnrichment(rows: [row], account: account, replacingCurrent: false)
         } else if needsInitialMetadata {
@@ -519,7 +517,6 @@ extension WorkspaceState {
 
         upsertArchivedChat(chat, forAccountId: account.id)
         cancelVoiceRecordingIfSelectedMembershipEnded()
-        ensureSelectedMessageTimelineStore()
 
         // Deselection belongs to the active→archived transition only — a delta for an
         // already-archived selected chat must not eject the user from it.
@@ -548,15 +545,8 @@ extension WorkspaceState {
     /// Clears per-chat cached state when a conversation disappears from the account.
     /// Does not mutate chat lists or selection — callers own those updates.
     func teardownRemovedChatPerChatState(groupIdHex: String, accountId: String) {
-        cachedMessageChatIds.remove(groupIdHex)
-        messageTimelineStores[groupIdHex]?.clear()
-        messageTimelineStores[groupIdHex] = nil
         invalidateGroupMembers(for: groupIdHex)
-        timelinePagingByChat[groupIdHex] = nil
         clearComposerDrafts(for: [groupIdHex], accountId: accountId)
-        if timelineInitialLoadGroupId == groupIdHex {
-            timelineInitialLoadGroupId = nil
-        }
         lastMarkedReadMarkers[groupIdHex] = nil
         lastConfirmedReadMarkers[groupIdHex] = nil
         conversationMetadataByChat[groupIdHex] = nil
@@ -616,8 +606,6 @@ extension WorkspaceState {
         leaveActiveConversation()
         closeGroupImagePicker()
         selection = .chat(successorGroupIdHex)
-        pruneMessageCache(keeping: successorGroupIdHex)
-        beginTimelineInitialLoadIfNeeded(groupIdHex: successorGroupIdHex)
     }
 
     /// Asks MDK whether a removed selected group id now resolves to a stitched ReInit successor.
@@ -656,10 +644,6 @@ extension WorkspaceState {
         closeGroupImagePicker()
         let nextChat = mostRecentChat(in: remainingActiveChats)
         selection = nextChat.map { .chat($0.id) }
-        pruneMessageCache(keeping: nextChat?.id)
-        if let nextChat {
-            beginTimelineInitialLoadIfNeeded(groupIdHex: nextChat.id)
-        }
     }
 
     func baseChatItem(from row: ChatListRowFfi, account: AccountItem) -> ChatItem {
@@ -963,15 +947,13 @@ extension WorkspaceState {
     /// switch's fresh snapshot lands. The active account's remembered chat outranks its most recent
     /// one, which is what makes the memory account-scoped in effect and not just in storage.
     func selectInitialChatIfNeeded() async {
-        guard selection == nil, !isShowingSettings else { return }
+        guard selection == nil else { return }
 
         let outcome = resolveRememberedChatForActiveAccount()
         guard let chat = outcome.chat ?? mostRecentChat(in: activeChats.filter { !$0.belongsToLeft }) else { return }
 
         withRememberedChatPreserved(outcome.preservesMemory) { selection = .chat(chat.id) }
         closeNewChatComposer()
-        pruneMessageCache(keeping: chat.id)
-        beginTimelineInitialLoadIfNeeded(groupIdHex: chat.id)
         if let accountId = activeAccountId {
             await restoreComposerDraftIfNeeded(accountId: accountId, groupIdHex: chat.id)
         }

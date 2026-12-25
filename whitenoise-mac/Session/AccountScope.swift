@@ -72,6 +72,8 @@ final class AccountScope {
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
+    /// The shell's part of deleting a chat, wherever in this scope it was deleted.
+    @ObservationIgnored private let chatWasDeleted: @MainActor (_ groupIdHex: String) async -> Void
     @ObservationIgnored private let preferences: AppPreferencesStore
     /// Whether the workspace's voice recorder has the microphone, which Read Aloud must not talk into.
     @ObservationIgnored private let isRecordingVoiceMessage: @MainActor () -> Bool
@@ -88,6 +90,7 @@ final class AccountScope {
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
+        chatWasDeleted: @escaping @MainActor (_ groupIdHex: String) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
@@ -114,6 +117,7 @@ final class AccountScope {
         self.account = account
         self.runtime = runtime
         self.groupDisbandHooks = groupDisbandHooks
+        self.chatWasDeleted = chatWasDeleted
         self.groupChangeAdvisory = groupChangeAdvisory
         self.settingsModel = SettingsViewModel(
             account: account,
@@ -138,7 +142,8 @@ final class AccountScope {
             accountRef: account.accountRef,
             runtime: runtime,
             advisory: groupChangeAdvisory,
-            chatsDidChange: chatsDidChange
+            chatsDidChange: chatsDidChange,
+            chatWasDeleted: chatWasDeleted
         )
         self.chatListSearch = ChatListSearchViewModel(accountRef: account.accountRef, runtime: runtime)
         let accountRef = account.accountRef
@@ -448,7 +453,8 @@ final class AccountScope {
             groupIdHex: groupIdHex,
             runtime: runtime,
             historyNotices: historyNotices,
-            moderation: moderationReporter
+            moderation: moderationReporter,
+            chatWasDeleted: chatWasDeleted
         )
         groupSafety[groupIdHex] = model
         return model
