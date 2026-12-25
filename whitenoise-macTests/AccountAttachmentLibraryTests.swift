@@ -1566,11 +1566,13 @@ struct AccountAttachmentLibraryTests {
             mainViewerHost.dismiss()
         }
 
-        // Jumping to an unavailable group must not dismiss an open viewer.
+        // Jumping to an unavailable group must not dismiss an open viewer: the main window comes
+        // forward and says so above it.
         let missing = coordinator.openAttachmentSource(groupIdHex: "missing-group", messageIdHex: "m-1")
         #expect(missing == nil)
         #expect(mainViewerHost.content != nil)
-        #expect(events.isEmpty)
+        #expect(events == ["showMain"])
+        events = []
 
         // Jumping to the already-selected chat must dismiss the main window's viewer before showing it.
         let target = try #require(coordinator.openAttachmentSource(groupIdHex: group.groupIdHex, messageIdHex: "m-1"))

@@ -357,7 +357,7 @@ struct ProfileKeysSourceContractTests {
         let sheet = try SourceContract.source(of: .signOutSheet)
 
         #expect(sheet.contains("workspace.signOutAccount(account)"))
-        #expect(sheet.contains("workspace.removeAccount(account)"))
+        #expect(sheet.contains("session.erase(account, in: workspace)"))
         #expect(!sheet.contains(".confirmationDialog"))
         #expect(!sheet.contains(".alert("))
         // Off by default: the promise Sign Out has always made on this app is that the account's
