@@ -40,6 +40,8 @@ final class AccountScope {
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
     /// The pending invitations whose pictures the user chose to load (`InviteImageHold.swift`).
     let inviteImageReveals = InviteImageReveals()
+    /// Session-only avatar reveals under macOS Lockdown Mode (`LockdownModePolicy.swift`).
+    let lockdownAvatarReveals = LockdownAvatarReveals()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
@@ -284,6 +286,13 @@ final class AccountScope {
         deviceLinking.start()
         agentRequests.start()
         translationSettings.refreshAvailabilityIfNeeded()
+        let lockdownObserverID = LockdownModeMonitor.shared.observeChanges { [weak self] _ in
+            guard let self else { return }
+            self.attachmentPolicyTask?.cancel()
+            self.attachmentPolicyTask = Task { [attachmentPolicy = self.attachmentPolicy] in
+                await attachmentPolicy.refreshForCurrentConnectivity()
+            }
+        }
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
@@ -294,8 +303,10 @@ final class AccountScope {
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, attachmentLibrary
+                translationSettings, attachmentLibrary, lockdownAvatarReveals
             ] in
+            LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
+            lockdownAvatarReveals.reset()
             translationSettings.stop()
             agentRequests.stop()
             attachmentLibrary.stop()

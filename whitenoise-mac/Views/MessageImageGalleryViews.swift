@@ -180,6 +180,15 @@ struct MessageImageGalleryContent: View {
     var body: some View {
         Group {
             switch downloadState.state {
+            case .idle where autoDownloadPolicy.isLockdownModeEnabled:
+                Button {
+                    Task { await workspace.loadMediaAttachment(attachment, for: message) }
+                } label: {
+                    Label(L10n.string("Download"), systemImage: "arrow.down.circle")
+                }
+                .wnSecondaryButtonStyle()
+                .foregroundStyle(WNColor.fillContentQuaternary)
+                .accessibilityIdentifier("gallery.lockdownDownloadButton")
             case .idle, .loading:
                 ProgressView()
                     .controlSize(.regular)

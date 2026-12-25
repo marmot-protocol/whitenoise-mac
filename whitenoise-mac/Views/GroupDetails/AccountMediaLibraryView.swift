@@ -381,6 +381,7 @@ struct AccountMediaLibraryWindowView: View {
                 // Enforce the account's block-list / media policy across both the library and
                 // fullscreen viewer captions (mirroring `ContentView` and `SettingsWindowView`).
                 .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
+                .environment(\.lockdownAvatarReveals, scope.lockdownAvatarReveals)
             } else {
                 ContentUnavailableView(
                     L10n.string("Media & Files", locale: locale),

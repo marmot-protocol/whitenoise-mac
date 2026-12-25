@@ -489,7 +489,8 @@ final class ConversationProjectionCoordinator {
                 let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
                 let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
                 let isHeld =
-                    inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
+                    LockdownModeMonitor.shared.isEnabled
+                    || (inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending)
                 await avatarAssets?.load(
                     .conversation(
                         snapshot,

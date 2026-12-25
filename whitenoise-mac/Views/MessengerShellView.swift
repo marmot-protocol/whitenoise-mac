@@ -980,6 +980,7 @@ private struct TranscriptRowCell: View {
             chatID: conversationModel.groupIdHex, isPendingInvitation: mediaAutoDownloadPolicy.isPendingInvitation
         )
         .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
+        .environment(\.lockdownAvatarReveals, session.accountScope?.lockdownAvatarReveals)
     }
 }
 
@@ -1176,7 +1177,8 @@ private struct ConversationView: View {
             blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
             isBlockListKnown: blockedUsersModel.isKnown,
             automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
-                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false),
+            isLockdownModeEnabled: LockdownModeMonitor.shared.isEnabled
         )
     }
 

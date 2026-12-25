@@ -229,6 +229,7 @@ struct RetainedMediaTile: View {
     @Environment(\.displayScale) private var displayScale
     /// Chat info's strip while a profile is pushed over it: mounted, but off screen.
     @Environment(\.isCoveredByPushedProfile) private var isCovered
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let item: RetainedAttachmentItem
     let model: any RetainedAttachmentProviding
     var sideLength: CGFloat?
@@ -249,7 +250,9 @@ struct RetainedMediaTile: View {
     private static let gridPointSize: CGFloat = 320
 
     var body: some View {
-        let visiblePreview = preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
+        let visiblePreview =
+            autoDownloadPolicy.isLockdownModeEnabled
+            ? nil : preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
         Button {
             if item.reference != nil { onOpen(item) }
         } label: {
@@ -283,10 +286,14 @@ struct RetainedMediaTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(item.reference?.fileName ?? L10n.string("Attachment"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        // Nothing is fetched or decoded for a strip a pushed profile covers; uncovering it runs
-        // this again, as reappearing would.
-        .task(id: isCovered ? nil : localAssetState) {
+        // Nothing is fetched or decoded for a strip a pushed profile covers or while macOS Lockdown
+        // Mode is active; uncovering or leaving Lockdown Mode runs this again.
+        .task(id: previewLoadTaskKey) {
             guard !isCovered else { return }
+            if autoDownloadPolicy.isLockdownModeEnabled {
+                preview = nil
+                return
+            }
             switch localAssetState {
             case .unknown:
                 return
@@ -316,6 +323,19 @@ struct RetainedMediaTile: View {
         case retained(String)
     }
 
+    private struct PreviewLoadTaskKey: Hashable {
+        let isLockdownModeEnabled: Bool
+        let assetState: LocalAssetState
+    }
+
+    private var previewLoadTaskKey: PreviewLoadTaskKey? {
+        guard !isCovered else { return nil }
+        return PreviewLoadTaskKey(
+            isLockdownModeEnabled: autoDownloadPolicy.isLockdownModeEnabled,
+            assetState: localAssetState
+        )
+    }
+
     private var localAssetState: LocalAssetState {
         guard let asset = localAsset else { return .unknown }
         return asset.reference.map(LocalAssetState.retained) ?? .absent
@@ -332,15 +352,20 @@ struct RetainedMediaTile: View {
     /// Bubbles fetch what scrolls into view without a click; this is the same request, routed
     /// through the core's policy fence. A refusal leaves the download glyph for an explicit tap.
     private func requestAutomatically() async {
-        guard item.target != nil, item.rejection == nil else { return }
+        guard !autoDownloadPolicy.isLockdownModeEnabled, item.target != nil, item.rejection == nil else { return }
         guard let result = try? await model.requestAutomatically(for: item) else { return }
         try? Task.checkCancellation()
+        guard !autoDownloadPolicy.isLockdownModeEnabled else { return }
         if result.status.state == .ready {
             await model.refreshLocalAssets()
         }
     }
 
     private func loadPreviewIfAvailable() async {
+        guard !autoDownloadPolicy.isLockdownModeEnabled else {
+            preview = nil
+            return
+        }
         guard let asset = localAsset, let retainedReference = asset.reference, let reference = item.reference
         else {
             preview = nil
@@ -354,6 +379,10 @@ struct RetainedMediaTile: View {
                 byteCount: asset.byteCount
             )
             try Task.checkCancellation()
+            guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                preview = nil
+                return
+            }
             let loadedPayload = DownloadedMediaPayload(
                 id: "retained:\(retainedReference)",
                 data: bytes
@@ -363,11 +392,19 @@ struct RetainedMediaTile: View {
             case .image:
                 let decoded = await RemoteImageLoader.shared.image(for: loadedPayload, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = decoded.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0.nsImage)) }
             case .video:
                 let poster = await videoPoster(
                     payload: loadedPayload, reference: reference, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = poster.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0)) }
             default:
                 return
@@ -406,9 +443,17 @@ struct RetainedMediaTile: View {
 /// The first frame of a video file, bounded to `maxPixelSize` on its long edge.
 nonisolated enum RetainedVideoPoster {
     static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> NSImage? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 64),
+            !header.isEmpty,
+            MediaContentSniffer.audioVisualFormat(of: header) != nil
+        else { return nil }
+
+        let boundedEdge = min(max(1, maxPixelSize), 4096)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
+        generator.maximumSize = CGSize(width: boundedEdge, height: boundedEdge)
         guard let (frame, _) = try? await generator.image(at: .zero) else { return nil }
         return NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
     }

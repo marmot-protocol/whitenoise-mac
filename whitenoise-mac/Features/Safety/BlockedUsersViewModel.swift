@@ -52,9 +52,14 @@ final class BlockedUsersViewModel {
     var knownBlockedAccountIDs: Set<String>? { isKnown ? blockedAccountIDs : nil }
 
     /// What a window outside any one conversation sets for its avatars (`ContentView`, the
-    /// Settings window): this account's blocked people, and everyone while the list is unknown.
+    /// Settings window): this account's blocked people, everyone while the list is unknown,
+    /// and macOS Lockdown Mode when active.
     var mediaPolicy: MediaAutoDownloadPolicy {
-        MediaAutoDownloadPolicy(blockedAccountIDs: blockedAccountIDs, isBlockListKnown: isKnown)
+        MediaAutoDownloadPolicy(
+            blockedAccountIDs: blockedAccountIDs,
+            isBlockListKnown: isKnown,
+            isLockdownModeEnabled: LockdownModeMonitor.shared.isEnabled
+        )
     }
 
     func isBlocked(accountID: String) -> Bool {
