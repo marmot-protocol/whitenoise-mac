@@ -62,6 +62,7 @@
                         app.changeOpenConversation { $0.header.lifecycle = .reinitialized }
                         app.runtime.dismissReinitSuccessorError = dismissFails ? MarmotKitError.TransportClosed : nil
                     },
+                    arrange: { await $0.selectChat() },
                     act: { app in
                         guard dismissFails, let conversation = await app.openConversation() else { return }
                         await app.wait { conversation.reinitSuccessorStatus != nil }

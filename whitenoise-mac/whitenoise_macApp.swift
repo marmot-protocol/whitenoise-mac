@@ -22,9 +22,6 @@ final class AppLifecycleObserver {
         center.publisher(for: NSWindow.willCloseNotification)
             .sink { [weak workspace] notification in
                 guard ConversationWindowIdentity.matches(notification.object) else { return }
-                #if DEBUG
-                    if DebugWindows.owns(notification.object as? NSWindow) { return }
-                #endif
                 workspace?.leaveActiveConversation()
             }
             .store(in: &cancellables)
@@ -37,7 +34,10 @@ final class AppLifecycleObserver {
     }
 }
 
-@main
+// A Debug build starts in `DebugLaunch`, which opens this app or Debug Screens.
+#if !DEBUG
+    @main
+#endif
 struct whitenoise_macApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
@@ -61,8 +61,15 @@ struct whitenoise_macApp: App {
     private let isUIFixture: Bool
     private let isUnitTestHost: Bool
 
-    static let mainWindowID = "main"
-    static let mediaLibraryWindowID = "media-library"
+    #if DEBUG
+        // macOS keeps a window's place under its id, and Debug Screens must not move this app's windows.
+        static let mainWindowID = AppLaunchConfiguration.isDebugScreens ? "debug-main" : "main"
+        static let mediaLibraryWindowID =
+            AppLaunchConfiguration.isDebugScreens ? "debug-media-library" : "media-library"
+    #else
+        static let mainWindowID = "main"
+        static let mediaLibraryWindowID = "media-library"
+    #endif
 
     init() {
         ThinOverlayScroller.installAppWide()
@@ -288,6 +295,9 @@ struct whitenoise_macApp: App {
             }
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
+            #if DEBUG
+                DebugScreensLauncherCommands()
+            #endif
         }
 
         Settings {
@@ -309,11 +319,6 @@ struct whitenoise_macApp: App {
         .defaultSize(width: 720, height: 560)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
-
-        #if DEBUG
-            // Opened from the Window menu only; see DebugSupport/DebugScreens/README.md.
-            DebugScreensScenes()
-        #endif
     }
 
     private var runtimeIdentity: ObjectIdentifier? {

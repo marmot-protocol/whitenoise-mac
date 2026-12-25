@@ -16,7 +16,7 @@
             [
                 DebugScreen(
                     "first launch",
-                    "First launch, or after the last profile left this Mac. ✕ closes the window; choose a state to open it again.",
+                    "First launch, or after the last profile left this Mac. ✕ closes the window. Choose a state to open it again.",
                     scenario()
                 )
                 .council("onb-welcome"),
@@ -28,6 +28,15 @@
                     addingProfile()
                 )
                 .council("onb-add-profile-sheet"),
+                DebugScreen(
+                    "choose a profile", "The open profile signed out, and two others are still signed in.",
+                    DebugScenario(
+                        profiles: [DebugFixtures.account, DebugFixtures.otherAccount, DebugFixtures.thirdAccount],
+                        act: { app in
+                            guard let account = app.workspace.activeAccount else { return }
+                            await app.workspace.signOutAccount(account)
+                        }
+                    )),
                 DebugScreen(
                     "with an error", "The app’s data couldn’t be opened before signing in.",
                     scenario(prepare: {
@@ -129,6 +138,9 @@
                 signerLink(
                     "private key, not a link", "The wrong thing was pasted.",
                     typed: DebugFixtures.privateKey),
+                signerLink(
+                    "offline", "The link can be pasted, but not used.", typed: DebugFixtures.signerLink,
+                    isOffline: true),
                 DebugScreen(
                     "link refused", "The link looked right but couldn’t be used.",
                     scenario(prepare: {
@@ -182,14 +194,17 @@
         }
 
         private static func signerLink(
-            _ title: String, _ note: String, typed: String = ""
+            _ title: String, _ note: String, typed: String = "", isOffline: Bool = false
         ) -> DebugScreen {
             DebugScreen(
                 title, note,
-                scenario(prepare: {
-                    $0.workspace.showRemoteSigner()
-                    $0.workspace.remoteSignerSignIn.bunkerLink = typed
-                }))
+                scenario(
+                    isOffline: isOffline,
+                    prepare: {
+                        $0.workspace.showRemoteSigner()
+                        $0.workspace.remoteSignerSignIn.bunkerLink = typed
+                    }
+                ))
         }
 
         /// One for each different message a failed connection can show.
@@ -242,14 +257,21 @@
                     fill($0)
                     $0.workspace.lastError = UserFacingError.message(for: MarmotKitError.TransportClosed)
                 },
-                signUpPane(
+                DebugScreen(
                     "created, but not finished",
-                    "The profile exists, but its name or photo didn’t go out. Leaving asks first."
-                ) {
-                    fill($0)
-                    $0.workspace.signUpCreatedAccountRef = DebugFixtures.account.label
-                    $0.workspace.lastError = UserFacingError.message(for: MarmotKitError.Publish(details: ""))
-                },
+                    "The profile exists, but its name or photo didn’t go out. Trying again works, and leaving asks first.",
+                    scenario(
+                        prepare: {
+                            $0.workspace.showSignUp()
+                            fill($0)
+                            $0.runtime.ignoresInitialProfile = true
+                            $0.runtime.publishUserProfileError = MarmotKitError.Publish(details: "")
+                        },
+                        act: {
+                            await $0.workspace.completeSignUp()
+                            $0.runtime.publishUserProfileError = nil
+                        }
+                    )),
                 DebugScreen(
                     "offline", "Can be filled in, but not sent.",
                     scenario(

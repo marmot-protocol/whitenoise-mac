@@ -51,12 +51,13 @@
         }
 
         static func signIn(
-            slot: String = unknownSlot, before: Bool = false, state: UnrecognizedSignInStateFfi = .prompt
+            slot: String = unknownSlot, before: Bool = false, state: UnrecognizedSignInStateFfi = .prompt,
+            wasLinkedHere: Bool = false, hasOtherKey: Bool = false
         ) -> UnrecognizedSignInFfi {
             UnrecognizedSignInFfi(
                 slotIdHex: slot, client: "whitenoise", appearedAt: daysAgo(before ? 60 : 0.1),
                 lastSeenAt: minutesAgo(before ? 600 : 20), beforeThisDevice: before, signedIn: true, state: state,
-                linkedBySlotIdHex: nil, previouslyLinkedHere: false, otherPqKey: false)
+                linkedBySlotIdHex: nil, previouslyLinkedHere: wasLinkedHere, otherPqKey: hasOtherKey)
         }
 
         static let promptId = "debug-prompt"

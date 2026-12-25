@@ -44,8 +44,9 @@
                 settings("linking this Mac", "The sheet was closed while it went on.") {
                     $0.snapshot.newDevice = .joining
                 },
-                settings("linking stopped", "This Mac’s own request ended.") {
-                    $0.snapshot.newDevice = .ended(reason: .timedOut)
+                settings("approved device still joining", "This Mac approved an iPhone that isn’t done yet.") {
+                    $0.devices = [DebugFixtures.thisMac()]
+                    $0.snapshot.prompts = [DebugFixtures.prompt(.linking)]
                 },
                 settings("adding chats", "The iPhone was just linked.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(linkedDaysAgo: 0)]
@@ -65,6 +66,14 @@
                         DebugFixtures.signIn(slot: String(repeating: "2", count: 64), state: .linkedElsewhere),
                         DebugFixtures.signIn(slot: String(repeating: "3", count: 64), state: .rejectedElsewhere),
                     ]
+                },
+                settings("sign-in with another key", "Contacts would get a security warning about it.") {
+                    $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
+                    $0.signIns = [DebugFixtures.signIn(hasOtherKey: true)]
+                },
+                settings("sign-in linked here before", "It’s missing from this Mac’s device list.") {
+                    $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
+                    $0.signIns = [DebugFixtures.signIn(wasLinkedHere: true)]
                 },
                 settings("key may be stolen", "Both kinds of warning at once.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
@@ -90,7 +99,7 @@
                         },
                         act: { await $0.linking.closedChats.load() }
                     )),
-                settings("moving to a new list", "A move in each of its four states.") {
+                settings("moving to a new list", "A move in each of its four states, one with a Mac left behind.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
                     $0.snapshot.moves = moves
                 },
@@ -98,15 +107,28 @@
                     "request for another profile", "Review switches to that profile and opens the request.",
                     requestForOtherProfile(in: .settings)),
                 DebugScreen(
-                    "button failed", "Check for sign-ins was pressed and failed.",
+                    "button failed", "The warning’s Dismiss failed. The error is at the end of the page.",
                     scenario(
                         in: .settings,
-                        report: { $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()] },
+                        report: {
+                            $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
+                            $0.compromiseItems = [DebugFixtures.compromise(.rejectedSignIn)]
+                        },
                         act: {
                             $0.state.nextActionError = MarmotKitError.TransportClosed
-                            await $0.linking.checkSignIns()
+                            await $0.linking.dismissCompromiseWarning()
                         }
                     )),
+                reset("reset done", "Reset Device Group went through.") { _ in },
+                reset("reset has to wait", "The devices are still syncing an earlier change.") {
+                    $0.nextActionError = refusal("device_group_busy")
+                },
+                reset("reset half done", "The group was reset, but this Mac’s new key didn’t go out.") {
+                    $0.keyPackageRotationError = MarmotKitError.TransportClosed
+                },
+                reset("reset failed", "Nothing was reset. The error is at the end of the page too.") {
+                    $0.nextActionError = MarmotKitError.TransportClosed
+                },
             ]
         }
 
@@ -115,6 +137,23 @@
             report: @escaping @MainActor (FakeDeviceLinkingState) -> Void
         ) -> DebugScreen {
             DebugScreen(title, note, scenario(in: .settings, report: report))
+        }
+
+        /// Reset Device Group, near the end of the page, once it was confirmed.
+        private static func reset(
+            _ title: String, _ note: String,
+            answer: @escaping @MainActor (FakeDeviceLinkingState) -> Void
+        ) -> DebugScreen {
+            DebugScreen(
+                title, note,
+                scenario(
+                    in: .settings,
+                    report: { $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()] },
+                    act: {
+                        answer($0.state)
+                        await $0.linking.resetForRepair()
+                    }
+                ))
         }
 
         private static var moves: [DeviceGroupMoveViewFfi] {
@@ -127,7 +166,7 @@
                     oldSiblings: state == .made
                         ? [
                             DeviceGroupMoveSiblingFfi(
-                                slotIdHex: DebugFixtures.otherMacSlot, label: "MacBook Air", questionSuppressed: false)
+                                slotIdHex: DebugFixtures.otherMacSlot, label: "MacBook Air", questionSuppressed: true)
                         ] : [],
                     overriddenRejectionSlots: [])
             }

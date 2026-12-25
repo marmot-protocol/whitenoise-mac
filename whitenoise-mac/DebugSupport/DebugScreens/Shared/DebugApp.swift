@@ -19,6 +19,7 @@
         let workspace: WorkspaceState
         let session = SessionState()
         let settings: SettingsWindowCoordinator
+        let mediaLibrary: MediaLibraryWindowCoordinator
         let addProfile = AddProfileSheetModel()
         /// The window it shows in, for what is found by scrolling.
         @ObservationIgnored weak var window: NSWindow?
@@ -32,7 +33,9 @@
 
         enum Content { case standIn, nothing, app }
 
-        init(_ scenario: DebugScenario, appearance: AppearancePreference = .system) {
+        init(
+            _ scenario: DebugScenario, appearance: AppearancePreference = .system, language: AppLanguage = .system
+        ) {
             self.scenario = scenario
             content = scenario.standIn == nil ? .app : .standIn
             let profiles: [AccountSummaryFfi]
@@ -45,45 +48,46 @@
             if case .chats = scenario.start, let owner = profiles.first {
                 DebugChats.install(on: runtime, for: owner)
             }
-            workspace = DebugFixtures.makeWorkspace(runtime: runtime, appearance: appearance)
+            var failure: MarmotKitError?
+            if case .launching(let reason) = scenario.start { failure = reason }
+            workspace = DebugFixtures.makeWorkspace(
+                runtime: runtime, failure: failure, appearance: appearance, language: language)
             workspace.isOffline = scenario.isOffline
             settings = SettingsWindowCoordinator(workspace: workspace)
             settings.installAddProfileAction { [weak workspace, addProfile] in
                 if let workspace { addProfile.begin(in: workspace) }
             }
+            mediaLibrary = MediaLibraryWindowCoordinator(workspace: workspace)
+            mediaLibrary.installDictationCanceller { [weak session] in
+                session?.accountScope?.selectedConversationModel?.dictation.cancel(restoringDraft: true)
+            }
         }
 
         // MARK: - Opening
 
-        /// Brings the app to the state's starting point, as `WorkspaceState.bootstrap()` does. That
-        /// one isn't called: it also clears the development app's own temporary media.
+        /// Opens the app at the state's starting point.
         func open() async {
-            workspace.client = runtime
-            workspace.storageRootPath = runtime.storageRootPath
-            workspace.hiddenMessageStore = HiddenMessageFileStore(storageRootPath: runtime.storageRootPath)
-            workspace.pinnedChatStore = PinnedChatFileStore(storageRootPath: runtime.storageRootPath)
-            workspace.contactNicknameStore = ContactNicknameFileStore(storageRootPath: runtime.storageRootPath)
-            workspace.directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: runtime.storageRootPath)
-            workspace.loadHiddenMessages()
-            workspace.loadContactNicknames()
-            workspace.loadRememberedDirectPeers()
-            _ = try? await workspace.accountRoster.reload(from: runtime)
-            workspace.restoreOrSelectFirstAccount()
-            await workspace.configureObservabilityRuntimeBestEffort()
-
             switch scenario.start {
-            case .signedOut, .setup:
-                workspace.phase = .onboarding
-                scenario.prepare(self)
-            case .launching(let failure):
-                workspace.phase = failure.map { .failed(UserFacingError.message(for: $0)) } ?? .bootstrapping
-                scenario.prepare(self)
-                return
             case .chats, .noChats:
                 scenario.prepare(self)
-                try? await runtime.start()
-                if case .chats = scenario.start { workspace.selection = .chat(DebugFixtures.groupIdHex) }
-                await workspace.activateReadyState()
+                await workspace.bootstrap()
+            case .signedOut:
+                await workspace.bootstrap()
+                scenario.prepare(self)
+            case .setup:
+                // Signed in from Welcome. That leaves the app on its card until setup is done, where a
+                // launch would go on to the chats.
+                let profiles = runtime.storedAccounts
+                runtime.storedAccounts = []
+                await workspace.bootstrap()
+                runtime.storedAccounts = profiles
+                _ = try? await workspace.accountRoster.reload(from: runtime)
+                workspace.restoreOrSelectFirstAccount()
+                scenario.prepare(self)
+            case .launching(let failure):
+                scenario.prepare(self)
+                if failure != nil { await workspace.bootstrap() }
+                return
             }
             await synchronizeAccountScope()
             await scenario.arrange(self)
@@ -114,17 +118,23 @@
             isFinished = true
             acting?.cancel()
             accountUpdate?.cancel()
+            // What was held goes on for a moment, up to opening the chats. Without a runtime that starts
+            // nothing new.
+            workspace.client = nil
+            runtime.loginGate.release()
+            runtime.createIdentityGate.release()
+            runtime.onboardingRunGate.release()
+            runtime.deviceLinking.linkReplyGate.release()
             conversationProjection.invalidate()
             workspace.remoteSignerSignIn.reset()
             workspace.leaveActiveConversation()
             workspace.stopNotificationListener()
             workspace.cancelChatListReload()
             workspace.cancelChatListEnrichment()
-            runtime.loginGate.release()
-            runtime.createIdentityGate.release()
-            runtime.onboardingRunGate.release()
-            runtime.deviceLinking.linkReplyGate.release()
-            Task { [session, root = runtime.storageRootPath] in
+            Task { [session, acting, accountUpdate, root = runtime.storageRootPath] in
+                await session.deactivate()
+                await acting?.value
+                await accountUpdate?.value
                 await session.deactivate()
                 try? FileManager.default.removeItem(atPath: root)
             }
@@ -194,6 +204,10 @@
                     }
                 },
                 globalMessageSearchNicknames: { [weak workspace] in workspace?.activeContactNicknames ?? .none },
+                openAttachmentSource: { [weak workspace, weak mediaLibrary] groupIdHex, messageIdHex in
+                    guard workspace?.activeAccountId == activatingAccountID else { return }
+                    _ = mediaLibrary?.openAttachmentSource(groupIdHex: groupIdHex, messageIdHex: messageIdHex)
+                },
                 isRecordingVoiceMessage: { [weak workspace] in
                     guard let workspace else { return false }
                     return workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
@@ -240,6 +254,14 @@
             runtime.conversationWindowInitialSnapshots[DebugFixtures.groupIdHex] = snapshot
         }
 
+        /// Opens the chat a state is about, as clicking it does. For `arrange`, where the app itself would
+        /// open another: a chat that can’t be written to any more is listed under Left.
+        func selectChat() async {
+            guard let chat = workspace.activeChats.first(where: { $0.id == DebugFixtures.groupIdHex }) else { return }
+            workspace.selectChat(chat)
+            await synchronizeConversationProjection()
+        }
+
         /// The open chat, once the app shows it.
         func openConversation() async -> ConversationViewModel? {
             await wait { self.session.accountScope?.selectedConversationModel?.snapshot != nil }
@@ -264,6 +286,12 @@
                 steadyLooks = list.bounds.height == height ? steadyLooks + 1 : 0
                 height = list.bounds.height
             }
+        }
+
+        /// Whether the end of Chat Info can be seen.
+        var showsEndOfChatInfo: Bool {
+            guard let list = chatInfoList else { return false }
+            return list.bounds.height > 0 && list.visibleRect.maxY >= list.bounds.maxY - 1
         }
 
         /// What scrolls in Chat Info: the outermost list in the window's trailing half.
@@ -293,11 +321,16 @@
                 switch app.content {
                 case .standIn:
                     app.scenario.standIn?(app)
+                        .textSelection(.enabled)
                         .environment(\.locale, app.workspace.preferredLocale)
+                        .preferredColorScheme(app.workspace.preferredColorScheme)
+                        .onChange(of: app.workspace.appearancePreference, initial: true) { _, preference in
+                            NativeAppearanceController.apply(preference)
+                        }
                 case .nothing:
                     DebugEmptyWindow()
                 case .app:
-                    ContentView(settings: app.settings, addProfile: app.addProfile)
+                    ContentView(settings: app.settings, addProfile: app.addProfile, mediaLibrary: app.mediaLibrary)
                 }
             }
             .environment(app.workspace)
@@ -322,20 +355,26 @@
             content
                 .onChange(of: workspace.phase) {
                     app.settings.synchronize()
+                    app.mediaLibrary.synchronize()
                     app.addProfile.synchronize(with: workspace)
                     if workspace.phase == .ready, session.needsScope(forAccountId: workspace.activeAccount?.id) {
                         app.accountDidChange()
                     }
                 }
-                .onChange(of: workspace.showsMessengerChrome) { app.settings.synchronize() }
+                .onChange(of: workspace.showsMessengerChrome) {
+                    app.settings.synchronize()
+                    app.mediaLibrary.synchronize()
+                }
                 .onChange(of: workspace.isOffline) { session.updateConnectivity(available: !workspace.isOffline) }
                 .onChange(of: workspace.developerMode) { app.settings.synchronize() }
                 .onChange(of: workspace.signedInAccounts.map(\.id)) {
                     app.settings.synchronize()
+                    app.mediaLibrary.synchronize()
                     app.addProfile.synchronize(with: workspace)
                 }
                 .onChange(of: workspace.activeAccountId) {
                     app.settings.synchronize()
+                    app.mediaLibrary.synchronize()
                     app.accountDidChange()
                 }
                 .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
@@ -363,9 +402,9 @@
         DebugEmptyWindow()
     }
 
-    #Preview("Chats") {
-        @Previewable @State var app = DebugApp(DebugScenario())
-        DebugAppContent(app: app)
-            .task { await app.open() }
+    #Preview("Starting") {
+        // A preview isn't Debug Screens' own process, so it must not open the app: that clears White Noise
+        // Dev's temporary media.
+        DebugAppContent(app: DebugApp(DebugScenario(start: .launching(failure: nil))))
     }
 #endif

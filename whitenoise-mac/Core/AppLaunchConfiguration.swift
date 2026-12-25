@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 struct AppLaunchConfiguration {
     let uiFixtureName: String?
@@ -18,10 +18,17 @@ struct AppLaunchConfiguration {
     }
 
     #if DEBUG
+        /// This process is Debug Screens: a second copy of the app that White Noise Dev opens, with
+        /// made-up data only (`DebugSupport/DebugScreens`).
+        nonisolated static let isDebugScreens = ProcessInfo.processInfo.arguments.contains {
+            $0.hasPrefix(DebugScreensLauncher.argument)
+        }
+
         /// XCTest is only linked into the host process when the host is running tests, and
-        /// Swift Testing runs inside that same host here.
+        /// Swift Testing runs inside that same host here. Debug Screens counts too: like the tests, it
+        /// must keep out of the app's own files, preferences and keychain.
         nonisolated static var isRunningUnderTest: Bool {
-            NSClassFromString("XCTestCase") != nil
+            isDebugScreens || NSClassFromString("XCTestCase") != nil
                 || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         }
     #else
@@ -47,14 +54,7 @@ struct AppLaunchConfiguration {
             }
         #endif
 
-        #if DEBUG
-            // Debug Screens opens a second app window: a chat in it isn't being read.
-            let workspace = WorkspaceState(conversationWindowVisibilityProvider: {
-                !DebugWindows.owns(NSApp.keyWindow) && WorkspaceState.defaultConversationWindowVisibilityProvider()
-            })
-        #else
-            let workspace = WorkspaceState()
-        #endif
+        let workspace = WorkspaceState()
         AppLanguage.setDefaults(workspace.preferences.defaults)
         return workspace
     }

@@ -11,7 +11,7 @@
     import MarmotKit
 
     nonisolated enum DebugChats {
-        struct Person {
+        nonisolated struct Person {
             let id: String
             let name: String
 
@@ -23,7 +23,7 @@
             static let farid = Person(id: String(repeating: "fa41", count: 16), name: "Farid")
         }
 
-        struct Line {
+        nonisolated struct Line {
             let sender: Person
             let text: String
             let minutesAgo: Double
@@ -35,7 +35,7 @@
             }
         }
 
-        struct Chat {
+        nonisolated struct Chat {
             let id: String
             let name: String
             let lines: [Line]
@@ -124,6 +124,14 @@
                 details.members[index].isAdmin = details.members[index].memberIdHex == Person.carol.id
             }
             runtime.installGroupDetailsRecord(details)
+            let chat = DebugFixtures.groupIdHex
+            guard var header = runtime.conversationWindowInitialSnapshots[chat]?.header else { return }
+            header.capabilities.isSelfAdmin = false
+            header.capabilities.isLastAdmin = false
+            header.capabilities.canInvite = false
+            header.capabilities.canEditGroup = false
+            header.capabilities.requiresSelfDemoteBeforeLeave = false
+            runtime.conversationWindowInitialSnapshots[chat]?.header = header
         }
 
         private static func member(_ person: Person, account: String?) -> GroupMemberDetailsFfi {

@@ -190,6 +190,7 @@
                         report: { reportRequest($0) },
                         act: {
                             $0.linking.showPrompt(DebugFixtures.promptId)
+                            $0.state.compromiseItems = [DebugFixtures.compromise(.rejectedSignIn)]
                             await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
                         }
                     )),
@@ -204,10 +205,10 @@
                         }
                     )),
                 DebugScreen(
-                    "someone keeps asking", "Several requests in an hour were turned down at once.",
+                    "someone keeps asking", "“I didn’t start this” was pressed. The requests had already run out.",
                     scenario(
                         unansweredRequests: 3,
-                        report: { reportRequest($0) },
+                        report: { $0.devices = [DebugFixtures.thisMac()] },
                         act: { await $0.linking.handleRepeatedLinkRequests() }
                     )),
             ]

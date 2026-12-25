@@ -36,7 +36,8 @@
         /// Shows in place of the main window’s content until `DebugApp.closeStandIn()`, for a pane the
         /// app opens only on a press.
         var standIn: (@MainActor (DebugApp) -> AnyView)?
-        /// Fills in what stands behind the state, before the app reads any of it.
+        /// Fills in what stands behind the state, before the app reads any of it. When signed out, on
+        /// Welcome or in setup, it runs once the app is there instead, and can go on to another card.
         var prepare: @MainActor (DebugApp) -> Void = { _ in }
         /// Runs once the app has read it, before the window shows.
         var arrange: @MainActor (DebugApp) async -> Void = { _ in }
@@ -46,7 +47,7 @@
 
     /// Answers the Touch ID question without asking it.
     nonisolated final class DebugOwnerAuthenticator: DeviceOwnerAuthenticating {
-        enum Answer: Sendable { case approve, cancel, fail, wait }
+        nonisolated enum Answer: Sendable { case approve, cancel, fail, wait }
         private let answer: Answer
 
         init(_ answer: Answer) { self.answer = answer }

@@ -99,9 +99,9 @@
         let step: OnboardingStepFfi
         let mode: AccountSetupRelayStep.Mode
 
-        /// Setup finished, or its sign-in was cancelled.
+        /// Setup finished, or its sign-in was cancelled: the app goes on by itself from there.
         private var isOver: Bool {
-            app.onboarding == nil || app.onboarding?.canEnterChats == true
+            app.onboarding?.snapshot == nil || app.onboarding?.canEnterChats == true
         }
 
         var body: some View {

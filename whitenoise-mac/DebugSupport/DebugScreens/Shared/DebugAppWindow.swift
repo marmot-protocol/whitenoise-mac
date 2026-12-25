@@ -2,8 +2,7 @@
 //
 //  DebugAppWindow.swift
 //
-//  The second White Noise window and its Settings window, both the app's own over the chosen state's
-//  made-up data.
+//  The app's own windows over the chosen state's made-up data.
 //
 
 #if DEBUG
@@ -11,8 +10,8 @@
     import SwiftUI
 
     struct DebugAppWindow: View {
-        static let id = "debug-app"
         let controller: DebugScreensController
+        @Environment(\.openWindow) private var openWindow
 
         var body: some View {
             Group {
@@ -24,31 +23,70 @@
                     DebugEmptyWindow()
                 }
             }
-            .background { DebugWindowRegistration(role: .app) }
+            .background { DebugWindowReader { controller.window = $0 } }
+            .onAppear { controller.windowDidAppear(openWindow: openWindow) }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) {
                 controller.windowWillClose($0.object as? NSWindow)
             }
-            .task { await controller.keepWindowsReady() }
         }
     }
 
     struct DebugSettingsWindow: View {
-        static let id = "debug-settings"
         let controller: DebugScreensController
 
         var body: some View {
-            Group {
-                if let app = controller.settingsApp {
-                    SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
-                        .id(ObjectIdentifier(app))
-                } else {
-                    Color.clear
-                        .frame(
-                            width: MessagesLayout.settingsWindowSize.width,
-                            height: MessagesLayout.settingsWindowSize.height)
-                }
+            // Only while it is open. A closed window keeps its content, and Settings takes on whatever
+            // window it is put in.
+            if let app = controller.app, app.settings.isPresented {
+                SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
+                    .id(ObjectIdentifier(app))
+            } else {
+                Color.clear
+                    .frame(
+                        width: MessagesLayout.settingsWindowSize.width,
+                        height: MessagesLayout.settingsWindowSize.height)
             }
-            .background { DebugWindowRegistration(role: .settings) }
+        }
+    }
+
+    struct DebugMediaLibraryWindow: View {
+        let controller: DebugScreensController
+
+        var body: some View {
+            if let app = controller.app, app.mediaLibrary.isPresented {
+                AccountMediaLibraryWindowView(
+                    workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary
+                )
+                .environment(\.locale, app.workspace.preferredLocale)
+                .id(ObjectIdentifier(app))
+            } else {
+                Color.clear
+            }
+        }
+    }
+
+    /// Finds the window it is put in.
+    struct DebugWindowReader: NSViewRepresentable {
+        let found: (NSWindow) -> Void
+
+        func makeNSView(context: Context) -> ReaderView { ReaderView(found: found) }
+        func updateNSView(_ view: ReaderView, context: Context) {}
+
+        final class ReaderView: NSView {
+            private let found: (NSWindow) -> Void
+
+            init(found: @escaping (NSWindow) -> Void) {
+                self.found = found
+                super.init(frame: .zero)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) { nil }
+
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                if let window { found(window) }
+            }
         }
     }
 
@@ -58,5 +96,16 @@
 
     #Preview("Settings window") {
         DebugSettingsWindow(controller: DebugScreensController())
+    }
+
+    #Preview("Media & Files window") {
+        DebugMediaLibraryWindow(controller: DebugScreensController())
+    }
+
+    #Preview("Window reader") {
+        @Previewable @State var size = NSSize.zero
+        Text(verbatim: "\(Int(size.width)) × \(Int(size.height))")
+            .padding()
+            .background { DebugWindowReader { size = $0.frame.size } }
     }
 #endif

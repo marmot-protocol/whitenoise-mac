@@ -3,7 +3,7 @@
 //  DebugFixtures.swift
 //
 //  The made-up profiles, runtime and workspace every part of Debug Screens builds on. Nothing here
-//  touches the development app's data, keychain or notifications, and its preferences are only read.
+//  touches White Noise Dev's data, keychain, preferences or notifications.
 //
 
 #if DEBUG
@@ -20,20 +20,15 @@
         static var groupIdHex: String { DebugChats.all[0].id }
 
         static let account = makeAccount()
-        static let otherAccount = AccountSummaryFfi(
-            label: "debug-bob",
-            accountIdHex: otherAccountIdHex,
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
+        static let otherAccount = makeAccount(label: "debug-bob", id: otherAccountIdHex)
+        static let thirdAccount = makeAccount(label: "debug-gina", id: String(repeating: "61a0", count: 16))
 
-        static func makeAccount(external: Bool = false, unlinked: Bool = false) -> AccountSummaryFfi {
+        static func makeAccount(
+            label: String = "debug-alice", id: String = accountIdHex, external: Bool = false, unlinked: Bool = false
+        ) -> AccountSummaryFfi {
             AccountSummaryFfi(
-                label: "debug-alice",
-                accountIdHex: accountIdHex,
+                label: label,
+                accountIdHex: id,
                 localSigning: !external,
                 externalSigning: external,
                 signedOut: unlinked,
@@ -55,7 +50,9 @@
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("whitenoise-debug-screens-\(UUID().uuidString)", isDirectory: true)
             let runtime = FakeMarmotRuntime(accounts: accounts, createdAccount: account, storageRootPath: root.path)
-            for (id, name) in [(accountIdHex, profileName), (otherAccountIdHex, otherProfileName)] {
+            for (id, name) in [
+                (accountIdHex, profileName), (otherAccountIdHex, otherProfileName), (thirdAccount.accountIdHex, "Gina"),
+            ] {
                 runtime.installProfile(accountIdHex: id, profile: profile(name))
             }
             // Nothing shared yet. Unset, it reads as shared media that can't be loaded.
@@ -63,6 +60,10 @@
                 page: AttachmentPageFfi(
                     entries: [], version: AttachmentHistoryVersion(noPointer: .init()), nextCursor: nil,
                     hasMore: false))
+            runtime.accountAttachmentHistoryPageResult = .page(
+                page: AccountAttachmentPageFfi(
+                    entries: [], version: runtime.accountAttachmentHistoryVersionResult, nextCursor: nil,
+                    nextExpiry: nil))
             // Answered, so the diagnostics question never covers a screen.
             runtime.usageSettings.decision = .declined
             // As every released MarmotKit is.
@@ -99,17 +100,18 @@
 
         // MARK: - Workspace
 
-        /// A signed-out workspace on `runtime` that keeps everything it stores in throwaway places. It
-        /// starts in the development app's language, which the app's own words follow everywhere.
+        /// A workspace still to open, on `runtime` or stopped by `failure`, that keeps everything it stores
+        /// in throwaway places.
         @MainActor
         static func makeWorkspace(
-            runtime: FakeMarmotRuntime, appearance: AppearancePreference = .system
+            runtime: FakeMarmotRuntime, failure: MarmotKitError?, appearance: AppearancePreference,
+            language: AppLanguage
         ) -> WorkspaceState {
             let cacheRoot = URL(fileURLWithPath: runtime.storageRootPath)
                 .appendingPathComponent("media-cache", isDirectory: true)
             let cacheKey = SymmetricKey(size: .bits256)
             let preferences = AppPreferencesStore.makeEphemeral()
-            preferences.languagePreference = AppPreferencesStore.makeDefaultForCurrentProcess().languagePreference
+            preferences.languagePreference = language
             preferences.appearancePreference = appearance
             return WorkspaceState(
                 localNotificationCenter: DebugNotificationCenter(),
@@ -117,7 +119,10 @@
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),
                 preferences: preferences,
-                clientFactory: { runtime }
+                clientFactory: {
+                    if let failure { throw failure }
+                    return runtime
+                }
             )
         }
     }

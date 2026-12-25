@@ -13,20 +13,39 @@
     final class DebugScreensController {
         private(set) var selection: String?
         var search = ""
-        /// Follows White Noise Dev's own until it is changed here.
-        var appearance: AppearancePreference = .system {
-            didSet { app?.workspace.appearancePreference = appearance }
-        }
-        /// What the app window shows. Nothing in between two states.
+        /// The app on screen. None in between two states.
         private(set) var app: DebugApp?
-        /// The app the Settings window belongs to, while it is open.
-        private(set) var settingsApp: DebugApp?
+        /// The app's main window, and the list's.
+        @ObservationIgnored weak var window: NSWindow?
+        @ObservationIgnored weak var picker: NSWindow?
 
+        /// The next state starts in the appearance and the language of the last one, and the first in
+        /// White Noise Dev's.
+        private var chosenAppearance: AppearancePreference
+        @ObservationIgnored private var language: AppLanguage
         /// Where Next and Previous go on from, also after the app window was closed.
         @ObservationIgnored private var position: String?
         @ObservationIgnored private var openWindow: OpenWindowAction?
         @ObservationIgnored private var opening: Task<Void, Never>?
+        @ObservationIgnored private var tidying: Task<Void, Never>?
         @ObservationIgnored private weak var appOnScreen: DebugApp?
+
+        init() {
+            // Only read: these are White Noise Dev's own.
+            let defaults = UserDefaults.standard
+            chosenAppearance =
+                defaults.string(forKey: AppPreferencesStore.Key.appearancePreference)
+                .flatMap(AppearancePreference.init(rawValue:)) ?? .system
+            language = AppLanguage.resolved(rawValue: defaults.string(forKey: AppLanguage.storageKey))
+        }
+
+        var appearance: AppearancePreference {
+            get { app?.workspace.appearancePreference ?? chosenAppearance }
+            set {
+                chosenAppearance = newValue
+                app?.workspace.appearancePreference = newValue
+            }
+        }
 
         // MARK: - The list
 
@@ -58,13 +77,6 @@
 
         // MARK: - Choosing a state
 
-        func pickerDidAppear(openWindow: OpenWindowAction) {
-            if self.openWindow == nil { appearance = Self.ownAppearance }
-            self.openWindow = openWindow
-        }
-
-        var canChoose: Bool { openWindow != nil }
-
         func select(_ id: String?) {
             guard let id, id != selection else { return }
             selection = id
@@ -83,14 +95,17 @@
         func startOver() {
             guard let scenario = selectedScreen?.scenario else { return }
             // Moving through the list with the arrow keys: they go on moving through it.
-            let keepsPickerKey = DebugWindows.picker?.isKeyWindow == true && NSApp.currentEvent?.type == .keyDown
+            let keepsPickerKey = picker?.isKeyWindow == true && NSApp.currentEvent?.type == .keyDown
             let previous = opening
             previous?.cancel()
             opening = Task {
                 await previous?.value
                 await leave()
                 guard !Task.isCancelled else { return }
-                let next = DebugApp(scenario, appearance: appearance)
+                let next = DebugApp(scenario, appearance: chosenAppearance, language: language)
+                // Words made outside a view follow the open app's language, as `AppLaunchConfiguration`
+                // sets it up.
+                AppLanguage.setDefaults(next.workspace.preferences.defaults)
                 await next.open()
                 guard !Task.isCancelled else {
                     next.finish()
@@ -104,33 +119,42 @@
             // Not the caller's own task, which another choice may have cancelled: this always ends.
             await Task {
                 guard let app else { return }
-                DebugWindows.isAppHidden = true
-                closeSettings()
+                setVisible(false)
+                closeOtherWindows(of: app)
+                chosenAppearance = app.workspace.appearancePreference
+                language = app.workspace.languagePreference
                 self.app = nil
                 // The next state's sheet can't open while this one's is still there.
                 for _ in 0..<40 {
                     try? await Task.sleep(for: .milliseconds(40))
-                    if DebugWindows.app?.attachedSheet == nil { break }
+                    if window?.attachedSheet == nil { break }
                 }
-                if let window = DebugWindows.app, let sheet = window.attachedSheet { window.endSheet(sheet) }
+                if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
                 app.finish()
             }.value
         }
 
         private func show(_ next: DebugApp, keepingPickerKey: Bool) async {
-            DebugWindows.isAppHidden = true
+            setVisible(false)
             app = next
-            openWindow?(id: DebugAppWindow.id)
+            openWindow?(id: whitenoise_macApp.mainWindowID)
             await waitUntilSettled(next)
             guard !Task.isCancelled, app === next else { return }
-            DebugWindows.isAppHidden = false
-            DebugWindows.app?.makeKeyAndOrderFront(nil)
-            installWindowActions(for: next)
+            setVisible(true)
+            if keepingPickerKey {
+                window?.orderFront(nil)
+            } else {
+                window?.makeKeyAndOrderFront(nil)
+            }
             if let page = next.scenario.settingsPage { next.settings.open(at: page) }
             next.begin()
-            guard keepingPickerKey else { return }
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { DebugWindows.picker?.makeKey() }
+            // A sheet or Settings takes the keys as it opens, some a moment later than others.
+            for _ in 0..<8 where keepingPickerKey {
+                try? await Task.sleep(for: .milliseconds(150))
+                let wasClicked = NSApp.currentEvent?.type == .leftMouseDown || NSApp.currentEvent?.type == .leftMouseUp
+                guard !Task.isCancelled, NSApp.isActive, !wasClicked else { return }
+                picker?.makeKey()
+            }
         }
 
         /// The window takes the card's size, or gets the chats' back, over a few layout passes.
@@ -140,7 +164,9 @@
             for _ in 0..<60 where steadyLooks < 4 {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled else { return }
-                guard let window = DebugWindows.app, appOnScreen === next else { continue }
+                // The app shows its window itself as it opens.
+                setVisible(false)
+                guard let window, appOnScreen === next else { continue }
                 steadyLooks = window.frame == frame ? steadyLooks + 1 : 0
                 frame = window.frame
             }
@@ -148,62 +174,70 @@
 
         // MARK: - The windows
 
+        /// The main window is on screen, at launch or again after it was closed.
+        func windowDidAppear(openWindow: OpenWindowAction) {
+            let isLaunch = self.openWindow == nil
+            self.openWindow = openWindow
+            guard isLaunch else { return }
+            openWindow(id: DebugPickerView.id)
+            tidying = Task { await keepWindowsTidy() }
+            move(0)
+        }
+
         func appDidAppear(_ app: DebugApp) {
             appOnScreen = app
-            app.window = DebugWindows.app
+            app.window = window
             // The app shows its window itself as it opens.
-            DebugWindows.applyAppVisibility()
+            setVisible(isVisible)
         }
 
-        /// The app opens its windows by their usual ids, which are White Noise Dev's own.
-        private func installWindowActions(for app: DebugApp) {
-            app.settings.installPresentationActions(
-                showSettings: { [weak self, weak app] in
-                    guard let self, let app, self.app === app else { return }
-                    settingsApp = app
-                    openWindow?(id: DebugSettingsWindow.id)
-                },
-                showMain: { [weak self, weak app] in
-                    guard let self, let app, self.app === app else { return }
-                    openWindow?(id: DebugAppWindow.id)
-                }
-            )
+        func windowWillClose(_ closed: NSWindow?) {
+            guard let closed else { return }
+            if closed === window {
+                opening?.cancel()
+                if let app { closeOtherWindows(of: app) }
+                app?.finish()
+                app = nil
+                selection = nil
+            }
+            guard closed === window || closed === picker else { return }
+            Task {
+                // Closing has to end first. A window in the Dock isn't visible, but it is open.
+                await Task.yield()
+                let isOpen = [window, picker].contains { $0?.isVisible == true || $0?.isMiniaturized == true }
+                if !isOpen { NSApp.terminate(nil) }
+            }
         }
 
-        func windowWillClose(_ window: NSWindow?) {
+        /// Whether the app window can be seen, which it can't while it goes from one state to the next.
+        @ObservationIgnored private var isVisible = true
+
+        private func setVisible(_ isVisible: Bool) {
+            self.isVisible = isVisible
             guard let window else { return }
-            if window === DebugWindows.settings { settingsApp = nil }
-            guard window === DebugWindows.app else { return }
-            opening?.cancel()
-            closeSettings()
-            app?.finish()
-            app = nil
-            selection = nil
-            DebugWindows.appWindowDidClose()
-            NativeAppearanceController.apply(Self.ownAppearance)
+            for window in sequence(first: window, next: \.attachedSheet) { window.alphaValue = isVisible ? 1 : 0 }
         }
 
-        private func closeSettings() {
-            guard let window = DebugWindows.settings, window.isVisible else { return }
+        private func closeOtherWindows(of app: DebugApp) {
+            app.mediaLibrary.close()
+            guard app.settings.isPresented, let window = SettingsWindowIdentity.window else { return }
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
         }
 
-        /// Undoes two things the app does as its views appear, whenever that is. It installs its usual
-        /// window actions, and it hides the link-request sheet from screenshots. Here the codes are made
-        /// up, and screenshots are the point.
-        func keepWindowsReady() async {
+        private func keepWindowsTidy() async {
             while !Task.isCancelled {
-                if let app { installWindowActions(for: app) }
-                for window in NSApp.windows where window.sharingType == .none && DebugWindows.owns(window) {
+                for window in NSApp.windows where window.sharingType == .none {
+                    // The app keeps the codes in the link sheet out of screenshots. Here they are made up,
+                    // and screenshots are the point.
                     window.sharingType = .readOnly
+                }
+                // Settings has no id of its own to keep its place under, unlike the other windows.
+                if let settings = SettingsWindowIdentity.window, !settings.frameAutosaveName.isEmpty {
+                    settings.setFrameAutosaveName("")
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
-        }
-
-        private static var ownAppearance: AppearancePreference {
-            AppPreferencesStore.makeDefaultForCurrentProcess().appearancePreference
         }
     }
 #endif

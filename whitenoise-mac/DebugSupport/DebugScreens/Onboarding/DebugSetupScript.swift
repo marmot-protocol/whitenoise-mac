@@ -81,6 +81,8 @@
         var laterAnswers: [OnboardingStepFfi: OnboardingStepStateFfi] = [:]
         /// Thrown by everything the user presses.
         var refusal: MarmotKitError?
+        /// Try Again goes on until another state is chosen.
+        var retriesForever = false
 
         func install(on runtime: FakeMarmotRuntime) {
             let script = self
@@ -110,7 +112,7 @@
                 try await Task.sleep(for: .milliseconds(900))
                 Self.set(firstAnswers[current] ?? DebugSetup.step(current, .passed), in: &next)
             case .retry(let step):
-                try await Task.sleep(for: .milliseconds(1_200))
+                try await Task.sleep(for: retriesForever ? .seconds(3_600) : .milliseconds(1_200))
                 next.proposal = nil
                 Self.set(laterAnswers[step] ?? DebugSetup.step(step, .passed), in: &next)
             case .search:

@@ -65,8 +65,7 @@
                     "message inbox needs fixing", "Setup can’t go on until this is fixed.",
                     DebugSetup.inboxDefaults, opensStep: false),
                 setup(
-                    "secure messaging needs fixing", "The last step failed.",
-                    DebugSetup.step(.keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry]),
+                    "secure messaging needs fixing", "The last step failed.", failedSecureMessaging,
                     opensStep: false),
                 DebugScreen(
                     "step skipped", "The profile was skipped and setup went on.",
@@ -84,6 +83,10 @@
                 DebugScreen(
                     "approve in the browser",
                     "A remote signer wants a step approved in the browser.", signerApproval),
+                setup(
+                    "reconnecting the signer", "Reconnect Signer was pressed on a step the signer has to answer.",
+                    signer(.keyPackage),
+                    act: { $0.onboarding?.beginReconnectSigner(for: .keyPackage) }),
                 DebugScreen(
                     "closing sign-in", "Sign-in was cancelled and is being wrapped up.",
                     scenario(
@@ -247,14 +250,20 @@
 
         // MARK: - Secure messaging
 
+        private static let failedSecureMessaging = DebugSetup.step(
+            .keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry])
+
         static var secureMessaging: [DebugScreen] {
             [
-                setup(
-                    "preparing", "Being set up, opened from the checklist.",
-                    DebugSetup.step(.keyPackage, .checking)),
-                setup(
-                    "couldn’t prepare", "Publishing didn’t finish.",
-                    DebugSetup.step(.keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry])),
+                DebugScreen(
+                    "preparing", "Try Again was pressed and it’s being set up.",
+                    scenario(
+                        setup: .init(
+                            snapshot: DebugSetup.snapshot(at: failedSecureMessaging), reviewing: .keyPackage),
+                        script: DebugSetupScript(retriesForever: true),
+                        act: { await $0.onboarding?.retry(.keyPackage) }
+                    )),
+                setup("couldn’t prepare", "Publishing didn’t finish.", failedSecureMessaging),
                 setup(
                     "relay can’t be reached", "The relay it publishes to didn’t answer.",
                     DebugSetup.step(
@@ -267,8 +276,7 @@
                     "signer declined", "The request was turned down in the signer.",
                     signer(.keyPackage, .signerRejected)),
                 setup(
-                    "Try Again failed", "Press Try Again: it fails with an error.",
-                    DebugSetup.step(.keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry]),
+                    "Try Again failed", "Press Try Again: it fails with an error.", failedSecureMessaging,
                     refusal: .TransportClosed),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",

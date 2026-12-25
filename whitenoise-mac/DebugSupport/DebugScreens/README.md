@@ -1,16 +1,28 @@
 # Debug Screens
 
 White Noise Dev can show any state of a part of the app, over made-up data. Open it from
-**Window → Show Debug Screens**.
+**Window → Debug Screens**.
 
 - A small window at the side lists the states. It says what the chosen one is called and when people
   see it, and copies its name.
-- A second White Noise window shows the chosen state. It is the app's own main window, with made-up
+- The White Noise window beside it shows the chosen state. It is the app's own main window, with made-up
   profiles and chats, and everything in it can be used. Sheets open over the chats, Welcome is the
-  small card, and Devices opens in a Settings window.
+  small card, and Devices opens in the Settings window.
 
 ⌥⌘↓ and ⌥⌘↑ go to the next and the previous state, and ⌥⌘R starts the chosen one over. The arrow keys
-work in the list too. **Copy Test Value** has a key and a signer link to paste.
+work in the list too. In Onboarding, **Copy Test Value** has a key and a signer link to paste.
+
+## It is a second copy of the app
+
+Debug Screens runs in a process of its own, with its own Dock icon, marked Debug. White Noise Dev stays as
+it is: ⌘, ⇧⌘M, the appearance and everything else pressed in Debug Screens belong to Debug Screens. It
+quits with White Noise Dev, or when both of its windows are closed.
+
+`AGENTS.md` asks for one `White Noise Dev` at a time because two would share one set of data. This copy never
+opens that data, so the two can run side by side.
+
+Without White Noise Dev, start it with the launch argument `--debug-screens`, in Xcode's scheme or in a
+terminal. A sandboxed build can't pass that on, so its menu item is dimmed.
 
 ## This branch is never merged
 
@@ -24,25 +36,27 @@ git fetch origin
 git merge origin/develop
 ```
 
-## It is the app, not a copy of it
+## It is the app's own code
 
-The second window runs the app's own views, workspace and session, so a change to the app shows here
-too. Only what stands behind them is made up: `FakeMarmotRuntime` answers instead of MarmotKit.
+The windows run the app's own views, workspace and session, so a change to the app shows here too. Only
+what stands behind them is made up: `FakeMarmotRuntime` answers instead of MarmotKit, and Touch ID is
+answered for you.
 
-`Shared/DebugApp.swift` puts the pieces together as `whitenoise_macApp.swift` and
-`WorkspaceState.bootstrap()` do. When those two change, change it too. `DebugScreensTests` opens every
-state and fails when one no longer shows where people see it.
+Two files put the pieces together, as `whitenoise_macApp.swift` does. When that one changes, change them too:
 
-Two things differ from White Noise Dev itself: Touch ID is answered for you, and ⌘, still opens White
-Noise Dev's own Settings. Use the profile menu in the second window for its own.
+- `Shared/DebugApp.swift`: the workspace, the session, and what keeps them up to date.
+- `Shared/DebugScreensApp.swift`: the windows and the menus.
+
+`DebugScreensTests` opens every state in the main window, and in Settings where it shows there. It fails when
+the app doesn't get to the state, or shows it somewhere else. It doesn't look at the wording or the layout,
+and it doesn't cover `DebugScreensApp.swift`.
 
 ## Only made-up data
 
-The repository is public: no real names, keys, chats or screenshots of them. Debug Screens keeps what
-it stores in temporary folders, and never reads or changes White Noise Dev's profiles, chats, keys or
-notifications. It starts in the language and the appearance White Noise Dev is set to. While the second
-window is open, the appearance chosen in the list applies to all of White Noise Dev; closing the window
-puts it back.
+The repository is public: no real names, keys, chats or screenshots of them. Debug Screens counts as a test
+run (`AppLaunchConfiguration.isRunningUnderTest`), so its files go to temporary folders, its preferences and
+its keys stay in memory, and it posts no notifications. From White Noise Dev it only reads the language and
+the appearance it starts in. macOS keeps the place of its windows under names of their own.
 
 ## Folders
 
@@ -57,4 +71,4 @@ other's code.
 ## Names
 
 Every state has one name, such as "Sign In: wrong key". Use it in screenshots and issues; **Copy
-Name** copies it. The small id beside some names is the design council's id for the same state.
+Name** copies it. The small id under some names is the design council's id for the same state.

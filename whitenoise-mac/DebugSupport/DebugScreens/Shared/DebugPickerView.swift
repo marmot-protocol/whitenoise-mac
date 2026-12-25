@@ -13,7 +13,6 @@
         static let id = "debug-screens"
         static let width: CGFloat = 300
 
-        @Environment(\.openWindow) private var openWindow
         @Bindable var controller: DebugScreensController
 
         var body: some View {
@@ -29,8 +28,15 @@
                 DebugPickerDetails(controller: controller)
             }
             .frame(minWidth: 260, idealWidth: Self.width, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
-            .background { DebugWindowRegistration(role: .picker) }
-            .onAppear { controller.pickerDidAppear(openWindow: openWindow) }
+            // Escape would close the list, also while typing in its field.
+            .onExitCommand { controller.search = "" }
+            .background {
+                DebugWindowReader {
+                    controller.picker = $0
+                    // The state's name is needed while writing about it in another app.
+                    $0.hidesOnDeactivate = false
+                }
+            }
         }
     }
 
@@ -61,13 +67,15 @@
                     }
                 }
                 .listStyle(.sidebar)
-                .onChange(of: controller.selection, initial: true) { _, selection in
-                    guard let selection else { return }
+                .task(id: controller.selection) {
+                    guard let selection = controller.selection else { return }
                     let section = DebugParts.all.flatMap(\.sections).first {
                         $0.screens.contains { $0.id == selection }
                     }
                     if let section { openSections.insert(section.title) }
-                    scroll.scrollTo(selection)
+                    // A section that just opened has its rows a moment later.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if !Task.isCancelled { scroll.scrollTo(selection) }
                 }
             }
         }
@@ -105,7 +113,7 @@
                         }
                     }
                 } else {
-                    Text(verbatim: "Choose a state. It shows in a White Noise window of its own, with made-up chats.")
+                    Text(verbatim: "Choose a state to open the White Noise window again.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -172,6 +180,16 @@
     #Preview {
         DebugPickerView(controller: DebugScreensController())
             .frame(width: DebugPickerView.width, height: 800)
+    }
+
+    #Preview("States") {
+        DebugStateList(controller: DebugScreensController())
+            .frame(width: DebugPickerView.width, height: 600)
+    }
+
+    #Preview("Details, nothing chosen") {
+        DebugPickerDetails(controller: DebugScreensController())
+            .frame(width: DebugPickerView.width)
     }
 
     #Preview("Description") {

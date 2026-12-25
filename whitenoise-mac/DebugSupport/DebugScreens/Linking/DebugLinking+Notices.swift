@@ -91,7 +91,7 @@
                     "no synced chats yet", "The other device hasn’t said what it will send.", nil),
                 emptyChats(
                     "nothing could be synced", "None of the chats support linked devices yet.",
-                    progress(DebugFixtures.thisSlot, onNewDevice: true, remaining: 0, closed: 9)),
+                    progress(DebugFixtures.thisSlot, onNewDevice: true, total: 0, remaining: 0, closed: 9)),
                 emptyChats(
                     "adding chats turned off", "“Add to all my chats” is off for this Mac.", nil,
                     addToAllChats: false),
@@ -178,11 +178,18 @@
                     title, "The Linked devices line, near the end of a group’s Chat Info.",
                     DebugScenario(
                         prepare: { app in
+                            // An admin is told who the chat waits on.
+                            var blockers: [AccountDevicesBlockerFfi] = []
+                            if let ownBlock {
+                                blockers = [.init(accountIdHex: DebugFixtures.accountIdHex, block: ownBlock)]
+                            } else if activation == .membersNeedUpdate {
+                                blockers = [
+                                    .init(accountIdHex: DebugChats.Person.carol.id, block: .needsUpdate),
+                                    .init(accountIdHex: DebugChats.Person.dan.id, block: .needsReplacement),
+                                ]
+                            }
                             app.runtime.accountDevicesReadiness[DebugFixtures.groupIdHex] = AccountDevicesReadinessFfi(
-                                activation: activation, ownAccount: ownBlock,
-                                blockingAccounts: ownBlock.map {
-                                    [AccountDevicesBlockerFfi(accountIdHex: DebugFixtures.accountIdHex, block: $0)]
-                                } ?? [])
+                                activation: activation, ownAccount: ownBlock, blockingAccounts: blockers)
                             if activation == .notAdmin { DebugChats.makeCarolTheAdmin(on: app.runtime) }
                         },
                         act: { await $0.openChatInfo(scrollingToEnd: true) }

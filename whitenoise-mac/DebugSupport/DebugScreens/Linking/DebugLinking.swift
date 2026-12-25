@@ -69,10 +69,10 @@
         }
 
         static func progress(
-            _ slot: String, onNewDevice: Bool, remaining: UInt32 = 4, closed: UInt32 = 0
+            _ slot: String, onNewDevice: Bool, total: UInt32 = 12, remaining: UInt32 = 4, closed: UInt32 = 0
         ) -> LinkChatProgressFfi {
             LinkChatProgressFfi(
-                slotIdHex: slot, onNewDevice: onNewDevice, total: 12, remaining: remaining, closed: closed)
+                slotIdHex: slot, onNewDevice: onNewDevice, total: total, remaining: remaining, closed: closed)
         }
     }
 #endif

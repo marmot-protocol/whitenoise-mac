@@ -62,7 +62,7 @@
                 })),
             DebugScreen(
                 "create a profile",
-                "Choose Create Profile, type a name, and continue.",
+                "Choose Sign Up, type a name, then press Create Profile.",
                 scenario(
                     prepare: { $0.runtime.createIdentityGate.isEnabled = true },
                     act: { stage in
