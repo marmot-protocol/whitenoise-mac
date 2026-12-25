@@ -21,9 +21,10 @@ know a reason that the decision did not consider, say so on the pull request or 
 - **Nothing in an invitation loads by itself before it is accepted**: no media, no link preview, no
   avatar, no group image. A download would show a stranger that this Mac is online, and hand their file
   to the decoders. Media and pictures load on a click (#1312).
-- **No automatic request for a bare domain** (`example.com`) that somebody types in New Chat, Compose or
-  Add Member. In a private messenger, a name with a dot or a half-typed word must not go to an unknown
-  server. How the apps offer such a look-up on request is still open (#1396).
+- **No automatic NIP-05 network lookup while typing** in New Chat, Compose or Add Member — neither for a
+  bare domain (`example.com`) nor for `name@domain`. In a private messenger, typing text must not contact
+  unknown servers; keep live local name search and offer an explicit on-demand lookup row/button that
+  sends the request only when clicked (#1396).
 - **Full CI stays one job for now.** macOS runners are scarce, and a second job doubles what every push
   needs (#1265, #1461). The coverage comparison was removed because it only added noise (#1265).
 - **This repository holds product code, tests and shared design decisions.** Apart from `AGENTS.md`, the
