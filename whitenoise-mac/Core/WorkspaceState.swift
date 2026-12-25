@@ -332,7 +332,8 @@ final class WorkspaceState {
     /// publish resumes from there instead of minting a second one. Cleared on the way out.
     var signUpCreatedAccountRef: String?
     var profileDraft = ProfileDraft()
-    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits.
+    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits, or
+    /// why it is not known.
     ///
     /// Settings → Profile has no edit mode: its fields are always live and its actions appear only
     /// once the draft has moved off this value — see `hasUnsavedProfileEdits`. So this is not a
@@ -343,9 +344,9 @@ final class WorkspaceState {
     /// It lives here rather than in the view because the value it is compared against does:
     /// `profileDraft` is workspace state that the image picker, the account switcher and
     /// `saveProfile()` all write, so the thing Cancel restores has to be taken and dropped in the
-    /// same place those do their work. `nil` before the page has loaded anything, which is the one
-    /// state in which there is nothing to compare and therefore no unsaved edits.
-    var publishedProfile: ProfileDraft?
+    /// same place those do their work. Without it there is nothing to compare, and therefore no
+    /// unsaved edits.
+    var profileReading = ProfileReading.unread
     /// What the network says about the address the profile has *published*. While editing, read
     /// `profileNostrAddressSeal` instead — a draft nobody has checked cannot borrow this verdict.
     var publishedNostrAddressVerification: NostrAddressVerification = .none

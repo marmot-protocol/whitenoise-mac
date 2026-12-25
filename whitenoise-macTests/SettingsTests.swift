@@ -3569,6 +3569,38 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.publishedNostrAddressVerification == .none)
     }
 
+    /// Signing in to another profile does not go through `selectAccount`. When the new one's profile
+    /// then cannot be read, Save must not publish the first one's under it.
+    @MainActor
+    @Test func signingInToAnotherProfileDropsTheFirstOnesBaseline() async throws {
+        let first = desktopAccount()
+        let second = AccountSummaryFfi(
+            label: "Second",
+            accountIdHex: String(repeating: "2b", count: 32),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [first], createdAccount: second)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        await state.loadSettingsData()
+        try #require(state.isProfileFormEnabled)
+
+        runtime.userProfileError = FakeMarmotRuntimeError.unused
+        state.loginIdentity = "nsec1second"
+        await state.login()
+        try #require(state.activeAccount?.accountIdHex == second.accountIdHex)
+        await state.loadSettingsData()
+
+        let isFormOpen = state.isProfileFormEnabled
+        #expect(!isFormOpen)
+        await state.saveProfile()
+        #expect(runtime.publishUserProfileCallCount == 0)
+    }
+
     @MainActor
     @Test func staleProfileSaveDoesNotClobberSwitchedAccount() async throws {
         // Issue #287: `saveProfile` captures `accountRef` for the publish but writes `profileDraft` /
@@ -3769,6 +3801,24 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(await model.addRelay("wss://new.example", roles: [.profile, .inbox]))
         #expect(runtime.relayLists.nip65.relays == ["wss://profile.example", "wss://new.example"])
         #expect(runtime.relayLists.inbox.relays == ["wss://inbox.example", "wss://new.example"])
+    }
+
+    /// Leaving Relays cancels the page's load but not the core's read. Coming back starts no second
+    /// read while that one runs, so what it finds has to be kept.
+    @MainActor
+    @Test func aRelayReadThatOutlivesItsPageFillsTheNextOne() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.relayListsGate.isEnabled = true
+        let model = RelaySettingsViewModel(accountRef: "Desktop Account", runtime: runtime)
+        let firstPage = Task { await model.load() }
+        while !runtime.relayListsGate.didReach { await Task.yield() }
+        firstPage.cancel()
+
+        await model.load()
+        runtime.relayListsGate.release()
+        await firstPage.value
+
+        #expect(model.settings != nil)
     }
 
     @MainActor

@@ -152,16 +152,18 @@ extension WorkspaceState {
             }
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             profileDraft = ProfileDraft(profile: profile, fallbackName: formFallbackName)
-            publishedProfile = profileDraft
+            profileReading = .published(profileDraft)
             let displayName = profileDraft.primaryDisplayName(fallback: fallbackName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture)
             beginProfileNostrAddressCheck()
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
+            let message = UserFacingError.message(for: error)
+            setSettingsError(message, accountId: accountId)
             // Without `publishedProfile` the form stays closed: MarmotKit publishes blank fields too,
             // so saving this draft would clear the profile nobody could read. An earlier read stays.
             if publishedProfile == nil {
+                profileReading = .failed(message)
                 profileDraft = ProfileDraft(fallbackName: formFallbackName)
             }
             let displayName =
@@ -340,7 +342,7 @@ extension WorkspaceState {
             // Only a publish that landed moves the baseline, which is what puts Cancel and Save
             // away. A failure leaves the fields as typed against the old baseline, so the actions
             // stay up and the same Save can be pressed again.
-            publishedProfile = profileDraft
+            profileReading = .published(profileDraft)
             beginProfileNostrAddressCheck()
         } catch {
             guard activeAccountId == accountId else { return }
@@ -349,6 +351,11 @@ extension WorkspaceState {
     }
 
     // MARK: - Editing the profile
+
+    /// The profile as published, or nil while it has not been read.
+    var publishedProfile: ProfileDraft? {
+        if case .published(let profile) = profileReading { profile } else { nil }
+    }
 
     /// Whether the form has been moved off what is published — the question the page's actions are
     /// the answer to.
@@ -504,7 +511,7 @@ extension WorkspaceState {
         profileNostrAddressCheckTask?.cancel()
         profileNostrAddressCheckTask = nil
         publishedNostrAddressVerification = .none
-        publishedProfile = nil
+        profileReading = .unread
     }
 
     func showProfileImagePicker() {

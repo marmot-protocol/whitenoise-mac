@@ -80,6 +80,19 @@ struct SettingsDevicesStorageRelaysViewTests {
                 DrawnText.contains("Not linked to other devices yet", in: $0)
                     && DrawnText.contains("No unrecognized sign-ins", in: $0)
             } != nil)
+
+        // A check that fails says so beside a list with something in it, too.
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: String(repeating: "c", count: 64), client: "whitenoise", appearedAt: 1_760_000_000,
+                lastSeenAt: 1_760_000_000, beforeThisDevice: false, signedIn: true, state: .prompt,
+                linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+        ]
+        await model.checkSignIns()
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        #expect(await host.clickLabel("Check Now"))
+        let reason = DeviceLinkPresentation.errorMessage(for: FakeMarmotRuntimeError.unused)
+        #expect(await host.settleDrawing { DrawnText.contains(reason, in: $0) } != nil)
     }
 
     @Test func deviceLinkPromptSheetProtectsScreenSharingHidesEmojiUntilVerifiedAndUsesCheckboxes() async {

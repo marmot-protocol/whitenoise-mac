@@ -55,18 +55,18 @@ final class RelaySettingsViewModel {
     func load() async {
         guard isActive, let runtime, !isLoading, !isSaving else { return }
         isLoading = true
+        error = nil
         defer { isLoading = false }
+        // The answer is kept even if the page that asked has closed: one opened since then waits for
+        // this read instead of starting its own.
         do {
             let lists = try await FFIExecutor.run { [accountRef] in
                 try runtime.accountRelayLists(accountRef: accountRef)
             }
-            guard isActive, !Task.isCancelled else { return }
+            guard isActive else { return }
             settings = RelaySettingsSnapshot(lists: lists)
-            error = nil
-        } catch is CancellationError {
-            return
         } catch {
-            guard isActive, !Task.isCancelled else { return }
+            guard isActive else { return }
             self.error = .unavailable(UserFacingError.message(for: error))
         }
     }

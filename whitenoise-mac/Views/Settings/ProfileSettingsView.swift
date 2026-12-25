@@ -10,13 +10,12 @@ import SwiftUI
 
 struct ProfileSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @State private var privacyDisclosure = ProfilePrivacyDisclosure()
 
     /// Why the profile could not be read. There is nothing to edit then, so it stands in for the form.
     private var readError: String? {
-        guard workspace.publishedProfile == nil, !workspace.isLoadingSettings else { return nil }
-        return settings?.lastError
+        guard case .failed(let message) = workspace.profileReading, !workspace.isLoadingSettings else { return nil }
+        return message
     }
 
     var body: some View {

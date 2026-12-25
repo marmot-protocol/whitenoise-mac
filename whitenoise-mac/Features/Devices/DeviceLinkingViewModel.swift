@@ -1204,15 +1204,17 @@ final class DeviceLinkingViewModel {
         await refresh(.signIns)
     }
 
+    /// A check that fails is reported with the list rather than as `actionError`: an empty list would
+    /// otherwise still read as an all-clear.
     func checkSignIns() async {
-        if let next = await run(
-            .checkSignIns,
-            { runtime, accountRef in
-                try await runtime.checkSignIns(accountRef: accountRef)
-            })
-        {
-            signIns = next
-            readErrors[.signIns] = nil
+        await run(.checkSignIns) { runtime, accountRef in
+            do {
+                signIns = try await runtime.checkSignIns(accountRef: accountRef)
+                readErrors[.signIns] = nil
+            } catch is CancellationError {
+            } catch {
+                readErrors[.signIns] = DeviceLinkPresentation.errorMessage(for: error)
+            }
         }
     }
 

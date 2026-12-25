@@ -660,7 +660,7 @@ private struct SignInsSection: View {
                 ? L10n.string("You started fresh on this Mac. Only chats you’re invited to from now on are here.")
                 : L10n.string("Sign-ins to your profile that none of your devices recognizes.")
         ) {
-            if model.signIns.isEmpty, let error = model.signInsReadError {
+            if let error = model.signInsReadError {
                 // Check Now, under the list, is its Try Again.
                 SettingsStatusNote(text: error, intention: .failure)
             } else if model.signIns.isEmpty {

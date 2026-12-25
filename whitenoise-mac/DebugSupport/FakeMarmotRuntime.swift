@@ -841,6 +841,8 @@
         var relayPublishErrors: [RelayRole: Error] = [:]
         /// Thrown by `accountRelayLists` while set.
         var relayListsError: Error?
+        /// When armed, holds the first `accountRelayLists` read until released.
+        let relayListsGate = BlockingFfiGate()
         /// Thrown by `userProfile` while set.
         var userProfileError: Error?
         var lastSetInboxBootstrapRelays: [String] = []

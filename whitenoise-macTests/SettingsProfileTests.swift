@@ -296,9 +296,10 @@ import Testing
         #expect(workspace.activeAccount?.displayName == "Alice Updated")
     }
 
-    /// No fields over a profile that could not be read. The page offers to read it again, and coming
-    /// back to it does so too, since moving through Settings clears the reason it gives.
-    @Test func profilePageShowsNoFieldsForAProfileItCouldNotRead() async throws {
+    /// No fields over a profile that could not be read. The page offers to read it again, for as long
+    /// as nothing has, and coming back to it does so too.
+    @Test(arguments: [false, true])
+    func profilePageShowsNoFieldsForAProfileItCouldNotRead(returnsToThePage: Bool) async throws {
         let account = AccountSummaryFfi(
             label: "Alice",
             accountIdHex: String(repeating: "1", count: 64),
@@ -331,10 +332,20 @@ import Testing
         _ = await host.steadyDrawing()
         #expect(editableFields() == 0)
 
-        settings.navigate(to: .appearance)
-        _ = await host.steadyDrawing()
-        runtime.userProfileError = nil
-        settings.navigate(to: .profile)
+        if returnsToThePage {
+            settings.navigate(to: .appearance)
+            _ = await host.steadyDrawing()
+            runtime.userProfileError = nil
+            settings.navigate(to: .profile)
+        } else {
+            // Choosing a search result on this page, or opening Sign Out, clears the window's error.
+            settings.navigate(to: .profile)
+            _ = await host.steadyDrawing()
+            #expect(settings.lastError == nil)
+            #expect(editableFields() == 0)
+            runtime.userProfileError = nil
+            #expect(await host.clickLabel("Try Again"))
+        }
         let isOpen = await host.settle { workspace.isProfileFormEnabled && editableFields() == 3 }
         #expect(isOpen)
     }

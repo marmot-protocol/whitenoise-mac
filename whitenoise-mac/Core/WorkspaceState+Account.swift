@@ -1264,6 +1264,8 @@ extension WorkspaceState {
             // switch path clears them; a sign-in or added profile must not inherit the last one's.
             peerProfileFFICache.removeAll()
             clearPeerProfileRefreshState()
+            // Nor its published profile, which Save would otherwise publish under the new one.
+            resetProfileEditingState()
         }
         preferences.savedActiveAccountId = preferredAccount.id
         invalidateSidebarMessageSearch(clearQuery: true)

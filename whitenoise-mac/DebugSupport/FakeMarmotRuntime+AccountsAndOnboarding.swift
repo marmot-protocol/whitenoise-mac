@@ -351,6 +351,7 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
+            relayListsGate.passIfArmed()
             if let relayListsError { throw relayListsError }
             return relayLists
         }
