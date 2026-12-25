@@ -21,12 +21,11 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     let replyTargetIdHex: String?
     let senderAccountIdHex: String
     /// The viewer's private nickname for the sender when one is set, else the resolved
-    /// published name. `var` so a nickname write can relabel rows already materialized in a
-    /// timeline window — see `applyingSenderNickname(_:)`.
-    var senderName: String
-    /// The published sender name `senderName` overrides; nil when no nickname applies. Carried on
-    /// the row so clearing a nickname restores the real name without consulting a profile cache.
-    var publishedSenderName: String?
+    /// published name.
+    let senderName: String
+    /// The published sender name `senderName` overrides; nil when no nickname applies. The contact
+    /// card opens with it.
+    let publishedSenderName: String?
     let senderPictureURL: String?
     let senderImagePayload: DownloadedMediaPayload?
     /// The text as it was sent, with a mention as its npub. `contentMarkdown` shows it with the name.
@@ -34,17 +33,13 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// Pre-rendered Markdown display model for the message body. The Marmot core supplies
     /// parsed tokens; `MessageItem` converts them once so SwiftUI body/layout passes do not
     /// rebuild attributed strings or enumerated block arrays while scrolling.
-    /// `var` for the same reason `senderName` is: the label a mention resolves to can change under
-    /// a materialized row (the viewer sets or clears a private nickname), and rewriting the runs
-    /// that name that person is far cheaper than re-projecting the window — see
-    /// `applyingMentionLabel(bech32:name:)`.
-    var contentMarkdown: MarkdownDisplayDocument?
+    let contentMarkdown: MarkdownDisplayDocument?
     /// The core's parse that `contentMarkdown` was built from, kept so a quote of this message
     /// (`replyPreviewText`) reads the bubble's words without the syntax. Flattened on demand, with
     /// the current `mentionNames`, rather than per row on every projection. Nil exactly when
     /// `contentMarkdown` is, and left out of equality for the same reason.
     let contentTokens: MarkdownDocumentFfi?
-    var mentionNames: MarkdownMentionNames
+    let mentionNames: MarkdownMentionNames
     let trimmedBody: String
     let sentAt: Date
     let timelineAt: UInt64
@@ -70,7 +65,7 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     var unreactMayRemoveSeveralReactions: Bool {
         omittedReactionKinds > 0 || reactions.lazy.filter(\.isOwn).count > 1
     }
-    var replyContext: MessageReplyContext?
+    let replyContext: MessageReplyContext?
     let mediaAttachments: [MessageMediaAttachment]
     /// The Sonar sticker this kind-9 carries, drawn on its own above any caption. Not an
     /// attachment and not a custom emoji: it names an image in a public pack.
@@ -142,52 +137,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
             groupSystemType: groupSystemType,
             inAuthoritativeGroup: isAuthoritativeGroup
         )
-    }
-    nonisolated func applyingSenderNickname(_ nickname: String?) -> MessageItem? {
-        let published = publishedSenderName ?? senderName
-        var copy = self
-        if let nickname {
-            copy.senderName = nickname
-            copy.publishedSenderName = nickname == published ? nil : published
-        } else {
-            copy.senderName = published
-            copy.publishedSenderName = nil
-        }
-        return copy == self ? nil : copy
-    }
-
-    /// Relabels this row's mentions of one person — `bech32` is the npub the mention travels as,
-    /// `name` the label it should now read as (nil restores the truncated-bech32 fallback).
-    ///
-    /// Returns nil when neither this row nor the message it quotes mentions them, so a rename
-    /// touches only the bubbles that actually name the renamed person instead of re-rendering the
-    /// window. The rewrite works off the `nostr:` link the projection put on every mention run, so
-    /// it also upgrades a mention that was rendered before the roster was known and is still
-    /// showing truncated bech32. A quote is re-flattened from its parse with the new name.
-    nonisolated func applyingMentionLabel(bech32: String, name: String?) -> MessageItem? {
-        var mentionNames = mentionNames
-        mentionNames[bech32] = name
-        let relabeledBody = contentMarkdown?.relabelingMention(bech32: bech32, name: name)
-        let relabeledQuote = replyContext?.relabelingMentions(with: mentionNames)
-        guard relabeledBody != nil || relabeledQuote != nil else { return nil }
-        var copy = self
-        if let relabeledBody { copy.contentMarkdown = relabeledBody }
-        if let relabeledQuote { copy.replyContext = relabeledQuote }
-        // Kept in step with the rendered runs: `mentionNames` is what equality compares, and it is
-        // what the next projection of this window will be built from.
-        copy.mentionNames = mentionNames
-        return copy
-    }
-
-    /// Relabels the sender of the message this row quotes. A quote stores a resolved name rather
-    /// than an account id, so the timeline store resolves the quoted row and hands over its
-    /// post-relabel `senderName`. Returns nil when nothing changes.
-    nonisolated func applyingReplyContextSenderName(_ senderName: String) -> MessageItem? {
-        guard var context = replyContext, context.senderName != senderName else { return nil }
-        context.senderName = senderName
-        var copy = self
-        copy.replyContext = context
-        return copy
     }
 
     /// A single rendered emoji, including multi-scalar flags, skin tones, keycaps, and

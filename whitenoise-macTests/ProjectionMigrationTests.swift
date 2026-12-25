@@ -2954,7 +2954,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
         let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
         func row(
-            total: Int = 3, omittedKinds: Int = 0, _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+            total: Int = 3, omittedKinds: Int = 0, publishedName: String = "Alex",
+            _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
         ) -> MessageItem? {
             var record = timelineMessage(
                 id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
@@ -2962,6 +2963,10 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             return MessageItem.timeline(
                 from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
                 activeAccountIdHex: nil,
+                senderProfiles: [
+                    "peer": ChatPeerProfile(
+                        accountIdHex: "peer", publishedName: publishedName, nickname: "Al", pictureURL: nil)
+                ],
                 preparedReactions: [
                     "message": PreparedMessageReactions(
                         reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
@@ -2976,9 +2981,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(row() != row { $0.retentionSeconds = 60 })
         #expect(row() != row { $0.retentionExpiresAt = 99 })
         // The contact card opens with the name the sender publishes, whatever the viewer calls them.
-        var renamed = row()
-        renamed?.publishedSenderName = "Lex"
-        #expect(row() != renamed)
+        #expect(row() != row(publishedName: "Lex"))
     }
 
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
@@ -3923,6 +3926,39 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = nil
         await coordinator.synchronize(scope: scope, workspace: workspace)
         #expect(scope.selectedConversationModel == nil)
+        await scope.cancelAll()
+    }
+
+    /// Blocking someone takes their messages out of the open chat, and unblocking brings them back,
+    /// although MarmotKit sends no new window for either.
+    @MainActor
+    @Test func theOpenChatFollowsTheBlockList() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroup(messageGroup())
+        var snapshot = Self.conversationSnapshot(sequence: 1, title: "Group")
+        snapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(id: "alice's", groupIdHex: "group", sender: "alice", plaintext: "Hi", recordedAt: 1)),
+            Self.conversationMessage(
+                timelineMessage(id: "bob's", groupIdHex: "group", sender: "bob", plaintext: "Hello", recordedAt: 2)),
+        ]
+        runtime.conversationWindowInitialSnapshots["group"] = snapshot
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let scope = AccountScope(account: try #require(workspace.activeAccount), runtime: runtime)
+        scope.start(connectivityAvailable: true)
+        workspace.selection = .chat("group")
+        await ConversationProjectionCoordinator().synchronize(scope: scope, workspace: workspace)
+        let opened = await waitFor {
+            workspace.transcript.messages.map(\.id) == ["alice's", "bob's"] && scope.blockedUsers.isLoaded
+        }
+        #expect(opened)
+
+        await scope.blockedUsers.setBlocked(true, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["bob's"])
+
+        await scope.blockedUsers.setBlocked(false, accountID: "alice")
+        #expect(workspace.transcript.messages.map(\.id) == ["alice's", "bob's"])
         await scope.cancelAll()
     }
 

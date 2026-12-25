@@ -397,6 +397,10 @@ private struct DetailPaneView: View {
                         // The header, transcript and Chat Info of an invitation draw no
                         // picture until the user loads them (`InviteImageReveals`).
                         .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
+                        // The names in the rows are written when the rows are made, so make them again.
+                        .onChange(of: workspace.contactNicknameStamp) {
+                            Task { await model.presentAgain() }
+                        }
                     } else {
                         ConversationSwitchingPlaceholderView(
                             chat: chat,

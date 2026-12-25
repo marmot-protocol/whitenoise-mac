@@ -185,6 +185,22 @@ struct SelectedMessagesDeletionTests {
         #expect(workspace.transcript.messageIDs == [delivered.id, failed.id])
     }
 
+    /// One text forwarded to two chats in the same second is one message id in both.
+    @Test func deleteForMeAfterAChatSwitchLeavesTheOtherChatsCopyOnScreen() async {
+        let chat = ChatItem.samples[0]
+        let delivered = message("delivered", in: chat)
+        let workspace = selection(in: chat, messages: [delivered, message("failed", in: chat, failed: true)])
+
+        await workspace.deleteSelectedMessages(scope: .forMe) { _ in
+            workspace.selection = .chat(ChatItem.samples[1].id)
+            workspace.transcript.replace(with: [delivered])
+        }
+
+        let accountId = workspace.activeAccountId ?? ""
+        #expect(workspace.hiddenMessageIds(accountId: accountId, groupIdHex: chat.id) == [delivered.id])
+        #expect(workspace.transcript.messageIDs == [delivered.id])
+    }
+
     @Test func directChatNeverOffersDeleteForEveryoneOnThePeersMessage() async {
         // An admin flag never lets the user retract the peer's message in a direct chat.
         let chat = ChatItem.samples[1]

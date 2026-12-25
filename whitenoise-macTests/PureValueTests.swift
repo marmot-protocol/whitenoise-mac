@@ -4141,10 +4141,9 @@ struct PureValueTests {
         #expect(items.last?.blocks.isEmpty == false)
     }
 
-    /// The in-place mention relabel has to reach every inline run in the tree, not just the
-    /// top-level paragraph a one-line message renders as — a mention inside a quote, a list item,
-    /// or a table cell is the same person under the same label.
-    @Test func mentionRelabelRewritesEveryNestedRunAndLeavesOtherReferencesAlone() async throws {
+    /// Not just in the paragraph a one-line message is: a mention inside a quote, a list item or a
+    /// table cell is the same person under the same name.
+    @Test func aMentionIsNamedWhereverItStandsInAMessage() {
         let alice = "npub1alyce"
         let note = "note1someeventreference0000"
         let mention: MarkdownInlineFfi = .nostrMention(
@@ -4175,24 +4174,11 @@ struct PureValueTests {
             ),
             mentionNames: [alice: "Alice"]
         )
-        #expect(markdownDisplayText(document).contains("@Alice"))
-
-        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
-        let text = markdownDisplayText(relabeled)
-        #expect(!text.contains("@Alice"))
+        let text = markdownDisplayText(document)
         // One run each in the paragraph, heading, quote, list item, table header, and table body.
-        #expect(text.components(separatedBy: "@Mum").count - 1 == 6)
-        // An unrelated reference keeps its own rendering, and the document's own flags survive.
+        #expect(text.components(separatedBy: "@Alice").count - 1 == 6)
+        // A reference to something else keeps its own rendering.
         #expect(text.contains(MarkdownMentionText.shortBech32(note)))
-        #expect(relabeled.truncated == document.truncated)
-        #expect(relabeled.blocks.map(\.id) == document.blocks.map(\.id))
-
-        // Clearing the label falls back to the truncated reference, and a document that never
-        // mentions this person is reported as unchanged rather than copied.
-        let cleared = try #require(relabeled.relabelingMention(bech32: alice, name: nil))
-        #expect(markdownDisplayText(cleared).contains("@\(MarkdownMentionText.shortBech32(alice))"))
-        #expect(cleared.relabelingMention(bech32: "npub1nobody", name: "Nobody") == nil)
-        #expect(relabeled.relabelingMention(bech32: alice, name: "Mum") == nil)
     }
 
     @Test func detailsBlockMapsSummaryOpenStateAndBoundsNestingDepth() {
@@ -4257,7 +4243,7 @@ struct PureValueTests {
         #expect(markdownDisplayNodeCount(budgetBounded) <= MarkdownDisplayDocument.maxDisplayNodes)
     }
 
-    @Test func detailsBlockSupportsMentionRelabelTimestampsLinksAndCollapseFields() throws {
+    @Test func detailsBlockSupportsMentionsTimestampsLinksAndCollapseFields() throws {
         let alice = "npub1alyce"
         let mention: MarkdownInlineFfi = .nostrMention(
             entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alice)
@@ -4313,10 +4299,7 @@ struct PureValueTests {
             markdownDisplayText(MarkdownDisplayDocument(blocks: earlyBody, truncated: false))
                 != markdownDisplayText(MarkdownDisplayDocument(blocks: laterBody, truncated: false)))
 
-        let relabeled = try #require(document.relabelingMention(bech32: alice, name: "Mum"))
-        let flattened = markdownDisplayText(relabeled)
-        #expect(!flattened.contains("@Alice"))
-        #expect(flattened.components(separatedBy: "@Mum").count - 1 == 2)
+        #expect(markdownDisplayText(document).components(separatedBy: "@Alice").count - 1 == 2)
 
         let linkTexts = LinkPreviewMetadata.texts(in: document.blocks.map(\.block))
         #expect(linkTexts.contains { String($0.characters).contains("https://example.com/details") })

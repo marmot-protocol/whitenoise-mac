@@ -61,36 +61,6 @@ final class MessageTimelineStore {
         show(messages.filter { !ids.contains($0.id) })
     }
 
-    /// Relabels one person's messages, and the replies quoting them, after their nickname changed.
-    @discardableResult
-    func relabelSender(accountIdHex: String, nickname: String?) -> Bool {
-        let renamed = relabel { message in
-            guard message.senderAccountIdHex == accountIdHex else { return nil }
-            return message.applyingSenderNickname(nickname)
-        }
-        let requoted = relabel { message in
-            guard let targetId = message.replyContext?.targetMessageId,
-                let target = lookup[targetId],
-                target.senderAccountIdHex == accountIdHex
-            else { return nil }
-            return message.applyingReplyContextSenderName(target.senderName)
-        }
-        guard renamed || requoted else { return false }
-        rebuildDisplayItems()
-        return true
-    }
-
-    /// Rewrites every mention of one person in this materialized window, the counterpart of
-    /// `relabelSender` for the labels baked into a bubble's body. Rows that do not mention them
-    /// are skipped without allocating, so the cost is proportional to the mentions actually on
-    /// screen rather than to the window size.
-    @discardableResult
-    func relabelMention(bech32: String, name: String?) -> Bool {
-        guard relabel({ $0.applyingMentionLabel(bech32: bech32, name: name) }) else { return false }
-        rebuildDisplayItems()
-        return true
-    }
-
     /// Refreshes date-sensitive day labels after a calendar rollover or locale change. Calls made
     /// repeatedly within the same calendar day and locale are intentionally O(1).
     func refreshDisplayItems(
@@ -113,18 +83,6 @@ final class MessageTimelineStore {
         messageIDs = messages.map(\.id)
         lookup = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
         rebuildDisplayItems()
-    }
-
-    /// Replaces each message `relabeled` returns a new version of, and says whether there was one.
-    private func relabel(_ relabeled: (MessageItem) -> MessageItem?) -> Bool {
-        var didChange = false
-        for index in messages.indices {
-            guard let message = relabeled(messages[index]) else { continue }
-            messages[index] = message
-            lookup[message.id] = message
-            didChange = true
-        }
-        return didChange
     }
 
     private func rebuildDisplayItems() {

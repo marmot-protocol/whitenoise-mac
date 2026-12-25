@@ -1247,12 +1247,10 @@ nonisolated extension MessageItem {
         // the plaintext, with canonical mentions still named.
         let isQuotedText = previewPresentation.isChatBubble && !preview.deleted && giphyLabel == nil
         let body: String
-        var bodyTokens: MarkdownDocumentFfi?
         if isQuotedText, !rawBody.isEmpty,
             let flattened = MarkdownPlainText.flatten(preview.contentTokens, mentionNames: mentionNames)
         {
             body = flattened
-            bodyTokens = preview.contentTokens
         } else if isQuotedText {
             body = MentionDisplayResolver.resolve(in: rawBody, mentionNames: mentionNames)
         } else {
@@ -1265,8 +1263,7 @@ nonisolated extension MessageItem {
             targetMessageId: preview.messageIdHex,
             senderName: MessageItem.displayName(for: preview.sender, profile: senderProfiles[preview.sender]),
             body: giphyLabel ?? (body.isEmpty ? emptyBodyLabel : body),
-            senderAccountIdHex: preview.sender,
-            bodyTokens: giphyLabel == nil ? bodyTokens : nil
+            senderAccountIdHex: preview.sender
         )
     }
 
@@ -1288,7 +1285,7 @@ nonisolated extension MessageItem {
     ) -> String {
         switch presentation {
         case .agentActivity, .agentOperation:
-            return L10n.string("Agent")
+            return PeerDisplayText.sanitize(profile?.displayName) ?? L10n.string("Agent")
         case .groupSystem:
             return L10n.string("System")
         case .chat, .poll, .unsupported:
@@ -1306,9 +1303,9 @@ nonisolated extension MessageItem {
         presentation: MessagePresentation
     ) -> String? {
         switch presentation {
-        case .agentActivity, .agentOperation, .groupSystem:
+        case .groupSystem:
             return nil
-        case .chat, .poll, .unsupported:
+        case .agentActivity, .agentOperation, .chat, .poll, .unsupported:
             guard profile?.nickname != nil, let published = profile?.publishedName else { return nil }
             return PeerDisplayText.sanitize(published) ?? DisplayText.short(sender)
         }

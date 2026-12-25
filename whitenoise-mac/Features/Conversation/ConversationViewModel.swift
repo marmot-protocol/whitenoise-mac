@@ -387,6 +387,13 @@ final class ConversationViewModel {
         }
     }
 
+    /// Shows the window this model holds once more, after a change that MarmotKit sends no new window
+    /// for: another nickname, or someone blocked or unblocked.
+    func presentAgain() async {
+        guard let snapshot, let snapshotObserver else { return }
+        await snapshotObserver(snapshot)
+    }
+
     func setVisibleMessageIds(_ ids: Set<String>, isAtBottom: Bool) {
         visibleMessageIds = ids
         self.isAtBottom = isAtBottom

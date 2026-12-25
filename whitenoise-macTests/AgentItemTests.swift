@@ -134,6 +134,27 @@ struct AgentItemTests {
         #expect(transcript.mainItems.map(\.id) == [F.eventId(1)])
     }
 
+    /// In a group with several agents, the name is what tells their rows apart.
+    @Test func anAgentsRowIsUnderItsOwnName() throws {
+        func row(_ profile: ChatPeerProfile?) throws -> MessageItem {
+            let record = F.record(id: F.eventId(1), event: ["type": "turn", "title": "Working"])
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: F.person, senderProfiles: profile.map { [F.agent: $0] } ?? [:]
+                ).first)
+        }
+        let codex = ChatPeerProfile(accountIdHex: F.agent, publishedName: "Codex", pictureURL: nil)
+        let renamed = ChatPeerProfile(
+            accountIdHex: F.agent, publishedName: "Codex", nickname: "Release bot", pictureURL: nil)
+
+        #expect(try row(nil).senderName == L10n.string("Agent"))
+        #expect(try row(codex).senderName == "Codex")
+        #expect(try row(renamed).senderName == "Release bot")
+        // The contact card opens with the name the agent publishes.
+        #expect(try row(renamed).publishedSenderName == "Codex")
+    }
+
     @Test func anItemWhoseFirstEventIsMissingSaysSo() throws {
         let rows = Self.items([
             F.record(id: F.eventId(1), event: Self.event(Self.approvalAllowed[3]), version: 3, firstEventMissing: true)

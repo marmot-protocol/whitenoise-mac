@@ -440,12 +440,14 @@ import Vision
                 at: 20
             ),
         ]
-        var messages = MessageItem.timeline(
+        let messages = MessageItem.timeline(
             from: TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            activeAccountIdHex: F.person
+            activeAccountIdHex: F.person,
+            senderProfiles: [
+                agentA: ChatPeerProfile(accountIdHex: agentA, publishedName: "Codex", pictureURL: nil),
+                agentB: ChatPeerProfile(accountIdHex: agentB, publishedName: "Claude", pictureURL: nil),
+            ]
         )
-        messages[0].senderName = "Codex"
-        messages[1].senderName = "Claude"
         let transcript = AgentTranscript.build(
             displayItems: TimelineMessageDisplayItem.make(from: messages),
             localAccountIdHex: F.person,

@@ -268,7 +268,7 @@ extension WorkspaceState {
     /// Replace the restored reply placeholder once its target is present in the materialized
     /// timeline. The stable target id remains usable even when the target is outside the window.
     func hydrateRestoredReplyContext(accountId: String, groupIdHex: String) {
-        guard activeAccountId == accountId else { return }
+        guard activeAccountId == accountId, selectedChat?.id == groupIdHex else { return }
         let key = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
         guard let context = replyDraftContextByConversation[key],
             let message = transcript.lookup[context.targetMessageId]
