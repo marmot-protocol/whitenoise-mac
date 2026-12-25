@@ -80,7 +80,7 @@ Paths are relative to `whitenoise-mac/`.
 
 | For | Use | Path |
 | --- | --- | --- |
-| An avatar | `ProfileImageAvatarView`, or `AvatarView` for initials alone. Sizes come from `MessagesLayout`; don't recolor the initials, their colors match the other apps | `Views/ComposerViews.swift`, `Views/MessengerDesign.swift` |
+| An avatar | `ProfileImageAvatarView`, or `AvatarView` for initials alone. Sizes come from `MessagesLayout`; don't recolor the initials, their colors match the other apps | `Views/ProfileImageAvatarView.swift`, `Views/MessengerDesign.swift` |
 | Choosing a profile photo | `ProfileImageSourceMenu` | `Views/Settings/ProfileImageSourceMenu.swift` |
 | Finding a picture on the web | `WebImageSearchSheet` | `Features/WebImageSearch/WebImageSearchSheet.swift` |
 | Cropping an avatar | `.avatarCropSheet(…)` | `Features/AvatarCrop/AvatarCropSheet.swift` |
