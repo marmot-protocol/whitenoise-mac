@@ -963,7 +963,7 @@ extension WorkspaceState {
     /// switch's fresh snapshot lands. The active account's remembered chat outranks its most recent
     /// one, which is what makes the memory account-scoped in effect and not just in storage.
     func selectInitialChatIfNeeded() async {
-        guard selection == nil, !isShowingSettings else { return }
+        guard selection == nil else { return }
 
         let outcome = resolveRememberedChatForActiveAccount()
         guard let chat = outcome.chat ?? mostRecentChat(in: activeChats.filter { !$0.belongsToLeft }) else { return }

@@ -191,8 +191,8 @@ final class WorkspaceState {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
             // was opened in; drop both when the selection changes so a stale dialog can't act on a
             // different chat. A message multi-selection is per conversation too: the shell's
-            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
-            // and back, or a chat whose model is not ready yet), so it ends here.
+            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (to a chat
+            // whose model is not ready yet), so it ends here.
             if oldValue != selection {
                 if case .chat(let previousChatId) = oldValue, let activeAccountId {
                     let previousDraftKey = ComposerDraftKey(
@@ -352,16 +352,7 @@ final class WorkspaceState {
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
         get { preferences.developerMode }
-        set {
-            preferences.developerMode = newValue
-            // Technical destinations hang off Developer mode and appear there only while this is
-            // on, so turning it off from a second window must not strand their readers.
-            if !newValue,
-                selection == .settings(.keyPackages) || selection == .settings(.quarantinedGroups)
-            {
-                selection = .settings(.developerMode)
-            }
-        }
+        set { preferences.developerMode = newValue }
     }
     var streamingDebugMode: Bool {
         get { preferences.streamingDebugMode }
@@ -1747,11 +1738,6 @@ final class WorkspaceState {
             auditOtlpConfig: auditOtlpConfig,
             productAnalyticsRuntimeConfig: productAnalyticsRuntimeConfig
         )
-    }
-
-    var isShowingSettings: Bool {
-        if case .settings = selection { return true }
-        return false
     }
 }
 

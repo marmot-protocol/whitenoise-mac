@@ -52,7 +52,7 @@ struct ConversationToolbarModifier: ViewModifier {
     /// when that bar leaves with selection mode.
     @Binding var pendingSelectionDeletion: SelectedMessagesDeletion?
     /// True from a confirmed bulk delete until it finishes, so it cannot be started twice. Owned by
-    /// the shell so it outlives this toolbar, which Settings replaces.
+    /// the shell so it outlives this toolbar.
     @Binding var isDeletingSelection: Bool
 
     /// The conversation column's width, so the header can be held inside it (below).

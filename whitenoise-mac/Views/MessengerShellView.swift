@@ -366,12 +366,7 @@ struct ProductScreenAnalyticsObserver: View {
     private var productScreen: ProductScreen? {
         guard workspace.phase == .ready, workspace.activeAccount != nil else { return nil }
         if isShowingSettings { return .settings }
-        switch workspace.selection {
-        case .chat:
-            return workspace.selectedChat == nil ? .inbox : .conversation
-        case .settings, nil:
-            return .inbox
-        }
+        return workspace.selectedChat == nil ? .inbox : .conversation
     }
 
     var body: some View {
@@ -435,54 +430,43 @@ private struct DetailPaneView: View {
                         },
                         onAddProfile: { addProfile.begin(in: workspace) }
                     )
-                } else {
-                    switch workspace.selection {
-                    case .chat:
-                        if let chat = workspace.selectedChat,
-                            let scope = session.accountScope,
-                            scope.account.id == workspace.activeAccountId
-                        {
-                            if let model = scope.selectedConversationModel,
-                                model.groupIdHex == chat.id
-                            {
-                                ConversationView(
-                                    chat: chat,
-                                    model: model,
-                                    chatListModel: scope.chatListModel,
-                                    attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
-                                    safetyModel: scope.safetyModel(groupIdHex: chat.id),
-                                    disbandModel: scope.disbandModel(groupIdHex: chat.id),
-                                    accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
-                                    deviceLinking: scope.deviceLinking,
-                                    blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets,
-                                    isDeletingMessageSelection: $isDeletingMessageSelection
-                                )
-                                .onOpenPreferences { settings.open(at: .preferences) }
-                                // The header, transcript and Chat Info of an invitation draw no
-                                // picture until the user loads them (`InviteImageReveals`).
-                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
-                            } else {
-                                ConversationSwitchingPlaceholderView(
-                                    chat: chat,
-                                    metadata: workspace.conversationMetadataByChat[chat.id]
-                                )
-                                .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
-                            }
-                        } else {
-                            EmptyDetailView(
-                                chatListModel: session.accountScope?.chatListModel,
-                                deviceLinking: session.accountScope?.deviceLinking,
-                                onOpenDevicesSettings: { settings.open(at: .devices) }
-                            )
-                        }
-                    case .settings, nil:
-                        EmptyDetailView(
-                            chatListModel: session.accountScope?.chatListModel,
-                            deviceLinking: session.accountScope?.deviceLinking,
-                            onOpenDevicesSettings: { settings.open(at: .devices) }
+                } else if let chat = workspace.selectedChat,
+                    let scope = session.accountScope,
+                    scope.account.id == workspace.activeAccountId
+                {
+                    if let model = scope.selectedConversationModel,
+                        model.groupIdHex == chat.id
+                    {
+                        ConversationView(
+                            chat: chat,
+                            model: model,
+                            chatListModel: scope.chatListModel,
+                            attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
+                            safetyModel: scope.safetyModel(groupIdHex: chat.id),
+                            disbandModel: scope.disbandModel(groupIdHex: chat.id),
+                            accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
+                            deviceLinking: scope.deviceLinking,
+                            blockedUsersModel: scope.blockedUsers,
+                            avatarAssets: scope.avatarAssets,
+                            isDeletingMessageSelection: $isDeletingMessageSelection
                         )
+                        .onOpenPreferences { settings.open(at: .preferences) }
+                        // The header, transcript and Chat Info of an invitation draw no
+                        // picture until the user loads them (`InviteImageReveals`).
+                        .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
+                    } else {
+                        ConversationSwitchingPlaceholderView(
+                            chat: chat,
+                            metadata: workspace.conversationMetadataByChat[chat.id]
+                        )
+                        .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
                     }
+                } else {
+                    EmptyDetailView(
+                        chatListModel: session.accountScope?.chatListModel,
+                        deviceLinking: session.accountScope?.deviceLinking,
+                        onOpenDevicesSettings: { settings.open(at: .devices) }
+                    )
                 }
             }
         }
@@ -1130,7 +1114,7 @@ private struct ConversationView: View {
     /// Avatar bytes for the snapshot's identities, so the mention picker draws the same pictures
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
-    /// Owned by `MessengerShellView` so it survives Settings replacing this view.
+    /// Owned by `MessengerShellView` so it outlives this view.
     @Binding var isDeletingMessageSelection: Bool
     /// The window's one media viewer, drawn over the whole window (M-155); none outside it.
     @Environment(SharedMediaViewerHost.self) private var mediaViewer: SharedMediaViewerHost?

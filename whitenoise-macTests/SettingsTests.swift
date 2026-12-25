@@ -831,9 +831,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
         #expect(state.activeAccountId == secondary.label)
         #expect(state.signedInAccounts.map(\.id) == [secondary.label])
-        if case .settings = state.selection {
-            Issue.record("Settings handoff must not take over the main window selection")
-        }
         #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
@@ -1069,7 +1066,6 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!router.canGoForward)
 
         #expect(state.activeAccountId == AccountItem.samples[1].id)
-        #expect(!state.isShowingSettings)
         #expect(router.accountID == AccountItem.samples[1].id)
         #expect(router.page == .relays)
         #expect(state.searchText.isEmpty)
@@ -2966,7 +2962,6 @@ struct SettingsTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.showSettings()
         notificationCenter.simulateResponse([
             "accountRef": account.label,
             "accountIdHex": account.accountIdHex,
