@@ -23,6 +23,7 @@ struct MessageVideoPoster: View {
     let download: MessageMediaDownload
     let attachment: MessageMediaAttachment
     let size: CGSize
+    var loader: RemoteImageLoader = .shared
 
     @State private var frame: NSImage?
     @State private var isVisible = false
@@ -41,19 +42,17 @@ struct MessageVideoPoster: View {
         }
         .accessibilityHidden(true)
         .onTranscriptVisibilityChange { isVisible = $0 }
-        .task(id: isVisible && !autoDownloadPolicy.isLockdownModeEnabled) { await loadPoster() }
+        // Runs again after a wipe of the decoded pictures, which ends every load still running.
+        .task(id: isVisible && !autoDownloadPolicy.isLockdownModeEnabled ? loader.wipeSignal.generation : nil) {
+            await loadPoster()
+        }
     }
 
-    /// Reads the first frame from a scratch copy of the video made for it alone, deleted as soon
-    /// as the frame is read (or the read is cancelled), so the poster leaves no plaintext behind.
     private func loadPoster() async {
         guard isVisible, !autoDownloadPolicy.isLockdownModeEnabled, frame == nil else { return }
-        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-        else { return }
-        defer { MessageMediaPlaybackFileStore.remove(at: url) }
-        guard !Task.isCancelled else { return }
         let maxPixelSize = max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
-        let frame = await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
+        let frame = await RetainedVideoPoster.firstFrame(
+            of: download, attachment: attachment, maxPixelSize: maxPixelSize, loader: loader)
         guard !Task.isCancelled else { return }
         self.frame = frame
     }
