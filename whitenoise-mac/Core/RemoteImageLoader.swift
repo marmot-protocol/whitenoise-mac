@@ -1006,6 +1006,24 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         }
     }
 
+    /// A local picture that is not decoded from image bytes, such as the first frame of a video:
+    /// made by `render` once per id and size, then cached and wiped like the others.
+    func image(
+        forLocalImageID id: String,
+        maxPixelSize: CGFloat,
+        render: @escaping @Sendable () async -> CGImage?
+    ) async -> LoadedImage? {
+        await coalescedLoad(
+            scope: .local, cacheKey: Self.cacheKey(forLocalImageID: id, maxPixelSize: maxPixelSize)
+        ) { [self] cacheKey, generation in
+            guard let rendered = await render(), !Task.isCancelled else { return nil }
+            let image = DownsampledImageSizing.image(fromDownsampled: rendered)
+            guard storeDecodedImage(image, forKey: cacheKey, cacheGeneration: generation, scope: .local)
+            else { return nil }
+            return LoadedImage(nsImage: image)
+        }
+    }
+
     /// Shared decode-coalescing front end for every `image(for:)` entry point: serve a cached
     /// decode if present, otherwise join (or start) the single in-flight decode for `cacheKey`
     /// and tear its waiter down on completion or cancellation. `load` performs the actual
