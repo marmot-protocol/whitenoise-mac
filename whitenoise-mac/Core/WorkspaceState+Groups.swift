@@ -1678,7 +1678,6 @@ extension WorkspaceState {
         mentionNamesCache[groupIdHex] = nil
         groupMemberDetailsLookups[groupIdHex]?.task.cancel()
         groupMemberDetailsLookups[groupIdHex] = nil
-        readStateMetadataEnrichmentAttempts.remove(groupIdHex)
     }
 
     func clearGroupMemberCache() {
@@ -1691,7 +1690,6 @@ extension WorkspaceState {
             lookup.task.cancel()
         }
         groupMemberDetailsLookups.removeAll()
-        readStateMetadataEnrichmentAttempts.removeAll()
     }
 
     func cachedGroupMembers(

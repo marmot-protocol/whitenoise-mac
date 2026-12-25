@@ -369,7 +369,7 @@ final class NotificationActionHandler {
     ) async -> Bool {
         guard isStillValid(account: account, runtimeId: runtimeId) else { return false }
         do {
-            _ = try await workspace.commitReadMarker(
+            try await workspace.commitReadMarker(
                 ReadMarker(
                     sentAt: Date(timeIntervalSince1970: TimeInterval(targetMessage.timelineAt)),
                     messageId: targetMessage.messageIdHex

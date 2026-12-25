@@ -64,44 +64,6 @@ nonisolated enum ChatListOrdering {
         }
     }
 
-    static func preservingResolvedMetadata(in chat: ChatItem, from current: ChatItem) -> ChatItem {
-        ChatItem(
-            id: chat.id,
-            title: current.title,
-            // A nicknamed title only reverts through `publishedTitle`; dropping it here left the
-            // nickname stuck on the row once it was cleared.
-            publishedTitle: current.publishedTitle,
-            hasPlaceholderTitle: current.hasPlaceholderTitle,
-            subtitle: current.subtitle,
-            preview: chat.preview,
-            previewAttachmentKind: chat.previewAttachmentKind,
-            previewAttribution: chat.previewAttribution,
-            previewSystemEvent: chat.previewSystemEvent,
-            updatedAt: chat.updatedAt,
-            lastMessageAt: chat.lastMessageAt,
-            avatarSeed: current.avatarSeed,
-            directPeerAccountIdHex: current.directPeerAccountIdHex,
-            pictureURL: current.pictureURL,
-            groupImagePayload: current.groupImagePayload,
-            groupImageHashHex: current.groupImageHashHex,
-            unreadCount: chat.unreadCount,
-            hasUnread: chat.hasUnread,
-            manuallyMarkedUnread: chat.manuallyMarkedUnread,
-            unreadMentionCount: chat.unreadMentionCount,
-            isDirect: chat.hasAuthoritativeConversationKind ? chat.isDirect : current.isDirect,
-            hasAuthoritativeConversationKind: chat.hasAuthoritativeConversationKind,
-            isAuthoritativeGroup: chat.isAuthoritativeGroup,
-            muted: chat.muted,
-            mutedUntilMs: chat.mutedUntilMs,
-            leaveRequestPending: chat.leaveRequestPending,
-            leaveBlocked: chat.leaveBlocked,
-            latestMessageDelivery: chat.latestMessageDelivery,
-            pendingConfirmation: chat.pendingConfirmation,
-            selfMembership: chat.selfMembership,
-            lifecycle: chat.lifecycle
-        )
-    }
-
     private static func canReplaceInPlace(
         _ chat: ChatItem,
         at index: Int,

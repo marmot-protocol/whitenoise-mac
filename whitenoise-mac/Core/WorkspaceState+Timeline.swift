@@ -797,15 +797,12 @@ extension WorkspaceState {
         lastMarkedReadMarkers[groupIdHex] = marker
 
         do {
-            let row = try await commitReadMarker(
+            try await commitReadMarker(
                 marker,
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client
             )
-            if let row {
-                await applyChatRow(row, account: account, shouldEnrich: false)
-            }
         } catch {
             // Account switches clear these dictionaries, so never repopulate them for a stale
             // account. A same-account chat switch is different: roll back the per-group slot so
@@ -839,10 +836,10 @@ extension WorkspaceState {
         groupIdHex: String,
         account: AccountItem,
         client: any MarmotRuntime
-    ) async throws -> ChatListRowFfi? {
+    ) async throws {
         let accountRef = account.accountRef
         let messageId = marker.messageId
-        let row = try await FFIExecutor.run {
+        _ = try await FFIExecutor.run {
             try client.markTimelineMessageRead(
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
@@ -852,7 +849,7 @@ extension WorkspaceState {
         // Read-marker bookkeeping belongs to the account/group, not to the currently
         // selected conversation. Navigating to another chat while the FFI is in flight
         // must not discard a successful commit or leave the confirmed marker stale.
-        guard activeAccountId == account.id else { return nil }
+        guard activeAccountId == account.id else { return }
         let committedState = ReadMarker.afterSuccessfulCommit(
             current: lastMarkedReadMarkers[groupIdHex],
             confirmed: lastConfirmedReadMarkers[groupIdHex],
@@ -860,7 +857,6 @@ extension WorkspaceState {
         )
         lastMarkedReadMarkers[groupIdHex] = committedState.current
         lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
-        return row
     }
 
     /// Flush any read-marking that was deferred while the conversation was not visible.

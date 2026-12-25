@@ -338,7 +338,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
 
     /// This chat drawing `payload` as its avatar — the open conversation header's retained MDK
     /// asset, for a chat whose row carried none. Copy-mutated so every other field survives.
-    nonisolated func replacingGroupImagePayload(_ payload: DownloadedMediaPayload) -> ChatItem {
+    nonisolated func replacingGroupImagePayload(_ payload: DownloadedMediaPayload?) -> ChatItem {
         var copy = self
         copy.groupImagePayload = payload
         return copy
@@ -575,22 +575,16 @@ extension ChatItem {
         }
         let selectedTitle = selectedName ?? placeholder
 
-        // MDK gives a named two-member conversation without a group image the peer's picture,
-        // but the app treats a named conversation as a group: `init(row:…)` drops its peer, so the
-        // header and chat info draw the group's placeholder. Drop the peer's picture here too, URL
-        // and retained bytes alike, so the chat list draws the same avatar as the open chat.
-        let showsNamedRowsPeerPicture =
-            isNamedConversation && presented.presentation.avatarSource == .peerProfile
         let pictureURL: String?
         switch presented.presentation.avatar {
         case .remoteImage(let url, _):
-            pictureURL = showsNamedRowsPeerPicture ? nil : url
+            pictureURL = presented.hasOnlyPeersPictureForNamedChat ? nil : url
         case .encryptedGroupImage:
             pictureURL = nil
         case .placeholder:
             pictureURL = departedPeer?.pictureURL?.nilIfBlank
         }
-        let avatarPayload = showsNamedRowsPeerPicture ? nil : avatarPayload
+        let avatarPayload = presented.hasOnlyPeersPictureForNamedChat ? nil : avatarPayload
 
         // MDK's own placeholder seed and cache key are never used: they are account-scoped and
         // change with a photo, while the header seeds from `init(row:…)`. A blank `peerId` names

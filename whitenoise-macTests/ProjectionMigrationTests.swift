@@ -1844,9 +1844,16 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let firstList = AsyncFfiGate()
         firstList.isEnabled = true
         await model.setSnapshotObserver { _ in await firstList.passIfArmed() }
+        var picturesRead = 0
+        model.picturesRead = { picturesRead += 1 }
+        // The window reads the first list's picture while the observer is busy with that list.
+        runtime.readAvatarAssetsGate.isEnabled = true
+        defer { runtime.readAvatarAssetsGate.release() }
         model.start()
         defer { model.stop() }
-        #expect(await waitFor { firstList.didReach && model.windowSnapshot != nil })
+        #expect(await waitFor { firstList.didReach && runtime.readAvatarAssetsGate.didReach })
+        runtime.readAvatarAssetsGate.release()
+        #expect(await waitFor { model.windowSnapshot != nil })
         #expect(model.chats(view: .chats, nicknames: .none).map(\.groupImagePayload?.data) == [Data([1])])
 
         let redrawn = ObservationInvalidationFlag()
@@ -1859,6 +1866,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         #expect(await waitFor { model.presentedRows.count == 2 })
         #expect(!redrawn.value)
+        #expect(picturesRead == 1)
     }
 
     @Test func boundedChatWindowOwnsVisibleInboxAndPagesBySequence() async {
@@ -2105,7 +2113,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     }
 
     /// Stopping `ChatListViewModel` while an incoming presented snapshot is reading avatars must
-    /// drop the snapshot instead of mutating `presentedRows` or invoking `snapshotObserver`.
+    /// drop the snapshot instead of mutating `presentedRows` or handing its pictures on.
     @Test func stoppedSubscriptionInstallDoesNotPublishAfterAvatarRead() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
@@ -2162,8 +2170,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         runtime.readAvatarAssetsGate = avatarGate
 
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
-        var observerCalls = 0
-        await model.setSnapshotObserver { _ in observerCalls += 1 }
+        var picturesRead = 0
+        model.picturesRead = { picturesRead += 1 }
         model.start()
         #expect(await waitFor { avatarGate.didReach })
 
@@ -2172,7 +2180,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(await waitFor { runtime.presentedChatListSubscriptionDeinitCount == 1 })
 
         #expect(model.presentedRows.isEmpty)
-        #expect(observerCalls == 0)
+        #expect(picturesRead == 0)
     }
 
     /// An older complete-list avatar read finishing after a newer window install must neither
@@ -4070,8 +4078,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         // Setting a snapshot observer after a snapshot is installed replays it immediately.
         var replayedCount: Int?
-        await model.setSnapshotObserver { snapshot in
-            replayedCount = snapshot.rows.count
+        await model.setSnapshotObserver { reading in
+            replayedCount = reading.snapshot.rows.count
         }
         #expect(replayedCount == model.presentedRows.count)
     }

@@ -392,12 +392,6 @@ extension WorkspaceState {
                     continue
                 }
 
-                // `readStateMetadataEnrichmentAttempts` is a permanent per-group "tried once"
-                // flag, so a group whose single enrichment pass ran before this peer's
-                // metadata landed could never re-enrich from the read-state path. Clearing it
-                // here re-arms that one retry now that the underlying data changed.
-                readStateMetadataEnrichmentAttempts.remove(chat.id)
-
                 let peer = await directPeerProfile(
                     forMemberId: peerTarget.id,
                     fallbackDisplayName: peerTarget.fallbackDisplayName,

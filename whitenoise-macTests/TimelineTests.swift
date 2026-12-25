@@ -9365,7 +9365,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func archivingLastSelectedChatClearsSelection() async throws {
-        // Incremental archive delta (`moveChatToArchived`) with no replacement chat clears selection.
+        // The open chat moves to the archive and there is no other to show, which clears the selection.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
@@ -9376,35 +9376,37 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.activeChats.first)
         #expect(state.selection == .chat(chat.id))
 
-        await state.applyChatRow(
-            ChatListRowFfi(
-                groupIdHex: chat.id,
-                archived: true,
-                pendingConfirmation: false,
-                title: "Test Group",
-                groupName: "Test Group",
-                avatarUrl: nil,
-                avatar: nil,
-                lastMessage: ChatListMessagePreviewFfi(
-                    messageIdHex: "preview",
-                    sender: account.accountIdHex,
-                    senderDisplayName: nil,
-                    plaintext: "Only chat message",
-                    contentTokens: emptyMarkdownDocument(),
-                    kind: 9,
-                    timelineAt: 1_700_000_000,
-                    deleted: false
-                ),
-                unreadCount: 0,
-                hasUnread: false,
-                unreadMentionCount: 0,
-                unreadMention: false,
-                firstUnreadMessageIdHex: nil,
-                lastReadMessageIdHex: nil,
-                lastReadTimelineAt: nil,
-                updatedAt: 1_700_000_000,
-                selfMembership: .member
-            ),
+        await state.applyChatRows(
+            [
+                ChatListRowFfi(
+                    groupIdHex: chat.id,
+                    archived: true,
+                    pendingConfirmation: false,
+                    title: "Test Group",
+                    groupName: "Test Group",
+                    avatarUrl: nil,
+                    avatar: nil,
+                    lastMessage: ChatListMessagePreviewFfi(
+                        messageIdHex: "preview",
+                        sender: account.accountIdHex,
+                        senderDisplayName: nil,
+                        plaintext: "Only chat message",
+                        contentTokens: emptyMarkdownDocument(),
+                        kind: 9,
+                        timelineAt: 1_700_000_000,
+                        deleted: false
+                    ),
+                    unreadCount: 0,
+                    hasUnread: false,
+                    unreadMentionCount: 0,
+                    unreadMention: false,
+                    firstUnreadMessageIdHex: nil,
+                    lastReadMessageIdHex: nil,
+                    lastReadTimelineAt: nil,
+                    updatedAt: 1_700_000_000,
+                    selfMembership: .member
+                )
+            ],
             account: activeAccount
         )
 
@@ -9603,35 +9605,6 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func endedMembershipRowUpdateStopsInProgressVoiceRecording() async throws {
-        // A removal can land while the user is recording in that very chat. The
-        // membership-ended notice then replaces the composer (and its Stop/Cancel
-        // controls), so the chat-list row update must also tear down the recorder —
-        // the mic must never stay hot with no visible way to stop it (#311).
-        let state = WorkspaceState.preview()
-        let account = AccountItem.samples[0]
-        let selectedChatId = try #require(state.selectedChat?.id)
-        let url = try armInProgressVoiceRecording(on: state)
-
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "you were removed",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000,
-                selfMembership: .removed
-            ),
-            account: account
-        )
-
-        #expect(state.selectedChat?.selfMembership == .removed)
-        #expect(!state.isRecordingVoiceMessage)
-        #expect(state.voiceRecordingMeterTask == nil)
-        #expect(!FileManager.default.fileExists(atPath: url.path))
-    }
-
-    @MainActor
     @Test func removedSelectedChatFullSnapshotStopsInProgressVoiceRecordingAndClearsPerChatState() async throws {
         // #507: a reconnect full snapshot can omit the selected chat entirely (not just flip
         // membership). applyChatRows must tear the chat down and move the selection on, or
@@ -9688,9 +9661,11 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func endedMembershipBulkRowsUpdateStopsInProgressVoiceRecording() async throws {
-        // Sibling of the single-row test above for the bulk snapshot/reconnect path
-        // (`applyChatRows`), which also carries membership flips (#311).
+    @Test func endedMembershipStopsInProgressVoiceRecording() async throws {
+        // A removal can land while the user is recording in that very chat. The
+        // membership-ended notice then replaces the composer (and its Stop/Cancel
+        // controls), so the chat list that brings it must also tear down the recorder:
+        // the mic must never stay hot with no visible way to stop it (#311).
         let state = WorkspaceState.preview()
         let account = AccountItem.samples[0]
         let selectedChatId = try #require(state.selectedChat?.id)
@@ -9726,15 +9701,17 @@ struct TimelineTests: WorkspaceTestSupport {
         let selectedChatId = try #require(state.selectedChat?.id)
         let url = try armInProgressVoiceRecording(on: state)
 
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "ending",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000,
-                disbanding: true
-            ),
+        await state.applyChatRows(
+            [
+                chatListRow(
+                    groupIdHex: selectedChatId,
+                    title: "Marmot Design",
+                    preview: "ending",
+                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
+                    timelineAt: 1_700_000_000,
+                    disbanding: true
+                )
+            ],
             account: account
         )
 
@@ -9783,14 +9760,16 @@ struct TimelineTests: WorkspaceTestSupport {
         let selectedChatId = try #require(state.selectedChat?.id)
         _ = try armInProgressVoiceRecording(on: state)
 
-        await state.applyChatRow(
-            chatListRow(
-                groupIdHex: selectedChatId,
-                title: "Marmot Design",
-                preview: "still here",
-                sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
-                timelineAt: 1_700_000_000
-            ),
+        await state.applyChatRows(
+            [
+                chatListRow(
+                    groupIdHex: selectedChatId,
+                    title: "Marmot Design",
+                    preview: "still here",
+                    sender: "alice1234567890alice1234567890alice1234567890alice1234567890",
+                    timelineAt: 1_700_000_000
+                )
+            ],
             account: account
         )
 
