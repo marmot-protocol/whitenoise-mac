@@ -65,6 +65,13 @@ nonisolated protocol MarmotRuntime: Sendable {
     func uploadProfileImage(accountRef: String, data: Data, mediaType: String, blossomServer: String?) async throws
         -> String
     func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi
+    /// The account's relays and MDK's warnings about them. A local read that never dials; re-read on
+    /// `relayHealthChanged`.
+    func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi
+    /// Snoozes one warning for MDK's 14 days. Refused for a critical one.
+    func dismissRelayWarning(
+        accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
+    ) async throws -> AccountRelayHealthFfi
     func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi]
     func refreshAccountKeyPackages(accountRef: String, bootstrapRelays: [String]) async throws
         -> [AccountKeyPackageInventoryEntryFfi]
@@ -869,6 +876,17 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
         try marmot.accountRelayLists(accountRef: accountRef)
+    }
+
+    func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi {
+        try await marmot.accountRelayHealth(accountRef: accountRef)
+    }
+
+    func dismissRelayWarning(
+        accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
+    ) async throws -> AccountRelayHealthFfi {
+        try await marmot.dismissRelayWarning(
+            accountRef: accountRef, kind: kind, affectedRelaysFingerprint: affectedRelaysFingerprint)
     }
 
     func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {

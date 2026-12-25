@@ -355,6 +355,29 @@
             if let relayListsError { throw relayListsError }
             return relayLists
         }
+        func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi {
+            // The answer is fixed when the read starts, so a held read answers with what is old by then.
+            let (call, answer) = recordedStateLock.withLock {
+                _relayHealthCallCount += 1
+                return (_relayHealthCallCount, _relayHealthRecord)
+            }
+            try await relayHealthHandler?(call)
+            return answer
+        }
+        func dismissRelayWarning(
+            accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
+        ) async throws -> AccountRelayHealthFfi {
+            for index in relayHealthRecord.warnings.indices
+            where relayHealthRecord.warnings[index].kind == kind
+                && relayHealthRecord.warnings[index].affectedRelaysFingerprint == affectedRelaysFingerprint
+            {
+                guard relayHealthRecord.warnings[index].severity != .critical else {
+                    throw MarmotKitError.RelayWarningNotDismissible
+                }
+                relayHealthRecord.warnings[index].dismissed = true
+            }
+            return relayHealthRecord
+        }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1
             return keyPackages.map {
