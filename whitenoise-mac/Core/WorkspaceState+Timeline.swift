@@ -197,7 +197,7 @@ extension WorkspaceState {
 
     func copyText(of message: MessageItem) {
         guard message.canCopyText else { return }
-        copyText(message.body)
+        copyText(MentionDisplayResolver.resolve(in: message.body, mentionNames: message.mentionNames))
     }
 
     /// Whether the conversation this row belongs to is re-driving its pending sends right now.
