@@ -2951,6 +2951,38 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(before.last == renamed.last)
     }
 
+    /// A row on screen is drawn again only when it compares as changed, so everything it shows has to
+    /// count, also what changes while the message stays the same.
+    @Test func aRowChangesWithEverythingItShowsAroundTheMessage() {
+        let thumbsUp = MessageReaction(emoji: "👍", count: 3, isOwn: true, senders: [])
+        func row(
+            total: Int = 3, omittedKinds: Int = 0, _ change: (inout TimelineMessageRecordFfi) -> Void = { _ in }
+        ) -> MessageItem? {
+            var record = timelineMessage(
+                id: "message", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 10)
+            change(&record)
+            return MessageItem.timeline(
+                from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil,
+                preparedReactions: [
+                    "message": PreparedMessageReactions(
+                        reactions: [thumbsUp], totalCount: total, omittedKinds: omittedKinds)
+                ]
+            ).first
+        }
+
+        #expect(row() == row())
+        #expect(row() != row(total: 4))
+        #expect(row() != row(omittedKinds: 1))
+        #expect(row() != row { $0.hasReports = true })
+        #expect(row() != row { $0.retentionSeconds = 60 })
+        #expect(row() != row { $0.retentionExpiresAt = 99 })
+        // The contact card opens with the name the sender publishes, whatever the viewer calls them.
+        var renamed = row()
+        renamed?.publishedSenderName = "Lex"
+        #expect(row() != renamed)
+    }
+
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
         let blocked = timelineMessage(
             id: "blocked",

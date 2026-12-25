@@ -766,19 +766,24 @@ extension MessageItem {
     // ran for each row whenever SwiftUI diffed the transcript (and on any Set/Dictionary
     // use), adding up across a live-update burst. The remaining fields are the
     // independent inputs; rendered labels are compared too because they are cheap and
-    // directly displayed by the row. The rest of the stored properties (`trimmedBody`, the
-    // media partitions, `hasBubbleContent`) are pure functions of these, so comparing them
-    // too would be redundant.
+    // directly displayed by the row. The rest of the stored properties are pure functions of
+    // these (`trimmedBody`, the media partitions, `hasBubbleContent`) or reach the row through one
+    // of them (`hasReports` through `metadataLabel`, `deletionSource` through `body`), so comparing
+    // them too would be redundant. A row on screen is drawn again only when it compares as
+    // changed: whatever else a row comes to show has to be compared here.
     nonisolated static func == (lhs: MessageItem, rhs: MessageItem) -> Bool {
         lhs.id == rhs.id
             && lhs.groupIdHex == rhs.groupIdHex
             && lhs.sourceMessageIdHex == rhs.sourceMessageIdHex
             && lhs.recipientConfirmed == rhs.recipientConfirmed
             && lhs.importSource == rhs.importSource
+            && lhs.retentionSeconds == rhs.retentionSeconds
+            && lhs.retentionExpiresAt == rhs.retentionExpiresAt
             && lhs.sticker == rhs.sticker
             && lhs.replyTargetIdHex == rhs.replyTargetIdHex
             && lhs.senderAccountIdHex == rhs.senderAccountIdHex
             && lhs.senderName == rhs.senderName
+            && lhs.publishedSenderName == rhs.publishedSenderName
             && lhs.senderPictureURL == rhs.senderPictureURL
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
@@ -793,6 +798,8 @@ extension MessageItem {
             && lhs.editCount == rhs.editCount
             && lhs.isOutgoing == rhs.isOutgoing
             && lhs.reactions == rhs.reactions
+            && lhs.reactionTotalCount == rhs.reactionTotalCount
+            && lhs.omittedReactionKinds == rhs.omittedReactionKinds
             && lhs.replyContext == rhs.replyContext
             && lhs.mediaAttachments == rhs.mediaAttachments
             && lhs.customEmojiTags == rhs.customEmojiTags
