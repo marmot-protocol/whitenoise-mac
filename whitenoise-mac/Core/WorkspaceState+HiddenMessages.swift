@@ -102,7 +102,6 @@ extension WorkspaceState {
             anchoredToNewest: !paging.hasMoreAfter,
             windowLimit: Self.timelineWindowLimit
         )
-        selectedChatRevision &+= 1
     }
 
     /// Drop locally-hidden messages from a full window replacement (initial load, pagination,

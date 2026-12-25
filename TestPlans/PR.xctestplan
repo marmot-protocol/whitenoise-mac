@@ -17,6 +17,7 @@
         }
       ]
     },
+    "defaultTestExecutionTimeAllowance" : 120,
     "targetForVariableExpansion" : {
       "containerPath" : "container:whitenoise-mac.xcodeproj",
       "identifier" : "1F5D021F2FC5862E0016665B",

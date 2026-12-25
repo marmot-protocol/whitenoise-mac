@@ -36,6 +36,7 @@ final class AppLifecycleObserver {
 
 @main
 struct whitenoise_macApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
@@ -101,6 +102,7 @@ struct whitenoise_macApp: App {
         _softwareUpdater = State(initialValue: SoftwareUpdateController(shouldStartUpdater: shouldStartUpdater))
         isUIFixture = configuration.isUIFixture
         isUnitTestHost = configuration.isUnitTestHost
+        appDelegate.quitConfirmation = QuitConfirmation(workspace: workspace)
     }
 
     var body: some Scene {
@@ -225,8 +227,13 @@ struct whitenoise_macApp: App {
                 }
             }
         }
-        .onChange(of: LinkRequestsObserveKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id)))
-        {
+        .onChange(
+            of: ProfilesKey(
+                runtime: runtimeIdentity, signedIn: SessionState.profilesToSweep(in: workspace).map(\.id))
+        ) {
+            session.startRetentionSweeps(in: workspace)
+        }
+        .onChange(of: ProfilesKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id))) {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             let requestLedger = DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
@@ -395,12 +402,6 @@ struct whitenoise_macApp: App {
                 else { return .none }
                 return workspace.activeContactNicknames
             },
-            sweepExpiredRetention: { [weak workspace] in
-                guard let workspace, let accountID = activatingAccountID,
-                    workspace.activeAccountId == accountID
-                else { return false }
-                return await workspace.sweepExpiredRetentionBestEffort()
-            },
             openAttachmentSource: { [weak workspace, weak mediaLibrary] groupIdHex, messageIdHex in
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
@@ -488,7 +489,8 @@ final class ConversationProjectionCoordinator {
                 let current = workspace?.selectedChat?.id == chat.id ? workspace?.selectedChat : chat
                 let isPending = current?.pendingConfirmation ?? chat.pendingConfirmation
                 let isHeld =
-                    inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending
+                    LockdownModeMonitor.shared.isEnabled
+                    || (inviteImageReveals?.holdsImages(chatID: chat.id, isPendingInvitation: isPending) ?? isPending)
                 await avatarAssets?.load(
                     .conversation(
                         snapshot,
@@ -543,7 +545,7 @@ final class ConversationProjectionCoordinator {
     }
 }
 
-private struct LinkRequestsObserveKey: Equatable {
+private struct ProfilesKey: Equatable {
     let runtime: ObjectIdentifier?
     let signedIn: [String]
 }

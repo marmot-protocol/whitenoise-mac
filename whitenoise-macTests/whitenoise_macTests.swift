@@ -1158,16 +1158,12 @@ struct MarmotKit0104IntegrationTests {
     }
 
     @MainActor
-    @Test func startupReportsHostReadinessAndSchedulesRetentionSweep() async throws {
+    @Test func startupReportsHostReadiness() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        for _ in 0..<1_000 where runtime.sweepExpiredRetentionCallCount == 0 {
-            await Task.yield()
-        }
 
-        #expect(runtime.sweepExpiredRetentionCallCount == 1)
         #expect(
             runtime.recordedHostPerformance.contains {
                 $0.0 == .splashReady && $0.2 == .success

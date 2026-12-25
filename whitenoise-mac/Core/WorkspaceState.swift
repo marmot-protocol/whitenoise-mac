@@ -71,13 +71,9 @@ final class WorkspaceState {
     let accountRoster: AccountRoster
     var accounts: [AccountItem] { accountRoster.accounts }
     var chatsByAccount: [String: [ChatItem]]
-    /// Observed invalidation token for `selectedChat`, whose actual lookup stays in the
-    /// ignored O(1) indexes below. Live chat-list deltas mutate those indexes, so the selected
-    /// conversation needs this tracked scalar to re-read fresh metadata without subscribing to
-    /// the whole chat dictionary. It is intentionally coarse: any active-account chat-list
-    /// mutation invalidates the selected conversation chrome, while transcript reads remain
-    /// scoped through per-chat timeline stores.
-    var selectedChatRevision = 0
+    /// The open chat as the active account's list has it. Stored, so that whoever draws the open
+    /// conversation is told only when that chat changes, not on every message in another one.
+    private(set) var selectedChat: ChatItem?
     var archivedChatsByAccount: [String: [ChatItem]] = [:]
     var pinnedChatIdsByAccount: [String: Set<String>] = [:]
     /// Account id → group id → the peer that conversation was last a two-person chat with.
@@ -137,8 +133,7 @@ final class WorkspaceState {
     @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
     @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
-    @ObservationIgnored var mediaAttachmentDownloadTasks: [String: MediaAttachmentDownloadTask] = [:]
-    @ObservationIgnored var nextMediaAttachmentDownloadTaskToken: UInt64 = 0
+    @ObservationIgnored let mediaAttachmentDownloads = MediaAttachmentDownloads()
     @ObservationIgnored var isMediaDiskStoreGloballySuppressed = false
     @ObservationIgnored var mediaDiskStoreSuppressedAccountIds = Set<String>()
     @ObservationIgnored var mediaDiskStoreAccountGenerations: [String: UInt64] = [:]
@@ -189,10 +184,12 @@ final class WorkspaceState {
         didSet {
             // Two accounts can have the very same group and message open.
             if activeAccountId != oldValue { messagePendingEditHistory = nil }
+            updateSelectedChat()
         }
     }
     var selection: WorkspaceSelection? {
         didSet {
+            updateSelectedChat()
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
             // was opened in; drop both when the selection changes so a stale dialog can't act on a
             // different chat. A message multi-selection is per conversation too: the shell's
@@ -332,7 +329,8 @@ final class WorkspaceState {
     /// publish resumes from there instead of minting a second one. Cleared on the way out.
     var signUpCreatedAccountRef: String?
     var profileDraft = ProfileDraft()
-    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits.
+    /// The profile as it is *published*, against which `profileDraft` is a set of unsaved edits, or
+    /// why it is not known.
     ///
     /// Settings → Profile has no edit mode: its fields are always live and its actions appear only
     /// once the draft has moved off this value — see `hasUnsavedProfileEdits`. So this is not a
@@ -343,9 +341,9 @@ final class WorkspaceState {
     /// It lives here rather than in the view because the value it is compared against does:
     /// `profileDraft` is workspace state that the image picker, the account switcher and
     /// `saveProfile()` all write, so the thing Cancel restores has to be taken and dropped in the
-    /// same place those do their work. `nil` before the page has loaded anything, which is the one
-    /// state in which there is nothing to compare and therefore no unsaved edits.
-    var publishedProfile: ProfileDraft?
+    /// same place those do their work. Without it there is nothing to compare, and therefore no
+    /// unsaved edits.
+    var profileReading = ProfileReading.unread
     /// What the network says about the address the profile has *published*. While editing, read
     /// `profileNostrAddressSeal` instead — a draft nobody has checked cannot borrow this verdict.
     var publishedNostrAddressVerification: NostrAddressVerification = .none
@@ -1016,11 +1014,6 @@ final class WorkspaceState {
         var task: Task<Void, Never>
     }
 
-    struct MediaAttachmentDownloadTask {
-        var token: UInt64
-        var task: Task<MessageMediaDownload, Error>
-    }
-
     /// Raw output of the per-account bootstrap/settings FFI lookups.
     struct ResolvedAccountFFI: Sendable {
         var profileDisplayName: String?
@@ -1225,21 +1218,6 @@ final class WorkspaceState {
         return archivedChatsByAccount[activeAccountId] ?? []
     }
 
-    /// Whether the active account has nothing in either drawer.
-    ///
-    /// Distinct from `activeChats.isEmpty`: an account whose only chats are archived
-    /// still has something to select, and the empty detail pane says so rather than
-    /// inviting a first conversation that already happened.
-    var hasNoChats: Bool {
-        activeChats.isEmpty && archivedChats.isEmpty
-    }
-
-    var selectedChat: ChatItem? {
-        guard case .chat(let chatId) = selection else { return nil }
-        _ = selectedChatRevision
-        return activeAccountId.flatMap { chatItem(accountId: $0, chatId: chatId) }
-    }
-
     var resolvedNewChatRecipient: NewChatRecipient? {
         guard let newChatRecipient,
             newChatRecipient.matches(query: newChatQuery)
@@ -1249,7 +1227,7 @@ final class WorkspaceState {
     }
 
     func setChats(_ chats: [ChatItem], forAccountId accountId: String) {
-        chatsByAccount[accountId] = Self.deduplicatedChats(chats)
+        chatsByAccount[accountId] = chats
         rebuildChatIndexes(forAccountId: accountId)
     }
 
@@ -1270,7 +1248,7 @@ final class WorkspaceState {
         } else {
             chatLookupByAccount[accountId, default: [:]][chat.id] = chat
         }
-        noteChatListChanged(forAccountId: accountId)
+        updateSelectedChat()
     }
 
     func removeChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
@@ -1288,7 +1266,7 @@ final class WorkspaceState {
             chatIndexByAccount[accountId] = indexes
 
             reindexChats(forAccountId: accountId, startingAt: index)
-            noteChatListChanged(forAccountId: accountId)
+            updateSelectedChat()
             return chats
         }
 
@@ -1306,19 +1284,17 @@ final class WorkspaceState {
         archivedChatsByAccount[accountId] = nil
         archivedChatLookupByAccount[accountId] = nil
         archivedChatIndexByAccount[accountId] = nil
-        noteChatListChanged(forAccountId: accountId)
+        updateSelectedChat()
     }
 
     func resetChats() {
-        // Currently used only by `resetToNewInstallState`, which clears `activeAccountId` and
-        // `selection` in the same synchronous reset path. A future caller that keeps a selected
-        // chat alive while clearing these ignored indexes must also bump `selectedChatRevision`.
         chatsByAccount = [:]
         chatLookupByAccount = [:]
         chatIndexByAccount = [:]
         archivedChatsByAccount = [:]
         archivedChatLookupByAccount = [:]
         archivedChatIndexByAccount = [:]
+        updateSelectedChat()
     }
 
     func rebuildChatIndexes() {
@@ -1347,7 +1323,7 @@ final class WorkspaceState {
             chats.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { _, new in new }
         )
-        noteChatListChanged(forAccountId: accountId)
+        updateSelectedChat()
     }
 
     func reindexChats(forAccountId accountId: String, startingAt startIndex: Int) {
@@ -1371,7 +1347,7 @@ final class WorkspaceState {
             chats.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { _, new in new }
         )
-        noteChatListChanged(forAccountId: accountId)
+        updateSelectedChat()
     }
 
     func reindexArchivedChats(forAccountId accountId: String, startingAt startIndex: Int) {
@@ -1401,7 +1377,9 @@ final class WorkspaceState {
     }
 
     func setArchivedChats(_ chats: [ChatItem], forAccountId accountId: String) {
-        archivedChatsByAccount[accountId] = Self.deduplicatedChats(chats)
+        // Every message brings the whole list again, and the Conversation menu reads this one.
+        guard Self.deduplicatedChats(chats) != archivedChatsByAccount[accountId] else { return }
+        archivedChatsByAccount[accountId] = chats
         rebuildArchivedChatIndexes(forAccountId: accountId)
     }
 
@@ -1420,7 +1398,7 @@ final class WorkspaceState {
         } else {
             archivedChatLookupByAccount[accountId, default: [:]][chat.id] = chat
         }
-        noteChatListChanged(forAccountId: accountId)
+        updateSelectedChat()
     }
 
     @discardableResult
@@ -1439,7 +1417,7 @@ final class WorkspaceState {
             archivedChatIndexByAccount[accountId] = indexes
 
             reindexArchivedChats(forAccountId: accountId, startingAt: index)
-            noteChatListChanged(forAccountId: accountId)
+            updateSelectedChat()
             return chats
         }
 
@@ -1450,11 +1428,13 @@ final class WorkspaceState {
         return chats
     }
 
-    /// Any change to the account's active or archived list re-reads the selected chat's chrome.
-    private func noteChatListChanged(forAccountId accountId: String) {
-        if activeAccountId == accountId {
-            selectedChatRevision += 1
+    /// Called after every change to the selection, the active account or a chat list.
+    private func updateSelectedChat() {
+        var chat: ChatItem?
+        if case .chat(let chatId) = selection, let activeAccountId {
+            chat = chatItem(accountId: activeAccountId, chatId: chatId)
         }
+        if chat != selectedChat { selectedChat = chat }
     }
 
     @discardableResult

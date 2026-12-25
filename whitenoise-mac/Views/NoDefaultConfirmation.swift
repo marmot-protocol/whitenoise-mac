@@ -4,7 +4,8 @@
 //
 //  A destructive confirmation shown as a native `NSAlert` sheet in which no button answers
 //  Return and Escape cancels (M-31). SwiftUI's `.alert` and `.confirmationDialog` always make one
-//  of their buttons the default on macOS, so a stray Return would carry out the action.
+//  of their buttons the default on macOS, so a stray Return would carry out the action. A question
+//  that belongs to no window (quitting the app) runs the same alert on its own.
 //
 
 import AppKit
@@ -24,6 +25,35 @@ struct NoDefaultConfirmationContent {
     /// The action buttons, first one rightmost (or topmost when stacked), as `NSAlert` orders them.
     let choices: [NoDefaultConfirmationChoice]
     let cancelTitle: String
+
+    @MainActor
+    fileprivate func makeAlert() -> (alert: NSAlert, cancel: NSButton) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        for choice in choices {
+            let button = alert.addButton(withTitle: choice.title)
+            // No action answers Return: the user picks it deliberately.
+            button.keyEquivalent = ""
+            button.hasDestructiveAction = choice.isDestructive
+        }
+        let cancel = alert.addButton(withTitle: cancelTitle)
+        cancel.keyEquivalent = "\u{1b}"
+        return (alert, cancel)
+    }
+
+    /// Asks in an alert of its own, for a question that belongs to no window, and returns once it is
+    /// answered and the chosen action has run.
+    @MainActor
+    func runModal(_ run: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }) {
+        let (alert, cancel) = makeAlert()
+        let window = alert.window
+        window.initialFirstResponder = cancel
+        // As in `focusCancel`: AppKit focuses the first button once the alert is up.
+        DispatchQueue.main.async { window.makeFirstResponder(cancel) }
+        let index = run(alert).rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if choices.indices.contains(index) { choices[index].action() }
+    }
 }
 
 extension View {
@@ -154,18 +184,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             self.request = nil
             dismiss()
             presentedItem = request.item
-            let content = request.content
-            let alert = NSAlert()
-            alert.messageText = content.title
-            alert.informativeText = content.message
-            for choice in content.choices {
-                let button = alert.addButton(withTitle: choice.title)
-                // No action answers Return: the user picks it deliberately.
-                button.keyEquivalent = ""
-                button.hasDestructiveAction = choice.isDestructive
-            }
-            let cancel = alert.addButton(withTitle: content.cancelTitle)
-            cancel.keyEquivalent = "\u{1b}"
+            let (alert, cancel) = request.content.makeAlert()
             presentingWindow = window
             self.alert = alert
             activeRequest = request

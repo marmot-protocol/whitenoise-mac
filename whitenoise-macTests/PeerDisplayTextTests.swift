@@ -127,7 +127,7 @@ struct PeerDisplayTextTests {
         let alice = String(repeating: "a", count: 64)
         let spoofedName = "\(rtlOverride)Trusted Admin\(ltrIsolate)"
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: spoofedName, pictureURL: nil)
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: spoofedName, pictureURL: nil)
         ]
         let page = TimelinePageFfi(
             messages: [
@@ -152,7 +152,7 @@ struct PeerDisplayTextTests {
     @Test func timelineMappingSanitizesGroupRenameNamesAndIsolatesTemplateFragments() async throws {
         let alice = String(repeating: "a", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil)
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil)
         ]
         let maliciousOld = "\(rtlOverride)Team One\(ltrIsolate)"
         let maliciousNew = "\(ltrIsolate)Team Two\(rtlOverride)"

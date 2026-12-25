@@ -220,12 +220,7 @@ extension WorkspaceState {
         // Read again rather than reuse the one the pane opened with: a nickname saved while the
         // profile resolved has already relabelled the pane, and this write must not undo it.
         let currentNickname = activeContactNicknames.nickname(forContactAccountIdHex: accountIdHex)
-        let published = firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            displayName,
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        let published = PublishedName.resolve(resolved, rosterName: displayName)
         contactDetailsTarget = NewChatRecipient(
             sourceQuery: accountIdHex,
             memberRef: npub.isEmpty ? accountIdHex : npub,
@@ -715,16 +710,20 @@ extension WorkspaceState {
         return .failed(ChatCreationFailure.message(for: error, candidates: recipients))
     }
 
-    func acceptGroupInvite(for chat: ChatItem) async {
+    /// Returns the message to show when the invitation could not be accepted, or `nil`.
+    @discardableResult
+    func acceptGroupInvite(for chat: ChatItem) async -> String? {
         // DMs are 2-person MLS groups, so their welcomes are accepted the same way.
         await acceptGroupInvite(groupIdHex: chat.id)
     }
 
+    /// Returns the message to show when the invitation could not be declined, or `nil`.
+    @discardableResult
     func declineGroupInvite(
         for chat: ChatItem,
         confirmAdminStepDown: (@MainActor () async -> Bool)? = nil,
         advisory: GroupChangeAdvisoryPrompter? = nil
-    ) async {
+    ) async -> String? {
         await declineGroupInvite(
             groupIdHex: chat.id, confirmAdminStepDown: confirmAdminStepDown, advisory: advisory)
     }
@@ -1401,9 +1400,9 @@ extension WorkspaceState {
         activeAccountId == context.accountId && selectedChat?.id == context.groupIdHex
     }
 
-    func acceptGroupInvite(groupIdHex: String) async {
-        guard let client, let activeAccount, !isAcceptingGroupInvite, !isDecliningGroupInvite else { return }
-        lastError = nil
+    @discardableResult
+    func acceptGroupInvite(groupIdHex: String) async -> String? {
+        guard let client, let activeAccount, !isAcceptingGroupInvite, !isDecliningGroupInvite else { return nil }
         isAcceptingGroupInvite = true
         defer { isAcceptingGroupInvite = false }
 
@@ -1416,33 +1415,34 @@ extension WorkspaceState {
             if isGroupDetailsPresented, groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 await loadGroupDetails(groupIdHex: groupIdHex)
             }
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
     /// Declines a pending invite. Since MarmotKit 0.15 an invitee the inviter made an admin must step
     /// down first (`requiresSelfDemoteBeforeLeave`), or MDK refuses the decline with
     /// `AdminCannotSelfRemove`; `confirmAdminStepDown` asks the user before that step-down is sent.
+    @discardableResult
     func declineGroupInvite(
         groupIdHex: String,
         confirmAdminStepDown: (@MainActor () async -> Bool)? = nil,
         advisory: GroupChangeAdvisoryPrompter? = nil
-    ) async {
-        guard let client, let activeAccount, !isDecliningGroupInvite, !isAcceptingGroupInvite else { return }
+    ) async -> String? {
+        guard let client, let activeAccount, !isDecliningGroupInvite, !isAcceptingGroupInvite else { return nil }
         let accountId = activeAccount.id
-        lastError = nil
         isDecliningGroupInvite = true
         defer { isDecliningGroupInvite = false }
 
         // Unreadable state is no reason to block the decline: MDK still refuses one that needed the
         // step-down, and that refusal is reported below.
         let state = try? await client.groupManagementState(accountRef: activeAccount.accountRef, groupIdHex: groupIdHex)
-        guard activeAccountId == accountId else { return }
+        guard activeAccountId == accountId else { return nil }
         let stepDownFirst = state.map(AdminInviteDecline.requiresStepDown) ?? false
         if stepDownFirst {
-            guard let confirmAdminStepDown, await confirmAdminStepDown() else { return }
-            guard activeAccountId == accountId else { return }
+            guard let confirmAdminStepDown, await confirmAdminStepDown() else { return nil }
+            guard activeAccountId == accountId else { return nil }
         }
 
         do {
@@ -1456,7 +1456,7 @@ extension WorkspaceState {
                         groupIdHex: groupIdHex
                     )
                 }
-                guard activeAccountId == accountId else { return }
+                guard activeAccountId == accountId else { return nil }
             }
             _ = try await client.declineGroupInvite(
                 accountRef: activeAccount.accountRef,
@@ -1472,13 +1472,15 @@ extension WorkspaceState {
                 pruneMessageCache(keeping: nil)
             }
             await reloadChats(forceFreshSnapshot: true)
+            return nil
         } catch let declined as GroupChangeAdvisoryDeclined {
             // The user chose Wait on the step-down: nothing was sent, and the invite is still open.
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
             chatActionAlert = declined.advisory.waitedAlert
+            return nil
         } catch {
-            guard activeAccountId == accountId else { return }
-            lastError = UserFacingError.message(for: error)
+            guard activeAccountId == accountId else { return nil }
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -1912,14 +1914,9 @@ extension WorkspaceState {
             return nickname
         }
         let member = groupMemberDetailsCache[groupIdHex]?.first { $0.memberIdHex == accountIdHex }
-        let resolved = peerProfileFFICache[accountIdHex]?.resolved
-        return firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            member.flatMap { PeerDisplayText.sanitize($0.displayName) },
-            member.flatMap { PeerDisplayText.sanitize($0.account) },
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        return PublishedName.resolve(
+            peerProfileFFICache[accountIdHex]?.resolved,
+            rosterName: member.flatMap { PeerDisplayText.sanitize($0.displayName) ?? $0.account })
     }
 
     /// The shortened npub (or account id) of a known inviter nobody has published a name for.

@@ -10,15 +10,13 @@ import Foundation
 nonisolated enum MediaAttachmentDownloadConcurrency {
     static let maxConcurrentDownloads = 4
 
-    /// Wall-clock ceiling for each attachment-loading FFI stage. Reference resolution uses it
-    /// before acquiring a limiter slot; download uses it while holding one. Matches
-    /// `RemoteImageURLPolicy.downloadResourceTimeout` so stalled relay fetches cannot leave the
-    /// UI loading or occupy all download slots indefinitely.
+    /// Wall-clock ceiling for resolving an attachment's reference, which happens before its download
+    /// gets in line. The download itself has none: MDK ends a stalled one on its own.
     static let defaultFfiDownloadTimeoutNanoseconds: UInt64 = 60 * 1_000_000_000
 
     /// The ceiling `withMediaAttachmentDownloadTimeout` applies when its caller names none.
     /// Task-local rather than a mutable static: a caller (in practice a test that needs a stalled
-    /// download to give up in milliseconds) shortens it for one task tree with
+    /// lookup to give up in milliseconds) shortens it for one task tree with
     /// `$ffiDownloadTimeoutNanoseconds.withValue(_:operation:)`, so parallel tests can never see
     /// each other's value, and Debug and Release run the same code.
     @TaskLocal static var ffiDownloadTimeoutNanoseconds: UInt64 = defaultFfiDownloadTimeoutNanoseconds
@@ -179,8 +177,7 @@ actor MediaAttachmentDownloadLimiter {
     }
 
     /// Owns a permit for the lifetime of the actual operation, not merely for the lifetime of a
-    /// caller waiting on it. This matters for blocking FFI: a UI timeout may cancel its waiter,
-    /// but the permit remains held until the underlying call really returns.
+    /// caller waiting on it: a photo may have scrolled away long before its download returns.
     func withPermit<T: Sendable>(
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {

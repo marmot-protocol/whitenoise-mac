@@ -261,7 +261,8 @@ struct MessengerShellView: View {
                     return true
                 }
                 if workspace.isRecordingVoiceMessage {
-                    Task { await workspace.finishVoiceRecording() }
+                    guard let conversation = scope.selectedConversationModel else { return false }
+                    Task { await conversation.attempt { await workspace.finishVoiceRecording() } }
                     return true
                 }
             }
@@ -356,7 +357,7 @@ private struct AudioTranscriptionWindowSync: View {
 }
 
 /// Records the active screen for product analytics in a zero-size observer leaf so reading
-/// `workspace.selectedChat` (which bumps on any chat-list mutation) never invalidates
+/// `workspace.selectedChat` (which changes with every update of the open chat) never invalidates
 /// `MessengerShellView`.
 struct ProductScreenAnalyticsObserver: View {
     let workspace: WorkspaceState
@@ -471,12 +472,14 @@ private struct DetailPaneView: View {
                             }
                         } else {
                             EmptyDetailView(
+                                chatListModel: session.accountScope?.chatListModel,
                                 deviceLinking: session.accountScope?.deviceLinking,
                                 onOpenDevicesSettings: { settings.open(at: .devices) }
                             )
                         }
                     case .settings, nil:
                         EmptyDetailView(
+                            chatListModel: session.accountScope?.chatListModel,
                             deviceLinking: session.accountScope?.deviceLinking,
                             onOpenDevicesSettings: { settings.open(at: .devices) }
                         )
@@ -625,7 +628,6 @@ nonisolated struct TranscriptRowContext: Equatable {
     let canVoteInPolls: Bool
     let showsDebugMetadata: Bool
     let isSelectionMode: Bool
-    var isSearchActive: Bool = false
     let localeIdentifier: String
     let referenceDay: Int
     let isDirect: Bool
@@ -861,6 +863,18 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     static let standardInset: CGFloat = 6
 }
 
+/// What `TranscriptRowCell` captures that can change while its row stays the same. A cell on screen
+/// keeps what it was last configured with, so anything of that kind belongs here: a change
+/// configures the cells again (`TranscriptTableView.cellContext`).
+private struct TranscriptCellContext: Hashable {
+    /// The model the rows' actions go to; opening the chat again makes a new one.
+    let conversationModel: ObjectIdentifier
+    let mediaAutoDownloadPolicy: MediaAutoDownloadPolicy
+    let canAnswerSecret: Bool
+    /// The agents that take no interrupts, whose rows offer no Stop.
+    let uninterruptibleAgents: Set<String>
+}
+
 /// One transcript row's SwiftUI content, hosted in a table cell. A cell's `NSHostingView` does not
 /// inherit the conversation's environment, so everything the rows read is passed in and applied
 /// here — including the transcript's `.textSelection(.disabled)`, which bubbles re-enable on hover.
@@ -910,7 +924,8 @@ private struct TranscriptRowCell: View {
                         conversationModel: conversationModel,
                         isDirect: context.isDirect,
                         canVoteInPolls: context.canVoteInPolls,
-                        isSearchActive: context.isSearchActive,
+                        // Observed here, not part of the row: it changes no row's height.
+                        isSearchActive: conversationModel.search.isActive,
                         showsDebugMetadata: context.showsDebugMetadata,
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
@@ -967,6 +982,7 @@ private struct TranscriptRowCell: View {
             chatID: conversationModel.groupIdHex, isPendingInvitation: mediaAutoDownloadPolicy.isPendingInvitation
         )
         .environment(\.inviteImageReveals, session.accountScope?.inviteImageReveals)
+        .environment(\.lockdownAvatarReveals, session.accountScope?.lockdownAvatarReveals)
     }
 }
 
@@ -1163,7 +1179,8 @@ private struct ConversationView: View {
             blockedAccountIDs: blockedUsersModel.blockedAccountIDs,
             isBlockListKnown: blockedUsersModel.isKnown,
             automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
-                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false)
+                ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false),
+            isLockdownModeEnabled: LockdownModeMonitor.shared.isEnabled
         )
     }
 
@@ -1212,15 +1229,12 @@ private struct ConversationView: View {
         let displayItems = agentTranscript.mainItems
         // A subagent's thread fills the pane in the main chat's place (`AgentThreadBar`).
         let openThreadId = model.agents.threadPath.last
-        let agentSlashCommands = AgentSlashCommandQuery.candidates(
-            from: agentTranscript.agents,
-            npubForAccountIdHex: { session.accountScope?.runtime.npub(accountIdHex: $0) }
-        )
+        let agentSlashCommands = slashCommands(in: agentTranscript)
         let agentActions = model.agents.actions(
             memberCount: model.snapshot?.header.memberCount,
             isDirect: chat.isDirect,
             localAccountIdHex: model.account.accountIdHex,
-            canInterrupt: { agentId in agentTranscript.canInterrupt(agentAccountIdHex: agentId) },
+            uninterruptibleAgents: agentTranscript.uninterruptibleAgents,
             navigateToMessage: { targetMessageId in
                 Task { await revealMessage(targetMessageId) }
             },
@@ -1228,12 +1242,18 @@ private struct ConversationView: View {
                 composerPanels.prependSlashCommand(
                     commandName: name,
                     agentAccountIdHex: agentAccountIdHex,
-                    candidates: agentSlashCommands,
+                    candidates: slashCommands(in: self.agentTranscript()),
                     isDirectChat: chat.isDirect,
                     in: workspace
                 )
             },
             copyText: { workspace.copyText($0) }
+        )
+        let cellContext = TranscriptCellContext(
+            conversationModel: ObjectIdentifier(model),
+            mediaAutoDownloadPolicy: mediaAutoDownloadPolicy,
+            canAnswerSecret: agentActions.canAnswerSecret,
+            uninterruptibleAgents: agentActions.uninterruptibleAgents
         )
         let messageIDs = workspace.selectedMessageIDs
         let paging = workspace.selectedTimelinePaging
@@ -1247,7 +1267,6 @@ private struct ConversationView: View {
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
             isSelectionMode: workspace.isTimelineSelectionMode,
-            isSearchActive: model.search.isActive,
             localeIdentifier: locale.identifier,
             referenceDay: Calendar.current.ordinality(of: .day, in: .era, for: timestampReferenceDate) ?? 0,
             isDirect: chat.isDirect
@@ -1284,8 +1303,10 @@ private struct ConversationView: View {
             moderationReporter: session.accountScope?.moderationReporter,
             isSelectionMode: workspace.isTimelineSelectionMode,
             isBlockedDirectPeer: isBlockedDirectPeer,
-            declineInvite: { [workspace, chat, advisory = session.accountScope?.groupChangeAdvisory] confirm in
-                await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+            declineInvite: { [workspace, chat, model, advisory = session.accountScope?.groupChangeAdvisory] confirm in
+                await model.attempt {
+                    await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+                }
             },
             isDecliningInvite: workspace.isDecliningGroupInvite,
             isAcceptingInvite: workspace.isAcceptingGroupInvite,
@@ -1380,7 +1401,8 @@ private struct ConversationView: View {
                             // pickers draw over it, and centred in the space above the footer.
                             if !hasTranscriptMessages {
                                 ConversationPlaceholder(
-                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation
+                                    failure: model.openingFailure, isLoading: isLoadingInitialPage,
+                                    isAwaitingInvitation: chat.pendingConfirmation
                                 )
                                 .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
                                 .allowsHitTesting(false)
@@ -1454,7 +1476,7 @@ private struct ConversationView: View {
                                         pinnedDate.day = row?.pinnedDay(startsAboveViewport: startsAbove)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
-                                    cellContext: AnyHashable(mediaAutoDownloadPolicy),
+                                    cellContext: cellContext,
                                     cell: { row in
                                         TranscriptRowCell(
                                             row: row,
@@ -1511,7 +1533,8 @@ private struct ConversationView: View {
                         }
                     } else {
                         ConversationPlaceholder(
-                            isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
+                            failure: model.openingFailure, isLoading: isLoadingInitialPage,
+                            isAwaitingInvitation: chat.pendingConfirmation)
                     }
                 }
                 .accessibilityIdentifier("conversation.transcript")
@@ -1730,7 +1753,7 @@ private struct ConversationView: View {
                 case .success(let urls):
                     Task { await stageMediaAttachments { await workspace.addMediaAttachments(from: urls) } }
                 case .failure(let error):
-                    workspace.reportUserActionError(UserFacingError.message(for: error))
+                    model.actionFailure = UserFacingError.message(for: error)
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
@@ -2153,12 +2176,15 @@ private struct ConversationView: View {
     /// Runs one staging batch and keeps what it refused next to the composer it was meant for.
     private func stageMediaAttachments(_ stage: () async -> AttachmentStagingResult) async {
         let chatId = chat.id
-        let result = await stage()
-        // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
-        // batch whose chat was switched away must not put its tiles over the new chat's.
-        guard workspace.selectedChat?.id == chatId else { return }
-        attachmentRejections = ComposerAttachmentRejections.merging(
-            result, forChat: chatId, into: attachmentRejections)
+        await model.attempt {
+            let result = await stage()
+            // `chat` is this view value's copy; the workspace knows which chat is on screen now. A
+            // batch whose chat was switched away must not put its tiles over the new chat's.
+            guard workspace.selectedChat?.id == chatId else { return nil }
+            attachmentRejections = ComposerAttachmentRejections.merging(
+                result, forChat: chatId, into: attachmentRejections)
+            return result.failure
+        }
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2192,7 +2218,7 @@ private struct ConversationView: View {
             return { workspace.cancelReply() }
         }
         if workspace.isRecordingVoiceMessage {
-            return { Task { await workspace.finishVoiceRecording() } }
+            return { Task { await model.attempt { await workspace.finishVoiceRecording() } } }
         }
         guard session.accountScope?.chatListSelection.isActive != true else { return nil }
         return { isSharedMediaLibraryPresented = false }
@@ -2271,6 +2297,13 @@ private struct ConversationView: View {
         )
     }
 
+    private func slashCommands(in transcript: AgentTranscript) -> [AgentSlashCommandCandidate] {
+        AgentSlashCommandQuery.candidates(
+            from: transcript.agents,
+            npubForAccountIdHex: { session.accountScope?.runtime.npub(accountIdHex: $0) }
+        )
+    }
+
     /// Re-attaches any window that does not follow the tail, not only one with newer history: an
     /// unread open can hold the newest row yet stop taking arrivals, so a GIF or poll sent from
     /// it (which inserts no pending row) would otherwise land below the old foot.
@@ -2340,7 +2373,10 @@ private struct ConversationView: View {
     /// The table's visible rows or foot changed.
     private func viewportChanged(_ viewport: TranscriptViewport) {
         let ids = Set(viewport.visibleRowIds)
-        model.setVisibleMessageIds(ids.filter(workspace.selectedTimelineContainsMessage))
+        model.setVisibleMessageIds(
+            ids.filter(workspace.selectedTimelineContainsMessage),
+            isAtBottom: viewport.isAtBottom && !isShowingThread
+        )
         if isShowingThread {
             isThreadAtBottom = viewport.isAtBottom
         } else {
@@ -3399,9 +3435,9 @@ struct ConversationComposerControls: View {
                                 onVoiceMessage: {
                                     Task {
                                         // The microphone would take the spoken passage into the take.
-                                        // Paused as the toggle runs, so nothing resumes it in between.
-                                        if !workspace.isRecordingVoiceMessage { model.readAloud.pause() }
-                                        model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording())
+                                        // Paused as the recording starts, so nothing resumes it in between.
+                                        model.readAloud.pause()
+                                        model.showVoiceRecordingNotice(await workspace.startVoiceRecording())
                                     }
                                 },
                                 onDictate: {
@@ -3516,7 +3552,7 @@ struct ConversationComposerControls: View {
                 // or a reply above still takes it first.
                 claimsEscape: composerOwnsEscape && workspace.replyDraftContext == nil,
                 onStop: {
-                    Task { await workspace.finishVoiceRecording() }
+                    Task { await model.attempt { await workspace.finishVoiceRecording() } }
                 },
                 onCancel: workspace.cancelVoiceRecording,
                 onSend: sendVoiceRecording
@@ -3529,7 +3565,7 @@ struct ConversationComposerControls: View {
                 sendHelp: L10n.string("Send"),
                 onDiscard: workspace.discardStagedVoiceMessage,
                 onSend: {
-                    Task { await workspace.sendDraft() }
+                    Task { await model.attempt { await workspace.sendDraft() } }
                 }
             )
         }
@@ -3600,7 +3636,7 @@ struct ConversationComposerControls: View {
         withAnimation(.snappy(duration: 0.22)) { panels.isComposerExpanded = false }
         Task {
             switch await CustomEmojiComposerSend.send(workspace: workspace, conversation: model) {
-            case .notCustom: await workspace.sendDraft()
+            case .notCustom: await model.attempt { await workspace.sendDraft() }
             case .sent: await onJumpToNewest()
             case .kept: break
             }
@@ -3623,7 +3659,7 @@ struct ConversationComposerControls: View {
             guard workspace.selectedComposerDraftKey == draftKey, workspace.voiceRecordingURL == recordingURL else {
                 return
             }
-            await workspace.finishVoiceRecording()
+            await model.attempt { await workspace.finishVoiceRecording() }
             guard let liveChat = workspace.selectedChat,
                 ConversationFooterLayout.showsComposer(
                     for: liveChat,
@@ -3860,7 +3896,8 @@ private struct ConversationFooter<Composer: View>: View {
                         alerts: chatAlerts,
                         model: alertsModel,
                         displayName: { accountIdHex in
-                            alertsModel.displayName(forAccountIdHex: accountIdHex)
+                            alertsModel.displayName(
+                                forAccountIdHex: accountIdHex, nicknames: workspace.activeContactNicknames)
                         }
                     )
                     .padding(.horizontal, ConversationFooterLayout.horizontalInset)
@@ -3885,6 +3922,9 @@ private struct ConversationFooter<Composer: View>: View {
                     // chat that can no longer be written to can still be read aloud, and the
                     // passage has to stay reachable to pause or stop it.
                     ReadAloudFooterItems(model: model.readAloud)
+                    if let failure = model.actionFailure {
+                        ComposerNotice(message: failure, onDismiss: { model.actionFailure = nil })
+                    }
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
                     // reply/media drafts included — gives way to an explanatory notice.
@@ -3909,7 +3949,7 @@ private struct ConversationFooter<Composer: View>: View {
                                 decline: declineInvite, isDeclining: isDecliningInvite, isAccepting: isAcceptingInvite)
                         }
                     } else if chat.pendingConfirmation {
-                        PendingGroupInviteComposerNotice(chat: chat)
+                        PendingGroupInviteComposerNotice(chat: chat, conversation: model)
                     } else if BlockedLeavePresentation.isBlocked(
                         leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
                     {
@@ -3950,8 +3990,12 @@ private struct ConversationFooter<Composer: View>: View {
     }
 }
 
-/// What an open chat shows before it has messages: its first page loading, or nothing yet.
+/// What an open chat shows before it has messages: why it could not be opened, its first page
+/// loading, or nothing yet.
 private struct ConversationPlaceholder: View {
+    @Environment(\.locale) private var locale
+    /// There is no button to try again: the chat is opened again and again until it does.
+    var failure: String? = nil
     let isLoading: Bool
     /// An invitation not yet answered has no history to show, and the footer already says what it
     /// is and how to answer it, so the pane stays empty rather than saying "No Messages" above it.
@@ -3959,7 +4003,15 @@ private struct ConversationPlaceholder: View {
 
     var body: some View {
         VStack {
-            if isLoading {
+            if let failure {
+                ContentUnavailableView {
+                    Label(
+                        L10n.string("Couldn't load conversation", locale: locale),
+                        systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                }
+            } else if isLoading {
                 TimelineInitialLoadingView()
             } else if !isAwaitingInvitation {
                 EmptyConversationView()
@@ -3987,10 +4039,12 @@ private struct EmptyConversationView: View {
 /// nothing to select, so "No Chat Selected" would be pointing at an empty list. In that
 /// case the invitation to start one takes this pane — the widest, most legible space
 /// in the window — and `ChatListDrawerView` leaves its own copy of the notice off so
-/// the window carries the message once instead of twice.
+/// the window carries the message once instead of twice. While the list has not been read, the rail
+/// says so and this pane claims nothing about it.
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    let chatListModel: ChatListViewModel?
     var deviceLinking: DeviceLinkingViewModel? = nil
     var onOpenDevicesSettings: () -> Void = {}
 
@@ -4002,7 +4056,7 @@ private struct EmptyDetailView: View {
                 ContentUnavailableView {
                     Text(L10n.string("No Profiles", locale: locale))
                 }
-            } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
+            } else if chatListModel?.hasNoChats == true, let linkedEmptyState = deviceLinking?.linkedEmptyState {
                 let progress =
                     linkedEmptyState == .syncingOrWaiting ? deviceLinking?.newDeviceChatProgress : nil
                 ContentUnavailableView {
@@ -4046,7 +4100,7 @@ private struct EmptyDetailView: View {
                         .disabled(workspace.isNewChatComposerVisible)
                     }
                 }
-            } else if workspace.hasNoChats {
+            } else if chatListModel?.hasNoChats == true {
                 NoChatsDetailState(offersNewChat: !workspace.isNewChatComposerVisible) {
                     workspace.showNewChat()
                 }
@@ -4139,6 +4193,11 @@ private struct NewChatPillButton: View {
         .frame(width: 480, height: 360)
 }
 
+#Preview("Conversation placeholder — failed") {
+    ConversationPlaceholder(failure: "This chat took too long to load. Please try again.", isLoading: true)
+        .frame(width: 480, height: 360)
+}
+
 #Preview("Conversation placeholder — empty") {
     ConversationPlaceholder(isLoading: false)
         .frame(width: 480, height: 360)
@@ -4183,7 +4242,7 @@ private struct NewChatPillButton: View {
 }
 
 #Preview("Empty detail") {
-    EmptyDetailView()
+    EmptyDetailView(chatListModel: nil)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
         .frame(width: 480, height: 360)

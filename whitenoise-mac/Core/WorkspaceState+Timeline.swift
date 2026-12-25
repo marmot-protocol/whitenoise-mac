@@ -234,17 +234,19 @@ extension WorkspaceState {
         return .sending
     }
 
-    func retryDelivery(of message: MessageItem) async {
+    /// Returns the message to show when the retry failed, or `nil`.
+    @discardableResult
+    func retryDelivery(of message: MessageItem) async -> String? {
         guard message.canRetryDelivery(at: .now),
             let client,
             let activeAccount,
             let activeAccountId,
             let selectedChat,
             selectedChat.id == message.groupIdHex
-        else { return }
+        else { return nil }
 
         let retryScope = Self.messageRetryScope(accountId: activeAccountId, groupIdHex: selectedChat.id)
-        guard !inFlightMessageRetryScopes.contains(retryScope) else { return }
+        guard !inFlightMessageRetryScopes.contains(retryScope) else { return nil }
         inFlightMessageRetryScopes.insert(retryScope)
         defer { inFlightMessageRetryScopes.remove(retryScope) }
 
@@ -255,8 +257,9 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 groupIdHex: selectedChat.id
             )
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -363,32 +366,36 @@ extension WorkspaceState {
     /// Delete for Everyone acts only when every selected message allows it, so it never quietly
     /// turns into a local hide for some of them. `discardFailedSend` takes the selected sends that
     /// never got out, in either scope: nobody received them, so they are discarded locally
-    /// (MarmotKit 0.17 `discardFailedSend`), exactly as the row menu's Remove does.
+    /// (MarmotKit 0.17 `discardFailedSend`), exactly as the row menu's Remove does. Returns the
+    /// message to show when a deletion failed, or `nil`.
+    @discardableResult
     func deleteSelectedMessages(
         scope: MessageDeletionScope,
         discardFailedSend: (MessageItem) async -> Void
-    ) async {
+    ) async -> String? {
         let targets = selectedTimelineMessagesForAction.compactMap { message -> MessageDeletionTarget? in
             guard let target = messageDeletionTarget(for: message), messageDeletionCapability(target).canDelete
             else { return nil }
             return target
         }
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { return nil }
         if scope == .forEveryone {
-            guard targets.allSatisfy({ messageDeletionCapability($0).canDeleteForEveryone }) else { return }
+            guard targets.allSatisfy({ messageDeletionCapability($0).canDeleteForEveryone }) else { return nil }
         }
+        var failure: String?
         var hiddenTargets: [MessageDeletionTarget] = []
         for target in targets {
             if target.message.isLocalPublishFailure {
                 await discardFailedSend(target.message)
             } else if scope == .forEveryone {
-                await deleteForEveryone(target)
+                failure = await deleteForEveryone(target) ?? failure
             } else {
                 hiddenTargets.append(target)
             }
         }
         deleteForMe(hiddenTargets)
         cancelMessageSelection()
+        return failure
     }
 
     /// Copies `text` to the system pasteboard.
@@ -403,13 +410,15 @@ extension WorkspaceState {
         copyTextHandler(text, concealed)
     }
 
-    func react(to message: MessageItem, emoji: String) async {
-        guard message.supportsChatActions else { return }
-        guard let client, let activeAccount, let selectedChat else { return }
+    /// Returns the message to show when the reaction failed, or `nil`.
+    @discardableResult
+    func react(to message: MessageItem, emoji: String) async -> String? {
+        guard message.supportsChatActions else { return nil }
+        guard let client, let activeAccount, let selectedChat else { return nil }
         // Reentrancy guard: drop a duplicate of the *same* in-flight reaction
         // (same target + emoji) while allowing a different emoji on the same message.
         let reactionKey = "\(selectedChat.id)\u{1F}\(message.id)\u{1F}\(emoji)"
-        guard !inFlightReactionKeys.contains(reactionKey) else { return }
+        guard !inFlightReactionKeys.contains(reactionKey) else { return nil }
         inFlightReactionKeys.insert(reactionKey)
         defer { inFlightReactionKeys.remove(reactionKey) }
         do {
@@ -419,20 +428,23 @@ extension WorkspaceState {
                 targetMessageId: message.id,
                 emoji: emoji
             )
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
-    func removeReaction(_ reaction: MessageReaction, from message: MessageItem) async {
-        guard message.supportsChatActions else { return }
-        guard reaction.canRemoveOwnReaction else { return }
-        guard let client, let activeAccount, let selectedChat else { return }
+    /// Returns the message to show when the removal failed, or `nil`.
+    @discardableResult
+    func removeReaction(_ reaction: MessageReaction, from message: MessageItem) async -> String? {
+        guard message.supportsChatActions else { return nil }
+        guard reaction.canRemoveOwnReaction else { return nil }
+        guard let client, let activeAccount, let selectedChat else { return nil }
         // Reentrancy guard: MarmotKit's unreact retracts every reaction this account holds on the
         // target, so one in-flight removal per message covers every emoji on it. The prepared
         // conversation window carries no reaction event ids to delete individually.
         let reactionKey = "\(selectedChat.id)\u{1F}\(message.id)\u{1F}unreact"
-        guard !inFlightReactionKeys.contains(reactionKey) else { return }
+        guard !inFlightReactionKeys.contains(reactionKey) else { return nil }
         inFlightReactionKeys.insert(reactionKey)
         defer { inFlightReactionKeys.remove(reactionKey) }
         do {
@@ -441,31 +453,36 @@ extension WorkspaceState {
                 groupIdHex: selectedChat.id,
                 targetMessageId: message.id
             )
+            return nil
         } catch MarmotKitError.ReactionNotFound {
             // Already gone (another device, or a second click); the window catches up on its own.
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
     /// Delete for everyone: publish a group-wide tombstone (self-retraction, or an admin moderating
     /// another member's group message). Re-checks the capability so a mis-rendered option can't
     /// drive an unauthorized retraction — the engine is the final authority, this is the local guard.
-    func deleteForEveryone(_ message: MessageItem) async {
-        guard let target = messageDeletionTarget(for: message) else { return }
-        await deleteForEveryone(target)
+    /// Returns the message to show when the deletion failed, or `nil`.
+    @discardableResult
+    func deleteForEveryone(_ message: MessageItem) async -> String? {
+        guard let target = messageDeletionTarget(for: message) else { return nil }
+        return await deleteForEveryone(target)
     }
 
-    func deleteForEveryone(_ target: MessageDeletionTarget) async {
+    @discardableResult
+    func deleteForEveryone(_ target: MessageDeletionTarget) async -> String? {
         let message = target.message
-        guard let client, messageDeletionCapability(target).canDeleteForEveryone else { return }
+        guard let client, messageDeletionCapability(target).canDeleteForEveryone else { return nil }
         // Reentrancy guard: drop a repeated delete of the same in-flight message.
         let inFlightKey = deleteInFlightKey(
             accountId: target.accountId,
             groupIdHex: target.groupIdHex,
             messageId: message.id
         )
-        guard !inFlightDeleteMessageIds.contains(inFlightKey) else { return }
+        guard !inFlightDeleteMessageIds.contains(inFlightKey) else { return nil }
         inFlightDeleteMessageIds.insert(inFlightKey)
         defer { inFlightDeleteMessageIds.remove(inFlightKey) }
         do {
@@ -475,8 +492,9 @@ extension WorkspaceState {
                 targetMessageId: message.id
             )
             clearComposerContextTargeting([message.id], accountId: target.accountId, groupIdHex: target.groupIdHex)
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -529,7 +547,10 @@ extension WorkspaceState {
         }
     }
 
-    func sendDraft() async {
+    /// Sends the composer: a new message, or the edit it holds. Returns the message to show when an
+    /// edit failed, or `nil`; a new message that fails says so on its own bubble.
+    @discardableResult
+    func sendDraft() async -> String? {
         let text = canonicalizeMentions(in: draftText, selections: composerMentionSelections)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let mediaAttachments = pendingMediaAttachments
@@ -551,7 +572,7 @@ extension WorkspaceState {
             !isSending
         else {
             await sendNewDraftIfPossible(text: text, mediaAttachments: mediaAttachments)
-            return
+            return nil
         }
         isSending = true
         defer { isSending = false }
@@ -570,8 +591,9 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = editContext.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 editContext.preservedMediaAttachments.isEmpty ? nil : editContext.preservedMediaAttachments
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            return UserFacingError.message(for: error)
         }
     }
 

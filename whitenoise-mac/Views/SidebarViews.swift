@@ -179,7 +179,7 @@ struct ChatListDrawerView: View {
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
                         // With no chats, the detail pane's empty state says the same thing.
-                        showsPostLinkNotice: !workspace.hasNoChats,
+                        showsPostLinkNotice: !visibleChats.isEmpty || model?.presentedRows.isEmpty == false,
                         onReviewOtherProfileLinkRequest: onReviewOtherProfileLinkRequest,
                         onOpenDevicesSettings: onOpenDevicesSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
@@ -187,8 +187,11 @@ struct ChatListDrawerView: View {
                     List(selection: openChatSelection(in: visibleChats)) {
                         noticeRows
 
+                        // An account with no chats at all is told so by the detail pane, which has room
+                        // for the invitation to start one and nothing else to say. Repeating it here left
+                        // the window holding two notices about the same nothing.
                         if visibleChats.isEmpty, !showsMessageSection,
-                            isSearching || filter != .active || !workspace.hasNoChats
+                            isSearching || filter != .active || model?.hasNoChats != true
                         {
                             let noticesHeight = noticeRows.shownRows.reduce(CGFloat.zero) { height, row in
                                 height + (noticeRowHeights[row] ?? 0)
@@ -225,30 +228,12 @@ struct ChatListDrawerView: View {
                                     .controlSize(.small)
                                     .allowsHitTesting(false)
                                 } else {
-                                    switch filter {
-                                    case .archived:
-                                        ArchivedEmptyDrawerState()
-                                    case .unread:
-                                        UnreadEmptyDrawerState()
-                                    case .invites:
-                                        InvitesEmptyDrawerState()
-                                    case .left:
-                                        LeftEmptyDrawerState()
-                                    case .active:
-                                        // An account with no chats at all is told so by the detail
-                                        // pane, which has room for the invitation to start one and
-                                        // nothing else to say. Repeating it here left the window
-                                        // holding two notices about the same nothing. When the
-                                        // active drawer is empty only because everything is
-                                        // archived, the detail pane is back to "No Chat Selected" and
-                                        // this rail is the only place that fact can be stated.
-                                        if !workspace.hasNoChats {
-                                            EmptyDrawerState(
-                                                allChatsAreInArchive: workspace.activeChats.isEmpty
-                                                    && !workspace.archivedChats.contains(where: \.belongsToLeft)
-                                            )
-                                        }
-                                    }
+                                    ChatListPlaceholder(
+                                        hasLoaded: model?.hasLoaded == true, failure: model?.loadFailure,
+                                        filter: filter,
+                                        allChatsAreInArchive: workspace.activeChats.isEmpty
+                                            && !workspace.archivedChats.contains(where: \.belongsToLeft)
+                                    )
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: max(0, listHeight - noticesHeight))
@@ -919,54 +904,29 @@ extension ChatListDrawerView {
             return ([], [])
         }
         let chats: [ChatItem]
-        let activeChats =
-            model?.chats(
-                view: .chats,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.activeChats
-        let archivedChats =
-            model?.chats(
-                view: .archived,
-                nicknames: workspace.activeContactNicknames,
-                mentionNames: workspace.cachedMentionNames(groupIdHex:)
-            )
-            ?? workspace.archivedChats
-        switch filter {
-        case .active:
-            chats = activeChats.filter { !$0.belongsToLeft }
-        case .unread:
+        if let model {
+            // Reads only the rows this tab shows. Every message also replaces the whole list, which
+            // must not redraw an inbox that shows its own window of it.
+            let nicknames = workspace.activeContactNicknames
+            let mentionNames = workspace.cachedMentionNames(groupIdHex:)
             chats =
-                model?.chats(
-                    view: .unread,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
-        case .invites:
-            chats =
-                model?.pendingInvites(
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
-        case .archived:
+                filter == .invites
+                ? model.pendingInvites(nicknames: nicknames, mentionNames: mentionNames)
+                : model.chats(view: filter.chatListView, nicknames: nicknames, mentionNames: mentionNames)
+        } else {
+            switch filter {
+            case .active: chats = workspace.activeChats.filter { !$0.belongsToLeft }
+            case .unread: chats = workspace.activeChats.filter { $0.hasUnread && !$0.belongsToLeft }
+            case .invites: chats = workspace.activeChats.filter { $0.pendingConfirmation && !$0.belongsToLeft }
             // A chat that is archived and left is filed under Left only, as in MDK's views.
-            chats = archivedChats.filter { !$0.belongsToLeft }
-        case .left:
-            chats =
-                model?.chats(
-                    view: .left,
-                    nicknames: workspace.activeContactNicknames,
-                    mentionNames: workspace.cachedMentionNames(groupIdHex:)
-                )
-                ?? (activeChats + archivedChats).filter(\.belongsToLeft)
+            case .archived: chats = workspace.archivedChats.filter { !$0.belongsToLeft }
+            case .left: chats = (workspace.activeChats + workspace.archivedChats).filter(\.belongsToLeft)
+            }
         }
         let archivedIds: Set<String>
         switch filter {
         case .archived, .left:
-            archivedIds = model?.archivedGroupIds ?? Set(archivedChats.map(\.id))
+            archivedIds = model?.archivedGroupIds ?? Set(workspace.archivedChats.map(\.id))
         case .active, .unread, .invites:
             archivedIds = []
         }
@@ -1336,6 +1296,54 @@ private struct SidebarNoticeRowHeightReader: ViewModifier {
     }
     .listStyle(.sidebar)
     .frame(width: 300, height: 360)
+}
+
+/// What the list says in place of rows when nobody is searching it: why it could not be read, that it
+/// is being read, or that the filter in use holds nothing.
+private struct ChatListPlaceholder: View {
+    @Environment(\.locale) private var locale
+    let hasLoaded: Bool
+    /// There is no button to try again: the list is read again and again until it can be.
+    var failure: String? = nil
+    let filter: ChatListFilter
+    var allChatsAreInArchive = false
+
+    var body: some View {
+        if let failure {
+            WNEmptyStateView(
+                title: L10n.string("Couldn't load chats", locale: locale),
+                description: failure,
+                systemImage: "exclamationmark.triangle"
+            )
+            .padding()
+        } else if !hasLoaded {
+            ProgressView()
+                .controlSize(.small)
+        } else {
+            switch filter {
+            case .archived: ArchivedEmptyDrawerState()
+            case .unread: UnreadEmptyDrawerState()
+            case .invites: InvitesEmptyDrawerState()
+            case .left: LeftEmptyDrawerState()
+            // Everything is archived or left. The detail pane says "No Chat Selected" then, so this is
+            // the only place that fact can be stated.
+            case .active: EmptyDrawerState(allChatsAreInArchive: allChatsAreInArchive)
+            }
+        }
+    }
+}
+
+#Preview("Chat list couldn't load") {
+    ChatListPlaceholder(
+        hasLoaded: false, failure: "This device is out of storage. Free up some space and try again.",
+        filter: .active
+    )
+    .frame(width: 320, height: 240)
+}
+
+#Preview("Chat list loading") {
+    ChatListPlaceholder(hasLoaded: false, filter: .active)
+        .frame(width: 320, height: 240)
 }
 
 private struct ArchivedEmptyDrawerState: View {

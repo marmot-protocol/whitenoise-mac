@@ -1230,6 +1230,24 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(!model.snapshot.deviceGroupStalled)
     }
 
+    /// Check Now asks the relays. A check that fails has found nothing out, so the reason stands with
+    /// the list, where an empty one would otherwise still read as an all-clear.
+    @Test func aFailedSignInCheckIsReportedWithTheList() async {
+        let runtime = makeRuntime()
+        let model = makeModel(runtime)
+        await model.refreshAll()
+        #expect(model.signInsReadError == nil)
+
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        await model.checkSignIns()
+        #expect(model.signInsReadError != nil)
+        #expect(model.actionError == nil)
+
+        runtime.deviceLinking.error = nil
+        await model.checkSignIns()
+        #expect(model.signInsReadError == nil)
+    }
+
     @Test func answeringASignInReReadsTheList() async {
         let runtime = makeRuntime()
         let slot = String(repeating: "c", count: 64)
@@ -3007,9 +3025,10 @@ struct ThisDeviceNameTests {
         #expect(model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(await model.rename(slotIdHex: me.slotIdHex, label: "Office Mac"))
         runtime.deviceLinking.renameGate.release()
-        await DeviceLinkingTests.waitUntil { runtime.deviceLinking.renames.count == 2 }
-        await DeviceLinkingTests.waitUntil { !model.isBusy(.device(slotIdHex: me.slotIdHex)) }
+        // The list is read again after the last name is written, when this Mac is no longer busy.
+        await model.waitForThisDeviceNameWrite()
 
+        #expect(!model.isBusy(.device(slotIdHex: me.slotIdHex)))
         #expect(runtime.deviceLinking.renames.map(\.label) == ["Studio Mac", "Office Mac"])
         #expect(model.thisDevice?.label == "Office Mac")
         #expect(model.actionError == nil)

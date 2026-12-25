@@ -88,7 +88,9 @@ struct ChatMenuActions {
 
     func setArchived(_ archived: Bool) async {
         guard canArchive else { return }
-        await workspace.setChatArchived(chat, archived: archived)
+        guard await !workspace.setChatArchived(chat, archived: archived) else { return }
+        // Chat Info draws `lastError` beside its own Archive button; a menu has only the banner.
+        workspace.setBackgroundStatus(workspace.lastError)
     }
 
     func canPerformDestructive(_ action: ChatDestructiveActions.Action, endingGroupIDs: Set<String>) -> Bool {

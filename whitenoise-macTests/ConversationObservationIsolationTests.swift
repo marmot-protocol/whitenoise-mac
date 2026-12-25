@@ -353,13 +353,62 @@ struct ConversationObservationIsolationTests {
         #expect(counter.count == 1)
     }
 
+    /// The open conversation is drawn from `selectedChat`, so another chat's message must not reach it.
+    @MainActor
+    @Test func selectedChatChangesOnlyWithThatChat() throws {
+        let workspace = WorkspaceState.preview()
+        let accountId = try #require(workspace.activeAccountId)
+        let chats = workspace.activeChats
+        let open = try #require(workspace.selectedChat)
+        var other = try #require(chats.first { $0.id != open.id })
+        other.title = "Renamed elsewhere"
+        var renamed = open
+        renamed.title = "Renamed"
+
+        #expect(!Self.changes(workspace.selectedChat) { workspace.upsertChat(other, forAccountId: accountId) })
+        #expect(!Self.changes(workspace.selectedChat) { workspace.setChats(chats, forAccountId: accountId) })
+        #expect(Self.changes(workspace.selectedChat) { workspace.upsertChat(renamed, forAccountId: accountId) })
+        #expect(workspace.selectedChat?.title == "Renamed")
+        #expect(Self.changes(workspace.selectedChat) { workspace.removeChats(forAccountId: accountId) })
+        #expect(workspace.selectedChat == nil)
+    }
+
+    /// Archiving changes nothing about the chat itself, so the menu has to follow the archive.
+    @MainActor
+    @Test func conversationMenuFollowsAChatOutOfTheArchive() throws {
+        let workspace = WorkspaceState.preview()
+        let accountId = try #require(workspace.activeAccountId)
+        let chat = try #require(workspace.selectedChat)
+        workspace.setArchivedChats([chat], forAccountId: accountId)
+        let menu = ConversationMenuItems(
+            messenger: MessengerCommandContext(
+                workspace: workspace, accountID: accountId, isMessengerWindowTarget: { true }),
+            conversation: nil, chat: chat, locale: Locale(identifier: "en"), endingGroupIDs: []
+        )
+
+        #expect(!Self.changes(menu.body) { workspace.setArchivedChats([chat], forAccountId: accountId) })
+        #expect(Self.changes(menu.body) { workspace.setArchivedChats([], forAccountId: accountId) })
+    }
+
+    /// Whether whoever reads `value` is told about `change`.
+    @MainActor
+    private static func changes<Value>(_ value: @autoclosure () -> Value, when change: () -> Void) -> Bool {
+        let told = ObservationInvalidationFlag()
+        withObservationTracking {
+            _ = value()
+        } onChange: {
+            told.markInvalidated()
+        }
+        change()
+        return told.value
+    }
+
     @MainActor
     @Test func productScreenAnalyticsObserverIsolatesSelectedChatUpdatesFromParentView() async throws {
         let workspace = WorkspaceState.preview()
         let account = try #require(workspace.activeAccount)
-        let firstChat = try #require(workspace.activeChats.first)
-        let secondChat = try #require(workspace.activeChats.first { $0.id != firstChat.id })
-        workspace.selectChat(firstChat)
+        let chat = try #require(workspace.activeChats.first)
+        workspace.selectChat(chat)
 
         let session = SessionState()
         let counter = BodyCounter()
@@ -376,25 +425,15 @@ struct ConversationObservationIsolationTests {
         defer { host.close() }
         #expect(await host.settle { counter.count == 1 })
 
-        let updatedSecond = ChatItem(
-            id: secondChat.id,
-            title: secondChat.title,
-            subtitle: secondChat.subtitle,
-            preview: "Ping",
-            updatedAt: Date(timeIntervalSince1970: 1_800_000_900),
-            avatarSeed: secondChat.avatarSeed,
-            pictureURL: secondChat.pictureURL,
-            unreadCount: secondChat.unreadCount + 1,
-            isDirect: secondChat.isDirect,
-            pendingConfirmation: secondChat.pendingConfirmation,
-            selfMembership: secondChat.selfMembership
-        )
-        workspace.upsertChat(updatedSecond, forAccountId: account.id)
+        var updated = chat
+        updated.title = "Renamed"
+        workspace.upsertChat(updated, forAccountId: account.id)
+        #expect(workspace.selectedChat == updated)
         await Self.flushLayout(in: host)
 
         #expect(
             counter.count == 1,
-            "ProductScreenAnalyticsObserver must isolate selectedChatRevision updates from its parent view"
+            "ProductScreenAnalyticsObserver must isolate selectedChat updates from its parent view"
         )
     }
 

@@ -1,6 +1,14 @@
 import Foundation
 import MarmotKit
 
+nonisolated extension Dictionary {
+    /// The conversation a waiting message is in now. A send looks it up by the message's id, because
+    /// a chat that is replaced (ReInit) hands its messages to its successor while they go out.
+    func key<Message: Identifiable>(holding id: Message.ID) -> Key? where Value == [Message] {
+        first { $0.value.contains { $0.id == id } }?.key
+    }
+}
+
 /// Where a sent-but-not-yet-published media message has got to.
 ///
 /// Both in-flight cases render identically — one spinner over the whole bubble, never a badge per
