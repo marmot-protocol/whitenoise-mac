@@ -638,68 +638,6 @@ extension MessageDeletionSource {
     }
 }
 
-nonisolated enum MessageEditMutation: Equatable, Sendable {
-    case upsert(MessageEditOverlay)
-    case retract(editMessageIdHex: String)
-}
-
-/// One revision of an edited message for the edit-history viewer: the original, then each
-/// accepted edit. `date` is derived from the record's second-granular `timelineAt`.
-nonisolated struct MessageEditVersion: Identifiable, Equatable, Sendable {
-    let id: String
-    let text: String
-    let date: Date
-    let isOriginal: Bool
-}
-
-nonisolated struct MessageEditOverlay: Equatable, Sendable {
-    let targetMessageIdHex: String
-    let editMessageIdHex: String
-    let sender: String
-    let plaintext: String
-    let timelineAt: UInt64
-    /// The core's Markdown parse of `plaintext`, so the edited bubble keeps its formatting and
-    /// mention links. `nil` renders the edit as plain text with mentions resolved into it.
-    var contentTokens: MarkdownDocumentFfi? = nil
-
-    static func mutations(from records: [TimelineMessageRecordFfi]) -> [MessageEditMutation] {
-        records.compactMap { record in
-            guard record.kind == MarmotTimelineKind.messageEdit else { return nil }
-            if record.deleted || record.invalidationStatus != nil {
-                return .retract(editMessageIdHex: record.messageIdHex)
-            }
-            guard let targetId = editTargetMessageId(in: record.tags) else {
-                return .retract(editMessageIdHex: record.messageIdHex)
-            }
-            return .upsert(
-                MessageEditOverlay(
-                    targetMessageIdHex: targetId,
-                    editMessageIdHex: record.messageIdHex,
-                    sender: record.sender,
-                    plaintext: record.plaintext,
-                    timelineAt: record.timelineAt,
-                    contentTokens: record.contentTokens
-                )
-            )
-        }
-    }
-
-    static func shouldPrefer(_ candidate: MessageEditOverlay, over existing: MessageEditOverlay?) -> Bool {
-        guard let existing else { return true }
-        if candidate.timelineAt != existing.timelineAt {
-            return candidate.timelineAt > existing.timelineAt
-        }
-        return candidate.editMessageIdHex > existing.editMessageIdHex
-    }
-
-    fileprivate static func editTargetMessageId(in tags: [MessageTagFfi]) -> String? {
-        tags.lazy
-            .filter { $0.values.first == "e" }
-            .compactMap { $0.values.dropFirst().first?.nilIfBlank }
-            .first
-    }
-}
-
 // The whole timeline record → view-model transformation is pure (it only reads the
 // `Sendable` FFI record and the resolved sender-profile map) and is deliberately run
 // off the main actor while mapping a window/projection so the attributed-string /
@@ -727,8 +665,6 @@ nonisolated extension MessageItem {
         activeAccountIdHex: String?,
         senderProfiles: [String: ChatPeerProfile],
         mentionNames: MarkdownMentionNames = [:],
-        editedPlaintext: String? = nil,
-        isEdited: Bool = false,
         reactions: [MessageReaction],
         reactionTotalCount: Int? = nil,
         omittedReactionKinds: Int = 0,
@@ -738,8 +674,6 @@ nonisolated extension MessageItem {
         // MDK keeps `thread` on a deleted row, so a retracted thread message stays a reply bubble,
         // now deleted.
         let presentation = MessageItem.presentation(for: record.kind, thread: record.thread)
-        let plaintext = editedPlaintext ?? record.plaintext
-        let projectedIsEdited = isEdited || record.edit != nil
         // A poll card and an unsupported-event card sit on their author's side like a bubble does,
         // so they need the direction too.
         let isOutgoing =
@@ -759,7 +693,7 @@ nonisolated extension MessageItem {
             )
             ?? MessageItem.displayText(
                 presentation: presentation,
-                plaintext: plaintext,
+                plaintext: record.plaintext,
                 tags: record.tags,
                 deleted: record.deleted,
                 deletionSource: record.deletionSource,
@@ -795,16 +729,13 @@ nonisolated extension MessageItem {
             body: body,
             // The core parses `contentTokens` from this record's own `plaintext`, which for an edited
             // record is already the latest edit, so the tokens describe the text shown here and the
-            // edit keeps its Markdown and mention links. Only a host-supplied `editedPlaintext`
-            // outruns them.
-            contentMarkdown: editedPlaintext != nil
-                ? nil
-                : MessageItem.renderableMarkdown(
-                    document: record.contentTokens,
-                    displayedBody: body,
-                    deleted: record.deleted,
-                    presentation: presentation
-                ),
+            // edit keeps its Markdown and mention links.
+            contentMarkdown: MessageItem.renderableMarkdown(
+                document: record.contentTokens,
+                displayedBody: body,
+                deleted: record.deleted,
+                presentation: presentation
+            ),
             mentionNames: mentionNames,
             sentAt: Date(timeIntervalSince1970: TimeInterval(record.timelineAt)),
             timelineAt: record.timelineAt,
@@ -813,8 +744,8 @@ nonisolated extension MessageItem {
             deletionSource: MessageDeletionSource(record.deletionSource),
             hasReports: record.hasReports,
             invalidationStatus: record.invalidationStatus,
-            isEdited: projectedIsEdited,
-            editCount: record.edit?.editCount ?? (isEdited ? 1 : 0),
+            isEdited: record.edit != nil,
+            editCount: record.edit?.editCount ?? 0,
             isOutgoing: isOutgoing,
             reactions: presentation.isChatBubble ? reactions : [],
             reactionTotalCount: presentation.isChatBubble ? reactionTotalCount : 0,
@@ -856,8 +787,7 @@ nonisolated extension MessageItem {
         // MarmotKit returns an authoritative timeline window. Keep that order
         // intact: `timelineAt` is second-granular, and re-sorting in the client
         // can reshuffle records that the runtime/database already tie-broke.
-        return page.messages.compactMap { record in
-            guard record.kind != MarmotTimelineKind.messageEdit else { return nil }
+        return page.messages.map { record in
             let prepared = preparedReactions.map {
                 $0[record.messageIdHex] ?? PreparedMessageReactions(reactions: [], totalCount: 0, omittedKinds: 0)
             }
@@ -1439,7 +1369,6 @@ nonisolated extension MessagePoll {
 private nonisolated enum MarmotTimelineKind {
     static let chat: UInt64 = 9
     static let comment: UInt64 = 1111
-    static let messageEdit: UInt64 = 1009
     static let agentActivity: UInt64 = 1201
     static let agentOperation: UInt64 = 1202
     static let groupSystem: UInt64 = 1210

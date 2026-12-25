@@ -128,18 +128,6 @@ struct ReplyQuoteMarkdownTests {
         #expect(state.replyDraftContext?.body == "bold move")
     }
 
-    /// An edit's new parse is what the next quote reads.
-    @Test func anEditedMessageQuotesItsNewText() throws {
-        let edited = try Self.boldMessage().applyingEdit(
-            plaintext: "*calm* move",
-            contentTokens: MarkdownDocumentFfi(
-                blocks: [.paragraph(inlines: [.emph(children: [.text(content: "calm")]), .text(content: " move")])],
-                truncated: false)
-        )
-
-        #expect(edited.replyPreviewText == "calm move")
-    }
-
     /// A nickname set while the quote is on screen renames the mention in the quote too, not only
     /// in the bubbles; renaming someone the quote does not mention leaves the row alone.
     @MainActor

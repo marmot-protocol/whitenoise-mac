@@ -160,7 +160,7 @@ struct SelectedMessagesDeletionTests {
         #expect(workspace.hiddenMessageIds(accountId: accountId, groupIdHex: chat.id) == Set(hidden.map(\.id)))
         #expect(workspace.messageTimelineStores[chat.id]?.messageIDs == [kept.id])
         // One projection for the whole selection, not one per message: the `+1` is the single
-        // `applyProjection` in `hideMessageLocally`.
+        // `remove` in `hideMessageLocally`.
         #expect(store?.displayItemsBuildCount == builds + 1)
         #expect(workspace.selectedTimelineMessageIds.isEmpty)
     }

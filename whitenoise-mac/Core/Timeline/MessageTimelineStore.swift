@@ -1,9 +1,8 @@
 import Foundation
 import Observation
 
-/// Owns one conversation's materialized transcript: the loaded message window, the edit and
-/// deletion overlays applied to it, and the day-grouped `displayItems` projection the transcript
-/// renders from.
+/// Owns one conversation's materialized transcript: the loaded message window, as MDK last sent it,
+/// and the day-grouped `displayItems` projection the transcript renders from.
 ///
 /// It is a **store**, not a view model. It holds materialized state and its rendering projection,
 /// is driven by the session rather than by a screen, and deliberately owns no drafts, no in-flight
@@ -13,17 +12,11 @@ import Observation
 @MainActor
 @Observable
 final class MessageTimelineStore {
-    struct ProjectionApplyResult: Equatable {
-        let didChange: Bool
-        let didRemoveMessages: Bool
-        let didTrimOlderMessages: Bool
-    }
-
-    private(set) var messages: [MessageItem]
-    private(set) var messageIDs: [String]
+    private(set) var messages: [MessageItem] = []
+    private(set) var messageIDs: [String] = []
     /// Day-grouped rendering projection. Rebuilt only when the materialized message window or
     /// its day/locale context changes, never from an unrelated `ConversationView.body` pass.
-    private(set) var displayItems: [TimelineMessageDisplayItem]
+    private(set) var displayItems: [TimelineMessageDisplayItem] = []
     /// The day/locale context `displayItems` was last grouped against, kept only to detect that a
     /// regrouping is needed. `@ObservationIgnored`: they are written in the same pass that rebuilds
     /// `displayItems`, so observing them would invalidate every view reading this store a second
@@ -35,23 +28,7 @@ final class MessageTimelineStore {
     /// `@ObservationIgnored`: it is never read from a view body — only `messages`/`messageIDs`
     /// drive rendering — so it must not enlarge a view's observation set. The store owns this
     /// (and `messageIDs`) so callers don't maintain parallel per-chat dictionaries.
-    @ObservationIgnored private(set) var lookup: [String: MessageItem]
-    /// id → index into `messages`, maintained alongside `lookup` for O(1) in-place row updates.
-    /// `@ObservationIgnored` for the same reason as `lookup`: no view body reads it, so observing it
-    /// would make every window mutation invalidate views that only render `messages`.
-    @ObservationIgnored private var indexById: [String: Int]
-    /// Unedited chat targets keyed by message id. Rendered rows in `messages`/`lookup` are derived
-    /// from these bases plus the newest valid kind-1009 candidate per materialized target.
-    @ObservationIgnored private var baseMessagesById: [String: MessageItem] = [:]
-    /// Active kind-1009 edit candidates keyed by edit-event id. Retained across trim and
-    /// authoritative window replaces that omit edit records; bounded by `windowLimit`.
-    @ObservationIgnored private var editCandidatesById: [String: MessageEditOverlay] = [:]
-    /// The same candidates grouped by target id, rebuilt whenever the canonical id map changes.
-    /// Rendering a full window therefore visits only each row's candidates instead of rescanning
-    /// every retained edit for every row.
-    @ObservationIgnored private var editCandidatesByTargetId: [String: [MessageEditOverlay]] = [:]
-    /// Candidates inspected by the most recent full render pass. Diagnostic / test helper.
-    @ObservationIgnored private(set) var lastRenderEditCandidateVisitCount = 0
+    @ObservationIgnored private(set) var lookup: [String: MessageItem] = [:]
     private(set) var isLoaded: Bool
 
     init(
@@ -61,63 +38,24 @@ final class MessageTimelineStore {
         displayCalendar: Calendar = .autoupdatingCurrent,
         displayLocale: Locale = AppLanguage.currentLocale
     ) {
-        let messages = Self.deduplicatedMessages(messages)
-        self.messages = messages
-        self.messageIDs = messages.map(\.id)
-        self.displayItems = TimelineMessageDisplayItem.make(
-            from: messages,
-            now: displayReferenceDate,
-            calendar: displayCalendar,
-            locale: displayLocale
-        )
         self.displayReferenceDate = displayReferenceDate
         self.displayCalendar = displayCalendar
         self.displayLocale = displayLocale
-        self.lookup = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-        self.indexById = Dictionary(
-            messages.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-        self.baseMessagesById = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         self.isLoaded = isLoaded
-        #if DEBUG
-            displayItemsBuildCount = 1
-        #endif
-    }
-
-    private static func deduplicatedMessages(_ messages: [MessageItem]) -> [MessageItem] {
-        messages.uniquedLastWins(by: \.id)
+        show(messages)
     }
 
     static func loaded(with messages: [MessageItem]) -> MessageTimelineStore {
         MessageTimelineStore(messages: messages, isLoaded: true)
     }
 
-    func replace(
-        with messages: [MessageItem],
-        editMutations: [MessageEditMutation] = [],
-        windowLimit: Int? = nil
-    ) {
-        let bases = Self.deduplicatedMessages(messages)
-        self.messages = bases
-        baseMessagesById = Dictionary(bases.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-        rebuildIndexes()
-        applyEditMutations(editMutations)
-        pruneInvalidSenderCandidatesForMaterializedTargets()
-        pruneEditCandidates(windowLimit: windowLimit ?? max(bases.count, 1))
-        _ = recomputeAllRenderedMessages()
-        rebuildDisplayItems()
-        self.isLoaded = true
+    func replace(with messages: [MessageItem]) {
+        show(messages)
+        isLoaded = true
     }
 
     func clear() {
-        messages = []
-        messageIDs = []
-        displayItems = []
-        lookup = [:]
-        indexById = [:]
-        baseMessagesById = [:]
-        replaceEditCandidates(with: [:])
+        show([])
         isLoaded = false
     }
 
@@ -125,105 +63,28 @@ final class MessageTimelineStore {
         lookup[id] != nil
     }
 
-    func applyProjection(
-        upserts: [MessageItem],
-        removals removalIds: Set<String>,
-        editMutations: [MessageEditMutation] = [],
-        anchoredToNewest: Bool,
-        windowLimit: Int
-    ) -> ProjectionApplyResult {
-        var didChange = false
-        var didRemoveMessages = false
-
-        if !removalIds.isEmpty {
-            let originalCount = messages.count
-            let removedMessageIds = Set(messages.filter { removalIds.contains($0.id) }.map(\.id))
-            messages.removeAll { removalIds.contains($0.id) }
-            didRemoveMessages = messages.count != originalCount
-            for removedId in removedMessageIds {
-                baseMessagesById.removeValue(forKey: removedId)
-            }
-            purgeEditCandidates(forRemovalIds: removalIds)
-            if didRemoveMessages {
-                didChange = true
-                rebuildIndexes()
-            }
-        }
-
-        // Recompute the head *after* removals: a delta that drops the current newest row lowers
-        // the detached window's real head, and an upsert newer than that post-removal head must
-        // not grow a new head into a scrolled-back window.
-        let newestKey = messages.last.map(TimelineSortKey.init)
-
-        for item in upserts {
-            if let existingIndex = indexById[item.id] {
-                baseMessagesById[item.id] = item
-                guard messages[existingIndex] != item else { continue }
-                if TimelineSortKey(messages[existingIndex]) == TimelineSortKey(item) {
-                    messages[existingIndex] = item
-                    lookup[item.id] = item
-                    didChange = true
-                    continue
-                }
-                removeMessage(at: existingIndex)
-                insertMessage(item, at: insertionIndex(for: item))
-                didChange = true
-                continue
-            }
-
-            let isInsideDetachedWindow = newestKey.map { TimelineSortKey(item) <= $0 } ?? false
-            guard anchoredToNewest || isInsideDetachedWindow else { continue }
-            baseMessagesById[item.id] = item
-            insertMessage(item, at: insertionIndex(for: item))
-            didChange = true
-        }
-
-        applyEditMutations(editMutations)
-
-        var didTrimOlderMessages = false
-        if messages.count > windowLimit {
-            trimOldestMessages(count: messages.count - windowLimit)
-            didTrimOlderMessages = true
-            didChange = true
-        }
-
-        pruneInvalidSenderCandidatesForMaterializedTargets()
-        pruneEditCandidates(windowLimit: windowLimit)
-        if recomputeAllRenderedMessages() {
-            didChange = true
-        }
-
-        if didChange {
-            rebuildDisplayItems()
-            isLoaded = true
-        }
-        return ProjectionApplyResult(
-            didChange: didChange,
-            didRemoveMessages: didRemoveMessages,
-            didTrimOlderMessages: didTrimOlderMessages
-        )
+    /// Takes messages out of the window without waiting for MDK's next one: Delete From This Device
+    /// is this app's own, so no new window comes.
+    func remove(_ ids: Set<String>) {
+        guard !ids.isDisjoint(with: messageIDs) else { return }
+        show(messages.filter { !ids.contains($0.id) })
     }
 
+    /// Relabels one person's messages, and the replies quoting them, after their nickname changed.
     @discardableResult
     func relabelSender(accountIdHex: String, nickname: String?) -> Bool {
-        var didChange = false
-        for index in messages.indices {
-            guard messages[index].senderAccountIdHex == accountIdHex,
-                let relabeled = messages[index].applyingSenderNickname(nickname)
-            else { continue }
-            messages[index] = relabeled
-            lookup[relabeled.id] = relabeled
-            didChange = true
+        let renamed = relabel { message in
+            guard message.senderAccountIdHex == accountIdHex else { return nil }
+            return message.applyingSenderNickname(nickname)
         }
-        for (id, base) in baseMessagesById where base.senderAccountIdHex == accountIdHex {
-            guard let relabeled = base.applyingSenderNickname(nickname) else { continue }
-            baseMessagesById[id] = relabeled
-            didChange = true
+        let requoted = relabel { message in
+            guard let targetId = message.replyContext?.targetMessageId,
+                let target = lookup[targetId],
+                target.senderAccountIdHex == accountIdHex
+            else { return nil }
+            return message.applyingReplyContextSenderName(target.senderName)
         }
-        if relabelReplyQuotes(ofSender: accountIdHex) {
-            didChange = true
-        }
-        guard didChange else { return false }
+        guard renamed || requoted else { return false }
         rebuildDisplayItems()
         return true
     }
@@ -232,60 +93,11 @@ final class MessageTimelineStore {
     /// `relabelSender` for the labels baked into a bubble's body. Rows that do not mention them
     /// are skipped without allocating, so the cost is proportional to the mentions actually on
     /// screen rather than to the window size.
-    ///
-    /// Both the rendered rows and the pre-edit bases are relabeled: an edited row renders from its
-    /// base, and a base left with the stale label would resurface it on the next recompute.
-    ///
-    /// An edited row renders from its base's `mentionNames` — through its Markdown when the edit
-    /// carried the core's tokens, otherwise resolved into its plain-text body — so the rows whose
-    /// base changed are re-rendered through the ordinary edit-overlay path afterwards. Without
-    /// that, an edited bubble kept the old label until the next full recomputation.
     @discardableResult
     func relabelMention(bech32: String, name: String?) -> Bool {
-        var didChange = false
-        for index in messages.indices {
-            guard let relabeled = messages[index].applyingMentionLabel(bech32: bech32, name: name) else { continue }
-            messages[index] = relabeled
-            lookup[relabeled.id] = relabeled
-            didChange = true
-        }
-        var relabeledBaseIds: Set<String> = []
-        for (id, base) in baseMessagesById {
-            guard let relabeled = base.applyingMentionLabel(bech32: bech32, name: name) else { continue }
-            baseMessagesById[id] = relabeled
-            relabeledBaseIds.insert(id)
-            didChange = true
-        }
-        if recomputeRenderedMessages(withIds: relabeledBaseIds) {
-            didChange = true
-        }
-        guard didChange else { return false }
+        guard relabel({ $0.applyingMentionLabel(bech32: bech32, name: name) }) else { return false }
         rebuildDisplayItems()
         return true
-    }
-
-    private func relabelReplyQuotes(ofSender accountIdHex: String) -> Bool {
-        var didChange = false
-        for index in messages.indices {
-            guard let targetId = messages[index].replyContext?.targetMessageId,
-                let target = lookup[targetId],
-                target.senderAccountIdHex == accountIdHex,
-                let relabeled = messages[index].applyingReplyContextSenderName(target.senderName)
-            else { continue }
-            messages[index] = relabeled
-            lookup[relabeled.id] = relabeled
-            didChange = true
-        }
-        for (id, base) in baseMessagesById {
-            guard let targetId = base.replyContext?.targetMessageId,
-                let target = lookup[targetId],
-                target.senderAccountIdHex == accountIdHex,
-                let relabeled = base.applyingReplyContextSenderName(target.senderName)
-            else { continue }
-            baseMessagesById[id] = relabeled
-            didChange = true
-        }
-        return didChange
     }
 
     /// Refreshes date-sensitive day labels after a calendar rollover or locale change. Calls made
@@ -304,6 +116,26 @@ final class MessageTimelineStore {
         rebuildDisplayItems()
     }
 
+    private func show(_ messages: [MessageItem]) {
+        let messages = messages.uniquedLastWins(by: \.id)
+        self.messages = messages
+        messageIDs = messages.map(\.id)
+        lookup = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+        rebuildDisplayItems()
+    }
+
+    /// Replaces each message `relabeled` returns a new version of, and says whether there was one.
+    private func relabel(_ relabeled: (MessageItem) -> MessageItem?) -> Bool {
+        var didChange = false
+        for index in messages.indices {
+            guard let message = relabeled(messages[index]) else { continue }
+            messages[index] = message
+            lookup[message.id] = message
+            didChange = true
+        }
+        return didChange
+    }
+
     private func rebuildDisplayItems() {
         displayItems = TimelineMessageDisplayItem.make(
             from: messages,
@@ -320,301 +152,4 @@ final class MessageTimelineStore {
         /// Test-only instrumentation proving unrelated view reads do not re-derive day grouping.
         @ObservationIgnored private(set) var displayItemsBuildCount = 0
     #endif
-
-    private func applyEditMutations(_ mutations: [MessageEditMutation]) {
-        guard !mutations.isEmpty else { return }
-        for mutation in mutations {
-            switch mutation {
-            case .upsert(let overlay):
-                editCandidatesById[overlay.editMessageIdHex] = overlay
-            case .retract(let editMessageIdHex):
-                editCandidatesById.removeValue(forKey: editMessageIdHex)
-            }
-        }
-        rebuildEditCandidateTargetIndex()
-    }
-
-    @discardableResult
-    private func recomputeAllRenderedMessages() -> Bool {
-        var didChange = false
-        var candidateVisitCount = 0
-        for index in messages.indices {
-            let messageId = messages[index].id
-            guard let base = baseMessagesById[messageId] else { continue }
-            let renderResult = renderedMessage(from: base)
-            candidateVisitCount += renderResult.candidateVisitCount
-            let rendered = renderResult.message
-            guard messages[index] != rendered else { continue }
-            messages[index] = rendered
-            lookup[messageId] = rendered
-            didChange = true
-        }
-        lastRenderEditCandidateVisitCount = candidateVisitCount
-        return didChange
-    }
-
-    /// Re-renders only the rows whose base was just mutated, through the same edit-overlay path
-    /// `recomputeAllRenderedMessages` uses, so a targeted base mutation can never leave a rendered
-    /// row derived from the old base. Visiting only the changed ids keeps the cost proportional to
-    /// the mutation instead of to the window, and rows that render identically are left untouched.
-    ///
-    /// `lastRenderEditCandidateVisitCount` is deliberately not written here: it reports the most
-    /// recent *full* render pass, and a partial count would misreport it.
-    private func recomputeRenderedMessages(withIds ids: Set<String>) -> Bool {
-        guard !ids.isEmpty else { return false }
-        var didChange = false
-        for id in ids {
-            guard let index = indexById[id], let base = baseMessagesById[id] else { continue }
-            let rendered = renderedMessage(from: base).message
-            guard messages[index] != rendered else { continue }
-            messages[index] = rendered
-            lookup[id] = rendered
-            didChange = true
-        }
-        return didChange
-    }
-
-    private func renderedMessage(from base: MessageItem) -> (message: MessageItem, candidateVisitCount: Int) {
-        let result = effectiveEdit(for: base.id, base: base)
-        guard let edit = result.edit else { return (base, result.candidateVisitCount) }
-        let rendered = base.applyingEdit(plaintext: edit.plaintext, contentTokens: edit.contentTokens)
-        return (rendered, result.candidateVisitCount)
-    }
-
-    private func effectiveEdit(
-        for targetId: String,
-        base: MessageItem
-    ) -> (edit: MessageEditOverlay?, candidateVisitCount: Int) {
-        guard isValidEditTarget(base, editSender: base.senderAccountIdHex),
-            let candidates = editCandidatesByTargetId[targetId]
-        else { return (nil, 0) }
-        var winner: MessageEditOverlay?
-        var candidateVisitCount = 0
-        for candidate in candidates {
-            candidateVisitCount += 1
-            guard candidate.sender == base.senderAccountIdHex else { continue }
-            if MessageEditOverlay.shouldPrefer(candidate, over: winner) {
-                winner = candidate
-            }
-        }
-        return (winner, candidateVisitCount)
-    }
-
-    /// The ordered edit history for `targetId` — oldest first: the original, then each accepted
-    /// edit by the target's own author. Empty when the message was never edited.
-    func editHistory(forTarget targetId: String) -> [MessageEditVersion] {
-        guard let base = baseMessagesById[targetId],
-            isValidEditTarget(base, editSender: base.senderAccountIdHex)
-        else { return [] }
-        let edits = (editCandidatesByTargetId[targetId] ?? [])
-            .filter { $0.sender == base.senderAccountIdHex }
-            .sorted { MessageEditOverlay.shouldPrefer($1, over: $0) }
-        guard !edits.isEmpty else { return [] }
-        var versions = [
-            MessageEditVersion(
-                id: base.id,
-                text: MentionDisplayResolver.resolve(in: base.wireBody, mentionNames: base.mentionNames),
-                date: Date(timeIntervalSince1970: TimeInterval(base.timelineAt)),
-                isOriginal: true
-            )
-        ]
-        versions += edits.map { edit in
-            MessageEditVersion(
-                id: edit.editMessageIdHex,
-                text: MentionDisplayResolver.resolve(in: edit.plaintext, mentionNames: base.mentionNames),
-                date: Date(timeIntervalSince1970: TimeInterval(edit.timelineAt)),
-                isOriginal: false
-            )
-        }
-        return versions
-    }
-
-    private func purgeEditCandidates(forRemovalIds removalIds: Set<String>) {
-        guard !removalIds.isEmpty, !editCandidatesById.isEmpty else { return }
-        replaceEditCandidates(
-            with: editCandidatesById.filter { _, candidate in
-                !removalIds.contains(candidate.editMessageIdHex)
-                    && !removalIds.contains(candidate.targetMessageIdHex)
-            }
-        )
-    }
-
-    private func pruneInvalidSenderCandidatesForMaterializedTargets() {
-        guard !editCandidatesById.isEmpty else { return }
-        replaceEditCandidates(
-            with: editCandidatesById.filter { _, candidate in
-                guard let base = baseMessagesById[candidate.targetMessageIdHex] else { return true }
-                return candidate.sender == base.senderAccountIdHex
-            }
-        )
-    }
-
-    private func pruneEditCandidates(windowLimit limit: Int) {
-        guard limit > 0, editCandidatesById.count > limit else { return }
-
-        typealias CandidateEntry = (key: String, value: MessageEditOverlay)
-
-        func sortNewestFirst(_ lhs: CandidateEntry, _ rhs: CandidateEntry) -> Bool {
-            if lhs.value.timelineAt != rhs.value.timelineAt {
-                return lhs.value.timelineAt > rhs.value.timelineAt
-            }
-            return lhs.value.editMessageIdHex > rhs.value.editMessageIdHex
-        }
-
-        // Preserve the current winner for each visible target. For unresolved targets,
-        // also preserve one representative per target/sender pair before using spare
-        // capacity for history. Repeated forged edits from one peer therefore cannot
-        // evict a pending candidate from the target's actual author.
-        var materializedWinnerIds = Set<String>()
-        for (targetId, base) in baseMessagesById {
-            if let winner = effectiveEdit(for: targetId, base: base).edit {
-                materializedWinnerIds.insert(winner.editMessageIdHex)
-            }
-        }
-
-        var pendingRepresentativesByTarget = [String: [String: MessageEditOverlay]]()
-        for candidate in editCandidatesById.values where baseMessagesById[candidate.targetMessageIdHex] == nil {
-            let existing = pendingRepresentativesByTarget[candidate.targetMessageIdHex]?[candidate.sender]
-            if MessageEditOverlay.shouldPrefer(candidate, over: existing) {
-                pendingRepresentativesByTarget[candidate.targetMessageIdHex, default: [:]][candidate.sender] = candidate
-            }
-        }
-        let pendingRepresentativeIds = Set(
-            pendingRepresentativesByTarget.values
-                .flatMap(\.values)
-                .map(\.editMessageIdHex)
-        )
-
-        let materializedWinners =
-            editCandidatesById
-            .filter { materializedWinnerIds.contains($0.key) }
-            .sorted(by: sortNewestFirst)
-            .prefix(limit)
-        var kept = Dictionary(
-            uniqueKeysWithValues: materializedWinners.map { ($0.key, $0.value) }
-        )
-
-        let pendingSlots = limit - kept.count
-        if pendingSlots > 0 {
-            let pendingRepresentatives =
-                editCandidatesById
-                .filter { pendingRepresentativeIds.contains($0.key) }
-                .sorted(by: sortNewestFirst)
-                .prefix(pendingSlots)
-            for candidate in pendingRepresentatives {
-                kept[candidate.key] = candidate.value
-            }
-        }
-
-        let remainingSlots = limit - kept.count
-        if remainingSlots > 0 {
-            let remaining =
-                editCandidatesById
-                .filter { kept[$0.key] == nil }
-                .sorted(by: sortNewestFirst)
-                .prefix(remainingSlots)
-            for candidate in remaining {
-                kept[candidate.key] = candidate.value
-            }
-        }
-        replaceEditCandidates(with: kept)
-    }
-
-    private func replaceEditCandidates(with candidates: [String: MessageEditOverlay]) {
-        editCandidatesById = candidates
-        rebuildEditCandidateTargetIndex()
-    }
-
-    private func rebuildEditCandidateTargetIndex() {
-        editCandidatesByTargetId = Dictionary(
-            grouping: editCandidatesById.values,
-            by: { $0.targetMessageIdHex }
-        )
-    }
-
-    private func isValidEditTarget(_ message: MessageItem, editSender: String) -> Bool {
-        // MDK accepts edits to chat messages and to thread messages (both drawn as `.chat`).
-        (message.timelineKind == 9 || message.timelineKind == MessageItem.nip22CommentKind)
-            && message.presentation == .chat
-            && message.senderAccountIdHex == editSender
-            && !message.isDeleted
-            && message.invalidationStatus == nil
-    }
-
-    private func rebuildIndexes() {
-        messages = Self.deduplicatedMessages(messages)
-        messageIDs = messages.map(\.id)
-        lookup = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-        indexById = Dictionary(
-            messages.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-    }
-
-    private func trimOldestMessages(count trimCount: Int) {
-        guard trimCount > 0 else { return }
-        let trimmedIDs = messages.prefix(trimCount).map(\.id)
-        messages.removeFirst(trimCount)
-        messageIDs.removeFirst(trimCount)
-        for id in trimmedIDs {
-            lookup[id] = nil
-            indexById[id] = nil
-            baseMessagesById.removeValue(forKey: id)
-        }
-        reindexMessages(startingAt: 0)
-    }
-
-    private func insertMessage(_ item: MessageItem, at index: Int) {
-        messages.insert(item, at: index)
-        messageIDs.insert(item.id, at: index)
-        lookup[item.id] = item
-        reindexMessages(startingAt: index)
-    }
-
-    private func removeMessage(at index: Int) {
-        let removed = messages.remove(at: index)
-        messageIDs.remove(at: index)
-        lookup[removed.id] = nil
-        indexById[removed.id] = nil
-        reindexMessages(startingAt: index)
-    }
-
-    private func reindexMessages(startingAt startIndex: Int) {
-        guard startIndex < messages.endIndex else { return }
-        for index in startIndex..<messages.endIndex {
-            indexById[messages[index].id] = index
-        }
-    }
-
-    private func insertionIndex(for item: MessageItem) -> Int {
-        let key = TimelineSortKey(item)
-        var lowerBound = messages.startIndex
-        var upperBound = messages.endIndex
-        while lowerBound < upperBound {
-            let middle = lowerBound + (upperBound - lowerBound) / 2
-            if TimelineSortKey(messages[middle]) < key {
-                lowerBound = middle + 1
-            } else {
-                upperBound = middle
-            }
-        }
-        return lowerBound
-    }
-
-    private struct TimelineSortKey: Comparable {
-        let timelineAt: UInt64
-        let id: String
-
-        init(_ message: MessageItem) {
-            timelineAt = message.timelineAt
-            id = message.id
-        }
-
-        static func < (lhs: TimelineSortKey, rhs: TimelineSortKey) -> Bool {
-            if lhs.timelineAt != rhs.timelineAt {
-                return lhs.timelineAt < rhs.timelineAt
-            }
-            return lhs.id < rhs.id
-        }
-    }
 }

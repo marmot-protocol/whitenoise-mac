@@ -2847,33 +2847,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(item.body == L10n.string("This message was deleted by an admin."))
     }
 
-    @Test func timelineKeepsAvailableEditHistoryWhenOnlyTheVersionCountChanges() throws {
-        func item(versions: UInt64) throws -> MessageItem {
-            var record = timelineMessage(
-                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Same text", recordedAt: 20)
-            record.edit = TimelineEditSummaryFfi(
-                editCount: versions, latestEditMessageIdHex: "latest-edit", editedAt: 20)
-            return try #require(
-                MessageItem.timeline(
-                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
-                    activeAccountIdHex: "self"
-                ).first)
-        }
-        let store = MessageTimelineStore()
-        store.replace(with: [try item(versions: 1)])
-        _ = store.applyProjection(
-            upserts: [try item(versions: 2)], removals: [], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.editCount == 2)
-
-        let edit = MessageEditOverlay(
-            targetMessageIdHex: "edited", editMessageIdHex: "overlay", sender: "alice",
-            plaintext: "Updated text", timelineAt: 21)
-        _ = store.applyProjection(
-            upserts: [], removals: [], editMutations: [.upsert(edit)], anchoredToNewest: true, windowLimit: 10)
-        #expect(store.lookup["edited"]?.body == "Updated text")
-        #expect(store.lookup["edited"]?.editCount == 2)
-    }
-
     /// Regression: the Edited label required `editCount > 1`, so a message edited once showed a
     /// plain label and never opened its history. `editCount` counts edits: one edit is 1.
     @Test func aMessageEditedOnceOffersItsEditHistory() throws {
@@ -2896,11 +2869,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let unedited = try item(edit: nil)
         #expect(!unedited.isEdited)
         #expect(!unedited.offersEditHistory)
-
-        // An edit applied live keeps the previous count (0 here) and still offers history.
-        let editedLive = unedited.applyingEdit(plaintext: "Edited text")
-        #expect(editedLive.editCount == 0)
-        #expect(editedLive.offersEditHistory)
     }
 
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned

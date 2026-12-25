@@ -63,7 +63,6 @@ extension WorkspaceState {
         }
         guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
-        let editMutations = MessageEditOverlay.mutations(from: page.messages)
         let currentPaging = timelinePagingByChat[groupIdHex]
         // Keep "Delete From This Device" hides out of every full window replace, not just the incremental path.
         let visibleMessages = filterHiddenMessages(mappedMessages, groupIdHex: groupIdHex)
@@ -78,8 +77,7 @@ extension WorkspaceState {
                     hasMoreAfter: page.hasMoreAfter,
                     isLoadingBefore: currentPaging?.isLoadingBefore ?? false,
                     isLoadingAfter: currentPaging?.isLoadingAfter ?? false
-                ),
-                editMutations: editMutations
+                )
             )
         }
         hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
@@ -173,7 +171,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalWireBody: message.wireBody,
+            originalWireBody: message.body,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -181,7 +179,7 @@ extension WorkspaceState {
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        draftTextByConversation[draftKey] = message.wireBody
+        draftTextByConversation[draftKey] = message.body
         composerMentionSelectionsByConversation[draftKey] = nil
     }
 
@@ -248,7 +246,7 @@ extension WorkspaceState {
         defer { inFlightMessageRetryScopes.remove(retryScope) }
 
         do {
-            // Retry the core's already-committed pending operation. Re-sending `wireBody`
+            // Retry the core's already-committed pending operation. Re-sending the text
             // would create a second MLS commit and a duplicate chat bubble.
             _ = try await client.retryGroupConvergence(
                 accountRef: activeAccount.accountRef,
@@ -772,8 +770,7 @@ extension WorkspaceState {
     func replaceMessages(
         _ messages: [MessageItem],
         groupIdHex: String,
-        paging: TimelinePagingState? = nil,
-        editMutations: [MessageEditMutation] = []
+        paging: TimelinePagingState? = nil
     ) {
         // The window is already ordered, deduped, and capped by the runtime subscription,
         // so render it as-is. The per-chat id/lookup caches live on the store
@@ -788,11 +785,7 @@ extension WorkspaceState {
 
         cachedMessageChatIds = [groupIdHex]
         messageTimelineStores = [groupIdHex: timelineStore]
-        timelineStore.replace(
-            with: messages,
-            editMutations: editMutations,
-            windowLimit: Self.timelineWindowLimit
-        )
+        timelineStore.replace(with: messages)
         if timelinePagingByChat.count == 1, timelinePagingByChat[groupIdHex] != nil {
             timelinePagingByChat[groupIdHex] = nextPaging
         } else {

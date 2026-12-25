@@ -40,6 +40,8 @@
         private static let heavyChatTitle = "Heavy Chat Fixture"
         private static let baseDate = Date(timeIntervalSince1970: 1_787_000_000)
         private static let messageCount = 900
+        /// The most messages a conversation window of MDK's holds.
+        private static let windowLimit = 200
 
         static func makeHeavyChatWorkspace() -> WorkspaceState {
             // A fresh directory per launch: the file stores `WorkspaceState` keeps beside the core
@@ -63,7 +65,7 @@
             // Answered, so launch doesn't put the diagnostics prompt over the transcript.
             runtime.usageSettings.decision = .declined
 
-            let messages = Array(makeMessages().suffix(WorkspaceState.timelineWindowLimit))
+            let messages = Array(makeMessages().suffix(windowLimit))
             runtime.conversationWindowInitialSnapshots[heavyChatId] = conversationSnapshot(messages: messages)
             installMedia(for: messages, in: runtime)
 

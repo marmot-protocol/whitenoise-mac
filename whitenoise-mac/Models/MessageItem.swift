@@ -29,10 +29,8 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     var publishedSenderName: String?
     let senderPictureURL: String?
     let senderImagePayload: DownloadedMediaPayload?
+    /// The text as it was sent, with a mention as its npub. `contentMarkdown` shows it with the name.
     let body: String
-    /// Canonical plaintext used when editing or forwarding. For edited messages, `body` is the
-    /// roster-resolved display text while this retains stable npub mention tokens.
-    let wireBody: String
     /// Pre-rendered Markdown display model for the message body. The Marmot core supplies
     /// parsed tokens; `MessageItem` converts them once so SwiftUI body/layout passes do not
     /// rebuild attributed strings or enumerated block arrays while scrolling.
@@ -57,7 +55,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     let invalidationStatus: String?
     let isEdited: Bool
     /// How many times the message was edited (`TimelineEditSummaryFfi.editCount`): one edit is 1.
-    /// An edit applied live (`applyingEdit`) keeps the previous count, so it can still read 0.
     let editCount: UInt64
     let isOutgoing: Bool
     let reactions: [MessageReaction]
@@ -78,8 +75,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// The Sonar sticker this kind-9 carries, drawn on its own above any caption. Not an
     /// attachment and not a custom emoji: it names an image in a public pack.
     let sticker: StickerKey?
-    /// The message's NIP-30 `emoji` tags, kept so an edit can re-resolve them against new text.
-    let customEmojiTags: [CustomEmojiTag]
     /// Shortcode → the attachment the text draws inline in its place. See `CustomEmojiTag`.
     let customEmoji: [String: MessageMediaAttachment]
     /// `mediaAttachments` less the ones drawn inline as custom emoji: what the media grid, the
@@ -302,7 +297,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         senderPictureURL: String? = nil,
         senderImagePayload: DownloadedMediaPayload? = nil,
         body: String,
-        wireBody: String? = nil,
         contentMarkdown: MarkdownDocumentFfi? = nil,
         mentionNames: MarkdownMentionNames = [:],
         sentAt: Date,
@@ -348,7 +342,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.senderPictureURL = senderPictureURL
         self.senderImagePayload = senderImagePayload
         self.body = body
-        self.wireBody = wireBody ?? body
         // Built here — once, off-main — rather than during a body pass, so a layout pass never
         // rewrites it (whitenoise-mac#205). It no longer needs to know which bubble it will land
         // in: a mention takes the mentioned person's accent, which reads on either one.
@@ -393,7 +386,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.replyContext = replyContext
         self.mediaAttachments = mediaAttachments
         self.sticker = sticker
-        self.customEmojiTags = customEmojiTags
         self.customEmoji = customEmoji
         self.contentMediaAttachments = contentMediaAttachments
         self.visualMediaAttachments = partitionedAttachments.visual
@@ -439,65 +431,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     /// when this Mac holds none of them, the sheet says so itself.
     var offersEditHistory: Bool {
         editCount > 0 || isEdited
-    }
-
-    /// `contentTokens` is the core's Markdown parse of `editedPlaintext`; with it the edited bubble
-    /// keeps rendering Markdown and mention links instead of collapsing to plain text.
-    func applyingEdit(plaintext editedPlaintext: String, contentTokens: MarkdownDocumentFfi? = nil) -> MessageItem {
-        let wireBody = MessageItem.displayText(
-            presentation: presentation,
-            plaintext: editedPlaintext,
-            tags: [],
-            deleted: isDeleted,
-            hasMediaAttachments: !mediaAttachments.isEmpty
-        )
-        let body = MentionDisplayResolver.resolve(in: wireBody, mentionNames: mentionNames)
-        return MessageItem(
-            id: id,
-            groupIdHex: groupIdHex,
-            sourceMessageIdHex: sourceMessageIdHex,
-            recipientConfirmed: recipientConfirmed,
-            importSource: importSource,
-            sourceEpoch: sourceEpoch,
-            retentionSeconds: retentionSeconds,
-            retentionExpiresAt: retentionExpiresAt,
-            replyTargetIdHex: replyTargetIdHex,
-            senderAccountIdHex: senderAccountIdHex,
-            senderName: senderName,
-            publishedSenderName: publishedSenderName,
-            senderPictureURL: senderPictureURL,
-            senderImagePayload: senderImagePayload,
-            body: body,
-            wireBody: wireBody,
-            contentMarkdown: contentTokens.flatMap {
-                MessageItem.renderableMarkdown(
-                    document: $0,
-                    displayedBody: wireBody,
-                    deleted: isDeleted,
-                    presentation: presentation
-                )
-            },
-            mentionNames: mentionNames,
-            sentAt: sentAt,
-            timelineAt: timelineAt,
-            timelineKind: timelineKind,
-            isDeleted: isDeleted,
-            hasReports: hasReports,
-            invalidationStatus: invalidationStatus,
-            isEdited: true,
-            editCount: editCount,
-            isOutgoing: isOutgoing,
-            reactions: reactions,
-            reactionTotalCount: reactionTotalCount,
-            omittedReactionKinds: omittedReactionKinds,
-            replyContext: replyContext,
-            mediaAttachments: mediaAttachments,
-            sticker: sticker,
-            customEmojiTags: customEmojiTags,
-            presentation: presentation,
-            poll: poll,
-            unsupportedEvent: unsupportedEvent
-        )
     }
 
     nonisolated private static func partitionMediaAttachments(_ attachments: [MessageMediaAttachment]) -> (
@@ -777,7 +710,6 @@ extension MessageItem {
             && lhs.senderPictureURL == rhs.senderPictureURL
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
-            && lhs.wireBody == rhs.wireBody
             && lhs.showsSameNames(as: rhs)
             && lhs.sentAt == rhs.sentAt
             && lhs.timelineAt == rhs.timelineAt
@@ -792,7 +724,7 @@ extension MessageItem {
             && lhs.omittedReactionKinds == rhs.omittedReactionKinds
             && lhs.replyContext == rhs.replyContext
             && lhs.mediaAttachments == rhs.mediaAttachments
-            && lhs.customEmojiTags == rhs.customEmojiTags
+            && lhs.customEmoji == rhs.customEmoji
             && lhs.presentation == rhs.presentation
             && lhs.poll == rhs.poll
             && lhs.unsupportedEvent == rhs.unsupportedEvent
@@ -803,14 +735,14 @@ extension MessageItem {
             && lhs.metadataLabel == rhs.metadataLabel
     }
 
-    /// Whether an item with the same `wireBody` names the people in it the same. `mentionNames` holds
+    /// Whether an item with the same `body` names the people in it the same. `mentionNames` holds
     /// everyone mentioned in the loaded messages, and a change to someone else's name there does not
     /// make this a different row.
     nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
         mentionNames == other.mentionNames
             || [mentionNames, other.mentionNames].allSatisfy { names in
                 names.keys.allSatisfy { bech32 in
-                    mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+                    mentionNames[bech32] == other.mentionNames[bech32] || !body.contains(bech32)
                 }
             }
     }

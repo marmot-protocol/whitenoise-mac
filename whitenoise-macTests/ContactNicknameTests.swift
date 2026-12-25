@@ -466,22 +466,6 @@ struct ContactNicknameValueTests {
         #expect(restored == message)
     }
 
-    /// An edit re-derives the row from its base, so it must carry the published name forward:
-    /// otherwise clearing the nickname later restores the nickname itself as the "real" name.
-    @Test func editingAMessagePreservesTheOverriddenPublishedName() throws {
-        let renamed = try #require(
-            messageItem(senderAccountIdHex: "alice", senderName: "Alice").applyingSenderNickname("Mum")
-        )
-
-        let edited = renamed.applyingEdit(plaintext: "Hello again")
-        #expect(edited.senderName == "Mum")
-        #expect(edited.publishedSenderName == "Alice")
-
-        let restored = try #require(edited.applyingSenderNickname(nil))
-        #expect(restored.senderName == "Alice")
-        #expect(restored.publishedSenderName == nil)
-    }
-
     @Test func applyingReplyContextSenderNameRelabelsOnlyTheQuote() throws {
         let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
         let reply = messageItem(senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote)
@@ -494,6 +478,22 @@ struct ContactNicknameValueTests {
         #expect(relabeled.replyContext?.targetMessageId == "message-1")
         #expect(relabeled.replyContext?.body == "Hello")
         #expect(relabeled.senderName == "Bob")
+    }
+
+    /// The transcript draws rows that were grouped by day beforehand, so the name has to reach those.
+    @MainActor
+    @Test func aNicknameReachesThePersonsRowsAndTheRepliesQuotingThem() {
+        let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
+        let store = MessageTimelineStore.loaded(with: [
+            messageItem(senderAccountIdHex: "alice", senderName: "Alice"),
+            messageItem(id: "reply", senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote),
+        ])
+
+        store.relabelSender(accountIdHex: "alice", nickname: "Mum")
+
+        let shown = store.displayItems.map(\.message)
+        #expect(shown.map(\.senderName) == ["Mum", "Bob"])
+        #expect(shown.last?.replyContext?.senderName == "Mum")
     }
 
     @Test func composeContactIsSearchableByBothNames() {
@@ -591,12 +591,13 @@ struct ContactNicknameValueTests {
     }
 
     private func messageItem(
+        id: String = "message-1",
         senderAccountIdHex: String,
         senderName: String,
         replyContext: MessageReplyContext? = nil
     ) -> MessageItem {
         MessageItem(
-            id: "message-1",
+            id: id,
             groupIdHex: "chat",
             senderAccountIdHex: senderAccountIdHex,
             senderName: senderName,

@@ -838,12 +838,6 @@ final class WorkspaceState {
     static let peerProfileCacheTTL: TimeInterval = 300
 
     static let deliveredNotificationKeyLimit = 256
-    /// Upper bound on the materialized live window, matching the runtime's
-    /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
-    /// before the oldest rows are trimmed (and `hasMoreBefore` is re-flagged), mirroring
-    /// `apply_projection_to_window` in the core so client-side delta application stays in
-    /// lockstep with the runtime's windowing.
-    static let timelineWindowLimit = 200
     /// Reconnect immediately once when a subscription stream ends, then use a capped
     /// backoff if a broken stream keeps ending during startup. This avoids silent
     /// listener death without tight-looping on an already-closed runtime channel.

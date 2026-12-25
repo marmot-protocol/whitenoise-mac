@@ -157,24 +157,6 @@ struct CustomEmojiTests {
         #expect(message.visualMediaAttachments == [party])
     }
 
-    @Test func anEditReResolvesTheTagsAgainstTheNewText() {
-        let party = Self.attachment("party.png")
-        let message = MessageItem(
-            id: "message",
-            senderName: "alice",
-            body: "first",
-            sentAt: .now,
-            isOutgoing: false,
-            mediaAttachments: [party],
-            customEmojiTags: [CustomEmojiTag(shortcode: "party", url: "https://blob.example/party.png")]
-        )
-
-        let edited = message.applyingEdit(plaintext: "now :party:")
-
-        #expect(edited.customEmoji == ["party": party])
-        #expect(edited.visualMediaAttachments.isEmpty)
-    }
-
     @Test func timelineMappingKeepsChatEmojiTagsAndDropsThemFromDeletedRows() throws {
         let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
         let emojiTag = MessageTagFfi(values: ["emoji", "party", "https://blob.example/party.png"])
@@ -195,7 +177,7 @@ struct CustomEmojiTests {
 
         #expect(messages.first { $0.id == "live" }?.customEmoji.keys.sorted() == ["party"])
         #expect(messages.first { $0.id == "live" }?.visualMediaAttachments.isEmpty == true)
-        #expect(messages.first { $0.id == "deleted" }?.customEmojiTags.isEmpty == true)
+        #expect(messages.first { $0.id == "deleted" }?.customEmoji.isEmpty == true)
     }
 
     // MARK: - Reactions
