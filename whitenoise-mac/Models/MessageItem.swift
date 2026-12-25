@@ -29,10 +29,8 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
     var publishedSenderName: String?
     let senderPictureURL: String?
     let senderImagePayload: DownloadedMediaPayload?
+    /// The text as it was sent, with a mention as its npub. `contentMarkdown` shows it with the name.
     let body: String
-    /// Canonical plaintext used when editing or forwarding. For edited messages, `body` is the
-    /// roster-resolved display text while this retains stable npub mention tokens.
-    let wireBody: String
     /// Pre-rendered Markdown display model for the message body. The Marmot core supplies
     /// parsed tokens; `MessageItem` converts them once so SwiftUI body/layout passes do not
     /// rebuild attributed strings or enumerated block arrays while scrolling.
@@ -299,7 +297,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         senderPictureURL: String? = nil,
         senderImagePayload: DownloadedMediaPayload? = nil,
         body: String,
-        wireBody: String? = nil,
         contentMarkdown: MarkdownDocumentFfi? = nil,
         mentionNames: MarkdownMentionNames = [:],
         sentAt: Date,
@@ -345,7 +342,6 @@ nonisolated struct MessageItem: Identifiable, Hashable, Sendable {
         self.senderPictureURL = senderPictureURL
         self.senderImagePayload = senderImagePayload
         self.body = body
-        self.wireBody = wireBody ?? body
         // Built here — once, off-main — rather than during a body pass, so a layout pass never
         // rewrites it (whitenoise-mac#205). It no longer needs to know which bubble it will land
         // in: a mention takes the mentioned person's accent, which reads on either one.
@@ -714,7 +710,6 @@ extension MessageItem {
             && lhs.senderPictureURL == rhs.senderPictureURL
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
-            && lhs.wireBody == rhs.wireBody
             && lhs.showsSameNames(as: rhs)
             && lhs.sentAt == rhs.sentAt
             && lhs.timelineAt == rhs.timelineAt
@@ -740,14 +735,14 @@ extension MessageItem {
             && lhs.metadataLabel == rhs.metadataLabel
     }
 
-    /// Whether an item with the same `wireBody` names the people in it the same. `mentionNames` holds
+    /// Whether an item with the same `body` names the people in it the same. `mentionNames` holds
     /// everyone mentioned in the loaded messages, and a change to someone else's name there does not
     /// make this a different row.
     nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
         mentionNames == other.mentionNames
             || [mentionNames, other.mentionNames].allSatisfy { names in
                 names.keys.allSatisfy { bech32 in
-                    mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+                    mentionNames[bech32] == other.mentionNames[bech32] || !body.contains(bech32)
                 }
             }
     }

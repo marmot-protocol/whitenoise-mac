@@ -48,7 +48,7 @@ private final class InstallCheckGate {
 
 extension MessageTranslationRequest {
     /// A request built from the revision whose text is `text`, as the menu builds one from a row
-    /// whose `wireBody` is that text.
+    /// whose `body` is that text.
     fileprivate init(messageId: String, text: String) {
         self.init(messageId: messageId, text: text, sourceDigest: MessageTranslationSource.digest(of: text))
     }
@@ -419,29 +419,6 @@ struct MessageTranslationTests {
         #expect(model.configuration == nil)
     }
 
-    /// The window's record holds npub tokens where the bubble shows names; the digest is taken from
-    /// the row's `wireBody`, so a mention does not make every request look stale.
-    @Test func aMessageWithAMentionIsTranslatedWithItsNamesShown() {
-        let (model, sources) = makeModel()
-        let wire = "Hola nostr:npub1alice"
-        let message = MessageItem(
-            id: "m1",
-            groupIdHex: "group",
-            senderAccountIdHex: "alice",
-            senderName: "Alice",
-            body: "Hola @Alice",
-            wireBody: wire,
-            sentAt: Date(timeIntervalSince1970: 1_800_000_000),
-            isOutgoing: false
-        )
-        sources.set(message.id, plaintext: wire + "\n")
-
-        MessageRowAction.translateAction(for: message, translation: model)?.run()
-
-        #expect(model.phase(for: message.id) == .queued)
-        #expect(model.entries[message.id]?.request.text == "Hola @Alice")
-    }
-
     @Test func translateIsNotOfferedOnOwnDeletedOrMediaOnlyMessages() {
         let (model, _) = makeModel()
 
@@ -478,7 +455,7 @@ struct MessageTranslationTests {
             isOutgoing: false
         )
         for message in [gif, emoji, emojiOnly, link, mention] {
-            sources.set(message.id, plaintext: message.wireBody)
+            sources.set(message.id, plaintext: message.body)
             #expect(
                 MessageRowAction.translateAction(for: message, translation: model) == nil,
                 "\(message.id) offered Translate")
@@ -486,7 +463,8 @@ struct MessageTranslationTests {
     }
 
     /// The translation is drawn as plain text, so the translator gets the rendered words: no
-    /// emphasis or code markers, a link's label without its URL, a mention's name, no code block.
+    /// emphasis or code markers, a link's label without its URL, a mention's name, no code block. The
+    /// request still belongs to the message's revision, whose text has the markers and the mention's key.
     @Test func markdownIsSentAsTheTextTheBubbleShows() {
         let (model, sources) = makeModel()
         let npub = "npub1alyce"
@@ -520,7 +498,7 @@ struct MessageTranslationTests {
             sentAt: Date(timeIntervalSince1970: 1_800_000_000),
             isOutgoing: false
         )
-        sources.set(message.id, plaintext: wire)
+        sources.set(message.id, plaintext: wire + "\n")
 
         MessageRowAction.translateAction(for: message, translation: model)?.run()
 

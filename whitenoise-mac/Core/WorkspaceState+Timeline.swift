@@ -171,7 +171,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalWireBody: message.wireBody,
+            originalWireBody: message.body,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -179,7 +179,7 @@ extension WorkspaceState {
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        draftTextByConversation[draftKey] = message.wireBody
+        draftTextByConversation[draftKey] = message.body
         composerMentionSelectionsByConversation[draftKey] = nil
     }
 
@@ -246,7 +246,7 @@ extension WorkspaceState {
         defer { inFlightMessageRetryScopes.remove(retryScope) }
 
         do {
-            // Retry the core's already-committed pending operation. Re-sending `wireBody`
+            // Retry the core's already-committed pending operation. Re-sending the text
             // would create a second MLS commit and a duplicate chat bubble.
             _ = try await client.retryGroupConvergence(
                 accountRef: activeAccount.accountRef,

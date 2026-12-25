@@ -4138,8 +4138,7 @@ struct TimelineTests: WorkspaceTestSupport {
             MessageItem(
                 id: "message-to-edit",
                 senderName: "You",
-                body: "Hi @Alex",
-                wireBody: originalWireText,
+                body: originalWireText,
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: true
             ))

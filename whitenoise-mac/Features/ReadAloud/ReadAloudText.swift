@@ -159,7 +159,7 @@ nonisolated struct ReadAloudSpeakableText: Equatable, Sendable {
 /// came from, so an edit or a deletion can tell the transport its passage is gone.
 nonisolated struct ReadAloudPassage: Equatable, Sendable {
     let messageId: String
-    /// `MessageTranslationSource.digest(of:)` of the row's `wireBody` when the passage was built.
+    /// `MessageTranslationSource.digest(of:)` of the row's `body` when the passage was built.
     let sourceDigest: String
     let sentences: [String]
     /// The language the voice is chosen for, as a BCP 47 code; nil when it could not be told.
