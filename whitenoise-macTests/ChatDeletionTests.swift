@@ -53,6 +53,58 @@ struct ChatDeletionTests: CachedMediaTestSupport {
         #expect(await cache.cachedDownload(for: photo) == nil)
     }
 
+    /// A photo is written to the cache once MDK has it, which it can say after the chat was deleted.
+    @Test func aPhotoStillBeingSentIsNotKeptAfterItsChatIsDeleted() async throws {
+        let (workspace, runtime, cache) = await launched()
+        let account = try #require(workspace.activeAccount)
+        workspace.selection = .chat("group")
+        let draftKey = try #require(workspace.selectedComposerDraftKey)
+        await runtime.uploadReleaseGate.hold("photo.png")
+        workspace.appendPendingMediaAttachment(
+            PendingMediaAttachment(fileName: "photo.png", mediaType: "image/png", data: Data("photo".utf8), dim: nil),
+            for: draftKey)
+        await workspace.sendDraft()
+        let send = try #require(workspace.pendingOutgoingMediaSendTasks.values.first)
+        #expect(await waitFor { runtime.uploadMediaCallCount == 1 })
+
+        await ChatDeletion.removeMedia(of: "group", accountId: account.id, in: workspace)
+        await runtime.uploadReleaseGate.release("photo.png")
+        await send.value
+
+        let sent = try #require(runtime.sentMediaAttachments.first?.attachments.first)
+        let photo = MessageMediaDiskCacheKey(accountId: account.id, groupIdHex: "group", reference: sent)
+        #expect(await cache.cachedDownload(for: photo) == nil)
+    }
+
+    /// MarmotKit's calls throw when what they were sending is cancelled, as it is when its chat goes.
+    @Test(arguments: ["text", "photo"]) func aSendCancelledWithItsChatIsNoError(_ sending: String) async throws {
+        let (workspace, runtime, _) = await launched()
+        workspace.selection = .chat("group")
+        let draftKey = try #require(workspace.selectedComposerDraftKey)
+        runtime.sendTextError = CancellationError()
+        runtime.sendMediaAttachmentsError = CancellationError()
+        runtime.messageActionGateEnabled = true
+        if sending == "text" {
+            workspace.draftText = "On my way"
+        } else {
+            workspace.appendPendingMediaAttachment(
+                PendingMediaAttachment(
+                    fileName: "photo.png", mediaType: "image/png", data: Data("photo".utf8), dim: nil),
+                for: draftKey)
+        }
+        await workspace.sendDraft()
+        let tasks = Array(workspace.outgoingTextSendTasks.values) + workspace.pendingOutgoingMediaSendTasks.values
+        let send = try #require(tasks.first)
+        await runtime.messageActionGate.waitUntilReached()
+
+        await workspace.deleteGroupLocally(groupIdHex: "group")
+        runtime.messageActionGate.release()
+        await send.value
+
+        #expect(runtime.locallyDeletedGroupIds == ["group"])
+        #expect(workspace.lastError == nil)
+    }
+
     /// Chat Info → Delete Local Group asks MDK itself.
     @Test func aGroupDeletedInItsInfoIsReported() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
