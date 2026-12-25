@@ -78,6 +78,15 @@ struct RealCoreStartupTests {
             #expect(state.accounts.isEmpty)
             #expect(state.activeAccount == nil)
             #expect(state.observabilityRuntimeConfiguration != nil)
+
+            // `MarmotClient` answers these two under MarmotKit's own names, so they must ask MarmotKit and
+            // not themselves. MarmotKit refuses both before it creates anything.
+            let runtime: any MarmotRuntime = client
+            await #expect(throws: MarmotKitError.self) {
+                try await runtime.login(
+                    identity: "not a key", defaultRelays: [], bootstrapRelays: [], inboxRelays: [])
+            }
+            #expect(throws: MarmotKitError.self) { try runtime.nip46New(configJson: "") }
             #expect(try client.listAccounts().isEmpty)
         } catch {
             testError = error

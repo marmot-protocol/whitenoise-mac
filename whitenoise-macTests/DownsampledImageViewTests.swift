@@ -8,13 +8,17 @@ import Testing
 @MainActor
 struct DownsampledImageViewTests {
     /// Rows are made anew each time they scroll back into view. A picture that is still decoded must
-    /// not give way to its placeholder first, or every avatar and photo flickers.
+    /// not give way to its placeholder first, or every avatar and photo flickers. The load finds nothing
+    /// here: on some systems it is through before the first frame.
     @Test func aPictureStillInMemoryIsInTheFirstFrame() async throws {
         let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
         let payload = DownloadedMediaPayload(id: "photo", data: try #require(DrawnPixels.fixturePNG(side: 40)))
-        #expect(await loader.image(for: payload, maxPixelSize: 40) != nil)
+        let photo = try #require(await loader.image(for: payload, maxPixelSize: 40))
+        let view = DownsampledImage(
+            subject: payload.id, maxPixelSize: 40, wipeSignal: loader.wipeSignal, inMemory: { _ in photo },
+            load: { _ in nil }, content: { $0.resizable() }, placeholder: { Color.gray })
 
-        let host = HostedViewWindow(Self.picture(payload, loader: loader), size: CGSize(width: 40, height: 40))
+        let host = HostedViewWindow(view.frame(width: 40, height: 40), size: CGSize(width: 40, height: 40))
         defer { host.close() }
 
         #expect(DrawnPixels.fixturePixels(in: try #require(host.snapshot())) > 0)
