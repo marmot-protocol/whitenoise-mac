@@ -232,11 +232,11 @@ struct AgentItemTests {
             scope.selectConversation(groupIdHex: F.groupIdHex).agents
                 .actions(memberCount: 2, isDirect: true, copyText: { _ in }).answerDrafts
         }
-        answers()[item, question].typed["q1"] = "The staging one"
+        answers()[item, question]["q1"] = AgentAnswerDraft(typed: "The staging one")
 
         scope.selectConversation(groupIdHex: "another")
 
-        #expect(answers()[item, question].typed == ["q1": "The staging one"])
+        #expect(answers()[item, question]["q1"]?.typed == "The staging one")
         await scope.cancelAll()
     }
 

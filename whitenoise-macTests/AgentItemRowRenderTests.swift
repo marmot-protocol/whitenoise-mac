@@ -581,14 +581,18 @@ import Vision
 
     /// The transcript makes a row anew each time it scrolls back into view. What someone typed must be
     /// in it again, except a secret, which nothing keeps once its field is gone.
-    @Test(arguments: [false, true])
-    func aHalfGivenAnswerIsThereWhenItsRowComesBack(isSecret: Bool) async throws {
-        let asked: [String: Any] = ["id": "q1", "text": "Which token?", "allow_text": true, "secret": isSecret]
+    @Test func aHalfGivenAnswerIsThereWhenItsRowComesBack() async throws {
         let question = F.record(
             id: F.eventId(1),
             event: [
-                "type": "question", "state": "waiting", "title": "Question", "text": "Which token?",
-                "body": ["answer_via": "request", "questions": [asked]],
+                "type": "question", "state": "waiting", "title": "Question", "text": "Where to?",
+                "body": [
+                    "answer_via": "request",
+                    "questions": [
+                        ["id": "q1", "text": "Which server?"],
+                        ["id": "q2", "text": "Its password?", "secret": true],
+                    ],
+                ],
             ])
         let later = (1...40).map { number in
             timelineMessage(
@@ -602,25 +606,29 @@ import Vision
             let content = try #require(chat.host.window.contentView)
             let transcript = try #require(
                 Self.descendants(of: content, as: NSTableView.self).max { $0.numberOfRows < $1.numberOfRows })
-            let field = { Self.descendants(of: transcript, as: NSTextField.self).first(where: \.isEditable) }
+            let fields = {
+                Self.descendants(of: transcript, as: NSTextField.self).filter(\.isEditable)
+                    .sorted { !($0 is NSSecureTextField) && $1 is NSSecureTextField }
+            }
 
             transcript.scrollRowToVisible(0)
-            #expect(await chat.host.settle { field() != nil })
-            let typedIn = try #require(field())
-            chat.host.window.makeFirstResponder(typedIn)
-            let editor = try #require(typedIn.currentEditor() as? NSTextView)
-            editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
-            #expect(await chat.host.settle { field()?.stringValue == "hunter2" })
+            #expect(await chat.host.settle { fields().count == 2 })
+            for (field, text) in zip(fields(), ["staging", "hunter2"]) {
+                chat.host.window.makeFirstResponder(field)
+                let editor = try #require(field.currentEditor() as? NSTextView)
+                editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            #expect(await chat.host.settle { fields().map(\.stringValue) == ["staging", "hunter2"] })
 
             // The table holds on to the row that has the keyboard. A click elsewhere, to copy from
             // another message, takes it away.
             chat.host.window.makeFirstResponder(nil)
             transcript.scrollRowToVisible(transcript.numberOfRows - 1)
-            #expect(await chat.host.settle { field() == nil })
+            #expect(await chat.host.settle { fields().isEmpty })
             transcript.scrollRowToVisible(0)
-            #expect(await chat.host.settle { field() != nil })
+            #expect(await chat.host.settle { fields().count == 2 })
             _ = await chat.host.steadyDrawing()
-            #expect(field()?.stringValue == (isSecret ? "" : "hunter2"))
+            #expect(fields().map(\.stringValue) == ["staging", ""])
         }
     }
 

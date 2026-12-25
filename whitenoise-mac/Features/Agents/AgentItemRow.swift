@@ -657,30 +657,20 @@ private struct AgentQuestionForm: View {
     let question: AgentQuestionBody
     let actions: AgentRowActions
     let isDisabled: Bool
-    /// Kept by the row alone, so a secret goes when the row does.
-    @State private var secretAnswer = AgentAnswerDraft()
-
-    private var answer: AgentAnswerDraft {
-        get { question.asksSecret ? secretAnswer : actions.answerDrafts[item, question] }
-        nonmutating set {
-            if question.asksSecret {
-                secretAnswer = newValue
-            } else {
-                actions.answerDrafts[item, question] = newValue
-            }
-        }
-    }
+    /// Kept by the row alone, so they go when it does.
+    @State private var secretAnswers: [String: AgentAnswerDraft] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(question.questions) { asked in
+                let answer = answer(to: asked)
                 VStack(alignment: .leading, spacing: 6) {
                     AgentAskedHeading(asked: asked)
                     if !asked.offered.isEmpty {
                         AgentFlowLayout(spacing: 6) {
                             ForEach(asked.offered) { option in
-                                let isOn = answer.picked[asked.id]?.contains(option.id) == true
-                                Toggle(isOn: binding(asked: asked, option: option.id)) {
+                                let isOn = answer.wrappedValue.picked.contains(option.id)
+                                Toggle(isOn: isPicked(option, for: asked)) {
                                     Text(verbatim: option.label).lineLimit(2)
                                 }
                                 .toggleStyle(.button)
@@ -694,10 +684,10 @@ private struct AgentQuestionForm: View {
                     if asked.takesText {
                         Group {
                             if asked.isSecret {
-                                SecureField(L10n.string("Answer"), text: textBinding(asked.id))
+                                SecureField(L10n.string("Answer"), text: answer.typed)
                                     .wnRoundedField()
                             } else {
-                                TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
+                                TextField(L10n.string("Answer"), text: answer.typed, axis: .vertical)
                                     .lineLimit(1...5)
                                     .wnRoundedField()
                             }
@@ -716,11 +706,12 @@ private struct AgentQuestionForm: View {
 
     private var replies: [AgentQuestionReply] {
         question.questions.compactMap { asked in
-            let options = asked.offered.map(\.id).filter { answer.picked[asked.id]?.contains($0) == true }
-            let text = asked.takesText ? answer.typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-            let answerText = (text?.isEmpty ?? true) ? nil : answer.typed[asked.id]
-            guard !options.isEmpty || answerText != nil else { return nil }
-            return AgentQuestionReply(question: asked.id, options: options, text: answerText)
+            let answer = answer(to: asked).wrappedValue
+            let options = asked.offered.map(\.id).filter(answer.picked.contains)
+            let isBlank = answer.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let text = asked.takesText && !isBlank ? answer.typed : nil
+            guard !options.isEmpty || text != nil else { return nil }
+            return AgentQuestionReply(question: asked.id, options: options, text: text)
         }
     }
 
@@ -735,19 +726,32 @@ private struct AgentQuestionForm: View {
         )
     }
 
-    private func binding(asked: AgentAsked, option: String) -> Binding<Bool> {
+    private func answer(to asked: AgentAsked) -> Binding<AgentAnswerDraft> {
         Binding(
-            get: { answer.picked[asked.id]?.contains(option) == true },
-            set: { isOn in
-                var selection = asked.allowsMultiple ? answer.picked[asked.id] ?? [] : []
-                if isOn { selection.insert(option) } else { selection.remove(option) }
-                answer.picked[asked.id] = selection
+            get: {
+                let answers = asked.isSecret ? secretAnswers : actions.answerDrafts[item, question]
+                return answers[asked.id] ?? AgentAnswerDraft()
+            },
+            set: { answer in
+                if asked.isSecret {
+                    secretAnswers[asked.id] = answer
+                } else {
+                    actions.answerDrafts[item, question][asked.id] = answer
+                }
             }
         )
     }
 
-    private func textBinding(_ id: String) -> Binding<String> {
-        Binding(get: { answer.typed[id] ?? "" }, set: { answer.typed[id] = $0 })
+    private func isPicked(_ option: AgentOffered, for asked: AgentAsked) -> Binding<Bool> {
+        let picked = answer(to: asked).picked
+        return Binding(
+            get: { picked.wrappedValue.contains(option.id) },
+            set: { isOn in
+                var selection = asked.allowsMultiple ? picked.wrappedValue : []
+                if isOn { selection.insert(option.id) } else { selection.remove(option.id) }
+                picked.wrappedValue = selection
+            }
+        )
     }
 }
 
@@ -1377,11 +1381,12 @@ struct AgentFlowLayout: Layout {
 
 #if DEBUG
     #Preview("Agent items") {
+        let actions = AgentRowActions.inert
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(AgentPreviewFixtures.transcript.mainItems) { row in
                     if let item = row.message.agent?.item {
-                        AgentItemRow(message: row.message, item: item, timeLabel: "14:02", actions: .inert)
+                        AgentItemRow(message: row.message, item: item, timeLabel: "14:02", actions: actions)
                     }
                 }
             }
