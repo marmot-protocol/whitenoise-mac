@@ -236,10 +236,7 @@ struct MarmotKit014AdoptionTests {
     private static func awaitPrompt(
         _ prompter: GroupChangeAdvisoryPrompter, other previous: UUID? = nil
     ) async -> GroupChangeAdvisoryPrompter.Prompt? {
-        for _ in 0..<10_000 {
-            if let prompt = prompter.prompt, prompt.id != previous { return prompt }
-            await Task.yield()
-        }
-        return nil
+        guard await waitFor({ prompter.prompt != nil && prompter.prompt?.id != previous }) else { return nil }
+        return prompter.prompt
     }
 }

@@ -680,9 +680,7 @@ struct ChatListSelectionTests: WorkspaceTestSupport {
         let list = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
         list.start()
         defer { list.stop() }
-        for _ in 0..<100 where list.presentedRows.count != 2 {
-            await Task.yield()
-        }
+        #expect(await waitFor { list.presentedRows.count == 2 })
 
         let drawn = list.chats(view: .archived, nicknames: .none).map(\.id)
         #expect(drawn == ["archived"])

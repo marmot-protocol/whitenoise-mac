@@ -10,6 +10,7 @@
         private var enabled = false
         private var semaphore: DispatchSemaphore?
         private var reached = false
+        private var released = false
 
         var isEnabled: Bool {
             get { lock.withLock { enabled } }
@@ -24,6 +25,8 @@
             let semaphore = lock.withLock { () -> DispatchSemaphore? in
                 guard enabled, self.semaphore == nil, !reached else { return nil }
                 reached = true
+                // A test that gave up waiting has let go already: nobody would release this call again.
+                guard !released else { return nil }
                 let semaphore = DispatchSemaphore(value: 0)
                 self.semaphore = semaphore
                 return semaphore
@@ -33,6 +36,7 @@
 
         func release() {
             let semaphore = lock.withLock { () -> DispatchSemaphore? in
+                released = true
                 let semaphore = self.semaphore
                 self.semaphore = nil
                 return semaphore

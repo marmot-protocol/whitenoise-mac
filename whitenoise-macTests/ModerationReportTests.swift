@@ -59,9 +59,7 @@ struct ModerationReportTests {
     ) async -> ModerationReporter {
         let blockedUsers = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
         blockedUsers.start()
-        for _ in 0..<100 where !blockedUsers.isLoaded {
-            await Task.yield()
-        }
+        #expect(await waitFor { blockedUsers.isLoaded })
         return ModerationReporter(
             accountRef: "account",
             accountIdHex: me,

@@ -29,9 +29,7 @@ struct AvatarAssetTests {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { !model.presentedRows.isEmpty })
 
         let chat = model.chats(view: .chats, nicknames: .none).first
         #expect(chat?.isDirect == true)

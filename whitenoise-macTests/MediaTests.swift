@@ -3951,9 +3951,7 @@ struct MediaTests: WorkspaceTestSupport {
         await state.deleteAllData()
         runtime.releaseMediaDownloadGate()
         await load
-        for _ in 0..<20 where !state.mediaDiskStoreTasks.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { state.mediaDiskStoreTasks.isEmpty })
 
         guard case .loaded(let loaded) = stateStore.state else {
             Issue.record("Expected late media download to display after a failed deleteAllData()")
@@ -4177,11 +4175,7 @@ struct MediaTests: WorkspaceTestSupport {
 
         runtime.releaseMediaDownloadGate()
         await load
-        for _ in 0..<20 where !state.mediaDiskStoreTasks.isEmpty {
-            await Task.yield()
-        }
-
-        #expect(state.mediaDiskStoreTasks.isEmpty)
+        #expect(await waitFor { state.mediaDiskStoreTasks.isEmpty })
         #expect(!state.mediaAttachmentDownloads.contains(cacheKey))
         if case .loaded = stateStore.state {
             Issue.record("Late download should not update loaded state after deleteAllData()")
