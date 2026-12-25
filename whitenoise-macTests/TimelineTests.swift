@@ -9763,7 +9763,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.activeChats.first(where: { $0.id == "group" }))
         state.selectChat(chat)
 
-        let deniedTask = Task { await state.toggleVoiceRecording() }
+        let deniedTask = Task { await state.startVoiceRecording() }
         #expect(await microphoneGate.waitUntilRequested())
         microphoneGate.denyAccess()
 

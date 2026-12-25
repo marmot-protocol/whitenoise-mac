@@ -470,6 +470,11 @@
             set { recordedStateLock.withLock { _openConversationWindowCallCount = newValue } }
         }
         var _openConversationWindowCallCount = 0
+        /// The rows each conversation window was asked to open with, in call order.
+        var openedConversationWindowRows: [UInt32?] {
+            recordedStateLock.withLock { _openedConversationWindowRows }
+        }
+        var _openedConversationWindowRows: [UInt32?] = []
         var openConversationWindowHandler:
             (
                 @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription

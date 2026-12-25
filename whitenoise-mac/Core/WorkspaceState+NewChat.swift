@@ -712,7 +712,7 @@ extension WorkspaceState {
     /// for another.
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
-    /// account is active by the time this runs, nothing is opened or created.
+    /// account is active by the time this runs, nothing happens.
     /// A caller that presents its own result can receive the chat ID without selecting it or changing New Chat’s draft and error UI.
     @discardableResult
     func startDirectChat(
@@ -721,11 +721,11 @@ extension WorkspaceState {
         expectedAccountId: String? = nil,
         presentResult: Bool = true
     ) async -> String? {
+        if let expectedAccountId, activeAccountId != expectedAccountId { return nil }
         guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
             if presentResult { lastError = ChatCreationFailure.ownAccountMessage }
             return nil
         }
-        if let expectedAccountId, activeAccountId != expectedAccountId { return nil }
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
             // Support keeps an existing conversation in its current list and presents it itself.
             if !presentResult { return existing.id }

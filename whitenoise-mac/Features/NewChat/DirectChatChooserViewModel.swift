@@ -72,10 +72,10 @@ final class DirectChatChooserViewModel {
 
     /// Entry point for a person row: creates the first direct chat straight away, and asks only
     /// when there is already one to continue.
-    func choose(_ recipient: NewChatRecipient, from source: DirectChatChooserSource) async {
-        // The chooser acts for the account it was opened under. Start New runs in a task the
-        // view launches later, and an account switch in between must not create the chat under
-        // the account switched to.
+    func choose(_ recipient: NewChatRecipient, from source: DirectChatChooserSource) {
+        // Both outcomes act for the account the person was chosen under. Each creates its chat in
+        // a task that runs later, and an account switch in between must not create it under the
+        // account switched to.
         let accountId = source.activeAccountId()
         let conversations = source.conversations()
         let choices = DirectChatChoices.existing(
@@ -85,7 +85,7 @@ final class DirectChatChooserViewModel {
         )
         guard !choices.isEmpty else {
             presentation = nil
-            await source.startFirst(recipient, accountId)
+            Task { await source.startFirst(recipient, accountId) }
             return
         }
         presentation = DirectChatChooserPresentation(

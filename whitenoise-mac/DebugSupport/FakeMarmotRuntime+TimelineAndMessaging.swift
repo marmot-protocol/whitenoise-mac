@@ -88,6 +88,7 @@
         ) async throws -> ConversationWindowSubscription {
             let callIndex = recordedStateLock.withLock {
                 _openConversationWindowCallCount += 1
+                _openedConversationWindowRows.append(initialRows)
                 return _openConversationWindowCallCount
             }
             openedConversationWindowModes[groupIdHex, default: []].append(mode)

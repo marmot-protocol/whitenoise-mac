@@ -38,11 +38,11 @@ struct DirectChatChooserTests {
         )
     }
 
-    private static func recipient() -> NewChatRecipient {
+    private static func recipient(accountIdHex: String = peer) -> NewChatRecipient {
         NewChatRecipient(
             sourceQuery: "",
             memberRef: "npub1bob",
-            accountIdHex: peer,
+            accountIdHex: accountIdHex,
             npub: "npub1bob",
             displayName: "Bob",
             pictureURL: nil
@@ -108,9 +108,10 @@ struct DirectChatChooserTests {
         let recorder = Recorder()
         let model = DirectChatChooserViewModel()
 
-        await model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
+        model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
 
         #expect(model.presentation == nil)
+        #expect(await waitFor { !recorder.startedFirst.isEmpty })
         #expect(recorder.startedFirst == [Self.peer])
         #expect(recorder.started.isEmpty)
     }
@@ -123,10 +124,10 @@ struct DirectChatChooserTests {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        await DirectChatChooserViewModel().choose(Self.recipient(), from: .workspace(state))
+        DirectChatChooserViewModel().choose(Self.recipient(), from: .workspace(state))
 
+        #expect(await waitFor { state.selection == .chat("held-by-marmotkit") })
         #expect(runtime.createGroupAttempts.isEmpty)
-        #expect(state.selection == .chat("held-by-marmotkit"))
     }
 
     @Test func anExistingChatIsOfferedAlongsideANewOne() async throws {
@@ -134,7 +135,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let presentation = try #require(model.presentation)
         #expect(presentation.choices.map(\.id) == ["dm"])
         #expect(recorder.started.isEmpty)
@@ -150,7 +151,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let choice = try #require(model.presentation?.choices.first)
         await model.open(choice, from: source)
 
@@ -165,7 +166,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [], archived: [Self.chat("archived")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let choice = try #require(model.presentation?.choices.first)
         #expect(choice.isArchived)
         await model.open(choice, from: source)
@@ -201,7 +202,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         #expect(model.presentation?.accountId == "account-a")
         recorder.activeAccountId = "account-b"
         await model.startNew(from: source)
@@ -209,31 +210,42 @@ struct DirectChatChooserTests {
         #expect(recorder.startedUnder == ["account-a"])
     }
 
+    /// The chat is started in a task. An account switch already on its way when the person is chosen
+    /// must not move the chat to the account switched to.
     @Test func aFirstDirectChatIsBoundToTheAccountItWasChosenUnder() async {
         let recorder = Recorder()
-        let model = DirectChatChooserViewModel()
+        let source = Self.source(active: [], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
+        DirectChatChooserViewModel().choose(Self.recipient(), from: source)
+        recorder.activeAccountId = "account-b"
 
+        #expect(await waitFor { !recorder.startedUnder.isEmpty })
         #expect(recorder.startedUnder == ["account-a"])
     }
 
-    /// The workspace side: a start bound to an account that is no longer active creates nothing.
-    @Test func theWorkspaceSourceDoesNotStartANewChatUnderAnotherAccount() async throws {
+    /// The workspace side: a start bound to an account that is no longer active opens nothing, creates
+    /// nothing and reports nothing under the account that is.
+    @Test func theWorkspaceSourceDoesNotStartAChatUnderAnotherAccount() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        #expect(state.activeAccountId != nil)
+        let account = try #require(state.activeAccount)
+        state.chatsByAccount[account.id, default: []].append(Self.chat("dm"))
+        let selection = state.selection
         let source = DirectChatChooserSource.workspace(state)
-        #expect(source.activeAccountId() == state.activeAccountId)
+        #expect(source.activeAccountId() == account.id)
 
         await source.startFirst(Self.recipient(), "Another Account")
         await source.startNew(Self.recipient(), "Another Account")
+        // The person chosen can be the account switched to.
+        await source.startFirst(Self.recipient(accountIdHex: account.accountIdHex), "Another Account")
 
-        #expect(runtime.createdGroupMemberRefs.isEmpty)
-        #expect(state.selection != .chat("created-group"))
+        #expect(state.selection == selection)
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+        #expect(runtime.createGroupAttempts.isEmpty)
+        #expect(state.lastError == nil)
 
-        await source.startNew(Self.recipient(), state.activeAccountId)
+        await source.startNew(Self.recipient(), account.id)
 
         #expect(runtime.createdGroupMemberRefs == ["npub1bob"])
         #expect(state.selection == .chat("created-group"))
@@ -244,7 +256,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         model.cancel()
         await model.startNew(from: source)
 
