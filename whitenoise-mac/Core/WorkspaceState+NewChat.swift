@@ -655,7 +655,6 @@ extension WorkspaceState {
             guard presentResult else { return groupIdHex }
             selection = .chat(groupIdHex)
             closeNewChatComposer()
-            beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
             return groupIdHex
         } catch {
             guard activeAccountId == accountId else { return nil }
@@ -762,7 +761,6 @@ extension WorkspaceState {
         )
         selection = .chat(groupIdHex)
         closeNewChatComposer()
-        beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
     }
 
     /// Answer a create that added nobody: a nonempty roster where MDK found no one available, so

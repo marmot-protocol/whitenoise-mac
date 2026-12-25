@@ -90,28 +90,9 @@ final class WorkspaceState {
     @ObservationIgnored var chatIndexByAccount: [String: [String: Int]] = [:]
     @ObservationIgnored var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
     @ObservationIgnored var archivedChatIndexByAccount: [String: [String: Int]] = [:]
-    /// Ids of the chats whose transcript window is currently cached in `messageTimelineStores`.
-    /// The message arrays themselves live only on the stores; tracking membership in a small set
-    /// (rather than a parallel `[String: [MessageItem]]`) avoids copying the open conversation's
-    /// window on every timeline delta while preserving the cached/not-cached distinction the
-    /// prune and reseed paths rely on.
-    @ObservationIgnored var cachedMessageChatIds: Set<String> = []
-    @ObservationIgnored var messageTimelineStores: [String: MessageTimelineStore] = [:]
-
-    /// Backing timeline snapshot for tests and non-UI lookups, derived from the per-chat stores.
-    /// Swift Observation tracks an observed dictionary as one property, so UI reads must still go
-    /// through `messageTimelineStores` to subscribe only to the selected chat's transcript
-    /// (whitenoise-mac#176); this derivation reads only `@ObservationIgnored` storage.
-    var messagesByChat: [String: [MessageItem]] {
-        var result: [String: [MessageItem]] = [:]
-        result.reserveCapacity(cachedMessageChatIds.count)
-        for id in cachedMessageChatIds {
-            if let store = messageTimelineStores[id] {
-                result[id] = store.messages
-            }
-        }
-        return result
-    }
+    /// The open chat's messages. Changing the chat or the profile starts an empty one, so nothing one
+    /// chat or profile has loaded can show in another.
+    private(set) var transcript = MessageTimelineStore()
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
     /// Single injectable owner of `UserDefaults`-backed app preferences.
@@ -181,7 +162,10 @@ final class WorkspaceState {
     var activeAccountId: String? {
         didSet {
             // Two accounts can have the very same group and message open.
-            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+            if activeAccountId != oldValue {
+                messagePendingEditHistory = nil
+                startEmptyTranscript()
+            }
             updateSelectedChat()
         }
     }
@@ -205,9 +189,9 @@ final class WorkspaceState {
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()
+                startEmptyTranscript()
             }
             dismissGroupImagePickerIfSelectedChatUnavailable()
-            ensureSelectedMessageTimelineStore()
             persistSelectedChatForRestorationIfEnabled()
         }
     }
@@ -556,8 +540,6 @@ final class WorkspaceState {
     var groupTranscriptExportStatus: String?
     var mutatingGroupMemberId: String?
     var storageRootPath = MarmotClient.defaultStorageRootPath()
-    var timelinePagingByChat: [String: TimelinePagingState] = [:]
-    var timelineInitialLoadGroupId: String?
     var draftTextByConversation: [ComposerDraftKey: String] = [:]
     var composerMentionSelectionsByConversation: [ComposerDraftKey: [ComposerMentionSelection]] = [:]
     var replyDraftContextByConversation: [ComposerDraftKey: MessageReplyContext] = [:]
@@ -951,7 +933,6 @@ final class WorkspaceState {
     init(
         accounts: [AccountItem] = [],
         chatsByAccount: [String: [ChatItem]] = [:],
-        messagesByChat: [String: [MessageItem]] = [:],
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
@@ -995,8 +976,6 @@ final class WorkspaceState {
     ) {
         self.accountRoster = AccountRoster(accounts: accounts)
         self.chatsByAccount = chatsByAccount.mapValues { Self.deduplicatedChats($0) }
-        self.messageTimelineStores = messagesByChat.mapValues { MessageTimelineStore.loaded(with: $0) }
-        self.cachedMessageChatIds = Set(messagesByChat.keys)
         self.localNotificationCenter = localNotificationCenter ?? MacLocalNotificationCenter()
         self.appActivityProvider = appActivityProvider
         self.appActivationHandler = appActivationHandler
@@ -1052,7 +1031,6 @@ final class WorkspaceState {
             guard case .open = response.action else { return }
             self?.handleNotificationResponse(response.userInfo)
         }
-        ensureSelectedMessageTimelineStore()
     }
 
     static func defaultConversationWindowVisibilityProvider() -> Bool {
@@ -1080,12 +1058,12 @@ final class WorkspaceState {
                 AccountItem.samples[1].id: Array(ChatItem.samples.dropFirst()),
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
-            messagesByChat: MessageItem.samples,
             preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id
         state.selection = .chat(ChatItem.samples[0].id)
+        state.transcript.replace(with: MessageItem.samples[ChatItem.samples[0].id] ?? [])
         return state
     }
 
@@ -1358,62 +1336,9 @@ final class WorkspaceState {
         if chat != selectedChat { selectedChat = chat }
     }
 
-    @discardableResult
-    func ensureMessageTimelineStore(for groupIdHex: String) -> MessageTimelineStore {
-        if let store = messageTimelineStores[groupIdHex] {
-            return store
-        }
-        // A chat is only ever cached while its store exists (`cachedMessageChatIds` is kept a
-        // subset of `messageTimelineStores`), so a missing store means there is nothing to seed.
-        let store = MessageTimelineStore()
-        messageTimelineStores[groupIdHex] = store
-        return store
-    }
-
-    func ensureSelectedMessageTimelineStore() {
-        guard let selectedChat else { return }
-        ensureMessageTimelineStore(for: selectedChat.id)
-    }
-
-    var selectedMessages: [MessageItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messages ?? []
-    }
-
-    var selectedTimelineDisplayItems: [TimelineMessageDisplayItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.displayItems ?? []
-    }
-
-    func refreshTimelineDisplayItems(referenceDate: Date, locale: Locale) {
-        for store in messageTimelineStores.values {
-            store.refreshDisplayItems(referenceDate: referenceDate, locale: locale)
-        }
-    }
-
-    var selectedMessageIDs: [String] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messageIDs ?? []
-    }
-
-    var selectedTimelinePaging: TimelinePagingState {
-        guard let selectedChat else { return .empty }
-        return timelinePagingByChat[selectedChat.id] ?? .empty
-    }
-
-    var selectedTimelineIsLoadingInitialPage: Bool {
-        guard let selectedChat else { return false }
-        return timelineInitialLoadGroupId == selectedChat.id
-            && !(messageTimelineStores[selectedChat.id]?.isLoaded ?? false)
-    }
-
-    func timelineMessage(groupIdHex: String, messageId: String) -> MessageItem? {
-        messageTimelineStores[groupIdHex]?.lookup[messageId]
-    }
-
-    func selectedTimelineContainsMessage(_ messageId: String) -> Bool {
-        guard let selectedChat else { return false }
-        return messageTimelineStores[selectedChat.id]?.containsMessage(id: messageId) ?? false
+    func startEmptyTranscript() {
+        transcript = MessageTimelineStore()
+        pruneMediaDownloadCache(keeping: nil)
     }
 
     var marmotBuildSummary: String {

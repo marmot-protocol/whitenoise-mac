@@ -36,8 +36,8 @@ struct TranscriptRowCell: View {
     var body: some View {
         Group {
             switch row {
-            case .loadingOlder(let isLoading), .loadingNewer(let isLoading):
-                TimelinePageLoadingRow(isLoading: isLoading)
+            case .loadingOlder, .loadingNewer:
+                TimelinePageLoadingRow()
             case .message(
                 let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, let cluster,
                 let isBodyExpanded

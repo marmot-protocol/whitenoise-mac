@@ -142,7 +142,8 @@ struct ReplyQuoteMarkdownTests {
                 ])
             ]
         )
-        let store = MessageTimelineStore.loaded(with: [try Self.reply(quoting: preview, mentionNames: [npub: "Carol"])])
+        let store = MessageTimelineStore()
+        store.replace(with: [try Self.reply(quoting: preview, mentionNames: [npub: "Carol"])])
         #expect(store.lookup[Self.replyId]?.replyContext?.body == "hi @Carol")
 
         #expect(!store.relabelMention(bech32: "npub1" + String(repeating: "z", count: 58), name: "Dave"))

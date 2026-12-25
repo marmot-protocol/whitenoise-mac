@@ -1898,7 +1898,7 @@ struct SettingsTests: WorkspaceTestSupport {
         }
 
         let secondaryItem = try #require(state.accounts.first { $0.id == secondary.label })
-        state.prepareForActiveAccountSwitch(to: secondaryItem, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: secondaryItem)
         try await state.configureObservabilityRuntime()
         runtime.releaseProductAnalyticsRuntimeConfigGate()
         try await stalePrimaryConfiguration
@@ -2814,10 +2814,7 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.handleNotificationUpdate(accountAUpdate)
-        state.prepareForActiveAccountSwitch(
-            to: AccountItem(summary: accountB),
-            preservingMessageCacheFor: nil
-        )
+        state.prepareForActiveAccountSwitch(to: AccountItem(summary: accountB))
         await state.handleNotificationUpdate(accountAUpdate)
         await state.handleNotificationUpdate(
             notificationUpdate(

@@ -2230,7 +2230,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         state.selection = .chat(groupChat.id)
@@ -2245,7 +2245,7 @@ struct GroupsTests: WorkspaceTestSupport {
         }
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         #expect(state.activeAccountId == "Backup Account")
         #expect(state.groupMemberDetailsCache.isEmpty)
 
@@ -5432,7 +5432,7 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         try #require(state.archivedChats.first?.directPeerAccountIdHex == peer)
 
@@ -5441,7 +5441,7 @@ struct GroupsTests: WorkspaceTestSupport {
         while !runtime.didReachGroupMutationGate {
             await Task.yield()
         }
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         #expect(state.activeAccountId == "Backup Account")
         // The fake serves every account the same groups, so the backup account's own initial pick
         // could land on "direct-group" too. A chat already open under it rules that out: only the

@@ -298,14 +298,14 @@ extension MessageForwardViewModel {
             let account = workspace.activeAccount
         else { return nil }
         let ids = Set(workspace.forwardingMessageIds)
-        let messages = workspace.selectedMessages.filter { ids.contains($0.id) }
+        let messages = workspace.transcript.messages.filter { ids.contains($0.id) }
         let sourceChatId = workspace.selectedChat?.id
         let model = MessageForwardViewModel(
             messages: messages,
             currentSelection: { [weak workspace] in
                 guard let workspace, workspace.activeAccountId == account.id, workspace.selectedChat?.id == sourceChatId
                 else { return nil }
-                return workspace.selectedMessages.filter { ids.contains($0.id) }
+                return workspace.transcript.messages.filter { ids.contains($0.id) }
             },
             dependencies: .live(workspace: workspace, account: account, client: client)
         )

@@ -1122,11 +1122,9 @@ extension WorkspaceState {
     }
 
     private func retainedMediaDownloadKeys(groupIdHex: String?) -> Set<String> {
-        guard let accountId = activeAccountId, let groupIdHex,
-            let timelineStore = messageTimelineStores[groupIdHex]
-        else { return [] }
+        guard let accountId = activeAccountId, let groupIdHex else { return [] }
         return Set(
-            timelineStore.messages.flatMap { message in
+            transcript.messages.flatMap { message in
                 message.mediaAttachments.map { attachment in
                     mediaDownloadKey(
                         accountId: accountId,

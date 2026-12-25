@@ -394,7 +394,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
             isDirect: false
         )
         let olderMessageId = String(repeating: "b", count: 64)
-        workspace.ensureMessageTimelineStore(for: groupId).replace(
+        workspace.transcript.replace(
             with: [
                 MessageItem(
                     id: olderMessageId,
@@ -602,7 +602,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         // Seed workspace's timeline store with an older message while pausing snapshot presentation
         // so the store lags the authoritative tail snapshot installed on the model.
         let olderMessageId = String(repeating: "1", count: 64)
-        workspace.ensureMessageTimelineStore(for: groupId).replace(
+        workspace.transcript.replace(
             with: [
                 MessageItem(
                     id: olderMessageId,

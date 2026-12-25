@@ -2529,18 +2529,12 @@ struct PureValueTests {
 
         let duplicates = [message(id: "dup", body: "first"), message(id: "dup", body: "second")]
 
-        // init path does not trap, resolves the later item, and keeps observed arrays unique.
-        let store = MessageTimelineStore.loaded(with: duplicates)
+        let store = MessageTimelineStore()
+        store.replace(with: duplicates)
+
         #expect(store.messages.map(\.body) == ["second"])
         #expect(store.messageIDs == ["dup"])
         #expect(store.lookup["dup"]?.body == "second")
-
-        // replace() behaves identically.
-        let replaced = MessageTimelineStore()
-        replaced.replace(with: duplicates)
-        #expect(replaced.messages.map(\.body) == ["second"])
-        #expect(replaced.messageIDs == ["dup"])
-        #expect(replaced.lookup["dup"]?.body == "second")
     }
 
     @MainActor
@@ -2548,73 +2542,45 @@ struct PureValueTests {
         // Regression for whitenoise-mac#394: decrypted attachment payloads for messages that
         // leave the selected timeline window must be released instead of staying resident until
         // the user switches conversations.
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let staleAttachment = MessageMediaAttachment(
-            id: "stale-attachment",
-            reference: mediaReference(fileName: "stale.png", mediaType: "image/png")
-        )
-        let retainedAttachment = MessageMediaAttachment(
-            id: "retained-attachment",
-            reference: mediaReference(fileName: "retained.png", mediaType: "image/png")
-        )
-        let staleMessage = MessageItem(
-            id: "stale-message",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Scrolled away",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false,
-            mediaAttachments: [staleAttachment]
-        )
-        let retainedMessage = MessageItem(
-            id: "retained-message",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Still visible",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false,
-            mediaAttachments: [retainedAttachment]
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [staleMessage, retainedMessage]],
-            localNotificationCenter: NoopLocalNotificationCenter(),
-            appActivityProvider: { false },
-            conversationWindowVisibilityProvider: { false }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
-
-        let staleKey = state.mediaDownloadKey(message: staleMessage, attachment: staleAttachment)
-        let retainedKey = state.mediaDownloadKey(message: retainedMessage, attachment: retainedAttachment)
-        let staleStore = mediaDownloadStore(
-            plaintext: Data("stale decrypted plaintext".utf8),
-            fileName: "stale.png",
-            payloadId: "stale-payload"
-        )
-        let retainedStore = mediaDownloadStore(
-            plaintext: Data("retained decrypted plaintext".utf8),
-            fileName: "retained.png",
-            payloadId: "retained-payload"
-        )
-        state.mediaDownloads[staleKey] = staleStore
-        state.mediaDownloads[retainedKey] = retainedStore
-
-        state.replaceMessages([retainedMessage], groupIdHex: chat.id)
-
-        #expect(state.mediaDownloads[staleKey] == nil)
-        #expect(staleStore.state == .idle)
-        let retained = try #require(state.mediaDownloads[retainedKey])
-        #expect(retained === retainedStore)
-        let retainedData: Data?
-        if case .loaded(let download) = retained.state {
-            retainedData = download.data
-        } else {
-            retainedData = nil
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        func show(_ messageIds: [String]) async {
+            let messages = messageIds.map { id in
+                timelineMessage(
+                    id: id, groupIdHex: "group", sender: "alice", plaintext: "", recordedAt: 1_700_000_000,
+                    media: [mediaReference(fileName: "\(id).png", mediaType: "image/png")])
+            }
+            await state.applyTimelineWindow(
+                TimelinePageFfi(messages: messages, hasMoreBefore: false, hasMoreAfter: false),
+                groupIdHex: "group", account: activeAccount, client: runtime)
         }
-        #expect(retainedData == Data("retained decrypted plaintext".utf8))
+        func download(of messageId: String) throws -> (key: String, store: MediaDownloadStateStore) {
+            let message = try #require(state.transcript.lookup[messageId])
+            let attachment = try #require(message.mediaAttachments.first)
+            let store = mediaDownloadStore(
+                plaintext: Data(messageId.utf8), fileName: "\(messageId).png", payloadId: messageId)
+            return (state.mediaDownloadKey(message: message, attachment: attachment), store)
+        }
+        await show(["stale", "retained"])
+        let stale = try download(of: "stale")
+        let retained = try download(of: "retained")
+        state.mediaDownloads[stale.key] = stale.store
+        state.mediaDownloads[retained.key] = retained.store
+
+        await show(["retained"])
+
+        #expect(state.mediaDownloads[stale.key] == nil)
+        #expect(stale.store.state == .idle)
+        #expect(state.mediaDownloads[retained.key] === retained.store)
+        guard case .loaded(let download) = retained.store.state else {
+            Issue.record("Expected the media of a message still shown to stay")
+            return
+        }
+        #expect(download.data == Data("retained".utf8))
     }
 
     @MainActor

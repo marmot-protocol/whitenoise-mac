@@ -51,8 +51,6 @@ extension WorkspaceState {
         }
         selection = .chat(chat.id)
         closeNewChatComposer()
-        pruneMessageCache(keeping: chat.id)
-        beginTimelineInitialLoadIfNeeded(groupIdHex: chat.id)
     }
 
     func showNewChat() {

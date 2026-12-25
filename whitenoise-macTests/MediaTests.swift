@@ -2824,7 +2824,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
 
         await state.loadMediaAttachment(attachment, for: message)
         let stateAfterFirstLoad = state.mediaDownloadState(for: message, attachment: attachment)
@@ -3853,7 +3853,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: chat.id)
+        state.transcript.replace(with: [message])
 
         state.suppressAllMediaDiskStores()
         await state.loadMediaAttachment(attachment, for: message)
@@ -3931,7 +3931,7 @@ struct MediaTests: WorkspaceTestSupport {
             ).first
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         // `deleteAllData()` recovery reloads the selected timeline after a failed wipe. Keep this
         // fixture message in that recovered window so the test continues to model a visible tile
         // whose late download is still allowed to publish.
@@ -4020,7 +4020,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         let key = state.mediaDownloadKey(message: message, attachment: attachment)
         let stateStore = state.mediaDownloadStateStore(for: message, attachment: attachment)
         let cacheKey = MessageMediaDiskCacheKey(
@@ -4045,14 +4045,12 @@ struct MediaTests: WorkspaceTestSupport {
         // Model AutomaticMediaDownloadModifier.onDisappear: the tile is gone, but the download it
         // started goes on and must stay joinable by the returning tile.
         load.cancel()
-        state.replaceMessages([], groupIdHex: "group")
-        state.pruneMediaDownloadCache(keeping: "other-group")
         #expect(stateStore.state == .idle)
         #expect(state.mediaDownloads[key] == nil)
         #expect(state.mediaAttachmentDownloads.contains(cacheKey))
 
         state.selection = .chat("group")
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
         let recreatedStateStore = state.mediaDownloadStateStore(for: message, attachment: attachment)
         #expect(recreatedStateStore !== stateStore)
         #expect(recreatedStateStore.state == .idle)
@@ -4751,7 +4749,7 @@ struct MediaTests: WorkspaceTestSupport {
             ]
         )
         let attachment = try #require(message.mediaAttachments.first)
-        state.replaceMessages([message], groupIdHex: "group")
+        state.transcript.replace(with: [message])
 
         await state.loadMediaAttachment(attachment, for: message)
         guard case .failed = state.mediaDownloadState(for: message, attachment: attachment) else {

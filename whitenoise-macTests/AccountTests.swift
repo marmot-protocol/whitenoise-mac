@@ -2659,7 +2659,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.isLoadingComposeContacts = true
         state.composeContactsGeneration = 41
 
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
 
         // Live account switches must not inherit groupIdHex-keyed read markers or the
         // previous identity's compose-flow contact directory. See #429/#588.
@@ -2707,7 +2707,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         await state.showGroupDetails(for: groupChat)
@@ -2717,7 +2717,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.groupTranscriptExportStatus = "Exported 1 transcript event to /tmp/transcript.json."
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
 
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
 
         // Live switches are account-boundary teardown: account A's details/transcript-export UI
         // must not stay visible under account B. See #420.
@@ -2775,7 +2775,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let primaryAccount = try #require(state.accounts.first { $0.id == "Desktop Account" })
-        state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: primaryAccount)
         await state.reloadChats(forceFreshSnapshot: true)
         let groupChat = try #require(state.activeChats.first { $0.id == "group" })
         await state.showGroupDetails(for: groupChat)
@@ -2785,7 +2785,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(await waitForSemaphore(exportEntered, timeout: .now() + 2) == .success)
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.prepareForActiveAccountSwitch(to: backupAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: backupAccount)
         releaseExport.signal()
         await exportTask.value
 
@@ -3183,7 +3183,7 @@ struct AccountTests: WorkspaceTestSupport {
     @MainActor
     @Test func tappingTheActiveAccountAvatarWhileReadingChatsChangesNothing() async throws {
         // Tapping the rail avatar that is already selected used to run the full account switch:
-        // every cached timeline was dropped, the chat-list listener was torn down and re-subscribed,
+        // the open transcript was dropped, the chat-list listener was torn down and re-subscribed,
         // and the filter/search were reset — so the window blanked and reloaded for a tap that
         // could not change anything. It must now be inert.
         let state = WorkspaceState.preview()
@@ -3191,15 +3191,14 @@ struct AccountTests: WorkspaceTestSupport {
         let openChat = try #require(state.selectedChat)
         state.chatListFilter = .archived
         state.searchText = "invoice"
-        let cachedChatIdsBefore = state.cachedMessageChatIds
+        let transcriptBefore = state.transcript
         let reloadGenerationBefore = state.reloadChatsGeneration
-        #expect(!cachedChatIdsBefore.isEmpty)
 
         state.selectAccount(active)
 
         #expect(state.activeAccountId == active.id)
         #expect(state.selection == .chat(openChat.id))
-        #expect(state.cachedMessageChatIds == cachedChatIdsBefore)
+        #expect(state.transcript === transcriptBefore)
         #expect(state.chatListFilter == .archived)
         #expect(state.searchText == "invoice")
         // The teardown cancels any in-flight chat-list reload and starts a new one; the generation
@@ -3245,14 +3244,14 @@ struct AccountTests: WorkspaceTestSupport {
         let state = WorkspaceState.preview()
         let active = try #require(state.activeAccount)
         let openChat = try #require(state.selection)
-        let cachedChatIdsBefore = state.cachedMessageChatIds
+        let transcriptBefore = state.transcript
         let reloadGenerationBefore = state.reloadChatsGeneration
 
         state.selectAccountFromSettings(active)
 
         #expect(state.selection == openChat)
         #expect(state.activeAccountId == active.id)
-        #expect(state.cachedMessageChatIds == cachedChatIdsBefore)
+        #expect(state.transcript === transcriptBefore)
         #expect(state.reloadChatsGeneration == reloadGenerationBefore)
     }
 
@@ -3272,7 +3271,7 @@ struct AccountTests: WorkspaceTestSupport {
             account: active,
             client: runtime
         )
-        #expect(state.cachedMessageChatIds.contains("group"))
+        #expect(state.transcript.isLoaded)
         let chatListReadsBefore = runtime.chatListSubscriptionCount
 
         let reloadGenerationBefore = state.reloadChatsGeneration
@@ -3284,7 +3283,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.chatListSubscriptionCount == chatListReadsBefore)
         #expect(state.reloadChatsGeneration == reloadGenerationBefore)
         #expect(state.selection == .chat("group"))
-        #expect(state.cachedMessageChatIds.contains("group"))
+        #expect(state.transcript.isLoaded)
     }
 
     @MainActor
@@ -3400,6 +3399,47 @@ struct AccountTests: WorkspaceTestSupport {
         )
         #expect(secondaryResolved?.profileDisplayName == "Secondary Alias")
         #expect(runtime.userProfileCallCount > baselineProfileCalls)
+    }
+
+    /// Two profiles on this Mac can be in the same group. A banner for the other one opens the group as
+    /// that profile sees it: what the first profile sent would otherwise show as sent by the second.
+    @MainActor
+    @Test func aNotificationForAnotherProfileDropsTheOpenTranscript() async throws {
+        let other = AccountSummaryFfi(
+            label: "other-account",
+            accountIdHex: "2222222222222222222222222222222222222222222222222222222222222222",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), other])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let first = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "mine", groupIdHex: "group", sender: first.accountIdHex, plaintext: "Hello",
+                        recordedAt: 1_700_000_000)
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "group",
+            account: first,
+            client: runtime
+        )
+        #expect(state.transcript.messages.map(\.id) == ["mine"])
+
+        state.handleNotificationResponse(["groupIdHex": "group", "accountIdHex": other.accountIdHex])
+        #expect(await waitFor { state.selectedChat?.id == "group" && state.activeAccountId != first.id })
+
+        let shown = state.transcript.messages.map(\.id)
+        #expect(shown.isEmpty)
     }
 
     @MainActor

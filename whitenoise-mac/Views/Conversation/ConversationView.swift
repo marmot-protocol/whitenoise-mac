@@ -241,7 +241,7 @@ struct ConversationView: View {
         // Agent items in a loaded subagent thread go to that thread, and every agent row carries
         // its presses and its thread's state (`AgentTranscript`).
         let agentTranscript = model.agents.transcript(
-            displayItems: workspace.selectedTimelineDisplayItems,
+            displayItems: workspace.transcript.displayItems,
             localAccountIdHex: model.account.accountIdHex
         )
         let displayItems = agentTranscript.mainItems
@@ -273,9 +273,9 @@ struct ConversationView: View {
             canAnswerSecret: agentActions.canAnswerSecret,
             uninterruptibleAgents: agentActions.uninterruptibleAgents
         )
-        let messageIDs = workspace.selectedMessageIDs
-        let paging = workspace.selectedTimelinePaging
-        let isLoadingInitialPage = workspace.selectedTimelineIsLoadingInitialPage
+        let messageIDs = workspace.transcript.messageIDs
+        let paging = workspace.transcript.paging
+        let isLoadingInitialPage = !workspace.transcript.isLoaded
         let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
         let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let canOpenFind =
@@ -1019,7 +1019,7 @@ struct ConversationView: View {
                     workspace.selectedChat?.id == groupIdHex
                 else { return [] }
                 let transcript = model.agents.transcript(
-                    displayItems: workspace.selectedTimelineDisplayItems,
+                    displayItems: workspace.transcript.displayItems,
                     localAccountIdHex: model.account.accountIdHex
                 )
                 let messages: [MessageItem]
@@ -1043,7 +1043,7 @@ struct ConversationView: View {
                     workspace.activeAccountId == accountId,
                     workspace.selectedChat?.id == groupIdHex,
                     !isDeletedInSnapshot(),
-                    let message = workspace.messageTimelineStores[groupIdHex]?.lookup[itemID.messageId],
+                    let message = workspace.transcript.lookup[itemID.messageId],
                     !message.isDeleted,
                     let attachment = message.contentMediaAttachments.first(where: { $0.id == itemID.attachmentId }),
                     attachment.kind == .audio,
@@ -1144,7 +1144,7 @@ struct ConversationView: View {
                 accountIdHex: message.senderAccountIdHex, displayName: message.senderName, pictureURL: pictureURL)
         }
         if workspace.selectedChat?.id == chat.id {
-            for loaded in workspace.selectedMessages { addSender(of: loaded, replacing: false) }
+            for loaded in workspace.transcript.messages { addSender(of: loaded, replacing: false) }
         }
         if let message { addSender(of: message, replacing: true) }
         if let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == chat.id {
@@ -1290,7 +1290,7 @@ struct ConversationView: View {
     /// Scrolls to a message, jumping the window to it first when it is not loaded.
     @discardableResult
     private func revealMessage(_ messageId: String) async -> MessageRevealOutcome {
-        if !workspace.selectedTimelineContainsMessage(messageId) {
+        if !workspace.transcript.containsMessage(id: messageId) {
             switch await model.jump(to: messageId) {
             case .landed: break
             case .notFound: return .unavailable
@@ -1299,7 +1299,7 @@ struct ConversationView: View {
         }
         guard workspace.selectedChat?.id == chat.id else { return .failed }
         // The window holds the message but the transcript does not draw it (hidden, blocked).
-        guard workspace.selectedTimelineContainsMessage(messageId) else { return .unavailable }
+        guard workspace.transcript.containsMessage(id: messageId) else { return .unavailable }
         // A message in a subagent's thread opens that thread (and the ones around it) at it; one in
         // the main chat closes any thread open in its place.
         let request = TranscriptScrollRequest(target: .center(id: messageId))
@@ -1310,7 +1310,7 @@ struct ConversationView: View {
     /// The conversation's agent rows, as the body reads them.
     private func agentTranscript() -> AgentTranscript {
         model.agents.transcript(
-            displayItems: workspace.selectedTimelineDisplayItems,
+            displayItems: workspace.transcript.displayItems,
             localAccountIdHex: model.account.accountIdHex
         )
     }
@@ -1363,7 +1363,7 @@ struct ConversationView: View {
             return
         }
         let target: TranscriptScrollTarget
-        if let divider = model.unreadDivider, workspace.selectedTimelineContainsMessage(divider.messageIdHex) {
+        if let divider = model.unreadDivider, workspace.transcript.containsMessage(id: divider.messageIdHex) {
             // A first unread message in a subagent's thread draws its divider on the thread's
             // outermost task row, which the main chat shows.
             target = .top(id: agentTranscript().mainChatRow(for: divider.messageIdHex), inset: 8)
@@ -1392,7 +1392,7 @@ struct ConversationView: View {
     private func viewportChanged(_ viewport: TranscriptViewport) {
         let ids = Set(viewport.visibleRowIds)
         model.setVisibleMessageIds(
-            ids.filter(workspace.selectedTimelineContainsMessage),
+            ids.filter(workspace.transcript.containsMessage),
             isAtBottom: viewport.isAtBottom && !isShowingThread
         )
         if isShowingThread {
@@ -1437,7 +1437,7 @@ struct ConversationView: View {
         model.setReadableMessageIds(
             timelineReadableMessageIds(
                 visibleMessageIds: model.visibleMessageIds,
-                messageIDs: threadMessageIds ?? workspace.selectedMessageIDs,
+                messageIDs: threadMessageIds ?? workspace.transcript.messageIDs,
                 isAtBottom: threadMessageIds == nil ? isPinnedToBottom : isThreadAtBottom
             )
         )
@@ -1449,8 +1449,8 @@ struct ConversationView: View {
     /// page is checked here whenever the window actually grew.
     private func requestPageIfNeeded() {
         guard hasLanded, !model.isPaging, !isShowingThread else { return }
-        let paging = workspace.selectedTimelinePaging
-        let messageIDs = workspace.selectedMessageIDs
+        let paging = workspace.transcript.paging
+        let messageIDs = workspace.transcript.messageIDs
         guard
             let request = timelinePageRequest(
                 visibleMessageIds: model.visibleMessageIds,
@@ -1466,7 +1466,7 @@ struct ConversationView: View {
         let edgesBefore = [messageIDs.first, messageIDs.last]
         Task {
             await model.page(request.direction, visibleAnchorMessageIdHex: request.visibleAnchorMessageId)
-            let messageIDs = workspace.selectedMessageIDs
+            let messageIDs = workspace.transcript.messageIDs
             guard workspace.selectedChat?.id == groupIdHex,
                 [messageIDs.first, messageIDs.last] != edgesBefore
             else { return }
@@ -1481,7 +1481,7 @@ struct ConversationView: View {
         guard hasLanded, !model.isPaging, !isShowingThread else { return false }
         switch timelineFootAction(
             isAtBottom: isPinnedToBottom,
-            hasMoreAfter: workspace.selectedTimelinePaging.hasMoreAfter,
+            hasMoreAfter: workspace.transcript.paging.hasMoreAfter,
             isFollowingTail: model.isFollowingTail
         ) {
         case .none:

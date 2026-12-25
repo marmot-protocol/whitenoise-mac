@@ -13,7 +13,7 @@ nonisolated struct TranscriptRowContext: Equatable {
 
 /// One row of the transcript table.
 nonisolated enum TranscriptRow: Identifiable, Equatable {
-    case loadingOlder(isLoading: Bool)
+    case loadingOlder
     case message(
         TimelineMessageDisplayItem,
         showsUnreadDivider: Bool,
@@ -30,7 +30,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         /// table re-measures the row when it opens.
         isBodyExpanded: Bool = false
     )
-    case loadingNewer(isLoading: Bool)
+    case loadingNewer
     case pending(PendingOutgoingMessageRow, cluster: MessageClusterPosition = .standalone)
     case footer(height: CGFloat = 28)
 
@@ -67,8 +67,8 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
 
     static func == (lhs: TranscriptRow, rhs: TranscriptRow) -> Bool {
         switch (lhs, rhs) {
-        case (.loadingOlder(let a), .loadingOlder(let b)), (.loadingNewer(let a), .loadingNewer(let b)):
-            return a == b
+        case (.loadingOlder, .loadingOlder), (.loadingNewer, .loadingNewer):
+            return true
         case (
             .message(let a, let dividerA, let matchA, let contextA, let importedA, let clusterA, let expandedA),
             .message(let b, let dividerB, let matchB, let contextB, let importedB, let clusterB, let expandedB)
@@ -123,7 +123,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     ) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(displayItems.count + pendingOutgoingRows.count + 3)
-        if paging.hasMoreBefore { rows.append(.loadingOlder(isLoading: paging.isLoadingBefore)) }
+        if paging.hasMoreBefore { rows.append(.loadingOlder) }
         var previousImport: MessageImportSource?
         for item in displayItems {
             let importSource = item.message.importSource
@@ -138,7 +138,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
                 ))
             previousImport = importSource
         }
-        if paging.hasMoreAfter { rows.append(.loadingNewer(isLoading: paging.isLoadingAfter)) }
+        if paging.hasMoreAfter { rows.append(.loadingNewer) }
         rows += pendingOutgoingRows.map { TranscriptRow.pending($0) }
         rows.append(.footer(height: footerHeight))
         let entries = rows.indices.map { index in

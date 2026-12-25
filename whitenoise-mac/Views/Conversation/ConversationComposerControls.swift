@@ -235,8 +235,8 @@ struct ConversationComposerControls: View {
                                     case .editLastMessage:
                                         guard workspace.editingMessageContext == nil,
                                             let target = ComposerLastMessageEdit.target(
-                                                in: workspace.selectedMessages,
-                                                paging: workspace.selectedTimelinePaging
+                                                in: workspace.transcript.messages,
+                                                paging: workspace.transcript.paging
                                             )
                                         else { return false }
                                         workspace.startEditingMessage(target)
