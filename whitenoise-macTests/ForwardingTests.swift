@@ -6,6 +6,7 @@
 //  destination's attachment send, and how unavailable files are reported before anything goes out.
 //
 
+import AppKit
 import Foundation
 import MarmotKit
 import Observation
@@ -245,8 +246,11 @@ struct ForwardingTests {
                         data: Data([1]), fileName: "photo.png", mediaType: "image/png", sizeBytes: 1
                     )
                 },
-                sendText: { _, _ in sends += 1 }, sendMedia: { _, _ in sends += 1 },
-                reportError: { _ in }, finish: {}
+                send: { _, _ in
+                    sends += 1
+                    return true
+                },
+                finish: {}, openChat: { _ in }
             )
         )
         let host = HostedViewWindow(
@@ -307,7 +311,10 @@ struct ForwardingTests {
         source.rows = [eligible, failed(deleted: false)]
         var sent: [String] = []
         var dependencies = MessageForwardDependencies.inert
-        dependencies.sendText = { text, _ in sent.append(text) }
+        dependencies.send = { message, _ in
+            sent.append(message.text)
+            return true
+        }
         let model = MessageForwardViewModel(
             messages: source.rows, currentSelection: { source.rows }, dependencies: dependencies)
         let host = HostedViewWindow(
@@ -339,7 +346,10 @@ struct ForwardingTests {
         let selected = ForwardSourceMessage(message())
         var sent: [String] = []
         var dependencies = MessageForwardDependencies.inert
-        dependencies.sendText = { text, _ in sent.append(text) }
+        dependencies.send = { message, _ in
+            sent.append(message.text)
+            return true
+        }
         let model = MessageForwardViewModel(
             messages: [selected.message], currentSelection: { [selected.message] }, dependencies: dependencies)
         let host = HostedViewWindow(
@@ -375,8 +385,12 @@ struct ForwardingTests {
         let model = MessageForwardViewModel(
             messages: current, currentSelection: { current },
             dependencies: MessageForwardDependencies(
-                fetchAttachment: { _, _ in nil }, sendText: { text, _ in sent.append(text) },
-                sendMedia: { _, _ in }, reportError: { _ in }, finish: {}
+                fetchAttachment: { _, _ in nil },
+                send: { message, _ in
+                    sent.append(message.text)
+                    return true
+                },
+                finish: {}, openChat: { _ in }
             )
         )
 
@@ -392,6 +406,120 @@ struct ForwardingTests {
         model.forward(to: target)
         await model.waitUntilIdle()
         #expect(sent == [remaining.body])
+    }
+
+    /// A photo and a line of text, forwarded together from the chat they came in.
+    private func openForwardOfAPhotoAndAText(textFirst: Bool = false) async throws -> (
+        model: MessageForwardViewModel, state: WorkspaceState, runtime: FakeMarmotRuntime
+    ) {
+        let fixture = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: FakeMediaDownloadDestination(storedURL: nil)
+        )
+        let text = MessageItem(
+            id: "text-message", senderName: "Alice", body: "See you there",
+            sentAt: fixture.message.sentAt.addingTimeInterval(textFirst ? -1 : 1), isOutgoing: false)
+        let messages = textFirst ? [text, fixture.message] : [fixture.message, text]
+        _ = fixture.state.replaceMessages(messages, groupIdHex: "group")
+        fixture.state.beginMessageSelection(text)
+        fixture.state.startForwarding(messages)
+        let model = try #require(MessageForwardViewModel.live(workspace: fixture.state))
+        try #require(model.messages.map(\.id) == messages.map(\.id))
+        return (model, fixture.state, fixture.runtime)
+    }
+
+    /// Nothing on screen said that part of a forward had been refused, and choosing the chat again
+    /// sent the part that did go out a second time.
+    @Test(arguments: [true, false])
+    func aForwardThatOnlyPartlyWentOutLeavesTheRestInItsChat(photoIsRefused: Bool) async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText()
+        if photoIsRefused {
+            runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
+        } else {
+            runtime.sendTextError = MarmotKitError.NoUsableRelay
+        }
+
+        model.forward(to: target)
+        await model.waitUntilIdle()
+
+        let key = WorkspaceState.ComposerDraftKey(accountId: try #require(state.activeAccountId), chatId: target.id)
+        let waitingPhotos = (state.pendingOutgoingMediaMessagesByConversation[key] ?? []).filter { $0.state == .failed }
+        let waitingTexts = (state.pendingOutgoingTextMessagesByConversation[key] ?? []).filter { $0.state == .failed }
+        #expect(waitingPhotos.count == (photoIsRefused ? 1 : 0))
+        #expect(waitingTexts.map(\.text) == (photoIsRefused ? [] : ["See you there"]))
+        #expect(model.chatWithUnsentMessages == target)
+        let sheetIsOpen = state.isForwardPickerPresented
+        #expect(sheetIsOpen)
+
+        // The sheet can only be closed from here: another choice would repeat what went out.
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        model.finishPartlySent(openingChat: photoIsRefused)
+
+        #expect(runtime.tokenizedMediaSubmissions.count == 1)
+        #expect(runtime.sentTextClientTokens.count == 1)
+        let sheetStaysOpen = state.isForwardPickerPresented
+        #expect(!sheetStaysOpen)
+        let selectedMessages = state.selectedTimelineMessageIds
+        #expect(selectedMessages.isEmpty)
+        let openChat = state.selection
+        #expect(openChat == .chat(photoIsRefused ? target.id : "group"))
+    }
+
+    /// Texts and attachments are queued apart in a chat, so a forward has to wait for each one.
+    @Test func aForwardKeepsTheOrderOfATextAndTheFileAfterIt() async throws {
+        let (model, _, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
+        runtime.messageActionGateEnabled = true
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(runtime.sentTextClientTokens.count == 1)
+        #expect(runtime.tokenizedMediaSubmissions.isEmpty)
+
+        runtime.releaseMessageActionGate()
+        await model.waitUntilIdle()
+        #expect(runtime.tokenizedMediaSubmissions.count == 1)
+    }
+
+    /// Signing out in Settings, which is a window of its own, can end a profile in the middle of a
+    /// forward. What is left must not be parked for it, or tried in its name.
+    @Test func aForwardStopsWhenItsProfileIsNoLongerTheOpenOne() async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
+        runtime.messageActionGateEnabled = true
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        state.activeAccountId = nil
+        runtime.releaseMessageActionGate()
+        await model.waitUntilIdle()
+
+        #expect(runtime.tokenizedMediaSubmissions.isEmpty)
+        let parkedPhotos = state.pendingOutgoingMediaMessagesByConversation
+        #expect(parkedPhotos.isEmpty)
+    }
+
+    @Test func theSheetSaysThatNotEverythingWasSent() async throws {
+        var dependencies = MessageForwardDependencies.inert
+        dependencies.send = { _, _ in false }
+        var opened: [String] = []
+        dependencies.openChat = { opened.append($0.id) }
+        let message = MessageItem(id: "one", senderName: "Alice", body: "Hello", sentAt: .now, isOutgoing: false)
+        let model = MessageForwardViewModel(messages: [message], dependencies: dependencies)
+        let host = HostedViewWindow(
+            MessageForwardSheet(model: model, chats: [target], onClose: {}), size: CGSize(width: 420, height: 520))
+        defer {
+            if let alert = host.window.attachedSheet { host.window.endSheet(alert, returnCode: .cancel) }
+            host.close()
+        }
+
+        model.forward(to: target)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let alert = try #require(host.window.attachedSheet?.contentView)
+        #expect(AlertContent.texts(in: alert).contains { $0.contains("“\(target.title)”") })
+        try #require(AlertContent.button(L10n.string("Open Chat"), in: alert)).performClick(nil)
+
+        #expect(await host.settle { opened == [target.id] && model.phase == .choosing })
     }
 
     @Test func decliningTheUnavailableFilesPromptSendsNothing() async throws {
@@ -489,6 +617,19 @@ struct ForwardingTests {
         #expect(forwarded.dim == "640x480")
         #expect(forwarded.thumbhash == "thumb")
         #expect(!forwarded.isVoiceMessage)
+    }
+}
+
+/// What an alert's window says and offers.
+@MainActor
+private enum AlertContent {
+    static func texts(in view: NSView) -> [String] {
+        ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts(in:))
+    }
+
+    static func button(_ title: String, in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.title == title { return button }
+        return view.subviews.lazy.compactMap { button(title, in: $0) }.first
     }
 }
 
