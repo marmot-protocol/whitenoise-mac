@@ -1392,12 +1392,21 @@ struct SidebarGlobalSearchPagingTests {
             )
         ]
 
+        let giphyEnvelope = RemoteGiphyMedia(
+            url: try #require(URL(string: "https://media1.giphy.com/media/abc123/giphy.gif")),
+            width: 400,
+            height: 300,
+            attribution: "Studio"
+        ).wireText
+        let giphyMessage = timelineMessage(
+            id: "m-giphy", groupIdHex: "g1", sender: bob, plaintext: giphyEnvelope, recordedAt: 103)
+
         let blankNonMedia = timelineMessage(
-            id: "m-blank", groupIdHex: "g1", sender: bob, plaintext: "   ", recordedAt: 103)
+            id: "m-blank", groupIdHex: "g1", sender: bob, plaintext: "   ", recordedAt: 104)
 
         runtime.installTimelinePage(
             TimelinePageFfi(
-                messages: [captionlessPhoto, stickerOnly, voiceNote, blankNonMedia],
+                messages: [captionlessPhoto, stickerOnly, voiceNote, giphyMessage, blankNonMedia],
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
@@ -1419,11 +1428,14 @@ struct SidebarGlobalSearchPagingTests {
             snippet.leading + snippet.match + snippet.trailing
         }
 
-        // Blank non-media row is excluded; media and sticker rows carry non-empty preview labels.
-        #expect(page.results.map(\.messageId) == ["m-voice", "m-sticker", "m-photo"])
+        // Blank non-media row is excluded; media, sticker, and GIPHY rows carry non-empty preview labels.
+        #expect(page.results.map(\.messageId) == ["m-giphy", "m-voice", "m-sticker", "m-photo"])
         for item in page.results {
             #expect(!snippetText(item.snippet).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+        #expect(
+            page.results.first { $0.messageId == "m-giphy" }.map { snippetText($0.snippet) }
+                == RemoteGiphyMedia.envelopePreviewText(for: giphyEnvelope))
         #expect(
             page.results.first { $0.messageId == "m-sticker" }.map { snippetText($0.snippet) } == L10n.string("Sticker")
         )
@@ -1481,6 +1493,195 @@ struct SidebarGlobalSearchPagingTests {
         #expect(model.results == [rowB])
         #expect(model.openResultError == nil)
         #expect(model.failedOpenResult == nil)
+    }
+
+    @Test func openResultFailureWhileNewerSearchIsInFlightClearsWhenNewerSearchCompletesEmptyOrFails() async throws {
+        struct TransientValidationFailure: LocalizedError {
+            var errorDescription: String? { "Temporary storage read error" }
+        }
+        struct SearchBackendFailure: LocalizedError {
+            var errorDescription: String? { "Search index unavailable" }
+        }
+
+        let rowA = result(0, groupId: "g1")
+        let rowB = result(1, groupId: "g2")
+        let rowBPage2 = result(2, groupId: "g2")
+        let nextCursorB = cursor(1)
+
+        // Sub-case 1: Search A validation fails while Search B is still running; Search B finishes with results + cursor.
+        do {
+            let validationGate = AsyncStream<Void>.makeStream()
+            let validationReached = AsyncStream<Void>.makeStream()
+            let searchBGate = AsyncStream<Void>.makeStream()
+            let searchBReached = AsyncStream<Void>.makeStream()
+
+            let model = SidebarGlobalSearchViewModel(
+                debounce: .zero,
+                filteredSearchRunner: { request, cursor, _ in
+                    if request.filters.normalizedGroupIdHex == "g1" {
+                        return GlobalMessageSearchPage(results: [rowA], nextCursor: nil)
+                    }
+                    if cursor == nil {
+                        searchBReached.continuation.yield()
+                        for await _ in searchBGate.stream { break }
+                        return GlobalMessageSearchPage(results: [rowB], nextCursor: nextCursorB)
+                    }
+                    return GlobalMessageSearchPage(results: [rowBPage2], nextCursor: nil)
+                },
+                validateResult: { _, _ in
+                    validationReached.continuation.yield()
+                    for await _ in validationGate.stream { break }
+                    throw TransientValidationFailure()
+                }
+            )
+            defer { model.dismiss() }
+
+            model.setChatFilter("g1")
+            await settle(model)
+            #expect(model.results == [rowA])
+
+            // Start opening rowA and suspend inside validation.
+            model.openResult(rowA, query: "") { _, _ -> GlobalMessageNavigationTarget? in nil }
+            let openTask = try #require(model.openResultTask)
+            for await _ in validationReached.stream { break }
+
+            // Start Search B (g2) and hold it in flight so resultsRequest is still g1.
+            model.setChatFilter("g2")
+            for await _ in searchBReached.stream { break }
+
+            // Validation for Search A fails BEFORE Search B completes -> temporarily valid for A's displayed results.
+            validationGate.continuation.yield()
+            validationGate.continuation.finish()
+            await openTask.value
+            #expect(model.openResultError == "Temporary storage read error")
+            #expect(model.failedOpenResult == rowA)
+
+            // Search B completes -> clears Search A's error/failedOpenResult, keeps pagination working, and
+            // blocks stale Retry actions from reopening rowA.
+            searchBGate.continuation.yield()
+            searchBGate.continuation.finish()
+            await settle(model)
+
+            #expect(model.results == [rowB])
+            #expect(model.openResultError == nil)
+            #expect(model.failedOpenResult == nil)
+
+            var retriedObsolete = false
+            model.retryFailedOpen(rowA) { _ in retriedObsolete = true }
+            #expect(!retriedObsolete)
+
+            // Pagination on Search B still works cleanly.
+            model.loadMore()
+            if let loadMoreTask = model.loadMoreTask {
+                await loadMoreTask.value
+            }
+            #expect(model.results == [rowB, rowBPage2])
+            #expect(model.nextCursor == nil)
+        }
+
+        // Sub-case 2: Search A validation fails while Search B is in flight; Search B returns 0 matches.
+        do {
+            let validationGate = AsyncStream<Void>.makeStream()
+            let validationReached = AsyncStream<Void>.makeStream()
+            let searchBGate = AsyncStream<Void>.makeStream()
+            let searchBReached = AsyncStream<Void>.makeStream()
+
+            let model = SidebarGlobalSearchViewModel(
+                debounce: .zero,
+                filteredSearchRunner: { request, _, _ in
+                    if request.filters.normalizedGroupIdHex == "g1" {
+                        return GlobalMessageSearchPage(results: [rowA], nextCursor: nil)
+                    }
+                    searchBReached.continuation.yield()
+                    for await _ in searchBGate.stream { break }
+                    return GlobalMessageSearchPage(results: [], nextCursor: nil)
+                },
+                validateResult: { _, _ in
+                    validationReached.continuation.yield()
+                    for await _ in validationGate.stream { break }
+                    throw TransientValidationFailure()
+                }
+            )
+            defer { model.dismiss() }
+
+            model.setChatFilter("g1")
+            await settle(model)
+            model.openResult(rowA, query: "") { _, _ -> GlobalMessageNavigationTarget? in nil }
+            let openTask = try #require(model.openResultTask)
+            for await _ in validationReached.stream { break }
+
+            model.setChatFilter("g2")
+            for await _ in searchBReached.stream { break }
+
+            validationGate.continuation.yield()
+            validationGate.continuation.finish()
+            await openTask.value
+            #expect(model.openResultError != nil)
+
+            searchBGate.continuation.yield()
+            searchBGate.continuation.finish()
+            await settle(model)
+
+            #expect(model.results.isEmpty)
+            #expect(model.openResultError == nil)
+            #expect(model.failedOpenResult == nil)
+            // Must be false so the "No matching messages" empty state is not suppressed.
+            #expect(!model.hasSectionContent)
+        }
+
+        // Sub-case 3: Search A validation fails while Search B is in flight; Search B fails independently.
+        do {
+            let validationGate = AsyncStream<Void>.makeStream()
+            let validationReached = AsyncStream<Void>.makeStream()
+            let searchBGate = AsyncStream<Void>.makeStream()
+            let searchBReached = AsyncStream<Void>.makeStream()
+
+            let model = SidebarGlobalSearchViewModel(
+                debounce: .zero,
+                filteredSearchRunner: { request, _, _ in
+                    if request.filters.normalizedGroupIdHex == "g1" {
+                        return GlobalMessageSearchPage(results: [rowA], nextCursor: nil)
+                    }
+                    searchBReached.continuation.yield()
+                    for await _ in searchBGate.stream { break }
+                    throw SearchBackendFailure()
+                },
+                validateResult: { _, _ in
+                    validationReached.continuation.yield()
+                    for await _ in validationGate.stream { break }
+                    throw TransientValidationFailure()
+                }
+            )
+            defer { model.dismiss() }
+
+            model.setChatFilter("g1")
+            await settle(model)
+            model.openResult(rowA, query: "") { _, _ -> GlobalMessageNavigationTarget? in nil }
+            let openTask = try #require(model.openResultTask)
+            for await _ in validationReached.stream { break }
+
+            model.setChatFilter("g2")
+            for await _ in searchBReached.stream { break }
+
+            validationGate.continuation.yield()
+            validationGate.continuation.finish()
+            await openTask.value
+            #expect(model.openResultError != nil)
+            #expect(model.failedOpenResult == rowA)
+
+            searchBGate.continuation.yield()
+            searchBGate.continuation.finish()
+            await settle(model)
+
+            #expect(model.results.isEmpty)
+            #expect(model.error == "Search index unavailable")
+            #expect(model.openResultError == nil)
+            #expect(model.failedOpenResult == nil)
+
+            var retriedObsolete = false
+            model.retryFailedOpen(rowA) { _ in retriedObsolete = true }
+            #expect(!retriedObsolete)
+        }
     }
 
     @Test func groupSenderOptionsHidePeersUntilBlockListIsKnownAndRestoreAfterUnblock() {

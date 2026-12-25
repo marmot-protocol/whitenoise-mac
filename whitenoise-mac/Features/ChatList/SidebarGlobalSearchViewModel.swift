@@ -52,7 +52,14 @@ final class SidebarGlobalSearchViewModel {
     /// The query and filters `results` answer. While a newer request runs the older matches stay
     /// listed, and one opened then is highlighted for the words that found it, not words still
     /// searching.
-    private(set) var resultsRequest = MessageSearchRequest()
+    private(set) var resultsRequest = MessageSearchRequest() {
+        didSet {
+            if resultsRequest != oldValue {
+                openResultError = nil
+                failedOpenResult = nil
+            }
+        }
+    }
     var resultsQuery: String { resultsRequest.query }
     private(set) var isSearching = false
     /// Where the next older page of `results` starts; `nil` once MDK holds no older match.
@@ -426,6 +433,19 @@ final class SidebarGlobalSearchViewModel {
         }
     }
 
+    /// Retries opening `failedOpenResult` only if `result` is still the active failed result
+    /// belonging to the currently listed `results`. Prevents a stale Retry button action from
+    /// reopening an obsolete match after a newer search replaces `results`.
+    func retryFailedOpen(
+        _ result: GlobalMessageSearchResult,
+        open: @MainActor (GlobalMessageSearchResult) -> Void
+    ) {
+        guard failedOpenResult?.id == result.id,
+            results.contains(where: { $0.id == result.id })
+        else { return }
+        open(result)
+    }
+
     func retry() {
         guard isActive, hasCriteria else { return }
         scheduleSearch(debounceOverride: .zero)
@@ -623,6 +643,8 @@ final class SidebarGlobalSearchViewModel {
                 self.results = found
                 self.nextCursor = page.nextCursor
                 self.resultsRequest = request
+                self.openResultError = nil
+                self.failedOpenResult = nil
                 self.isSearching = false
                 self.error = nil
                 self.searchTask = nil
@@ -641,6 +663,8 @@ final class SidebarGlobalSearchViewModel {
                 self.error = UserFacingError.message(for: error)
                 self.results = []
                 self.resultsRequest = MessageSearchRequest(query: "", filters: .none)
+                self.openResultError = nil
+                self.failedOpenResult = nil
                 self.isSearching = false
                 self.searchTask = nil
                 self.selectedResultID = nil

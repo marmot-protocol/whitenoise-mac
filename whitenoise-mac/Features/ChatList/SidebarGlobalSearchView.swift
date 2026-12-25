@@ -31,7 +31,7 @@ struct SidebarMessageResultsSection: View {
                 if let openError = model.openResultError, let failedResult = model.failedOpenResult {
                     SidebarMessageSearchFailedRow(
                         message: openError,
-                        retry: { onOpenResult(failedResult) }
+                        retry: { model.retryFailedOpen(failedResult, open: onOpenResult) }
                     )
                     .listRowSeparator(.hidden)
                     .selectionDisabled()

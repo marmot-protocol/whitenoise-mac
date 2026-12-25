@@ -143,7 +143,7 @@ struct ChatListDrawerView: View {
                 if showsSearchField {
                     // Its own full-width row at the top of the sidebar, under the toolbar, as in
                     // Mail and Notes; the toolbar keeps Filter and New Chat beside it.
-                    VStack(spacing: 6) {
+                    VStack(spacing: 8) {
                         SidebarSearchField(
                             text: $workspace.searchText,
                             hasActiveFilters: hasMessageSearchFilters,
