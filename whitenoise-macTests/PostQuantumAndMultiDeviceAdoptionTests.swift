@@ -177,6 +177,53 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(workspace.selection == .chat(otherGroupId))
     }
 
+    /// A chat that is replaced takes the messages still going out of it along. They have to finish
+    /// in the new chat: each shows there how it ended, and the text waiting its turn still goes out.
+    @Test(arguments: [true, false])
+    func messagesGoingOutOfAReplacedChatFinishInTheNewOne(areRefused: Bool) async throws {
+        let account = AccountItem.samples[0]
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let state = WorkspaceState(accounts: [account], chatsByAccount: [:], clientFactory: { runtime })
+        state.client = runtime
+        state.activeAccountId = account.id
+        let row = { chatListRow(groupIdHex: $0, title: "Team", preview: "hi", sender: "alice", timelineAt: 1) }
+        await state.applyChatRows([row("old")], account: account)
+        state.selectChat(try #require(state.chatsByAccount[account.id]?.first))
+        state.conversationMetadataByChat["old"] = ConversationMetadata(
+            memberCount: 2, disappearingMessageSecs: 0, isSelfAdmin: false, reinitSuccessorGroupIdHex: "new")
+        if areRefused {
+            runtime.sendTextError = MarmotKitError.NoUsableRelay
+            runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
+        }
+        let oldKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "old")
+        let newKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "new")
+        let photo = PendingOutgoingMediaMessage(
+            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)],
+            caption: "")
+
+        runtime.messageActionGateEnabled = true
+        for text in ["First", "Second"] {
+            state.beginPendingOutgoingTextSend(
+                PendingOutgoingTextMessage(text: text), for: oldKey, account: account, client: runtime)
+        }
+        state.beginPendingOutgoingMediaSend(photo, for: oldKey, account: account, client: runtime)
+        let texts = state.outgoingTextSendTasks[oldKey]
+        let photos = state.pendingOutgoingMediaSendTasks[photo.id]
+        await runtime.messageActionGate.waitUntilReached()
+
+        await state.applyChatRows([row("new")], account: account)
+        runtime.releaseMessageActionGate()
+        await texts?.value
+        await photos?.value
+
+        #expect(runtime.publishedTexts.map(\.text) == ["First", "Second"])
+        #expect(runtime.publishedTexts.map(\.groupIdHex) == ["old", "new"])
+        let waitingTexts = state.pendingOutgoingTextMessagesByConversation[newKey]?.map(\.state)
+        let waitingPhotos = state.pendingOutgoingMediaMessagesByConversation[newKey]?.map(\.state)
+        #expect(waitingTexts == (areRefused ? [.failed, .failed] : [.admitted, .admitted]))
+        #expect(waitingPhotos == (areRefused ? [.failed] : [.publishing]))
+    }
+
     @Test func groupDisbandingAndExternalSignerUnansweredErrorsAreRetryable() {
         let disbandingMsg = UserFacingError.message(for: MarmotKitError.GroupDisbanding(groupIdHex: "g1"))
         #expect(disbandingMsg == L10n.string("This chat is updating or ending. Try again in a moment."))

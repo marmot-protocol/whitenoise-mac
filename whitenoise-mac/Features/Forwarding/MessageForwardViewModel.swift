@@ -324,21 +324,23 @@ extension MessageForwardDependencies {
                 await workspace?.resolvedMediaDownload(attachment, for: message)
             },
             send: { [weak workspace] message, chat in
-                // A profile switched away or signed out takes its unsent messages with it.
-                guard let workspace, workspace.activeAccountId == account.id else { return false }
+                // A profile switched away or signed out takes its unsent messages with it. It is
+                // marked signed out a moment before it stops being the active one.
+                guard let workspace, let active = workspace.activeAccount, active.id == account.id, !active.signedOut
+                else { return false }
                 let draftKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: chat.id)
                 guard message.attachments.isEmpty else {
                     let pending = PendingOutgoingMediaMessage(
                         attachments: message.attachments, caption: message.text)
                     workspace.beginPendingOutgoingMediaSend(pending, for: draftKey, account: account, client: client)
                     await workspace.pendingOutgoingMediaSendTasks[pending.id]?.value
-                    let left = workspace.pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
+                    let left = workspace.pendingOutgoingMediaMessagesByConversation.values.joined()
                     return !left.contains { $0.id == pending.id && $0.state == .failed }
                 }
                 let pending = PendingOutgoingTextMessage(text: message.text)
                 workspace.beginPendingOutgoingTextSend(pending, for: draftKey, account: account, client: client)
                 await workspace.outgoingTextSendTasks[draftKey]?.value
-                let left = workspace.pendingOutgoingTextMessagesByConversation[draftKey] ?? []
+                let left = workspace.pendingOutgoingTextMessagesByConversation.values.joined()
                 return !left.contains { $0.id == pending.id && $0.state == .failed }
             },
             finish: { [weak workspace] in

@@ -604,6 +604,10 @@ extension WorkspaceState {
         if let pendingText = pendingOutgoingTextMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingTextMessagesByConversation[newKey, default: []].append(contentsOf: pendingText)
         }
+        // What sends those texts, one after the other: the predecessor's teardown would cancel it.
+        if let sending = outgoingTextSendTasks.removeValue(forKey: oldKey), outgoingTextSendTasks[newKey] == nil {
+            outgoingTextSendTasks[newKey] = sending
+        }
         if let pendingMedia = pendingOutgoingMediaMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingMediaMessagesByConversation[newKey, default: []].append(contentsOf: pendingMedia)
         }

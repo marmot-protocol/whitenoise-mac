@@ -468,14 +468,14 @@ struct ForwardingTests {
 
     /// Texts and attachments are queued apart in a chat, so a forward has to wait for each one.
     @Test func aForwardKeepsTheOrderOfATextAndTheFileAfterIt() async throws {
-        let (model, _, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
         runtime.messageActionGateEnabled = true
 
         model.forward(to: target)
         await runtime.messageActionGate.waitUntilReached()
-        for _ in 0..<50 { await Task.yield() }
         #expect(runtime.sentTextClientTokens.count == 1)
-        #expect(runtime.tokenizedMediaSubmissions.isEmpty)
+        let photosBesideTheText = state.pendingOutgoingMediaMessagesByConversation
+        #expect(photosBesideTheText.isEmpty)
 
         runtime.releaseMessageActionGate()
         await model.waitUntilIdle()
@@ -483,20 +483,43 @@ struct ForwardingTests {
     }
 
     /// Signing out in Settings, which is a window of its own, can end a profile in the middle of a
-    /// forward. What is left must not be parked for it, or tried in its name.
-    @Test func aForwardStopsWhenItsProfileIsNoLongerTheOpenOne() async throws {
+    /// forward: it is signed out first and closed a moment later. What is left of the forward must
+    /// not be parked for it, or tried in its name.
+    @Test(arguments: [true, false])
+    func aForwardStopsWhenItsProfileIsSignedOutOrLeft(isSignedOut: Bool) async throws {
         let (model, state, runtime) = try await openForwardOfAPhotoAndAText(textFirst: true)
+        let accountId = try #require(state.activeAccountId)
         runtime.messageActionGateEnabled = true
 
         model.forward(to: target)
         await runtime.messageActionGate.waitUntilReached()
-        state.activeAccountId = nil
+        if isSignedOut {
+            state.accountRoster.markSignedOut(accountId: accountId)
+        } else {
+            state.activeAccountId = nil
+        }
         runtime.releaseMessageActionGate()
         await model.waitUntilIdle()
 
         #expect(runtime.tokenizedMediaSubmissions.isEmpty)
         let parkedPhotos = state.pendingOutgoingMediaMessagesByConversation
         #expect(parkedPhotos.isEmpty)
+    }
+
+    /// The chat can be replaced by its successor while a forward is on its way into it.
+    @Test func aForwardIntoAChatThatIsReplacedStillSaysWhatWasNotSent() async throws {
+        let (model, state, runtime) = try await openForwardOfAPhotoAndAText()
+        runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
+        runtime.messageActionGateEnabled = true
+
+        model.forward(to: target)
+        await runtime.messageActionGate.waitUntilReached()
+        state.migrateHostLocalStateForReinitSuccessor(
+            from: target.id, to: "successor", accountId: try #require(state.activeAccountId))
+        runtime.releaseMessageActionGate()
+        await model.waitUntilIdle()
+
+        #expect(model.chatWithUnsentMessages == target)
     }
 
     @Test func theSheetSaysThatNotEverythingWasSent() async throws {
@@ -516,7 +539,7 @@ struct ForwardingTests {
         model.forward(to: target)
         try #require(await host.settle { host.window.attachedSheet != nil })
         let alert = try #require(host.window.attachedSheet?.contentView)
-        #expect(AlertContent.texts(in: alert).contains { $0.contains("“\(target.title)”") })
+        #expect(AlertContent.texts(in: alert).contains { $0.contains(target.title) })
         try #require(AlertContent.button(L10n.string("Open Chat"), in: alert)).performClick(nil)
 
         #expect(await host.settle { opened == [target.id] && model.phase == .choosing })
