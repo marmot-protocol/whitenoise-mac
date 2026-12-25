@@ -9,7 +9,7 @@ import Testing
 @testable import whitenoise_mac
 
 /// Guards what fails *silently* in the type ramp: every rung staying on the Flutter client's
-/// ladder, and its three weights staying apart.
+/// ladder, and in the weight it is named for.
 
 private let flutterLadder: [CGFloat] = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72, 96]
 
@@ -57,10 +57,11 @@ private let allTokens: [WNTextStyle] = [
         #expect(style.weight == .bold)
     }
 
-    /// A ramp whose SemiBold and Bold came out as one weight would lose its loudest emphasis
-    /// without failing anywhere.
-    @Test func theThreeWeightsStayDistinct() {
-        #expect(Set(WNFontWeight.allCases.map(\.swiftUI)).count == WNFontWeight.allCases.count)
+    /// Medium, the body weight, is set one step lighter than the Flutter rung it is named for.
+    @Test func eachRungKeepsItsWeight() {
+        #expect(WNFontWeight.medium.swiftUI == .regular)
+        #expect(WNFontWeight.semiBold.swiftUI == .semibold)
+        #expect(WNFontWeight.bold.swiftUI == .bold)
     }
 
     // MARK: - Messages

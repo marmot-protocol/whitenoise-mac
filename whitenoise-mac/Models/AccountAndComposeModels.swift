@@ -333,20 +333,7 @@ nonisolated enum DisplayText {
         if calendar.isDate(date, inSameDayAs: now) {
             return date.formatted(inDayTimeZone(timeOnlyStyle.locale(AppLanguage.deviceClockLocale(for: locale))))
         }
-        // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
-        // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days. Not the
-        // day's ordinal in the era either: the era starts on the zone's historical local mean time,
-        // minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
-        func civilDayNumber(_ instant: Date) -> Int? {
-            var day = calendar.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: instant)
-            day.hour = 12
-            var fixed = Calendar(identifier: calendar.identifier)
-            fixed.timeZone = .gmt
-            guard let noon = fixed.date(from: day) else { return nil }
-            return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
-        }
-        let daysAgo = civilDayNumber(now).flatMap { nowDay in civilDayNumber(date).map { nowDay - $0 } }
-        switch daysAgo {
+        switch civilDays(from: date, to: now, in: calendar) {
         case 1:
             return L10n.string("Yesterday", locale: locale)
         // Stops short of seven days, where the weekday would name today's.
@@ -384,16 +371,22 @@ nonisolated enum DisplayText {
         date.formatted(dateTimeStyle.locale(locale))
     }
 
-    /// A day's number on a fixed count, from `calendar`'s civil date (era, year, month, day). Not
-    /// the day's ordinal in the era: the era starts on the zone's historical local mean time,
-    /// minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
-    private static func civilDayNumber(of instant: Date, in calendar: Calendar) -> Int? {
-        var day = calendar.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: instant)
-        day.hour = 12
+    /// How many days after `start` the date of `end` is, by `calendar`'s civil dates.
+    ///
+    /// Not a `.day` count between start-of-day instants: on a day that begins at 01:00 (a clock
+    /// change at midnight) that count can read 0 for adjacent days. Not the day's ordinal in the
+    /// era either: the era starts on the zone's historical local mean time, minutes off today's
+    /// offset in many zones, which puts 23:50 and 00:10 on one "day".
+    private static func civilDays(from start: Date, to end: Date, in calendar: Calendar) -> Int? {
         var fixed = Calendar(identifier: calendar.identifier)
         fixed.timeZone = .gmt
-        guard let noon = fixed.date(from: day) else { return nil }
-        return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
+        func noon(_ instant: Date) -> Date? {
+            var day = calendar.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: instant)
+            day.hour = 12
+            return fixed.date(from: day)
+        }
+        guard let first = noon(start), let last = noon(end) else { return nil }
+        return Int((last.timeIntervalSince(first) / 86_400).rounded())
     }
 
     /// A day header's title: "Today", "Yesterday", the weekday for the five days before that, and
@@ -405,13 +398,8 @@ nonisolated enum DisplayText {
         calendar: Calendar = .autoupdatingCurrent,
         locale: Locale = AppLanguage.currentLocale
     ) -> String {
-        // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
-        // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days.
-        let daysAgo = civilDayNumber(of: now, in: calendar).flatMap { nowDay in
-            civilDayNumber(of: date, in: calendar).map { nowDay - $0 }
-        }
         var style: Date.FormatStyle
-        switch daysAgo {
+        switch civilDays(from: date, to: now, in: calendar) {
         case 0:
             return L10n.string("Today", locale: locale)
         case 1:
@@ -457,13 +445,8 @@ nonisolated enum DisplayText {
         if calendar.isDate(date, inSameDayAs: now) {
             return time
         }
-        // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
-        // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days.
-        let daysAhead = civilDayNumber(of: date, in: calendar).flatMap { day in
-            civilDayNumber(of: now, in: calendar).map { day - $0 }
-        }
         var dayStyle: Date.FormatStyle
-        switch daysAhead {
+        switch civilDays(from: now, to: date, in: calendar) {
         // Stops short of seven days, where the weekday would name today's.
         case .some(1...6):
             dayStyle = shortWeekdayStyle

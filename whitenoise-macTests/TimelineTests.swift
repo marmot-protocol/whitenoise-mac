@@ -10305,9 +10305,9 @@ struct TimelineTests: WorkspaceTestSupport {
     @MainActor
     @Test func removedSelectedChatFullSnapshotStopsInProgressVoiceRecordingAndClearsPerChatState() async throws {
         // #507: a reconnect full snapshot can omit the selected chat entirely (not just flip
-        // membership). applyChatRows must run the same per-chat teardown and selected-chat
-        // transition as removeChat, or selection, recording, transcript export, and cached
-        // timeline state can linger after the conversation disappears.
+        // membership). applyChatRows must tear the chat down and move the selection on, or
+        // selection, recording, transcript export, and cached timeline state can linger after
+        // the conversation disappears.
         let state = WorkspaceState.preview()
         let account = AccountItem.samples[0]
         let removedChatId = try #require(state.selectedChat?.id)

@@ -84,7 +84,7 @@ nonisolated struct DiscoveredPerson: Identifiable, Equatable, Sendable {
     }
 
     /// The npub came from the core in this process, already canonical, so it is used directly as
-    /// the member ref — `createGroup` validates it anyway. Deliberately *not* re-resolved through
+    /// the member ref — MDK validates it anyway. Deliberately *not* re-resolved through
     /// `resolveNewChatRecipient(for:)`, which would promote the profile into the local cache.
     var recipient: NewChatRecipient {
         NewChatRecipient(

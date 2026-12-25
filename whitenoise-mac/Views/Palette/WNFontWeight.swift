@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-nonisolated enum WNFontWeight: String, CaseIterable, Sendable {
+nonisolated enum WNFontWeight: Sendable {
     /// Body copy and every non-emphasised run. Named for the Flutter rung it
     /// descends from (Medium), resolved one step lighter — Regular (400).
     case medium

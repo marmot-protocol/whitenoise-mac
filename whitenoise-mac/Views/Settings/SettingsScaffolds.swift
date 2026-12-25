@@ -2,9 +2,8 @@
 //  SettingsScaffolds.swift
 //  whitenoise-mac
 //
-//  The chrome every settings page is built from: the page header, the two page
-//  scaffolds — native grouped `Form` rows, or a plain scrolling column — and the one
-//  shape an error takes on any of them.
+//  The chrome every settings page is built from: the page header, the scaffold around
+//  its native grouped `Form` rows, and the one shape an error takes on any of them.
 //
 
 import SwiftUI
