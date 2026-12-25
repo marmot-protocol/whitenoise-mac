@@ -579,6 +579,51 @@ import Vision
         return (shown, sent)
     }
 
+    /// The transcript makes a row anew each time it scrolls back into view. What someone typed must be
+    /// in it again, except a secret, which nothing keeps once its field is gone.
+    @Test(arguments: [false, true])
+    func aHalfGivenAnswerIsThereWhenItsRowComesBack(isSecret: Bool) async throws {
+        let asked: [String: Any] = ["id": "q1", "text": "Which token?", "allow_text": true, "secret": isSecret]
+        let question = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "question", "state": "waiting", "title": "Question", "text": "Which token?",
+                "body": ["answer_via": "request", "questions": [asked]],
+            ])
+        let later = (1...40).map { number in
+            timelineMessage(
+                id: "later-\(number)", groupIdHex: F.groupIdHex, sender: F.agent, plaintext: "Message \(number)",
+                recordedAt: 1_800_000_000 + UInt64(number))
+        }
+        try await HostedConversation.with(
+            Self.agentChat, showing: Self.snapshot(sequence: 1, records: [question] + later)
+        ) { chat in
+            _ = await chat.host.steadyDrawing()
+            let content = try #require(chat.host.window.contentView)
+            let transcript = try #require(
+                Self.descendants(of: content, as: NSTableView.self).max { $0.numberOfRows < $1.numberOfRows })
+            let field = { Self.descendants(of: transcript, as: NSTextField.self).first(where: \.isEditable) }
+
+            transcript.scrollRowToVisible(0)
+            #expect(await chat.host.settle { field() != nil })
+            let typedIn = try #require(field())
+            chat.host.window.makeFirstResponder(typedIn)
+            let editor = try #require(typedIn.currentEditor() as? NSTextView)
+            editor.insertText("hunter2", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(await chat.host.settle { field()?.stringValue == "hunter2" })
+
+            // The table holds on to the row that has the keyboard. A click elsewhere, to copy from
+            // another message, takes it away.
+            chat.host.window.makeFirstResponder(nil)
+            transcript.scrollRowToVisible(transcript.numberOfRows - 1)
+            #expect(await chat.host.settle { field() == nil })
+            transcript.scrollRowToVisible(0)
+            #expect(await chat.host.settle { field() != nil })
+            _ = await chat.host.steadyDrawing()
+            #expect(field()?.stringValue == (isSecret ? "" : "hunter2"))
+        }
+    }
+
     @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {
         let rawGrok = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
         let rawAuto = "default[]"

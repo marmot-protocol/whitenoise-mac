@@ -213,6 +213,33 @@ struct AgentItemTests {
                 ])
     }
 
+    /// Opening another chat, say to look something up, closes this one. The answer half given here has
+    /// to be there when it opens again.
+    @Test func aHalfGivenAnswerSurvivesOpeningAnotherChat() async throws {
+        let record = F.record(
+            id: F.eventId(1),
+            event: [
+                "type": "question", "state": "waiting",
+                "body": ["answer_via": "request", "questions": [["id": "q1", "text": "Which one?"]]],
+            ])
+        let item = try #require(Self.items([record]).first?.agent?.item)
+        guard case .question(let question) = item.body else {
+            Issue.record("expected a question")
+            return
+        }
+        let scope = AccountScope(account: AccountItem.samples[0], runtime: FakeMarmotRuntime(accounts: []))
+        let answers = {
+            scope.selectConversation(groupIdHex: F.groupIdHex).agents
+                .actions(memberCount: 2, isDirect: true, copyText: { _ in }).answerDrafts
+        }
+        answers()[item, question].typed["q1"] = "The staging one"
+
+        scope.selectConversation(groupIdHex: "another")
+
+        #expect(answers()[item, question].typed == ["q1": "The staging one"])
+        await scope.cancelAll()
+    }
+
     @Test func aPressIsSentAsKind1202AndRemembered() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let ledger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: runtime)

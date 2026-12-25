@@ -12,6 +12,7 @@ struct AgentRowActions {
     var uninterruptibleAgents: Set<String> = []
     var send: @MainActor (AgentRequest) -> Void
     var isSending: @MainActor (AgentRequest) -> Bool
+    var answerDrafts: AgentAnswerDrafts
     var openThread: @MainActor (_ taskFirstEventIdHex: String) -> Void
     var navigateToMessage: @MainActor (_ messageIdHex: String) -> Void = { _ in }
     var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
@@ -22,9 +23,11 @@ struct AgentRowActions {
         !uninterruptibleAgents.contains(agentAccountIdHex.lowercased())
     }
 
-    static let inert = AgentRowActions(
-        canAnswerSecret: true, isDirectChat: true, send: { _ in }, isSending: { _ in false }, openThread: { _ in },
-        copyText: { _ in })
+    static var inert: AgentRowActions {
+        AgentRowActions(
+            canAnswerSecret: true, isDirectChat: true, send: { _ in }, isSending: { _ in false },
+            answerDrafts: AgentAnswerDrafts(), openThread: { _ in }, copyText: { _ in })
+    }
 }
 
 /// One agent item (kind 1201) at its latest version: its title, a badge for its state, and a body
@@ -654,8 +657,19 @@ private struct AgentQuestionForm: View {
     let question: AgentQuestionBody
     let actions: AgentRowActions
     let isDisabled: Bool
-    @State private var picked: [String: Set<String>] = [:]
-    @State private var typed: [String: String] = [:]
+    /// Kept by the row alone, so a secret goes when the row does.
+    @State private var secretAnswer = AgentAnswerDraft()
+
+    private var answer: AgentAnswerDraft {
+        get { question.asksSecret ? secretAnswer : actions.answerDrafts[item, question] }
+        nonmutating set {
+            if question.asksSecret {
+                secretAnswer = newValue
+            } else {
+                actions.answerDrafts[item, question] = newValue
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -665,7 +679,7 @@ private struct AgentQuestionForm: View {
                     if !asked.offered.isEmpty {
                         AgentFlowLayout(spacing: 6) {
                             ForEach(asked.offered) { option in
-                                let isOn = picked[asked.id]?.contains(option.id) == true
+                                let isOn = answer.picked[asked.id]?.contains(option.id) == true
                                 Toggle(isOn: binding(asked: asked, option: option.id)) {
                                     Text(verbatim: option.label).lineLimit(2)
                                 }
@@ -702,9 +716,9 @@ private struct AgentQuestionForm: View {
 
     private var replies: [AgentQuestionReply] {
         question.questions.compactMap { asked in
-            let options = asked.offered.map(\.id).filter { picked[asked.id]?.contains($0) == true }
-            let text = asked.takesText ? typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-            let answerText = (text?.isEmpty ?? true) ? nil : typed[asked.id]
+            let options = asked.offered.map(\.id).filter { answer.picked[asked.id]?.contains($0) == true }
+            let text = asked.takesText ? answer.typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let answerText = (text?.isEmpty ?? true) ? nil : answer.typed[asked.id]
             guard !options.isEmpty || answerText != nil else { return nil }
             return AgentQuestionReply(question: asked.id, options: options, text: answerText)
         }
@@ -723,17 +737,17 @@ private struct AgentQuestionForm: View {
 
     private func binding(asked: AgentAsked, option: String) -> Binding<Bool> {
         Binding(
-            get: { picked[asked.id]?.contains(option) == true },
+            get: { answer.picked[asked.id]?.contains(option) == true },
             set: { isOn in
-                var selection = asked.allowsMultiple ? picked[asked.id] ?? [] : []
+                var selection = asked.allowsMultiple ? answer.picked[asked.id] ?? [] : []
                 if isOn { selection.insert(option) } else { selection.remove(option) }
-                picked[asked.id] = selection
+                answer.picked[asked.id] = selection
             }
         )
     }
 
     private func textBinding(_ id: String) -> Binding<String> {
-        Binding(get: { typed[id] ?? "" }, set: { typed[id] = $0 })
+        Binding(get: { answer.typed[id] ?? "" }, set: { answer.typed[id] = $0 })
     }
 }
 
