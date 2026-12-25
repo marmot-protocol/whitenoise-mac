@@ -3779,16 +3779,16 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         // Newer snapshot starts and commits while the older install is still suspended.
         await presenter.install(newerSnapshot)
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
 
         // Resuming the older install must not regress messages or paging state.
         releaseFirstLoad?.resume()
         await olderTask.value
-        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
-        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
-        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+        #expect(state.transcript.messages.map(\.id) == ["newer-msg"])
+        #expect(state.transcript.paging.hasMoreBefore == true)
+        #expect(state.transcript.paging.hasMoreAfter == false)
     }
 
     @MainActor
@@ -3896,7 +3896,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-y")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let yLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["msg-y"]
+            workspace.transcript.messages.map(\.id) == ["msg-y"]
         }
         #expect(yLoaded)
 
@@ -3904,7 +3904,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         workspace.selection = .chat("group-x")
         await coordinator.synchronize(scope: scope, workspace: workspace)
         let freshXLoaded = await waitFor(attempts: 200) {
-            workspace.selectedMessages.map(\.id) == ["fresh-coord-x"]
+            workspace.transcript.messages.map(\.id) == ["fresh-coord-x"]
         }
         #expect(freshXLoaded)
 
@@ -3915,9 +3915,9 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             scope.avatarAssets.bytesByReference["avatar-x-ref"] != nil
         }
         #expect(avatarLoadCompleted)
-        #expect(workspace.selectedMessages.map(\.id) == ["fresh-coord-x"])
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreBefore == true)
-        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreAfter == false)
+        #expect(workspace.transcript.messages.map(\.id) == ["fresh-coord-x"])
+        #expect(workspace.transcript.paging.hasMoreBefore == true)
+        #expect(workspace.transcript.paging.hasMoreAfter == false)
 
         // Clearing selection releases the selected conversation and invalidates the active presenter.
         workspace.selection = nil
@@ -3982,7 +3982,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         releaseLoad?.resume()
         await installTask.value
-        #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+        #expect(state.transcript.messages.map(\.id) == ["incoming-msg"])
     }
 
     @MainActor

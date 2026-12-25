@@ -54,7 +54,7 @@ struct GroupDetailsSheet: View {
     private func memberAvatars(for members: [GroupMemberItem]) -> [String: GroupMemberAvatar] {
         let payloads = ContactAvatarPayload.index(
             for: Set(members.map(\.id)),
-            messages: workspace.messageTimelineStores[chat.id]?.messages ?? [],
+            messages: workspace.transcript.messages,
             chats: workspace.activeChats
         )
         return Dictionary(

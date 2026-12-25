@@ -22,7 +22,7 @@ private struct AudioTranscriptionWindowSync: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .onChange(of: AudioTranscriptionSources.liveMessageIDs(in: workspace.selectedMessages), initial: true) {
+            .onChange(of: AudioTranscriptionSources.liveMessageIDs(in: workspace.transcript.messages), initial: true) {
                 _, liveMessageIDs in
                 transcriptions.retain(liveMessageIDs: liveMessageIDs)
             }
@@ -41,7 +41,7 @@ private struct AudioTranscriptionWindowSync: View {
     )
     // A recording in the window, mid-transcription: the observer mounts the sync, which keeps it.
     let key = AudioTranscriptionKey(
-        messageID: workspace.selectedMessages.first?.id ?? "preview", attachmentID: "audio", contentID: "sha")
+        messageID: workspace.transcript.messages.first?.id ?? "preview", attachmentID: "audio", contentID: "sha")
     transcriptions.transcribe(key, audio: Data())
     return Text(verbatim: "Transcript window")
         .padding()

@@ -6,8 +6,8 @@ import Observation
 ///
 /// It is a **store**, not a view model. It holds materialized state and its rendering projection,
 /// is driven by the session rather than by a screen, and deliberately owns no drafts, no in-flight
-/// flags, and no navigation — those belong to whatever presents it. One instance exists per cached
-/// chat, so `@ObservationIgnored` is used to keep bookkeeping out of a view's observation set;
+/// flags, and no navigation — those belong to whatever presents it. Each chat gets a new instance
+/// when it opens. `@ObservationIgnored` is used to keep bookkeeping out of a view's observation set;
 /// each such property documents what it would cost to observe.
 @MainActor
 @Observable
@@ -17,6 +17,7 @@ final class MessageTimelineStore {
     /// Day-grouped rendering projection. Rebuilt only when the materialized message window or
     /// its day/locale context changes, never from an unrelated `ConversationView.body` pass.
     private(set) var displayItems: [TimelineMessageDisplayItem] = []
+    private(set) var paging = TimelinePagingState.empty
     /// The day/locale context `displayItems` was last grouped against, kept only to detect that a
     /// regrouping is needed. `@ObservationIgnored`: they are written in the same pass that rebuilds
     /// `displayItems`, so observing them would invalidate every view reading this store a second
@@ -24,16 +25,16 @@ final class MessageTimelineStore {
     @ObservationIgnored private var displayReferenceDate: Date
     @ObservationIgnored private var displayCalendar: Calendar
     @ObservationIgnored private var displayLocale: Locale
-    /// O(1) id → message map for non-UI lookups (`timelineMessage(groupIdHex:messageId:)`).
+    /// O(1) id → message map for non-UI lookups.
     /// `@ObservationIgnored`: it is never read from a view body — only `messages`/`messageIDs`
     /// drive rendering — so it must not enlarge a view's observation set. The store owns this
     /// (and `messageIDs`) so callers don't maintain parallel per-chat dictionaries.
     @ObservationIgnored private(set) var lookup: [String: MessageItem] = [:]
-    private(set) var isLoaded: Bool
+    /// False until MDK's first window is in: an empty transcript is still loading before that, and has
+    /// no messages after.
+    private(set) var isLoaded = false
 
     init(
-        messages: [MessageItem] = [],
-        isLoaded: Bool = false,
         displayReferenceDate: Date = Date(),
         displayCalendar: Calendar = .autoupdatingCurrent,
         displayLocale: Locale = AppLanguage.currentLocale
@@ -41,22 +42,12 @@ final class MessageTimelineStore {
         self.displayReferenceDate = displayReferenceDate
         self.displayCalendar = displayCalendar
         self.displayLocale = displayLocale
-        self.isLoaded = isLoaded
-        show(messages)
     }
 
-    static func loaded(with messages: [MessageItem]) -> MessageTimelineStore {
-        MessageTimelineStore(messages: messages, isLoaded: true)
-    }
-
-    func replace(with messages: [MessageItem]) {
+    func replace(with messages: [MessageItem], paging: TimelinePagingState = .empty) {
         show(messages)
+        self.paging = paging
         isLoaded = true
-    }
-
-    func clear() {
-        show([])
-        isLoaded = false
     }
 
     func containsMessage(id: String) -> Bool {

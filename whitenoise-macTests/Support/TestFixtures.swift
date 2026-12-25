@@ -1314,6 +1314,6 @@ func mediaDownloadFixture(
         isOutgoing: false,
         mediaAttachments: messageAttachments
     )
-    state.replaceMessages([message], groupIdHex: "group")
+    state.transcript.replace(with: [message])
     return (state, message, runtime)
 }

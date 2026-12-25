@@ -271,7 +271,7 @@ extension WorkspaceState {
         guard activeAccountId == accountId else { return }
         let key = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
         guard let context = replyDraftContextByConversation[key],
-            let message = timelineMessage(groupIdHex: groupIdHex, messageId: context.targetMessageId)
+            let message = transcript.lookup[context.targetMessageId]
         else { return }
         let hydrated = MessageReplyContext(
             targetMessageId: context.targetMessageId,

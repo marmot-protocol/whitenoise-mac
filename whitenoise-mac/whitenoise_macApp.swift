@@ -378,7 +378,6 @@ struct whitenoise_macApp: App {
                 if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
                     workspace.leaveActiveConversation()
                     workspace.selection = nil
-                    workspace.pruneMessageCache(keeping: nil)
                 }
                 await workspace.reloadChats(forceFreshSnapshot: true)
             },

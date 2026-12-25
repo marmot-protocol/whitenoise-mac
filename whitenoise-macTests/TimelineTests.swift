@@ -1717,10 +1717,10 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.messagesByChat["group"]?.count == 1)
-        #expect(state.messagesByChat["group"]?.first?.body == "The launch plan is ready.")
+        #expect(state.transcript.messages.count == 1)
+        #expect(state.transcript.messages.first?.body == "The launch plan is ready.")
         #expect(
-            state.messagesByChat["group"]?.first?.reactions == [
+            state.transcript.messages.first?.reactions == [
                 MessageReaction(
                     emoji: "👍",
                     count: 1,
@@ -1799,8 +1799,8 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.messagesByChat["group"]?.count == 1)
-        #expect(state.messagesByChat["group"]?.first?.reactions.isEmpty == true)
+        #expect(state.transcript.messages.count == 1)
+        #expect(state.transcript.messages.first?.reactions.isEmpty == true)
     }
 
     @MainActor
@@ -1862,7 +1862,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ]
         )
 
-        let messages = state.messagesByChat["group"] ?? []
+        let messages = state.transcript.messages
         #expect(messages.map(\.id) == ["parent", "reply"])
         #expect(
             messages.last?.replyContext
@@ -1923,7 +1923,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stale"])
+        #expect(state.transcript.messages.map(\.id) == ["stale"])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -1944,142 +1944,49 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["stream"])
-        #expect(state.messagesByChat["direct-group"]?.first?.body == "Streaming…")
+        #expect(state.transcript.messages.map(\.id) == ["stream"])
+        #expect(state.transcript.messages.first?.body == "Streaming…")
     }
 
     @MainActor
-    @Test func selectedMessagesObservationIgnoresUnselectedChatMutations() async throws {
-        // Regression for #176: observing the visible transcript must not subscribe the
-        // conversation view to the whole messagesByChat dictionary. A background-chat
-        // timeline delta should leave the selected transcript's observation token alone,
-        // while a selected-chat replacement must still invalidate it.
-        let account = AccountItem.samples[0]
-        let selectedChat = ChatItem.samples[0]
-        let backgroundChat = ChatItem.samples[1]
-        let selectedMessage = MessageItem(
-            id: "selected-1",
-            groupIdHex: selectedChat.id,
-            senderName: "Alice",
-            body: "Visible",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false
-        )
-        let backgroundMessage = MessageItem(
-            id: "background-1",
-            groupIdHex: backgroundChat.id,
-            senderName: "Bob",
-            body: "Background",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [selectedChat, backgroundChat]],
-            messagesByChat: [
-                selectedChat.id: [selectedMessage],
-                backgroundChat.id: [backgroundMessage],
-            ],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(selectedChat.id)
-
-        #expect(state.selectedMessages.map(\.id) == ["selected-1"])
-
-        let backgroundInvalidated = ObservationInvalidationFlag()
+    @Test func openingAnotherChatTellsWhoeverReadsTheTranscript() {
+        // Some readers stay mounted across a chat switch, such as the window's audio transcriptions.
+        // They read through `state.transcript`, so it has to report that another one took its place.
+        let state = WorkspaceState.preview()
+        let changed = ObservationInvalidationFlag()
         withObservationTracking {
-            _ = state.selectedMessages.map(\.id)
+            _ = state.transcript.messages
         } onChange: {
-            backgroundInvalidated.markInvalidated()
+            changed.markInvalidated()
         }
 
-        let backgroundUpdatedMessage = MessageItem(
-            id: "background-2",
-            groupIdHex: backgroundChat.id,
-            senderName: "Bob",
-            body: "Background update",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_002),
-            isOutgoing: false
-        )
-        let backgroundTimelineStore = state.ensureMessageTimelineStore(for: backgroundChat.id)
-        state.cachedMessageChatIds.insert(backgroundChat.id)
-        backgroundTimelineStore.replace(with: [backgroundUpdatedMessage])
+        state.selectChat(ChatItem.samples[1])
 
-        #expect(!backgroundInvalidated.value)
-        #expect(backgroundTimelineStore.messages.map(\.id) == ["background-2"])
-        #expect(state.selectedMessages.map(\.id) == ["selected-1"])
+        #expect(changed.value)
+        #expect(state.transcript.messages.isEmpty)
+    }
 
-        let selectedInvalidated = ObservationInvalidationFlag()
-        withObservationTracking {
-            _ = state.selectedMessages.map(\.id)
-        } onChange: {
-            selectedInvalidated.markInvalidated()
+    @MainActor
+    @Test func transcriptLookupFollowsTheWindowShown() {
+        func message(_ id: String) -> MessageItem {
+            MessageItem(id: id, senderName: "Alice", body: id, sentAt: .now, isOutgoing: false)
         }
+        let transcript = MessageTimelineStore()
 
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "selected-2",
-                    groupIdHex: selectedChat.id,
-                    senderName: "Alice",
-                    body: "Visible update",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_003),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: selectedChat.id
-        )
+        transcript.replace(with: [message("m1")])
+        #expect(transcript.lookup["m1"]?.body == "m1")
+        #expect(transcript.containsMessage(id: "m1"))
 
-        #expect(selectedInvalidated.value)
-        #expect(state.selectedMessages.map(\.id) == ["selected-2"])
+        transcript.replace(with: [message("m2")])
+        #expect(transcript.lookup["m2"]?.body == "m2")
+        #expect(transcript.lookup["m1"] == nil)
+        #expect(!transcript.containsMessage(id: "m1"))
     }
 
     @MainActor
-    @Test func timelineMessageResolvesFromStoreLookup() async throws {
-        // The per-chat id → message lookup lives on `MessageTimelineStore` (not a parallel
-        // `messageLookupByChat` dict); `timelineMessage(groupIdHex:messageId:)` resolves through
-        // it and stays in sync across window replacements.
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let first = MessageItem(
-            id: "m1",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "First",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            isOutgoing: false
-        )
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [first]],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
-
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m1")?.body == "First")
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "missing") == nil)
-
-        let second = MessageItem(
-            id: "m2",
-            groupIdHex: chat.id,
-            senderName: "Alice",
-            body: "Second",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            isOutgoing: false
-        )
-        state.replaceMessages([second], groupIdHex: chat.id)
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m2")?.body == "Second")
-        #expect(state.timelineMessage(groupIdHex: chat.id, messageId: "m1") == nil)
-    }
-
-    @MainActor
-    @Test func selectedMessageIDsCacheStaysInSyncAcrossTimelineMutations() async throws {
-        // Regression for #44: selectedMessageIDs is served from the selected timeline
-        // store's cached id array. Verify the cached ids always equal the live message ids
-        // before and after the timeline window is replaced.
+    @Test func transcriptMessageIDsStayInSyncAcrossTimelineMutations() async throws {
+        // Regression for #44: `messageIDs` is a cached array. Verify the cached ids always equal
+        // the live message ids before and after the timeline window is replaced.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2123,8 +2030,8 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
-        #expect(state.selectedMessageIDs == ["m1", "m2"])
+        #expect(state.transcript.messageIDs == state.transcript.messages.map(\.id))
+        #expect(state.transcript.messageIDs == ["m1", "m2"])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(messages: [m2, projected], hasMoreBefore: false, hasMoreAfter: false),
@@ -2133,8 +2040,8 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessageIDs == state.selectedMessages.map(\.id))
-        #expect(state.selectedMessageIDs == ["m2", "stream"])
+        #expect(state.transcript.messageIDs == state.transcript.messages.map(\.id))
+        #expect(state.transcript.messageIDs == ["m2", "stream"])
     }
 
     @Test func failedReadMarkerRollbackUsesLastConfirmedMarker() {
@@ -2244,20 +2151,17 @@ struct TimelineTests: WorkspaceTestSupport {
             clientFactory: { runtime }
         )
 
-        await state.bootstrap()
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    senderName: "Alice",
-                    body: "Latest message",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_010),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: "direct-group"
+        let latest = MessageItem(
+            id: "latest",
+            groupIdHex: "direct-group",
+            senderName: "Alice",
+            body: "Latest message",
+            sentAt: Date(timeIntervalSince1970: 1_700_000_010),
+            isOutgoing: false
         )
+
+        await state.bootstrap()
+        state.transcript.replace(with: [latest])
         let activeAccount = try #require(state.activeAccount)
         runtime.markTimelineMessageReadGateEnabled = true
         runtime.markTimelineMessageReadError = NSError(
@@ -2284,6 +2188,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.markTimelineMessageReadGateEnabled = false
         runtime.markTimelineMessageReadError = nil
         state.selection = .chat("direct-group")
+        state.transcript.replace(with: [latest])
         await state.markLatestVisibleMessageRead(
             groupIdHex: "direct-group",
             account: activeAccount,
@@ -2319,19 +2224,16 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.replaceMessages(
-            [
-                MessageItem(
-                    id: "latest",
-                    groupIdHex: "direct-group",
-                    senderName: "Alice",
-                    body: "Latest message",
-                    sentAt: Date(timeIntervalSince1970: 1_700_000_010),
-                    isOutgoing: false
-                )
-            ],
-            groupIdHex: "direct-group"
-        )
+        state.transcript.replace(with: [
+            MessageItem(
+                id: "latest",
+                groupIdHex: "direct-group",
+                senderName: "Alice",
+                body: "Latest message",
+                sentAt: Date(timeIntervalSince1970: 1_700_000_010),
+                isOutgoing: false
+            )
+        ])
         let activeAccount = try #require(state.activeAccount)
         runtime.markTimelineMessageReadGateEnabled = true
         async let firstMark: Void = state.markLatestVisibleMessageRead(
@@ -2408,7 +2310,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         #expect(
-            state.messagesByChat["direct-group"]?.first(where: { $0.id == "older" })?.body
+            state.transcript.messages.first(where: { $0.id == "older" })?.body
                 == "Earlier message edited by projection")
         #expect(runtime.markedReadMessageIds == ["latest"])
     }
@@ -2461,7 +2363,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.count == 1)
+        #expect(state.transcript.messages.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
     }
 
@@ -2517,7 +2419,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.messagesByChat["direct-group"]?.count == 1)
+        #expect(state.transcript.messages.count == 1)
         #expect(runtime.markedReadMessageIds.isEmpty)
     }
 
@@ -2921,11 +2823,11 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["group"]?.map(\.id) == ["group-message"])
-        #expect(Set(state.messagesByChat.keys) == ["group"])
+        #expect(state.transcript.messages.map(\.id) == ["group-message"])
 
         state.selectChat(direct)
-        #expect(state.messagesByChat["group"] == nil)
+        #expect(!state.transcript.isLoaded)
+        #expect(state.transcript.messages.isEmpty)
         await state.applyTimelineWindow(
             TimelinePageFfi(
                 messages: [
@@ -2940,8 +2842,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["direct-message"])
-        #expect(Set(state.messagesByChat.keys) == ["direct-group"])
+        #expect(state.transcript.messages.map(\.id) == ["direct-message"])
     }
 
     @MainActor
@@ -2973,7 +2874,6 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
         #expect(state.selection == .chat("direct-group"))
-        #expect(state.messagesByChat["group"] == nil)
         guard let group = state.activeChats.first(where: { $0.id == "group" }) else {
             Issue.record("Expected group chat")
             return
@@ -2981,9 +2881,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.selectChat(group)
 
-        #expect(state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.selectedMessages.isEmpty)
-        #expect(state.messagesByChat["group"] == nil)
+        #expect(!state.transcript.isLoaded)
+        #expect(state.transcript.messages.isEmpty)
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -2999,8 +2898,8 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(!state.selectedTimelineIsLoadingInitialPage)
-        #expect(state.selectedMessages.map(\.id) == ["group-message"])
+        #expect(state.transcript.isLoaded)
+        #expect(state.transcript.messages.map(\.id) == ["group-message"])
     }
 
     /// History loads from which messages are on screen: older when a visible message is near the
@@ -3263,19 +3162,19 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         func renderedMentions() -> [String] {
-            (state.messagesByChat["direct-group"] ?? []).map { message in
+            state.transcript.messages.map { message in
                 message.contentMarkdown?.inlineParagraph.map { String($0.characters) } ?? ""
             }
         }
 
         #expect(renderedMentions() == Array(repeating: "ping @Alice Cooper", count: 3))
-        let projectedIds = (state.messagesByChat["direct-group"] ?? []).map(\.id)
+        let projectedIds = state.transcript.messages.map(\.id)
 
         state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
 
         #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
         // Relabeled, not reloaded: the same rows in the same order.
-        #expect((state.messagesByChat["direct-group"] ?? []).map(\.id) == projectedIds)
+        #expect(state.transcript.messages.map(\.id) == projectedIds)
 
         state.setContactNickname(nil, forContactAccountIdHex: aliceId)
 
@@ -3349,44 +3248,44 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         func renderedMentions() -> [String] {
-            (state.messagesByChat["group"] ?? []).map { message in
+            state.transcript.messages.map { message in
                 message.contentMarkdown?.inlineParagraph.map { String($0.characters) } ?? ""
             }
         }
 
         #expect(renderedMentions() == Array(repeating: "ping @Alice", count: 3))
-        let projectedIds = (state.messagesByChat["group"] ?? []).map(\.id)
+        let projectedIds = state.transcript.messages.map(\.id)
 
         runtime.clearSyncCallThreadRecords()
         runtime.clearTimelineMessageQueries()
-        let buildsBefore = state.messageTimelineStores["group"]?.displayItemsBuildCount ?? 0
+        let buildsBefore = state.transcript.displayItemsBuildCount
 
         state.setContactNickname("Mum", forContactAccountIdHex: aliceId)
 
         // Landed on the gesture, with no window fetched and no re-anchoring of the window.
         #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
-        #expect((state.messagesByChat["group"] ?? []).map(\.id) == projectedIds)
+        #expect(state.transcript.messages.map(\.id) == projectedIds)
         #expect(runtime.timelineMessageQueries.isEmpty)
-        #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsBefore + 1)
+        #expect(state.transcript.displayItemsBuildCount == buildsBefore + 1)
 
         // The mention keeps everything the projection gave it besides the label: it is still a
         // tappable `nostr:` reference to the same person, still un-underlined, still uncolored.
-        let relabeled = try #require((state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph)
+        let relabeled = try #require(state.transcript.messages.first?.contentMarkdown?.inlineParagraph)
         let mentionRun = relabeled.runs.first { $0.link != nil }
         #expect(mentionRun?.link == MarkdownLinkPolicy.nostrURL(for: "npub1alyce"))
         #expect(mentionRun?.underlineStyle == nil)
         #expect(mentionRun?.foregroundColor == nil)
 
         // Renaming somebody this conversation neither mentions nor lists must not touch a row.
-        let buildsAfterRename = state.messageTimelineStores["group"]?.displayItemsBuildCount ?? 0
+        let buildsAfterRename = state.transcript.displayItemsBuildCount
         state.setContactNickname("Carol", forContactAccountIdHex: String(repeating: "c0", count: 32))
-        #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsAfterRename)
+        #expect(state.transcript.displayItemsBuildCount == buildsAfterRename)
 
-        // Renaming the *sender* relabels their name above the bubble (`relabelTimelineSenders`)
+        // Renaming the *sender* relabels their name above the bubble (`relabelSender`)
         // and must leave the mention inside it alone.
         state.setContactNickname("Bobby", forContactAccountIdHex: bobId)
         #expect(renderedMentions() == Array(repeating: "ping @Mum", count: 3))
-        #expect((state.messagesByChat["group"] ?? []).allSatisfy { $0.senderName == "Bobby" })
+        #expect(state.transcript.messages.allSatisfy { $0.senderName == "Bobby" })
 
         // Clearing hands the label back to the name the member published.
         state.setContactNickname(nil, forContactAccountIdHex: aliceId)
@@ -3444,7 +3343,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.applyTimelineWindow(page, groupIdHex: "group", account: activeAccount, client: runtime)
 
         func renderedMention() -> String? {
-            (state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph
+            state.transcript.messages.first?.contentMarkdown?.inlineParagraph
                 .map { String($0.characters) }
         }
 
@@ -3589,7 +3488,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(reactorId))
-        #expect(state.messagesByChat["direct-group"]?.first?.reactions.first?.senders == [reactorId])
+        #expect(state.transcript.messages.first?.reactions.first?.senders == [reactorId])
 
         // Rendering her row asks for nothing: no admission, no queue, no relay hop.
         let requestsBeforeRender = state.peerProfileRefreshRequestCount
@@ -3872,7 +3771,7 @@ struct TimelineTests: WorkspaceTestSupport {
             Issue.record("second account missing")
             return
         }
-        state.prepareForActiveAccountSwitch(to: secondAccount, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: secondAccount)
 
         #expect(state.queuedPeerProfileRefreshIds.isEmpty)
         #expect(state.peerProfileRefreshTask == nil)
@@ -4880,7 +4779,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // One bubble, not two: the real row is on screen and the loading one is already gone, even
         // though the publish has not returned yet.
-        #expect(state.selectedMessages.map(\.id) == ["published-voice"])
+        #expect(state.transcript.messages.map(\.id) == ["published-voice"])
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
         #expect(state.pendingOutgoingMediaMessagesByConversation[draftKey] == nil)
 
@@ -4956,10 +4855,10 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedMessages.map(\.id) == ["projected-media", "projected-text"])
+        #expect(state.transcript.messages.map(\.id) == ["projected-media", "projected-text"])
         #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
         #expect(state.selectedPendingOutgoingMediaMessages.map(\.id) == [unrelatedMedia.id])
-        let projectedMessage = try #require(state.selectedMessages.first { $0.id == "projected-media" })
+        let projectedMessage = try #require(state.transcript.messages.first { $0.id == "projected-media" })
         let projectedAttachment = try #require(projectedMessage.mediaAttachments.first)
         if case .loaded = state.mediaDownloadStateStore(
             for: projectedMessage,
@@ -5139,7 +5038,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        let row = try #require(state.selectedMessages.first)
+        let row = try #require(state.transcript.messages.first)
         let attachment = try #require(row.mediaAttachments.first)
         let downloadState = state.mediaDownloadStateStore(for: row, attachment: attachment)
         guard case .loaded(let download) = downloadState.state else {
@@ -5242,13 +5141,13 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Durable local admission moved the placeholder to `.publishing`, and it stays on screen
         // until the conversation projection delivers the published row with its client token.
-        #expect(!state.selectedMessages.contains { $0.id == "published-photo" })
+        #expect(!state.transcript.messages.contains { $0.id == "published-photo" })
         #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
 
         let activeAccount = try #require(state.activeAccount)
         await state.applyTimelineWindow(publishedPage, groupIdHex: "group", account: activeAccount, client: runtime)
 
-        #expect(state.selectedMessages.map(\.id) == ["published-photo"])
+        #expect(state.transcript.messages.map(\.id) == ["published-photo"])
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
         #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
     }
@@ -5827,7 +5726,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
                 isOutgoing: true)
         }
-        state.messageTimelineStores["group"] = .loaded(with: [
+        state.transcript.replace(with: [
             own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
         ])
         state.selectedTimelineMessageIds = ["failed", "delivered"]
@@ -5863,7 +5762,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 senderName: "Desktop Account", body: id, sentAt: .now, invalidationStatus: invalidationStatus,
                 isOutgoing: true)
         }
-        state.messageTimelineStores["group"] = .loaded(with: [
+        state.transcript.replace(with: [
             own("failed", invalidationStatus: "local_publish_failed"), own("delivered", invalidationStatus: nil),
         ])
         state.selectedTimelineMessageIds = ["failed", "delivered"]
@@ -7011,7 +6910,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        let message = try #require(state.messagesByChat["direct-group"]?.first)
+        let message = try #require(state.transcript.messages.first)
         let attachment = try #require(message.mediaAttachments.first)
 
         await state.loadMediaAttachment(attachment, for: message)
@@ -9974,16 +9873,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.groupTranscriptExportTask = transcriptExportTask
         defer { transcriptExportTask.cancel() }
 
-        state.cachedMessageChatIds.insert(removedChatId)
-        let removedTimelineStore = try #require(state.messageTimelineStores[removedChatId])
-        #expect(!removedTimelineStore.messages.isEmpty)
-        state.timelinePagingByChat[removedChatId] = TimelinePagingState(
-            hasMoreBefore: true,
-            hasMoreAfter: false,
-            isLoadingBefore: false,
-            isLoadingAfter: false
-        )
-        state.timelineInitialLoadGroupId = removedChatId
+        #expect(!state.transcript.messages.isEmpty)
         let marker = ReadMarker(sentAt: Date(), messageId: "m-removed")
         state.lastMarkedReadMarkers[removedChatId] = marker
         state.lastConfirmedReadMarkers[removedChatId] = marker
@@ -10015,11 +9905,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(transcriptExportTask.isCancelled)
         await transcriptExportTask.value
-        #expect(!state.cachedMessageChatIds.contains(removedChatId))
-        #expect(state.messageTimelineStores[removedChatId] == nil)
-        #expect(removedTimelineStore.messages.isEmpty)
-        #expect(state.timelinePagingByChat[removedChatId] == nil)
-        #expect(state.timelineInitialLoadGroupId != removedChatId)
+        #expect(state.transcript.messages.isEmpty)
         #expect(state.lastMarkedReadMarkers[removedChatId] == nil)
         #expect(state.lastConfirmedReadMarkers[removedChatId] == nil)
     }
@@ -10193,7 +10079,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.draftTextByConversation[draftKey] == "see you at 6")
         #expect(state.selection == nil)
         #expect(state.selectedChat == nil)
-        #expect(!state.cachedMessageChatIds.contains(chatId))
     }
 
     @MainActor
@@ -10225,12 +10110,12 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [account],
             chatsByAccount: [account.id: [source, target]],
-            messagesByChat: [source.id: messages],
             clientFactory: { runtime }
         )
         state.client = runtime
         state.activeAccountId = account.id
         state.selection = .chat(source.id)
+        state.transcript.replace(with: messages)
         state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
@@ -10263,12 +10148,12 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [account],
             chatsByAccount: [account.id: [source, target]],
-            messagesByChat: [source.id: [message]],
             clientFactory: { runtime }
         )
         state.client = runtime
         state.activeAccountId = account.id
         state.selection = .chat(source.id)
+        state.transcript.replace(with: [message])
         state.startForwarding([message])
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
@@ -10459,7 +10344,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func refreshTimelineDisplayItemsUpdatesDayDividerForNewReferenceDateAndLocale() throws {
+    @Test func refreshingTheTranscriptUpdatesDayDividerForNewReferenceDateAndLocale() throws {
         // 2023-11-14 22:13:20 UTC — a date whose formatted month name differs between English and French.
         let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
         let nextWeek = baseDate.addingTimeInterval(7 * 86_400)
@@ -10471,27 +10356,20 @@ struct TimelineTests: WorkspaceTestSupport {
             timelineAt: UInt64(baseDate.timeIntervalSince1970),
             isOutgoing: false
         )
-        let account = AccountItem.samples[0]
-        let chat = ChatItem.samples[0]
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: [chat]],
-            messagesByChat: [chat.id: [message]]
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat(chat.id)
+        let transcript = MessageTimelineStore()
+        transcript.replace(with: [message])
 
         // Same-day reference date renders a relative "Today" label; advancing referenceDate replaces it.
-        state.refreshTimelineDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
-        let sameDayLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
+        let sameDayLabel = try #require(transcript.displayItems.first?.dayLabel)
 
-        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
-        let englishDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
+        let englishDateLabel = try #require(transcript.displayItems.first?.dayLabel)
         #expect(englishDateLabel != sameDayLabel)
 
         // Keeping referenceDate fixed while switching only the locale re-formats the day divider.
-        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
-        let frenchDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        transcript.refreshDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
+        let frenchDateLabel = try #require(transcript.displayItems.first?.dayLabel)
         #expect(frenchDateLabel != englishDateLabel)
         #expect(
             frenchDateLabel
@@ -10505,15 +10383,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func selectedTimelineContainsMessageTracksMaterializedStoreMembership() throws {
-        let state = WorkspaceState.preview()
-        let firstMessage = try #require(state.selectedMessages.first)
-        #expect(state.selectedTimelineContainsMessage(firstMessage.id))
-        #expect(!state.selectedTimelineContainsMessage("does-not-exist"))
-    }
-
-    @MainActor
-    @Test func sweepExpiredRetentionClearsUnselectedPrunedTimelinePreservesSelectedAndPurgesMediaCache() async throws {
+    @Test func sweepExpiredRetentionKeepsTheOpenTranscriptAndPurgesMediaCache() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         var selectedGroup = messageGroup()
@@ -10537,17 +10407,7 @@ struct TimelineTests: WorkspaceTestSupport {
             timelineAt: 100,
             isOutgoing: false
         )
-        let prunedUnselected = MessageItem(
-            id: "pruned-unselected",
-            groupIdHex: "other-group",
-            senderName: "Alice",
-            body: "Secret photo",
-            sentAt: Date(timeIntervalSince1970: 100),
-            timelineAt: 100,
-            isOutgoing: false
-        )
-        state.ensureMessageTimelineStore(for: "group").replace(with: [survivingSelected])
-        state.ensureMessageTimelineStore(for: "other-group").replace(with: [prunedUnselected])
+        state.transcript.replace(with: [survivingSelected])
 
         let plaintext = Data("decrypted-bytes".utf8)
         let key = MessageMediaDiskCacheKey(
@@ -10601,10 +10461,9 @@ struct TimelineTests: WorkspaceTestSupport {
 
         _ = await state.sweepExpiredRetention(of: activeAccount)
 
-        // Unselected pruned chat is cleared; the currently open chat's store is left to its live
-        // conversation projection so post-sweep surviving rows are never blanked.
-        #expect(state.messageTimelineStores["other-group"]?.messages.isEmpty == true)
-        #expect(state.selectedMessages.map(\.id) == ["surviving-selected"])
+        // The open chat's transcript is left to its live conversation projection, so post-sweep
+        // surviving rows are never blanked.
+        #expect(state.transcript.messages.map(\.id) == ["surviving-selected"])
         #expect(await cache.cachedDownload(for: key) == nil)
     }
 }

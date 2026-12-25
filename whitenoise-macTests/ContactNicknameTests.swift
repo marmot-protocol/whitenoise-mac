@@ -484,7 +484,8 @@ struct ContactNicknameValueTests {
     @MainActor
     @Test func aNicknameReachesThePersonsRowsAndTheRepliesQuotingThem() {
         let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
-        let store = MessageTimelineStore.loaded(with: [
+        let store = MessageTimelineStore()
+        store.replace(with: [
             messageItem(senderAccountIdHex: "alice", senderName: "Alice"),
             messageItem(id: "reply", senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote),
         ])

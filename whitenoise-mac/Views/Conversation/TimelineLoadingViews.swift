@@ -17,14 +17,12 @@ struct TimelineInitialLoadingView: View {
 }
 
 struct TimelinePageLoadingRow: View {
-    let isLoading: Bool
-
     var body: some View {
         HStack {
             Spacer()
             ProgressView()
                 .controlSize(.small)
-                .opacity(isLoading ? 1 : 0.55)
+                .opacity(0.55)
             Spacer()
         }
         .frame(height: 28)

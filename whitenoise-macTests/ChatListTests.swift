@@ -91,12 +91,12 @@ struct ChatListTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [AccountItem(summary: account)],
             chatsByAccount: [account.label: [group, otherDirectMessage, directMessage]],
-            messagesByChat: ["dm": [fromContact, fromOther]],
             contactNicknameStore: ContactNicknameFileStore(directoryURL: directory),
             clientFactory: { FakeMarmotRuntime(accounts: [account]) }
         )
         state.activeAccountId = account.label
         state.selection = .chat("dm")
+        state.transcript.replace(with: [fromContact, fromOther])
 
         state.setContactNickname("Mum", forContactAccountIdHex: contact)
 
@@ -105,20 +105,20 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(renamed.publishedTitle == "Alice")
         #expect(state.chatItem(accountId: account.label, chatId: "dm-other") == otherDirectMessage)
         #expect(state.chatItem(accountId: account.label, chatId: "group") == group)
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.senderName == "Mum")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.publishedSenderName == "Alice")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.senderName == "Bob")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.publishedSenderName == nil)
+        #expect(state.transcript.lookup["m1"]?.senderName == "Mum")
+        #expect(state.transcript.lookup["m1"]?.publishedSenderName == "Alice")
+        #expect(state.transcript.lookup["m2"]?.senderName == "Bob")
+        #expect(state.transcript.lookup["m2"]?.publishedSenderName == nil)
         // The quote of the relabeled sender follows without waiting for a reprojection.
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.replyContext?.senderName == "Mum")
+        #expect(state.transcript.lookup["m2"]?.replyContext?.senderName == "Mum")
 
         state.setContactNickname("   ", forContactAccountIdHex: contact)
 
         let restored = try #require(state.chatItem(accountId: account.label, chatId: "dm"))
         #expect(restored.title == "Alice")
         #expect(restored.publishedTitle == nil)
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.senderName == "Alice")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.replyContext?.senderName == "Alice")
+        #expect(state.transcript.lookup["m1"]?.senderName == "Alice")
+        #expect(state.transcript.lookup["m2"]?.replyContext?.senderName == "Alice")
         #expect(state.contactNickname(forContactAccountIdHex: contact) == nil)
     }
 

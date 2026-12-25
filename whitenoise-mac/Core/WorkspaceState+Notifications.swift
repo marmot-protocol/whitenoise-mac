@@ -157,7 +157,7 @@ extension WorkspaceState {
         let account = notificationAccount(from: userInfo)
         let switchedAccounts: Bool
         if let account, !account.signedOut, activeAccountId != account.id {
-            prepareForActiveAccountSwitch(to: account, preservingMessageCacheFor: groupIdHex)
+            prepareForActiveAccountSwitch(to: account)
             switchedAccounts = true
         } else if account == nil || account?.signedOut == true {
             guard activeAccountHasChat(groupIdHex: groupIdHex) else {
@@ -178,11 +178,9 @@ extension WorkspaceState {
         selection = .chat(groupIdHex)
         if !switchedAccounts {
             closeNewChatComposer()
-            pruneMessageCache(keeping: groupIdHex)
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
         WorkspaceAccountPresentation.focusMainWindow.post(from: self)
-        beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
 
         Task {
             await reloadChats()

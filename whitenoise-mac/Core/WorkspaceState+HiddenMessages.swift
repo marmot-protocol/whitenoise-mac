@@ -92,7 +92,7 @@ extension WorkspaceState {
         // still active: a bulk delete hides after awaiting its retractions, and another account
         // switched to in the meantime may have the same group open.
         guard activeAccountId == accountId else { return }
-        messageTimelineStores[groupIdHex]?.remove(newlyHidden)
+        transcript.remove(newlyHidden)
     }
 
     /// Drop locally-hidden messages from a full window replacement (initial load, pagination,

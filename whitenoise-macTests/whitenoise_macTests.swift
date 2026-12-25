@@ -336,20 +336,10 @@ struct TimelineFormattingAndAppearanceTests: WorkspaceTestSupport {
         let nextDay = try #require(calendar.date(byAdding: .day, value: 1, to: sameDay))
         let locale = Locale(identifier: "en_US")
         let store = MessageTimelineStore(
-            messages: [
-                MessageItem(
-                    id: "cached-day",
-                    senderName: "Alice",
-                    body: "Hello",
-                    sentAt: sentAt,
-                    isOutgoing: false
-                )
-            ],
-            isLoaded: true,
-            displayReferenceDate: sameDay,
-            displayCalendar: calendar,
-            displayLocale: locale
-        )
+            displayReferenceDate: sameDay, displayCalendar: calendar, displayLocale: locale)
+        store.replace(with: [
+            MessageItem(id: "cached-day", senderName: "Alice", body: "Hello", sentAt: sentAt, isOutgoing: false)
+        ])
 
         #expect(store.displayItems.first?.dayLabel == "Today")
         _ = store.displayItems

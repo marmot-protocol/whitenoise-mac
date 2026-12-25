@@ -166,7 +166,7 @@ extension WorkspaceState {
             imagePayload
             ?? ContactAvatarPayload.find(
                 accountIdHex: accountIdHex,
-                messages: selectedChat.flatMap { messageTimelineStores[$0.id]?.messages } ?? [],
+                messages: transcript.messages,
                 chats: activeChats
             )
 
@@ -1329,7 +1329,6 @@ extension WorkspaceState {
                 if activeAccountId == accountId, contactDetailsTarget != nil { closeContactDetails() }
                 leaveActiveConversation()
                 selection = nil
-                pruneMessageCache(keeping: nil)
             }
             await reloadChats(forceFreshSnapshot: true)
             return nil
@@ -1445,7 +1444,6 @@ extension WorkspaceState {
             if case .chat(let selectedGroupId) = selection, selectedGroupId == groupIdHex {
                 leaveActiveConversation()
                 selection = nil
-                pruneMessageCache(keeping: nil)
             }
             await reloadChats(forceFreshSnapshot: true)
         } catch {

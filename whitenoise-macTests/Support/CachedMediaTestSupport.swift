@@ -60,7 +60,7 @@ extension CachedMediaTestSupport {
             id: "photo", groupIdHex: "group", senderName: "Peer", body: "", sentAt: .now, isOutgoing: false,
             mediaAttachments: [attachment])
         workspace.selection = .chat("group")
-        workspace.replaceMessages([message], groupIdHex: "group")
+        workspace.transcript.replace(with: [message])
         runtime.mediaDownloadGateEnabled = true
         let load = Task { await workspace.loadMediaAttachment(attachment, for: message) }
         #expect(await waitFor { runtime.didReachMediaDownloadGate })
