@@ -205,6 +205,12 @@ final class AppPreferencesStore {
         }
     }
 
+    /// Drops what the ledgers in this domain hold about `account`, once it is gone from this Mac.
+    func forget(_ account: AccountItem) {
+        StickerDefaultPackLedger(defaults: defaults).clear(accountRef: account.accountRef)
+        DeviceLinkRequestLedger(defaults: defaults).clear(accountIdHex: account.accountIdHex)
+    }
+
     /// Resets per-feature preferences and ledgers owned by this domain, for Erase App Data.
     func resetFeaturePreferences() {
         remoteGIFLoading.reset()

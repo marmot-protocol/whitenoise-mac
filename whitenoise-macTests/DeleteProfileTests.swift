@@ -240,6 +240,51 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
         #expect(session.wipeReport?.lines.count == 1)
     }
 
+    /// What the app itself noted about the profile goes too: devices it was told about, requests to
+    /// link one, and which default stickers it had. The other profile keeps its own.
+    @Test func anErasedProfileLeavesNoNotesOfItsDevicesOrStickers() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
+        let (state, active) = try await signedInWorkspace(runtime)
+        let backup = try #require(state.accounts.first { $0.id == "Backup Account" })
+        let session = SessionState()
+        let devices = session.linkedDevicesNoticeStore(for: runtime)
+        let requests = DeviceLinkRequestLedger(defaults: state.preferences.defaults)
+        let stickers = StickerDefaultPackLedger(defaults: state.preferences.defaults)
+        for account in [active, backup] {
+            devices.setSignInIgnored(true, accountIdHex: account.accountIdHex, slotIdHex: "slot")
+            requests.record(promptId: "prompt", accountIdHex: account.accountIdHex, occurredAt: Date(), now: Date())
+            stickers.record(["pack"], accountRef: account.accountRef)
+        }
+
+        await session.erase(active, in: state)
+
+        #expect(runtime.wipedAccountRefs == ["Desktop Account"])
+        #expect(!devices.isSignInIgnored(accountIdHex: active.accountIdHex, slotIdHex: "slot"))
+        #expect(requests.recentPromptIds(accountIdHex: active.accountIdHex, now: Date()).isEmpty)
+        #expect(stickers.offered(accountRef: active.accountRef).isEmpty)
+        #expect(devices.isSignInIgnored(accountIdHex: backup.accountIdHex, slotIdHex: "slot"))
+        #expect(requests.recentPromptIds(accountIdHex: backup.accountIdHex, now: Date()) == ["prompt"])
+        #expect(stickers.offered(accountRef: backup.accountRef) == ["pack"])
+    }
+
+    /// An erase MarmotKit refuses leaves the profile, and so what was noted about it.
+    @Test func aRefusedEraseKeepsWhatWasNoted() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
+        runtime.removeAccountError = SettingsReadFailed()
+        let (state, active) = try await signedInWorkspace(runtime)
+        let session = SessionState()
+        let devices = session.linkedDevicesNoticeStore(for: runtime)
+        let stickers = StickerDefaultPackLedger(defaults: state.preferences.defaults)
+        devices.setSignInIgnored(true, accountIdHex: active.accountIdHex, slotIdHex: "slot")
+        stickers.record(["pack"], accountRef: active.accountRef)
+
+        await session.erase(active, in: state)
+
+        #expect(state.accounts.contains { $0.id == active.id })
+        #expect(devices.isSignInIgnored(accountIdHex: active.accountIdHex, slotIdHex: "slot"))
+        #expect(stickers.offered(accountRef: active.accountRef) == ["pack"])
+    }
+
     /// An account the user signed out has nothing to tell the network: it is removed locally, and
     /// there is no report. (One another device unlinked goes through MDK's wipe instead.)
     @Test func aSignedOutAccountIsRemovedLocally() async throws {

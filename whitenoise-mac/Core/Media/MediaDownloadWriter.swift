@@ -102,6 +102,26 @@ actor MediaDownloadWriter {
         try FileQuarantine.markIfNeeded(url)
     }
 
+    /// Copy `source` to exactly `url`, for a Save As destination like `replace(_:at:)`: a large file
+    /// is cloned or copied on disk rather than read through app memory.
+    ///
+    /// The copy is made in the folder the system hands out for replacing `url`, which the panel's
+    /// grant covers, and takes its place once it is complete. One that fails leaves the user's file.
+    func replace(contentsOf source: URL, at url: URL, fileManager: FileManager = .default) throws {
+        let directory = try fileManager.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? fileManager.removeItem(at: directory) }
+        let copy = directory.appending(path: url.lastPathComponent)
+        try fileManager.copyItem(at: source, to: copy)
+        // Marked before it takes its real name, so the saved file is never unquarantined.
+        try FileQuarantine.markIfNeeded(copy)
+        if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
+            _ = try fileManager.replaceItemAt(url, withItemAt: copy)
+        } else {
+            try fileManager.moveItem(at: copy, to: url)
+        }
+    }
+
     /// Hidden and unguessable: it shares the download folder with the user's own files, and it is
     /// only theirs to see if something goes wrong badly enough to leave it there.
     private static func stagingName() -> String {

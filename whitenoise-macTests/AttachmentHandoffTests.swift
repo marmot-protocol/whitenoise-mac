@@ -331,19 +331,36 @@ struct AttachmentHandoffTests {
 
     // MARK: Save As
 
-    @Test func savingOverAnExistingFileReplacesIt() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("handoff-copy-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    /// Under a new name or over a file the save panel already asked about. The leased file stays,
+    /// and the copy is quarantined whatever it replaced.
+    @Test(arguments: [nil, "old"])
+    func savingALeasedFileCopiesIt(over existing: String?) async throws {
+        let directory = try uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let source = directory.appendingPathComponent("lease.pdf")
         let destination = directory.appendingPathComponent("Report.pdf")
         try Data("new".utf8).write(to: source)
-        try Data("old".utf8).write(to: destination)
+        if let existing { try Data(existing.utf8).write(to: destination) }
 
-        try RetainedAttachmentFileCopy.copy(from: source, to: destination)
+        try await MediaDownloadWriter.shared.replace(contentsOf: source, at: destination)
 
         #expect(try Data(contentsOf: destination) == Data("new".utf8))
-        #expect(FileManager.default.fileExists(atPath: source.path(percentEncoded: false)))
+        #expect(FileQuarantine.isQuarantined(destination))
+        #expect(try Data(contentsOf: source) == Data("new".utf8))
+    }
+
+    /// The disk is full, or the lease is gone: the file that was to be replaced is still there.
+    @Test func aCopyThatFailsLeavesTheFileItWasToReplace() async throws {
+        let directory = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("Report.pdf")
+        try Data("old".utf8).write(to: destination)
+
+        await #expect(throws: (any Error).self) {
+            try await MediaDownloadWriter.shared.replace(
+                contentsOf: directory.appendingPathComponent("gone.pdf"), at: destination)
+        }
+
+        #expect(try Data(contentsOf: destination) == Data("old".utf8))
     }
 }

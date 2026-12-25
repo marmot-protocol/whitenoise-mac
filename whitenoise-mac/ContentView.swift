@@ -411,8 +411,6 @@ private struct DeviceUnlinkAlertHost: ViewModifier {
                         session.deviceUnlinks.present(account)
                     } else {
                         noticeStore?.clear(accountIdHex: notice.accountIdHex)
-                        DeviceLinkRequestLedger(defaults: workspace.preferences.defaults).clear(
-                            accountIdHex: notice.accountIdHex)
                         session.reportWipe(removal.outcome)
                     }
                 }

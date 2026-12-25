@@ -166,6 +166,10 @@ nonisolated struct StickerDefaultPackLedger: @unchecked Sendable {
         defaults.set(merged.sorted(), forKey: Self.keyPrefix + accountRef)
     }
 
+    func clear(accountRef: String) {
+        defaults.removeObject(forKey: Self.keyPrefix + accountRef)
+    }
+
     /// Forgets every account's record, for Erase App Data.
     func reset() {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {

@@ -775,6 +775,7 @@ extension WorkspaceState {
             purgePinnedChats(accountId: removedAccountId)
             purgeContactNicknames(ownerAccountIdHex: removedAccountIdHex)
             purgeRememberedDirectPeers(accountId: removedAccountId)
+            preferences.forget(account)
             MessageTranslationSettingsFileStore.purge(
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
