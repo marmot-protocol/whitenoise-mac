@@ -397,8 +397,9 @@ private struct DetailPaneView: View {
                         // The header, transcript and Chat Info of an invitation draw no
                         // picture until the user loads them (`InviteImageReveals`).
                         .holdingInviteImages(chatID: chat.id, isPendingInvitation: chat.pendingConfirmation)
-                        // The names in the rows are written when the rows are made, so make them again.
-                        .onChange(of: workspace.contactNicknameStamp) {
+                        .onChange(
+                            of: RowsKey(nicknames: workspace.contactNicknameStamp, transcript: workspace.transcript)
+                        ) {
                             Task { await model.presentAgain() }
                         }
                     } else {
@@ -456,6 +457,19 @@ private struct DetailPaneView: View {
             onboarding?.didEnterChats()
             await workspace.presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
         }
+    }
+}
+
+/// What the rows of the open chat are made with: the names in them are written there and then. They
+/// are also made again when the transcript is another one although the chat is the same, after going
+/// to another chat and back before the window redrew.
+private struct RowsKey: Equatable {
+    let nicknames: ContactNicknameStamp
+    /// Kept rather than its `ObjectIdentifier`, which a later transcript can have again.
+    let transcript: MessageTimelineStore
+
+    static func == (one: Self, other: Self) -> Bool {
+        one.nicknames == other.nicknames && one.transcript === other.transcript
     }
 }
 
