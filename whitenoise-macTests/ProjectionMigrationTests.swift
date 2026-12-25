@@ -1829,6 +1829,59 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         model.stop()
     }
 
+    /// MDK sends the inbox's own rows and the whole list for every message. An inbox that shows its own
+    /// rows must not be redrawn by the second.
+    @Test func wholeListUpdateLeavesTheInboxAlone() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        var shown = Self.presentedChatRow(
+            chatListRow(groupIdHex: "shown", title: "Shown", preview: "hi", sender: "peer", timelineAt: 2))
+        // With a picture, so the inbox reads the pictures the second update goes through as well.
+        shown.avatarAsset = AvatarAssetFfi(
+            target: "shown", reference: "shown-ref", availability: .ready, acquisition: nil,
+            contentRevision: 1, byteCount: 1)
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "shown-ref", availability: .ready, contentRevision: 1, byteCount: 1,
+                deferred: false, bytes: Data([1]), mediaType: "image/png", width: 1, height: 1)
+        ]
+        let below = Self.presentedChatRow(
+            chatListRow(groupIdHex: "below", title: "Below", preview: "hi", sender: "peer", timelineAt: 1))
+        func wholeList(_ rows: [PresentedChatRowFfi], revision: UInt64) -> PresentedChatListSnapshotFfi {
+            PresentedChatListSnapshotFfi(
+                rows: rows,
+                presentationVersion: PresentationVersionFfi(
+                    accountStoreEpoch: Data(repeating: 1, count: 16), revision: revision))
+        }
+        runtime.presentedChatListSnapshot = wholeList([shown], revision: 1)
+        runtime.presentedChatListUpdates = [
+            PresentedChatListUpdateFfi(
+                subscriptionGeneration: "fake-presented", sequence: 1,
+                snapshot: wholeList([shown, below], revision: 2))
+        ]
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window", sequence: 1, view: .chats, rows: [shown],
+            hasMoreBefore: false, hasMoreAfter: true, anchor: .top)
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        let firstList = AsyncFfiGate()
+        firstList.isEnabled = true
+        await model.setSnapshotObserver { _ in await firstList.passIfArmed() }
+        model.start()
+        defer { model.stop() }
+        #expect(await waitFor { firstList.didReach && model.windowSnapshot != nil })
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.groupImagePayload?.data) == [Data([1])])
+
+        let redrawn = ObservationInvalidationFlag()
+        withObservationTracking {
+            _ = model.chats(view: .chats, nicknames: .none)
+        } onChange: {
+            redrawn.markInvalidated()
+        }
+        firstList.release()
+
+        #expect(await waitFor { model.presentedRows.count == 2 })
+        #expect(!redrawn.value)
+    }
+
     @Test func boundedChatWindowOwnsVisibleInboxAndPagesBySequence() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         let complete = Self.presentedChatRow(

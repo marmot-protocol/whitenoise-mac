@@ -203,18 +203,9 @@ extension WorkspaceState {
         let activeRows = rows.filter { !$0.archived }
         let archivedRows = rows.filter(\.archived)
         let nicknames = contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
-        let readyAvatarReferences = AvatarAssetReads.readableReferences(preparedRows.values.map(\.avatarAsset))
         let avatarBytesByReference: [String: AvatarBytesFfi]
         if let preparedAvatarBytes {
             avatarBytesByReference = preparedAvatarBytes
-        } else if let client, !readyAvatarReferences.isEmpty,
-            let payloads = try? await AvatarAssetReads.read(
-                runtime: client,
-                accountRef: account.accountRef,
-                references: readyAvatarReferences
-            )
-        {
-            avatarBytesByReference = payloads
         } else {
             avatarBytesByReference = [:]
         }
@@ -251,12 +242,19 @@ extension WorkspaceState {
             let peerNickname = (prepared.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).flatMap {
                 nicknames.nickname(forContactAccountIdHex: $0)
             }
+            // `ChatListViewModel` reads the pictures. A list that comes without this one keeps the
+            // picture the chat has, as long as that is still the one MDK has for it.
+            let avatarPayload = AvatarAssetReads.readableReferences([prepared.avatarAsset]).first.flatMap {
+                let current = self.chatItem(accountId: account.id, chatId: row.groupIdHex)?.groupImagePayload
+                return AvatarAssetReads.drawablePayload(avatarBytesByReference[$0])
+                    ?? (current?.id.hasPrefix("\($0)#") == true ? current : nil)
+            }
             return ChatItem(
                 presented: prepared,
                 activeAccountIdHex: account.accountIdHex,
                 nickname: peerNickname,
                 nicknames: nicknames,
-                avatarBytes: prepared.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] },
+                avatarPayload: avatarPayload,
                 mentionNames: prepared.previewMentionsAnyone
                     ? self.cachedMentionNames(groupIdHex: row.groupIdHex) : [:],
                 departedPeer: departedPeer

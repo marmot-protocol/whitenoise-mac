@@ -228,7 +228,8 @@ final class ChatListViewModel {
             activeAccountIdHex: account.accountIdHex,
             nickname: peerNickname,
             nicknames: nicknames,
-            avatarBytes: presented.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] },
+            avatarPayload: AvatarAssetReads.drawablePayload(
+                presented.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] }),
             isBlockedDirectPeer: peerId.map {
                 blockedUsersModel?.isBlocked(accountID: $0) == true
             } ?? false,
@@ -449,7 +450,10 @@ final class ChatListViewModel {
         if let windowRows = windowSnapshot?.rows {
             liveReferences.formUnion(AvatarAssetReads.readableReferences(windowRows.map(\.avatarAsset)))
         }
-        avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
+        // Every row reads this, so it is only written when a picture goes.
+        if avatarBytesByReference.contains(where: { !liveReferences.contains($0.key) }) {
+            avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
+        }
     }
 
     /// Drops cached avatar bytes after Settings clears MDK's durable avatar cache and fences any
