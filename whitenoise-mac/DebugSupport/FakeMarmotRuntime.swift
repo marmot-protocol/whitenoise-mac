@@ -422,8 +422,6 @@
         var productRecordResult: ProductRecordResultFfi = .recorded
         var recordedHostTimings: [(String, UInt64, HostPerformanceOutcomeFfi)] = []
         var recordedProductEvents: [ProductEventFfi] = []
-        var productAnalyticsRuntimeConfig: ProductAnalyticsRuntimeConfigFfi?
-        var productAnalyticsRuntimeConfigSetCallCount = 0
         var productAnalyticsActivity: ProductAnalyticsActivityFfi?
         var productAnalyticsActivities: [ProductAnalyticsActivityFfi] = []
         var productAnalyticsFlushCount = 0
@@ -830,7 +828,9 @@
         }
         var _nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
-        var lastPackageFetchBootstrapRelays: [String] = []
+        /// The relays each of the two reads was given. The settings page starts both at once.
+        var lastKeyPackageRefreshBootstrapRelays: [String] = []
+        var lastKeyPackageRelayEventsBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
         /// How many times the profile was actually pushed at the network. A deterministic witness for
         /// "Cancel published nothing".
@@ -1176,10 +1176,13 @@
         /// Thrown by `setAuditOtlpConfigV5`, standing in for the core rejecting a destination.
         var setAuditOtlpConfigV5Error: Error?
         var localNotificationsEnabledSet: Bool?
-        var auditLogSource: AuditLogSourceFfi?
-        var auditLogSourceSetCallCount = 0
-        var auditOtlpConfigV5: AuditOtlpConfigV5Ffi?
-        var auditOtlpConfigV5SetCallCount = 0
+        // Two set-ups of the observability runtime can overlap, each on its own thread, so their calls
+        // are counted from the locked record and what they set is not kept.
+        var auditLogSourceSetCallCount: Int { syncCallThreadRecord("setAuditLogSource").count }
+        var auditOtlpConfigV5SetCallCount: Int { syncCallThreadRecord("setAuditOtlpConfigV5").count }
+        var productAnalyticsRuntimeConfigSetCallCount: Int {
+            syncCallThreadRecord("setProductAnalyticsRuntimeConfig").count
+        }
         var deletedAuditLogFilePaths: [String] = []
         var didPostAuditLogTrackerUpdate = false
         var relayTelemetryRuntimeConfig: RelayTelemetryRuntimeConfigFfi?

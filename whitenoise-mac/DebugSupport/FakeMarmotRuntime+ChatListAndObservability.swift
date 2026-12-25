@@ -74,16 +74,12 @@
             return storedAuditLogSettings
         }
         func setAuditLogSource(source: AuditLogSourceFfi) throws -> AuditLogSourceFfi {
-            auditLogSourceSetCallCount += 1
             recordSyncCall("setAuditLogSource")
-            auditLogSource = source
             return source
         }
         func setAuditOtlpConfigV5(config: AuditOtlpConfigV5Ffi) throws -> AuditOtlpConfigV5Ffi {
-            auditOtlpConfigV5SetCallCount += 1
             recordSyncCall("setAuditOtlpConfigV5")
             if let setAuditOtlpConfigV5Error { throw setAuditOtlpConfigV5Error }
-            auditOtlpConfigV5 = config
             // The core confirms what it stored but never echoes the token back.
             var stored = config
             stored.authorizationBearerToken = nil
@@ -161,8 +157,6 @@
             if let productAnalyticsRuntimeConfigError {
                 throw productAnalyticsRuntimeConfigError
             }
-            productAnalyticsRuntimeConfig = config
-            productAnalyticsRuntimeConfigSetCallCount += 1
         }
         func setProductAnalyticsActivity(activity: ProductAnalyticsActivityFfi) async throws {
             productAnalyticsActivity = activity
