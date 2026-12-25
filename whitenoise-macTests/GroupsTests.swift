@@ -3642,7 +3642,9 @@ struct GroupsTests: WorkspaceTestSupport {
 
         runtime.groupMutationGateEnabled = true
         async let firstDemote: Void = state.selfDemoteSelectedGroupAdmin()
-        #expect(
+        // Leaving this test waits for the first call, so let it go on a failure too.
+        defer { runtime.releaseGroupMutationGate() }
+        try #require(
             await waitFor {
                 state.mutatingGroupMemberId == account.accountIdHex && runtime.didReachGroupMutationGate
             })

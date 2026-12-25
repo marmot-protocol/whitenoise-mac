@@ -435,7 +435,7 @@ struct ModerationReportTests {
         #expect(!second.blockedUsers.isBlocked(accountID: Self.alice))
     }
 
-    @Test func blockAndReportReportsOnlyAfterTheBlockIsConfirmed() async {
+    @Test func blockAndReportReportsOnlyAfterTheBlockIsConfirmed() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.isModerationReportingAvailable = true
         let reporter = await Self.loadedReporter(runtime)
@@ -444,10 +444,11 @@ struct ModerationReportTests {
 
         #expect(reporter.blockedUsers.isBlocked(accountID: Self.alice))
         #expect(runtime.moderationReportRequests.count == 1)
-        #expect(runtime.moderationReportRequests[0].reportedPubkey == Self.alice)
-        #expect(runtime.moderationReportRequests[0].reason == .other)
-        #expect(runtime.moderationReportRequests[0].explanation.isEmpty)
-        #expect(runtime.moderationReportRequests[0].origin == .blockAndReport)
+        let request = try #require(runtime.moderationReportRequests.first)
+        #expect(request.reportedPubkey == Self.alice)
+        #expect(request.reason == .other)
+        #expect(request.explanation.isEmpty)
+        #expect(request.origin == .blockAndReport)
         #expect(reporter.notice?.kind == .success)
     }
 

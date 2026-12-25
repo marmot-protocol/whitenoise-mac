@@ -416,7 +416,7 @@ struct PollTests {
         let poll = Self.poll()
 
         let older = Task { try await model.votePoll(option: "0", messageIdHex: "poll", poll: poll) }
-        #expect(await waitFor { first.didReach })
+        try #require(await waitFor { first.didReach })
         let newer = Task { try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll) }
         #expect(await waitFor { second.didReach })
         #expect(model.pendingPollSelections["poll"] == ["1"])
@@ -441,7 +441,7 @@ struct PollTests {
         let poll = Self.poll()
 
         let older = Task { try await model.votePoll(option: "0", messageIdHex: "poll", poll: poll) }
-        #expect(await waitFor { first.didReach })
+        try #require(await waitFor { first.didReach })
         runtime.pollActionError = Refused()
         await #expect(throws: Refused.self) {
             try await model.votePoll(option: "1", messageIdHex: "poll", poll: poll)
