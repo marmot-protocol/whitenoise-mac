@@ -10946,7 +10946,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         #expect(await cache.cachedDownload(for: key)?.data == plaintext)
 
-        runtime.retentionSweepReport = RetentionSweepReportFfi(
+        runtime.retentionSweepReports[account.label] = RetentionSweepReportFfi(
             groups: [
                 RetentionSweepGroupOutcomeFfi(
                     groupIdHex: "group",
@@ -10967,7 +10967,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ]
         )
 
-        await state.sweepExpiredRetentionBestEffort()
+        _ = await state.sweepExpiredRetention(of: activeAccount)
 
         // Unselected pruned chat is cleared; the currently open chat's store is left to its live
         // conversation projection so post-sweep surviving rows are never blanked.

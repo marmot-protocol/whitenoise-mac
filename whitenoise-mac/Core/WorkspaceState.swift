@@ -1018,6 +1018,7 @@ final class WorkspaceState {
 
     struct MediaAttachmentDownloadTask {
         var token: UInt64
+        var cacheKey: MessageMediaDiskCacheKey
         var task: Task<MessageMediaDownload, Error>
     }
 

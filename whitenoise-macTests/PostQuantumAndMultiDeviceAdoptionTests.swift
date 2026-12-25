@@ -397,27 +397,4 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(AttachmentVerificationMediaType.mimeType(for: .executable) == "application/octet-stream")
         #expect(AttachmentVerificationMediaType.mimeType(for: .unknown) == "application/octet-stream")
     }
-
-    @Test func retentionSweepSchedulerQueriesMdkDueTimeAndArmsWakeOnlyWhenDue() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
-        let scheduler = RetentionSweepScheduler(
-            accountRef: "acc-ref",
-            accountIdHex: String(repeating: "a", count: 64),
-            runtime: runtime,
-            onSweep: { false }
-        )
-
-        await scheduler.scheduleNext()
-        #expect(runtime.nextRetentionSweepDueCallCount == 1)
-        #expect(!scheduler.hasScheduledWake)
-
-        let futureMs = UInt64(Date().timeIntervalSince1970 * 1_000) + 120_000
-        runtime.nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: futureMs)
-        await scheduler.scheduleNext()
-        #expect(runtime.nextRetentionSweepDueCallCount == 2)
-        #expect(scheduler.hasScheduledWake)
-        scheduler.stop()
-        #expect(!scheduler.hasScheduledWake)
-    }
 }

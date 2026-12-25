@@ -225,8 +225,13 @@ struct whitenoise_macApp: App {
                 }
             }
         }
-        .onChange(of: LinkRequestsObserveKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id)))
-        {
+        .onChange(
+            of: ProfilesKey(
+                runtime: runtimeIdentity, signedIn: SessionState.profilesToSweep(in: workspace).map(\.id))
+        ) {
+            session.startRetentionSweeps(in: workspace)
+        }
+        .onChange(of: ProfilesKey(runtime: runtimeIdentity, signedIn: workspace.signedInAccounts.map(\.id))) {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             let requestLedger = DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
@@ -395,12 +400,6 @@ struct whitenoise_macApp: App {
                 else { return .none }
                 return workspace.activeContactNicknames
             },
-            sweepExpiredRetention: { [weak workspace] in
-                guard let workspace, let accountID = activatingAccountID,
-                    workspace.activeAccountId == accountID
-                else { return false }
-                return await workspace.sweepExpiredRetentionBestEffort()
-            },
             openAttachmentSource: { [weak workspace, weak mediaLibrary] groupIdHex, messageIdHex in
                 guard let workspace, let accountID = activatingAccountID,
                     workspace.activeAccountId == accountID
@@ -543,7 +542,7 @@ final class ConversationProjectionCoordinator {
     }
 }
 
-private struct LinkRequestsObserveKey: Equatable {
+private struct ProfilesKey: Equatable {
     let runtime: ObjectIdentifier?
     let signedIn: [String]
 }
