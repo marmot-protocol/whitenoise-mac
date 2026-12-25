@@ -43,9 +43,9 @@
     }
 
     nonisolated extension FakeMarmotRuntime {
-        func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
-            mediaRecordsByGroupId[record.groupIdHex, default: []].append(record)
-            mediaDownloadsByPlaintextSha256[record.reference.plaintextSha256] = download
+        /// What `downloadMedia` returns for `reference`; it fails for one without a download here.
+        func installMediaDownload(_ download: MediaDownloadResultFfi, for reference: MediaAttachmentReferenceFfi) {
+            mediaDownloadsByPlaintextSha256[reference.plaintextSha256] = download
         }
         func attachmentDownloadPolicy(accountRef: String) async throws -> AttachmentDownloadPolicyFfi {
             if let error = attachmentDownloadPolicyError { throw error }
@@ -508,16 +508,6 @@
         }
         private func hexSHA256Fake(_ data: Data) -> String {
             SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        }
-        func listMedia(accountRef: String, groupIdHex: String, limit: UInt32?) throws -> [MediaRecordFfi] {
-            recordedStateLock.withLock { _listMediaCallCount += 1 }
-            listMediaGate.passIfArmed()
-            let records = mediaRecordsByGroupId[groupIdHex] ?? []
-            guard let limit else { return records }
-            return Array(records.prefix(Int(limit)))
-        }
-        func releaseListMediaGate() {
-            listMediaGate.release()
         }
         func downloadMedia(
             accountRef: String,

@@ -746,12 +746,7 @@ nonisolated extension MessageItem {
             (presentation.isChatBubble || presentation == .poll || presentation == .unsupported)
             && (record.sender == activeAccountIdHex || record.direction.lowercased() == "outbound")
         let poll = record.deleted || presentation != .poll ? nil : record.poll.map(MessagePoll.init(projection:))
-        let mediaAttachments = MessageMediaParser.attachments(
-            resolvedMedia: record.media,
-            mediaJson: record.mediaJson,
-            tags: record.tags,
-            messageIdHex: record.messageIdHex
-        )
+        let mediaAttachments = MessageMediaAttachment.attachments(record.media, messageIdHex: record.messageIdHex)
         let sticker = presentation.isChatBubble && !record.deleted ? record.sticker.map(StickerKey.init) : nil
         // A projected poll's body is the one-line label copy and search use; the card draws the
         // question and options from `poll` itself.
@@ -1302,12 +1297,7 @@ nonisolated extension MessageItem {
         mentionNames: MarkdownMentionNames
     ) -> MessageReplyContext? {
         guard let preview else { return nil }
-        let mediaAttachments = MessageMediaParser.attachments(
-            resolvedMedia: preview.media,
-            mediaJson: preview.mediaJson,
-            tags: [],
-            messageIdHex: preview.messageIdHex
-        )
+        let mediaAttachments = MessageMediaAttachment.attachments(preview.media, messageIdHex: preview.messageIdHex)
         let hasSticker = preview.sticker != nil && !preview.deleted
         let previewPresentation = presentation(for: preview.kind, thread: preview.thread)
         let rawBody = displayText(
@@ -1495,366 +1485,21 @@ private nonisolated enum UntrustedJSON {
     }
 }
 
-nonisolated enum MessageMediaParser {
-    // Legacy inbound fallback parsing intentionally mirrors the compose cap for now,
-    // but keeps its own policy name so it can diverge from outgoing media limits.
-    private static let maxFallbackAttachmentsPerMessage =
-        OutgoingMediaDraftProcessor.maxAttachmentCount
-    private static let maxFallbackLocatorsPerAttachment =
-        maxFallbackAttachmentsPerMessage
-    /// Mirrors MDK `ENCRYPTED_MEDIA_LOCATOR_KIND_MAX_LEN` for legacy fallback parsing.
-    private static let maxFallbackLocatorKindUTF8Bytes = 64
-    /// Mirrors MDK `ENCRYPTED_MEDIA_ENDPOINT_URL_MAX_LEN` for legacy fallback parsing.
-    private static let maxFallbackLocatorValueUTF8Bytes = 2048
-    private static let logger = Logger(subsystem: "com.whitenoise.media", category: "MessageMediaParser")
-
+nonisolated extension MessageMediaAttachment {
+    /// The attachments MarmotKit read from a message, in its order. One it rejected keeps its place.
     static func attachments(
-        resolvedMedia: [MediaAttachmentOutcomeFfi],
-        mediaJson: String?,
-        tags: [MessageTagFfi],
-        messageIdHex: String
+        _ outcomes: [MediaAttachmentOutcomeFfi], messageIdHex: String
     ) -> [MessageMediaAttachment] {
-        // Prefer the core's already-resolved and validated media references
-        // (`TimelineMessageRecordFfi.media`): they use the same resolution as
-        // `list_media`, with malformed `imeta` attachments already dropped. Fall
-        // back to local parsing only for records that predate FFI media resolution
-        // (e.g. an empty `media` list paired with a populated `mediaJson`).
-        if !resolvedMedia.isEmpty {
-            return resolvedMedia.map { outcome in
-                switch outcome {
-                case .accepted(let attachmentIndex, let reference):
-                    return MessageMediaAttachment(
-                        id: mediaAttachmentId(
-                            messageIdHex: messageIdHex,
-                            reference: reference,
-                            index: Int(attachmentIndex)
-                        ),
-                        reference: reference,
-                        attachmentIndex: attachmentIndex
-                    )
-                case .rejected(let attachmentIndex, let rejection):
-                    return MessageMediaAttachment.rejected(
-                        id: "\(messageIdHex)#\(attachmentIndex)#rejected",
-                        kind: rejection.kind
-                    )
-                }
+        outcomes.map { outcome in
+            switch outcome {
+            case .accepted(let index, let reference):
+                MessageMediaAttachment(
+                    id: "\(messageIdHex)#\(index)#\(reference.plaintextSha256)", reference: reference,
+                    attachmentIndex: index)
+            case .rejected(let index, let rejection):
+                .rejected(id: "\(messageIdHex)#\(index)#rejected", kind: rejection.kind)
             }
         }
-
-        let tagReferences = references(fromIMetaTags: tags)
-        let jsonReferences = references(fromMediaJson: mediaJson)
-        let fallbackReferences =
-            jsonReferences.references.isEmpty ? tagReferences : jsonReferences
-        if fallbackReferences.wasTruncated {
-            logFallbackOverflow()
-        }
-
-        return fallbackReferences.references.enumerated().map { index, reference in
-            MessageMediaAttachment(
-                id: mediaAttachmentId(messageIdHex: messageIdHex, reference: reference, index: index),
-                reference: reference
-            )
-        }
-    }
-
-    private struct FallbackReferenceParseResult {
-        var references: [MediaAttachmentReferenceFfi] = []
-        var wasTruncated = false
-    }
-
-    private static func references(fromIMetaTags tags: [MessageTagFfi]) -> FallbackReferenceParseResult {
-        var result = FallbackReferenceParseResult()
-        for tag in tags where tag.values.first == "imeta" {
-            guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                result.wasTruncated = true
-                break
-            }
-            if let reference = reference(fromIMetaTag: tag.values, sourceEpoch: 0) {
-                result.references.append(reference)
-            }
-        }
-        return result
-    }
-
-    private static func logFallbackOverflow() {
-        logger.notice(
-            "Dropped fallback media attachment references after reaching cap \(maxFallbackAttachmentsPerMessage)"
-        )
-    }
-
-    private static func references(fromMediaJson mediaJson: String?) -> FallbackReferenceParseResult {
-        guard let mediaJson,
-            !UntrustedJSON.nestingExceedsLimit(mediaJson),
-            let data = mediaJson.data(using: .utf8),
-            let root = try? JSONSerialization.jsonObject(with: data)
-        else { return FallbackReferenceParseResult() }
-
-        var result = FallbackReferenceParseResult()
-        collectReferences(fromJSONObject: root, remainingDepth: UntrustedJSON.maxNestingDepth, into: &result)
-        return result
-    }
-
-    private static func collectReferences(
-        fromJSONObject value: Any,
-        remainingDepth: Int,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard remainingDepth >= 0, !result.wasTruncated else { return }
-
-        if let dictionary = value as? [String: Any] {
-            // Branches are mutually exclusive in precedence order so a single object
-            // carrying multiple shapes (e.g. both `imeta` and the flat direct-reference
-            // keys) cannot emit duplicate references for the same logical attachment.
-            if let imeta = dictionary["imeta"] {
-                // any object graph deeper than UntrustedJSON.maxNestingDepth before parsing.
-                let beforeCount = result.references.count
-                collectReferences(
-                    fromIMetaValue: imeta,
-                    sourceEpoch: unsignedInteger(dictionary["source_epoch"] ?? dictionary["sourceEpoch"]),
-                    into: &result
-                )
-                if result.wasTruncated || result.references.count > beforeCount {
-                    return
-                }
-            }
-            if let media = dictionary["media"] {
-                let beforeCount = result.references.count
-                collectReferences(
-                    fromJSONObject: media,
-                    remainingDepth: remainingDepth - 1,
-                    into: &result
-                )
-                if result.wasTruncated || result.references.count > beforeCount {
-                    return
-                }
-            }
-            if let direct = reference(fromJSONObject: dictionary) {
-                append(direct, into: &result)
-            }
-            return
-        }
-
-        if let array = value as? [Any] {
-            let stringArray = array.compactMap { $0 as? String }
-            if stringArray.count == array.count, stringArray.first == "imeta" {
-                if let reference = reference(fromIMetaTag: stringArray, sourceEpoch: 0) {
-                    append(reference, into: &result)
-                }
-                return
-            }
-
-            for item in array {
-                guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                    result.wasTruncated = true
-                    return
-                }
-                collectReferences(fromJSONObject: item, remainingDepth: remainingDepth - 1, into: &result)
-                if result.wasTruncated { return }
-            }
-        }
-    }
-
-    private static func collectReferences(
-        fromIMetaValue value: Any,
-        sourceEpoch: UInt64?,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard let array = value as? [Any] else { return }
-        collectReferences(fromIMetaArray: array, sourceEpoch: sourceEpoch, into: &result)
-    }
-
-    private static func collectReferences(
-        fromIMetaArray array: [Any],
-        sourceEpoch: UInt64?,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        let stringArray = array.compactMap { $0 as? String }
-        if stringArray.count == array.count, stringArray.first == "imeta" {
-            if let reference = reference(fromIMetaTag: stringArray, sourceEpoch: sourceEpoch ?? 0) {
-                append(reference, into: &result)
-            }
-            return
-        }
-
-        for item in array {
-            guard let tagArray = item as? [Any] else { continue }
-            let tag = tagArray.compactMap { $0 as? String }
-            guard tag.count == tagArray.count, tag.first == "imeta" else { continue }
-            guard result.references.count < maxFallbackAttachmentsPerMessage else {
-                result.wasTruncated = true
-                return
-            }
-            if let reference = reference(fromIMetaTag: tag, sourceEpoch: sourceEpoch ?? 0) {
-                result.references.append(reference)
-            }
-        }
-    }
-
-    private static func append(
-        _ reference: MediaAttachmentReferenceFfi,
-        into result: inout FallbackReferenceParseResult
-    ) {
-        guard result.references.count < maxFallbackAttachmentsPerMessage else {
-            result.wasTruncated = true
-            return
-        }
-        result.references.append(reference)
-    }
-
-    private static func reference(fromJSONObject dictionary: [String: Any]) -> MediaAttachmentReferenceFfi? {
-        guard let ciphertextSha256 = string(dictionary, keys: ["ciphertext_sha256", "ciphertextSha256"]),
-            let plaintextSha256 = string(dictionary, keys: ["plaintext_sha256", "plaintextSha256"]),
-            let nonceHex = string(dictionary, keys: ["nonce_hex", "nonceHex", "nonce"]),
-            let fileName = string(dictionary, keys: ["file_name", "fileName", "filename"]),
-            let mediaType = string(dictionary, keys: ["media_type", "mediaType", "m"]),
-            let version = encryptedMediaVersion(string(dictionary, keys: ["version", "v"]))
-        else { return nil }
-
-        return MediaAttachmentReferenceFfi(
-            locators: locators(fromJSONObject: dictionary["locators"]),
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256,
-            nonceHex: nonceHex,
-            fileName: fileName,
-            mediaType: mediaType,
-            version: version,
-            sourceEpoch: unsignedInteger(dictionary["source_epoch"] ?? dictionary["sourceEpoch"]) ?? 0,
-            dim: string(dictionary, keys: ["dim"]),
-            thumbhash: string(dictionary, keys: ["thumbhash"])
-        )
-    }
-
-    private static func reference(fromIMetaTag tag: [String], sourceEpoch: UInt64) -> MediaAttachmentReferenceFfi? {
-        var locators: [MediaLocatorFfi] = []
-        var fields: [String: String] = [:]
-
-        for field in tag.dropFirst() {
-            if field.hasPrefix("blurhash ") {
-                // Recognized NIP-92 placeholder; unsupported locally, but keep the attachment.
-                continue
-            }
-            if let locator = field.dropPrefix("locator "),
-                let split = locator.firstIndex(of: " ")
-            {
-                let kind = String(locator[..<split])
-                let value = String(locator[locator.index(after: split)...])
-                if locators.count < maxFallbackLocatorsPerAttachment,
-                    let validated = validatedLocator(kind: kind, value: value)
-                {
-                    locators.append(validated)
-                }
-                continue
-            }
-            guard let split = field.firstIndex(of: " ") else { continue }
-            let key = String(field[..<split])
-            let value = String(field[field.index(after: split)...])
-            fields[key] = value
-        }
-
-        guard let ciphertextSha256 = required("ciphertext_sha256", in: fields),
-            let plaintextSha256 = required("plaintext_sha256", in: fields),
-            let nonce = required("nonce", in: fields),
-            let fileName = required("filename", in: fields),
-            let mediaType = required("m", in: fields),
-            let version = encryptedMediaVersion(required("v", in: fields))
-        else { return nil }
-
-        return MediaAttachmentReferenceFfi(
-            locators: locators,
-            ciphertextSha256: ciphertextSha256,
-            plaintextSha256: plaintextSha256,
-            nonceHex: nonce,
-            fileName: fileName,
-            mediaType: mediaType,
-            version: version,
-            sourceEpoch: sourceEpoch,
-            dim: fields["dim"],
-            thumbhash: fields["thumbhash"]
-        )
-    }
-
-    private static func encryptedMediaVersion(_ value: String?) -> EncryptedMediaVersionFfi? {
-        switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "marmot.encrypted-media.v1", "v1", "1":
-            return .v1
-        case "marmot.encrypted-media.v2", "v2", "2":
-            return .v2
-        default:
-            return nil
-        }
-    }
-
-    private static func locators(fromJSONObject value: Any?) -> [MediaLocatorFfi] {
-        guard let locators = value as? [Any] else { return [] }
-        return locators.prefix(maxFallbackLocatorsPerAttachment).compactMap { locator in
-            guard let locator = locator as? [String: Any],
-                let kind = string(locator, keys: ["kind"]),
-                let value = string(locator, keys: ["value"])
-            else { return nil }
-            return validatedLocator(kind: kind, value: value)
-        }
-    }
-
-    private static func validatedLocator(kind: String, value: String) -> MediaLocatorFfi? {
-        guard !kind.isEmpty,
-            !value.isEmpty,
-            kind.utf8.count <= maxFallbackLocatorKindUTF8Bytes,
-            value.utf8.count <= maxFallbackLocatorValueUTF8Bytes
-        else { return nil }
-        return MediaLocatorFfi(kind: kind, value: value)
-    }
-
-    private static func string(_ dictionary: [String: Any], keys: [String]) -> String? {
-        for key in keys {
-            guard let value = dictionary[key] else { continue }
-            if let string = value as? String {
-                if let value = string.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
-                    return value
-                }
-            } else if let number = value as? NSNumber {
-                if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                    // JSON booleans bridge as NSNumber. Skip them rather than returning
-                    // "1"/"0", and allow later alias keys to supply the real string.
-                    continue
-                }
-                return number.stringValue
-            }
-        }
-        return nil
-    }
-
-    private static func required(_ key: String, in fields: [String: String]) -> String? {
-        fields[key]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
-    }
-
-    private static func unsignedInteger(_ value: Any?) -> UInt64? {
-        if let number = value as? NSNumber {
-            if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                return nil
-            }
-            // `uint64Value` silently wraps negatives (`-1` -> `UInt64.max`) and truncates
-            // fractions (`3.9` -> `3`). A peer-controlled `source_epoch` feeds MLS epoch
-            // selection, so reject anything that is not an exact, in-range unsigned integer
-            // rather than letting garbage flow into the crypto layer. Round-tripping through
-            // the string value keeps this path semantically aligned with the `String` branch.
-            return UInt64(number.stringValue)
-        }
-        if let string = value as? String {
-            return UInt64(string.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        return nil
-    }
-
-    private static func mediaAttachmentId(
-        messageIdHex: String,
-        reference: MediaAttachmentReferenceFfi,
-        index: Int
-    ) -> String {
-        let stableHash =
-            reference.plaintextSha256.nilIfBlank
-            ?? reference.ciphertextSha256.nilIfBlank
-            ?? reference.fileName
-        return "\(messageIdHex)#\(index)#\(stableHash)"
     }
 }
 
@@ -1882,12 +1527,6 @@ private nonisolated struct TimelinePayload: Decodable {
             let data = text.data(using: .utf8)
         else { return nil }
         return try? decoder.decode(TimelinePayload.self, from: data)
-    }
-}
-
-private extension String {
-    nonisolated func dropPrefix(_ prefix: String) -> String? {
-        hasPrefix(prefix) ? String(dropFirst(prefix.count)) : nil
     }
 }
 

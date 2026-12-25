@@ -203,13 +203,6 @@ struct StubNIP05Resolver: NIP05Resolving {
     }
 }
 
-struct MediaResolutionFixture {
-    let message: MessageItem
-    let attachment: MessageMediaAttachment
-    let plaintext: Data
-    let expectedSourceEpoch: UInt64
-}
-
 // Models the runtime's authoritative, bounded, materialized timeline window: a sliding
 // [lo, hi) window over the full ordered message set, capped at `windowCap`, extended by
 // `paginateBackwards`/`paginateForwards` and mutated by live `next()` updates. Mirrors the
@@ -888,47 +881,6 @@ func mediaAttachmentReference(
     )
 }
 
-func mediaJson(for reference: MediaAttachmentReferenceFfi) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag]])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, appendingIMetaField field: String) -> String {
-    var tag = mediaIMetaTag(for: reference).values
-    tag.append(field)
-    return mediaJSONString(fromJSONObject: ["imeta": [tag]])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, sourceEpochKey key: String) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag], key: NSNumber(value: reference.sourceEpoch)])
-}
-
-func mediaJson(
-    for reference: MediaAttachmentReferenceFfi,
-    sourceEpochKey key: String,
-    rawSourceEpoch: NSNumber
-) -> String {
-    let tag = mediaIMetaTag(for: reference).values
-    return mediaJSONString(fromJSONObject: ["imeta": [tag], key: rawSourceEpoch])
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, mediaObjectDepth depth: Int) -> String {
-    var object: [String: Any] = ["imeta": [mediaIMetaTag(for: reference).values]]
-    for _ in 0..<depth {
-        object = ["media": object]
-    }
-    return mediaJSONString(fromJSONObject: object)
-}
-
-func mediaJson(for reference: MediaAttachmentReferenceFfi, arrayDepth depth: Int) -> String {
-    var object: Any = ["imeta": [mediaIMetaTag(for: reference).values]]
-    for _ in 0..<depth {
-        object = [object]
-    }
-    return mediaJSONString(fromJSONObject: object)
-}
-
 func timelinePayloadJSONWithNesting(inner: [String: Any], objectDepth depth: Int) -> String {
     var object: Any = inner
     for _ in 0..<depth {
@@ -937,49 +889,9 @@ func timelinePayloadJSONWithNesting(inner: [String: Any], objectDepth depth: Int
     return mediaJSONString(fromJSONObject: object)
 }
 
-func mediaJsonWithIMetaAndFlatKeys(for reference: MediaAttachmentReferenceFfi) -> String {
-    let object: [String: Any] = [
-        "imeta": [mediaIMetaTag(for: reference).values],
-        "ciphertext_sha256": reference.ciphertextSha256,
-        "plaintext_sha256": reference.plaintextSha256,
-        "nonce": reference.nonceHex,
-        "file_name": reference.fileName,
-        "media_type": reference.mediaType,
-        "version": mediaVersionJSONString(reference.version),
-    ]
-    return mediaJSONString(fromJSONObject: object)
-}
-
 func mediaJSONString(fromJSONObject object: Any) -> String {
     let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     return String(data: data, encoding: .utf8)!
-}
-
-func mediaVersionJSONString(_ version: EncryptedMediaVersionFfi) -> String {
-    switch version {
-    case .v1:
-        "v1"
-    case .v2:
-        "v2"
-    }
-}
-
-func mediaIMetaTag(for reference: MediaAttachmentReferenceFfi) -> MessageTagFfi {
-    var values = ["imeta"]
-    values.append(contentsOf: reference.locators.map { "locator \($0.kind) \($0.value)" })
-    values.append("ciphertext_sha256 \(reference.ciphertextSha256)")
-    values.append("plaintext_sha256 \(reference.plaintextSha256)")
-    values.append("nonce \(reference.nonceHex)")
-    values.append("filename \(reference.fileName)")
-    values.append("m \(reference.mediaType)")
-    values.append("v \(mediaVersionJSONString(reference.version))")
-    if let dim = reference.dim {
-        values.append("dim \(dim)")
-    }
-    if let thumbhash = reference.thumbhash {
-        values.append("thumbhash \(thumbhash)")
-    }
-    return MessageTagFfi(values: values)
 }
 
 func performanceMessageItems(count: Int, groupIdHex: String = "perf-group") -> [MessageItem] {
@@ -1366,19 +1278,8 @@ func mediaDownloadFixture(
             plaintextSha256: plaintextSha256
         )
         if attachment.isAvailable {
-            runtime.installMediaRecord(
-                MediaRecordFfi(
-                    messageIdHex: "media-message",
-                    attachmentIndex: UInt32(index),
-                    direction: "inbound",
-                    groupIdHex: "group",
-                    sender: "alice",
-                    reference: reference,
-                    caption: nil,
-                    recordedAt: 1_700_000_000,
-                    receivedAt: 1_700_000_000
-                ),
-                download: MediaDownloadResultFfi(
+            runtime.installMediaDownload(
+                MediaDownloadResultFfi(
                     plaintext: attachment.data,
                     fileName: attachment.fileName,
                     mediaType: attachment.mediaType,
@@ -1387,8 +1288,7 @@ func mediaDownloadFixture(
                         mediaType: attachment.mediaType,
                         fileName: attachment.fileName
                     )
-                )
-            )
+                ), for: reference)
         }
         messageAttachments.append(
             MessageMediaAttachment(

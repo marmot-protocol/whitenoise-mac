@@ -210,7 +210,6 @@ extension WorkspaceState {
         clearFollows()
         pruneMessageCache(keeping: groupIdHex)
         clearConversationMetadata()
-        clearMediaReferenceResolutionCache()
         // Lookup caches are scoped to the active account's view (directory display names and
         // group membership visibility can differ per account); drop them on switch so the new
         // account does not inherit stale cross-account entries (whitenoise-mac#8/#9).
@@ -275,7 +274,6 @@ extension WorkspaceState {
             report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }.map(\.groupIdHex))
         if !prunedGroupIds.isEmpty, activeAccountId == account.id {
             for groupIdHex in prunedGroupIds {
-                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
                 // Leave the open chat's timeline store alone: its active ConversationViewModel owns
                 // its window replacement and may already have applied the post-sweep snapshot.
                 if selectedChat?.id != groupIdHex {
@@ -764,7 +762,6 @@ extension WorkspaceState {
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
-            clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
             // Nothing is reported: the app carries on from the installed list, and the user's
             // delete went through.
@@ -904,7 +901,6 @@ extension WorkspaceState {
         }
         messageTimelineStores.removeAll()
         mediaDownloads.removeAll()
-        clearMediaReferenceResolutionCache()
         peerProfileFFICache.removeAll()
         clearPeerProfileRefreshState()
         clearGroupMemberCache()

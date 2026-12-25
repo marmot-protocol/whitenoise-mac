@@ -426,8 +426,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
             thumbhash: nil
         )
 
-        let attachments = MessageMediaParser.attachments(
-            resolvedMedia: [
+        let attachments = MessageMediaAttachment.attachments(
+            [
                 .accepted(attachmentIndex: 0, reference: reference),
                 .rejected(
                     attachmentIndex: 1,
@@ -438,8 +438,6 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
                 ),
                 .accepted(attachmentIndex: 2, reference: reference),
             ],
-            mediaJson: nil,
-            tags: [],
             messageIdHex: "message"
         )
 

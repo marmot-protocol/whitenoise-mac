@@ -55,7 +55,7 @@ nonisolated struct MessageReaction: Identifiable, Hashable, Sendable {
     /// window, so it is not a complete roster when `count` is larger.
     let senders: [String]
     /// The earliest active kind-7 carrying this emoji. For a NIP-30 `:shortcode:` reaction its
-    /// image is that event's attachment, which `listMedia` lists under this id.
+    /// image is that event's attachment, which `reactionAttachment` finds under this id.
     let reactionMessageIdHex: String?
 
     init(emoji: String, count: Int, isOwn: Bool, senders: [String] = [], reactionMessageIdHex: String? = nil) {

@@ -27,8 +27,8 @@ nonisolated struct MessageMediaAttachment: Identifiable, Hashable, Sendable {
     let id: String
     let reference: MediaAttachmentReferenceFfi
     let rejectionKind: MediaAttachmentRejectionKindFfi?
-    /// The slot MDK resolved this attachment from, when it did. Nil for references parsed locally
-    /// from a record that predates FFI media resolution, which MDK holds no slot for.
+    /// The place of this attachment among the message's, by which MDK finds what it keeps of it. Nil for
+    /// one MDK rejected, and for a file that is shown outside its message.
     let attachmentIndex: UInt32?
 
     init(
@@ -44,8 +44,7 @@ nonisolated struct MessageMediaAttachment: Identifiable, Hashable, Sendable {
     }
 
     /// The original source slot MDK retains this attachment under, which is what a handoff lease
-    /// opens. Nil while the message has no source id yet (an own send still going out) or when the
-    /// attachment was not resolved by MDK.
+    /// opens. Nil while the message has no source id yet (an own send still going out).
     func localTarget(in message: MessageItem) -> AttachmentLocalTargetFfi? {
         guard let attachmentIndex, rejectionKind == nil, let source = message.sourceMessageIdHex else { return nil }
         return AttachmentLocalTargetFfi(

@@ -7331,7 +7331,7 @@ struct TimelineTests: WorkspaceTestSupport {
                         sender: account.accountIdHex,
                         plaintext: "Project notes",
                         recordedAt: 1_700_000_010,
-                        mediaJson: mediaJson(for: reference)
+                        media: [reference]
                     )
                 ],
                 hasMoreBefore: false,
@@ -10995,56 +10995,5 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.messageTimelineStores["other-group"]?.messages.isEmpty == true)
         #expect(state.selectedMessages.map(\.id) == ["surviving-selected"])
         #expect(await cache.cachedDownload(for: key) == nil)
-    }
-
-    @MainActor
-    @Test func replaceInvalidatesMediaForInWindowOutOfOrderArrivalButNotOlderPagedHistory() {
-        let store = MessageTimelineStore()
-        let oldest = MessageItem(
-            id: "m-100",
-            senderName: "Alice",
-            body: "Oldest in window",
-            sentAt: Date(timeIntervalSince1970: 100),
-            timelineAt: 100,
-            isOutgoing: false
-        )
-        let newest = MessageItem(
-            id: "m-300",
-            senderName: "Alice",
-            body: "Newest in window",
-            sentAt: Date(timeIntervalSince1970: 300),
-            timelineAt: 300,
-            isOutgoing: false
-        )
-        store.replace(with: [oldest, newest])
-
-        let mediaAttachment = MessageMediaAttachment(
-            id: "att-1",
-            reference: mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
-        )
-
-        // Older media paged into view strictly below the prior floor (100) must not invalidate (#631).
-        let pagedOlderMedia = MessageItem(
-            id: "m-050",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 50),
-            timelineAt: 50,
-            isOutgoing: false,
-            mediaAttachments: [mediaAttachment]
-        )
-        #expect(!store.replace(with: [pagedOlderMedia, oldest, newest]))
-
-        // Out-of-order media arriving *within* the current window (between 50 and 300) must invalidate.
-        let inWindowArrival = MessageItem(
-            id: "m-200",
-            senderName: "Alice",
-            body: "",
-            sentAt: Date(timeIntervalSince1970: 200),
-            timelineAt: 200,
-            isOutgoing: false,
-            mediaAttachments: [mediaAttachment]
-        )
-        #expect(store.replace(with: [pagedOlderMedia, oldest, inWindowArrival, newest]))
     }
 }

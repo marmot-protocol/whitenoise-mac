@@ -402,21 +402,9 @@
         private static func installMedia(for messages: [ConversationMessageFfi], in runtime: FakeMarmotRuntime) {
             let imageData = fixtureImageData
             for message in messages {
-                let record = message.timeline
-                for case .accepted(let attachmentIndex, let reference) in record.media {
-                    runtime.installMediaRecord(
-                        MediaRecordFfi(
-                            messageIdHex: record.messageIdHex,
-                            attachmentIndex: attachmentIndex,
-                            direction: record.direction,
-                            groupIdHex: heavyChatId,
-                            sender: record.sender,
-                            reference: reference,
-                            caption: nil,
-                            recordedAt: record.timelineAt,
-                            receivedAt: record.receivedAt
-                        ),
-                        download: MediaDownloadResultFfi(
+                for case .accepted(_, let reference) in message.timeline.media {
+                    runtime.installMediaDownload(
+                        MediaDownloadResultFfi(
                             plaintext: imageData,
                             fileName: reference.fileName,
                             mediaType: reference.mediaType,
@@ -428,8 +416,7 @@
                                 openClass: .media,
                                 fileName: reference.fileName
                             )
-                        )
-                    )
+                        ), for: reference)
                 }
             }
         }

@@ -1029,7 +1029,6 @@ extension WorkspaceState {
                 groupIdHex: groupIdHex
             )
             guard activeAccountId == accountId else { return }
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()
             }
@@ -1438,7 +1437,6 @@ extension WorkspaceState {
                 accountRef: accountRef,
                 groupIdHex: groupIdHex
             )
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
             guard activeAccountId == accountId else { return }
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()
