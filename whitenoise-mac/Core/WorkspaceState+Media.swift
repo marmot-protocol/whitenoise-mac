@@ -336,18 +336,23 @@ extension WorkspaceState {
     }
 
     func loadMediaAttachment(_ attachment: MessageMediaAttachment, for message: MessageItem) async {
-        _ = await resolvedMediaDownload(attachment, for: message)
+        _ = await resolvedMediaDownload(attachment, for: message, accountId: activeAccountId)
     }
 
     /// The decrypted file of `attachment`, loaded first if need be. Its tile shows how that goes while
     /// the chat is open; Save and Forward get the file either way.
     ///
+    /// `accountId` is the account `message` was read in. The user may switch to another one while Save
+    /// or Forward works through several attachments, and the rest must not be loaded for that one.
+    ///
     /// A caller that finds the tile loading shares that download. Cancelling the task gives up only a
     /// file that still waits in line; see `MediaAttachmentDownloads`.
     func resolvedMediaDownload(
         _ attachment: MessageMediaAttachment,
-        for message: MessageItem
+        for message: MessageItem,
+        accountId: String?
     ) async -> MessageMediaDownload? {
+        guard activeAccountId == accountId else { return nil }
         // The priming variant, so a tap or an automatic download that reaches a just-sent
         // attachment before its row was ever rendered still resolves from the plaintext in hand.
         let stateStore = mediaDownloadStateStore(for: message, attachment: attachment)

@@ -3963,6 +3963,34 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == Data([0x01]))
     }
 
+    /// Each photo is loaded for the account that is active when its turn comes, which may be another
+    /// one than the message was read in.
+    @MainActor
+    @Test func switchingAccountsEndsASaveInsteadOfLoadingTheRestForTheOtherOne() async throws {
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let other = AccountSummaryFfi(
+            label: "Other", accountIdHex: String(repeating: "2", count: 64), localSigning: true,
+            externalSigning: false, signedOut: false, running: false, unlinked: false)
+        let (state, message, runtime) = await mediaDownloadFixture(
+            attachments: [
+                (fileName: "one.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true),
+                (fileName: "two.jpg", mediaType: "image/jpeg", data: Data([0x02]), isAvailable: true),
+            ],
+            destination: FakeMediaDownloadDestination(storedURL: folder),
+            otherAccounts: [other]
+        )
+        runtime.mediaDownloadGateEnabled = true
+        let save = Task { await state.downloadMediaAttachments(message.mediaAttachments, for: message) }
+        #expect(await waitFor(attempts: 300) { runtime.didReachMediaDownloadGate })
+
+        state.selectAccount(try #require(state.accounts.first { $0.accountRef == other.label }))
+        runtime.releaseMediaDownloadGate()
+        _ = await save.value
+
+        #expect(runtime.downloadMediaCallCount == 1)
+    }
+
     /// The app used to give up after a minute, counting the wait in line, while MDK went on with the
     /// download. A limit of 20 ms stands in for that minute.
     @MainActor

@@ -76,10 +76,12 @@ extension WorkspaceState {
         guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
+        let accountId = activeAccountId
         var savedFileURLs: [URL] = []
         var failedCount = 0
         for attachment in attachments {
-            guard let download = await resolvedMediaDownload(attachment, for: message) else {
+            guard let download = await resolvedMediaDownload(attachment, for: message, accountId: accountId)
+            else {
                 mediaDownloadLogger.error(
                     """
                     Attachment could not be fetched for download: \

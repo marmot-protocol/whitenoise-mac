@@ -1355,7 +1355,8 @@ final class FakeMediaDownloadDestination: MediaDownloadDestinationStoring {
 func mediaDownloadFixture(
     attachments: [(fileName: String, mediaType: String, data: Data, isAvailable: Bool)],
     body: String = "",
-    destination: FakeMediaDownloadDestination
+    destination: FakeMediaDownloadDestination,
+    otherAccounts: [AccountSummaryFfi] = []
 ) async -> (state: WorkspaceState, message: MessageItem, runtime: FakeMarmotRuntime) {
     let account = AccountSummaryFfi(
         label: "Desktop Account",
@@ -1366,7 +1367,7 @@ func mediaDownloadFixture(
         running: false,
         unlinked: false
     )
-    let runtime = FakeMarmotRuntime(accounts: [account])
+    let runtime = FakeMarmotRuntime(accounts: [account] + otherAccounts)
     runtime.installGroup(messageGroup())
 
     var messageAttachments: [MessageMediaAttachment] = []
