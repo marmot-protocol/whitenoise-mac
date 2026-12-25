@@ -306,6 +306,16 @@ struct whitenoise_macApp: App {
         .defaultSize(width: 720, height: 560)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
+
+        #if DEBUG
+            // Opened from the Window menu only; see DebugSupport/DebugScreens/README.md.
+            Window(Text(verbatim: "Debug Screens"), id: DebugScreensWindow.id) {
+                DebugScreensWindow()
+            }
+            .defaultSize(width: 1180, height: 900)
+            .restorationBehavior(.disabled)
+            .defaultLaunchBehavior(.suppressed)
+        #endif
     }
 
     private var runtimeIdentity: ObjectIdentifier? {

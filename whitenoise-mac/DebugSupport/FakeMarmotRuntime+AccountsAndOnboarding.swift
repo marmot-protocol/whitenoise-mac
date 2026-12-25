@@ -498,25 +498,25 @@
             runOnboardingCallCount += 1
             await onboardingRunGate.passIfArmed()
             if let runOnboardingError { throw runOnboardingError }
-            return try advanceOnboarding()
+            return try await advanceOnboarding(.run)
         }
         func retryOnboardingStep(accountRef: String, step: OnboardingStepFfi) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            try await advanceOnboarding(.retry(step))
         }
         func continueOnboardingWithout(accountRef: String, step: OnboardingStepFfi) async throws
             -> OnboardingSnapshotFfi
         {
-            try advanceOnboarding()
+            try await advanceOnboarding(.skip(step))
         }
         func approveOnboardingRepair(accountRef: String, revision: UInt64) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding(expectedRevision: revision)
+            try await advanceOnboarding(.approve, expectedRevision: revision)
         }
         func acknowledgeOnboardingSingleDevice(accountRef: String, revision: UInt64) async throws
             -> OnboardingSnapshotFfi
         {
             acknowledgeSingleDeviceCallCount += 1
             if let acknowledgeSingleDeviceError { throw acknowledgeSingleDeviceError }
-            _ = try advanceOnboarding(expectedRevision: revision)
+            _ = try await advanceOnboarding(.acknowledgeSingleDevice, expectedRevision: revision)
             // As MDK does: the acknowledgement passes the step.
             if let index = onboardingState?.steps.firstIndex(where: { $0.step == .singleDevice }) {
                 onboardingState?.steps[index].status = .passed
@@ -525,7 +525,7 @@
             return onboardingState
         }
         func cancelOnboardingRepair(accountRef: String) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            try await advanceOnboarding(.cancelRepair)
         }
         func cancelOnboarding(accountRef: String) async throws {
             cancelOnboardingCallCount += 1
@@ -533,16 +533,21 @@
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
             guard let epoch = onboardingState?.recoveryEpoch else { throw FakeMarmotRuntimeError.unused }
+            if let onboardingScript, let onboardingState {
+                _ = try await onboardingScript(.recover, onboardingState)
+                // As MDK does: the unreadable setup is replaced, so signing in starts again.
+                self.onboardingState = nil
+            }
             return epoch
         }
         func proposeOnboardingProfile(accountRef: String, profile: UserProfileMetadataFfi) async throws
             -> OnboardingSnapshotFfi
         {
             proposedOnboardingProfiles.append(profile)
-            return try advanceOnboarding()
+            return try await advanceOnboarding(.proposeProfile(profile))
         }
         func proposeOnboardingFollows(accountRef: String, follows: [String]) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            try await advanceOnboarding(.proposeFollows)
         }
         func proposeOnboardingRelays(
             accountRef: String,
@@ -550,22 +555,31 @@
             readRelays: [String],
             writeRelays: [String]
         ) async throws -> OnboardingSnapshotFfi {
-            try advanceOnboarding()
+            try await advanceOnboarding(.proposeRelays(step, reads: readRelays, writes: writeRelays))
         }
         func proposeOnboardingRecommendedRelays(accountRef: String, step: OnboardingStepFfi) async throws
             -> OnboardingSnapshotFfi
         {
-            try advanceOnboarding()
+            try await advanceOnboarding(.proposeRecommendedRelays(step))
         }
         func setOnboardingDiscoveryRelays(accountRef: String, discoveryRelays: [String]) async throws
             -> OnboardingSnapshotFfi
         {
             onboardingDiscoveryRelayUpdates.append(discoveryRelays)
-            return try advanceOnboarding()
+            return try await advanceOnboarding(.search)
         }
-        private func advanceOnboarding(expectedRevision: UInt64? = nil) throws -> OnboardingSnapshotFfi {
+        private func advanceOnboarding(
+            _ command: FakeOnboardingCommand, expectedRevision: UInt64? = nil
+        ) async throws -> OnboardingSnapshotFfi {
             guard var snapshot = onboardingState else { throw FakeMarmotRuntimeError.unused }
             if let expectedRevision, snapshot.revision != expectedRevision { throw FakeMarmotRuntimeError.unused }
+            if let onboardingScript {
+                var next = try await onboardingScript(command, snapshot)
+                next.revision = max(next.revision, snapshot.revision + 1)
+                next.proposal?.revision = next.revision
+                onboardingState = next
+                return next
+            }
             snapshot.revision += 1
             onboardingState = snapshot
             return snapshot

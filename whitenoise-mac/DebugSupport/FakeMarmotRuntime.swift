@@ -16,6 +16,22 @@
     import Foundation
     import MarmotKit
 
+    /// A setup command `FakeMarmotRuntime.onboardingScript` can answer.
+    nonisolated enum FakeOnboardingCommand: Sendable {
+        case run
+        case retry(OnboardingStepFfi)
+        case skip(OnboardingStepFfi)
+        case approve
+        case cancelRepair
+        case recover
+        case acknowledgeSingleDevice
+        case proposeProfile(UserProfileMetadataFfi)
+        case proposeFollows
+        case proposeRelays(OnboardingStepFfi, reads: [String], writes: [String])
+        case proposeRecommendedRelays(OnboardingStepFfi)
+        case search
+    }
+
     nonisolated final class FakeMarmotRuntime: MarmotRuntime, @unchecked Sendable {
         // `_`-prefixed storage below is module-internal only so sibling `FakeMarmotRuntime+*.swift`
         // extensions can access it; it is guarded by `recordedStateLock`, and tests should use the
@@ -228,6 +244,10 @@
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []
+        /// Thrown by reading what recovery left behind: a chat's status or the quarantined groups.
+        var recoveryReadError: MarmotKitError?
+        /// Thrown by acting on it: Dismiss, Retry Recovery, and answering an invitation to rejoin.
+        var recoveryActionError: MarmotKitError?
         var historyNoticesError: Error?
         var historyNoticesCallCount = 0
         var dismissedHistoryNoticeIds: [String] = []
@@ -368,6 +388,10 @@
         var onboardingUpdates: [OnboardingSnapshotFfi] = []
         /// The subscription `subscribeOnboarding` handed out last, for a test to `deliver` to.
         var onboardingSubscription: FakeOnboardingSubscription?
+        /// Answers a setup command with the snapshot it leads to, for the debug screens. Nil keeps the
+        /// default, which only raises the revision.
+        var onboardingScript:
+            (@Sendable (FakeOnboardingCommand, OnboardingSnapshotFfi) async throws -> OnboardingSnapshotFfi)?
         var begunOnboardingIdentities: [String] = []
         /// Thrown by `beginOnboarding` instead of starting one, for a test of how a refused sign-in
         /// is reported.

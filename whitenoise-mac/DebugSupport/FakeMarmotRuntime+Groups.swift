@@ -116,15 +116,18 @@
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
             // As MarmotKit does for every async call.
             try Task.checkCancellation()
+            if let recoveryReadError { throw recoveryReadError }
             return quarantinedGroupRecords
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
+            if let recoveryActionError { throw recoveryActionError }
             let wasPresent = quarantinedGroupRecords.contains { $0.groupIdHex == groupIdHex }
             quarantinedGroupRecords.removeAll { $0.groupIdHex == groupIdHex }
             return wasPresent
         }
         func groupRecoveryStatus(accountRef: String, groupIdHex: String) async throws -> GroupRecoveryStatusFfi {
-            groupRecoveryStatuses[groupIdHex]
+            if let recoveryReadError { throw recoveryReadError }
+            return groupRecoveryStatuses[groupIdHex]
                 ?? GroupRecoveryStatusFfi(
                     groupIdHex: groupIdHex,
                     automaticRecoveryFailed: false,
@@ -139,6 +142,7 @@
             return historyNoticeRecords
         }
         func dismissHistoryNotice(accountRef: String, noticeId: String) async throws -> Bool {
+            if let recoveryActionError { throw recoveryActionError }
             dismissedHistoryNoticeIds.append(noticeId)
             guard let index = historyNoticeRecords.firstIndex(where: { $0.noticeId == noticeId }) else { return false }
             historyNoticeRecords.remove(at: index)
@@ -164,6 +168,7 @@
         func confirmGroupRejoin(
             accountRef: String, welcomeIdHex: String, localStateToken: String
         ) async throws -> GroupRecoveryStatusFfi {
+            if let recoveryActionError { throw recoveryActionError }
             guard
                 let match = groupRecoveryStatuses.values.first(where: {
                     $0.rejoinInvitations.contains {
@@ -177,6 +182,7 @@
             return updated
         }
         func declineGroupRejoin(accountRef: String, welcomeIdHex: String) async throws {
+            if let recoveryActionError { throw recoveryActionError }
             for (groupID, var status) in groupRecoveryStatuses {
                 status.rejoinInvitations.removeAll { $0.welcomeIdHex == welcomeIdHex }
                 groupRecoveryStatuses[groupID] = status

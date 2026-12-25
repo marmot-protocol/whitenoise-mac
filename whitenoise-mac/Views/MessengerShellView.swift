@@ -3677,7 +3677,7 @@ struct ConversationComposerControls: View {
     }
 }
 
-private struct StartupView: View {
+struct StartupView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -3779,7 +3779,7 @@ private struct ContactDetailsPane: View {
     }
 }
 
-private struct FailureView: View {
+struct FailureView: View {
     @Environment(\.locale) private var locale
     let message: String
 
@@ -4040,7 +4040,7 @@ private struct EmptyConversationView: View {
 /// in the window — and `ChatListDrawerView` leaves its own copy of the notice off so
 /// the window carries the message once instead of twice. While the list has not been read, the rail
 /// says so and this pane claims nothing about it.
-private struct EmptyDetailView: View {
+struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     let chatListModel: ChatListViewModel?
