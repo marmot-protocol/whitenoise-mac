@@ -877,7 +877,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(runtime.refreshAccountKeyPackagesCallCount == 1)
         #expect(runtime.accountKeyPackageRelayEventsCallCount == 1)
         #expect(runtime.accountRelayListsCallCount == 1)
-        #expect(runtime.lastPackageFetchBootstrapRelays == ["wss://bootstrap.example"])
+        #expect(runtime.lastKeyPackageRefreshBootstrapRelays == ["wss://bootstrap.example"])
+        #expect(runtime.lastKeyPackageRelayEventsBootstrapRelays == ["wss://bootstrap.example"])
         #expect(!model.isRefreshing)
         #expect(model.error == nil)
     }
