@@ -74,6 +74,44 @@ struct TranscriptTableViewTests {
         #expect(harness.offset(of: "row-20") == before)
     }
 
+    /// Messages come and go around the ones on screen. Those keep their views, and with them what
+    /// the views hold: typed or selected text, an open picker, a playing GIF.
+    @Test(arguments: TranscriptRowChange.allCases)
+    func rowsThatStayOnScreenAreLeftAlone(change: TranscriptRowChange) {
+        let harness = TranscriptTableHarness(rows: TranscriptRowChange.before, followsBottom: true)
+        harness.request(.bottom)
+        let staying = Set(harness.cellRowIds).intersection(change.after.map(\.id))
+        harness.model.startedRows = []
+
+        harness.set(rows: change.after)
+
+        #expect(staying.contains("row-59"))
+        #expect(harness.model.startedRows.filter(staying.contains).isEmpty)
+        #expect(harness.model.startedRows.filter { $0 == "row-60" }.count == (change.bringsAMessage ? 1 : 0))
+        #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
+        let rebuilt = TranscriptTableHarness(rows: change.after, followsBottom: true)
+        #expect(harness.tableRows == rebuilt.tableRows)
+    }
+
+    /// Whatever happens to the rows, one change after another, the table shows what a table made
+    /// for the result would.
+    @Test func aSeriesOfChangesEndsWhereANewTableStarts() {
+        var rows = TableTestRow.range(0..<30)
+        let harness = TranscriptTableHarness(rows: rows, followsBottom: true)
+        harness.request(.bottom)
+        for step in 0..<12 {
+            rows.removeAll { ($0.index * 5 + step) % 9 == 0 }
+            rows = rows.map { ($0.index * 7 + step) % 6 == 0 ? $0.growing(by: 1) : $0 }
+            for arrival in 0..<(1 + step % 4) {
+                let index = 30 + step * 4 + arrival
+                rows.insert(contentsOf: TableTestRow.range(index..<(index + 1)), at: index * 11 % (rows.count + 1))
+            }
+            harness.set(rows: rows)
+            #expect(harness.cellsMatchRows)
+        }
+        #expect(harness.tableRows == TranscriptTableHarness(rows: rows, followsBottom: true).tableRows)
+    }
+
     /// An older page lands below the loading row at the top. Holding that row still would move
     /// every message under it by a page; the reader's message must stay put instead.
     @Test func anOlderPageBelowTheLoadingRowLeavesTheReadersMessageInPlace() {
@@ -665,6 +703,29 @@ final class TranscriptFooterHarness {
     }
 }
 
+/// What can happen to the messages around the ones on screen, for a reader at the foot.
+enum TranscriptRowChange: CaseIterable {
+    case arrival, arrivalChangingTheMessageBefore, olderPage, slidingWindow, deletion, lateMessage
+
+    static let before = [.loadingOlder] + TableTestRow.range(20..<60)
+
+    var after: [TableTestRow] {
+        let before = Self.before
+        return switch self {
+        case .arrival: before + TableTestRow.range(60..<61)
+        case .arrivalChangingTheMessageBefore:
+            before.map { $0.index == 59 ? $0.growing(by: 2) : $0 } + TableTestRow.range(60..<61)
+        case .olderPage: [.loadingOlder] + TableTestRow.range(0..<60)
+        case .slidingWindow: [.loadingOlder] + TableTestRow.range(21..<61)
+        case .deletion: before.filter { $0.index != 58 }
+        case .lateMessage: before.flatMap { $0.index == 58 ? TableTestRow.range(60..<61) + [$0] : [$0] }
+        }
+    }
+
+    /// Whether `row-60` is new on screen.
+    var bringsAMessage: Bool { after.contains { $0.index == 60 } }
+}
+
 struct TableTestRow: Identifiable, Equatable {
     let index: Int
     let lines: Int
@@ -707,6 +768,9 @@ final class TranscriptTableHarnessModel {
     var liveOnlyGrowth: Set<String> = []
     /// Every request id the table has confirmed, in order.
     var appliedRequestIds: [UUID] = []
+    /// The rows whose content was built from nothing in a cell, in order: a view that starts over
+    /// has lost what it held (typed text, a selection, an open picker, a playing GIF).
+    @ObservationIgnored var startedRows: [String] = []
     let followsBottom: Bool
     /// A row that grows holds its top, as a message opened with Read more does.
     var growthHoldsTop = false
@@ -768,6 +832,7 @@ struct HarnessRowContent: View {
         // Height only a live cell has, as a GIF's decoded aspect lives in the hosted view's state
         // and never reaches the off-screen sizing host.
         .padding(.bottom, cellVisibility != nil && model.liveOnlyGrowth.contains(row.id) ? 50 : 0)
+        .onAppear { if cellVisibility != nil { model.startedRows.append(row.id) } }
     }
 }
 
@@ -831,6 +896,30 @@ final class TranscriptTableHarness {
     func height(of id: String) -> CGFloat? {
         guard let tableView, let index = model.rows.firstIndex(where: { $0.id == id }) else { return nil }
         return tableView.rect(ofRow: index + 1).height
+    }
+
+    /// Every row the table lays out, filler included, by its height.
+    var tableRows: [CGFloat] {
+        guard let tableView else { return [] }
+        return (0..<tableView.numberOfRows).map { tableView.rect(ofRow: $0).height }
+    }
+
+    /// The messages that have a cell, in the table's order.
+    var cellRowIds: [String] {
+        var ids: [(row: Int, id: String?)] = []
+        tableView?.enumerateAvailableRowViews { rowView, row in
+            guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell else { return }
+            ids.append((row, cell.rowId))
+        }
+        return ids.sorted { $0.row < $1.row }.compactMap(\.id)
+    }
+
+    /// Whether the table has a place for every message, and its cells show consecutive ones.
+    var cellsMatchRows: Bool {
+        let ids = cellRowIds
+        guard let first = ids.first, let start = model.rows.firstIndex(where: { $0.id == first }) else { return false }
+        return tableView?.numberOfRows == model.rows.count + 1
+            && ids == model.rows[start...].prefix(ids.count).map(\.id)
     }
 
     /// Whether each hosted cell's visibility matches whether its row is in the viewport.

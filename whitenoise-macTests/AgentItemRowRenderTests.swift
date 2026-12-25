@@ -535,6 +535,44 @@ import Vision
         #expect(!DrawnText.contains(L10n.string("Stop"), in: drawing))
     }
 
+    /// What an agent's row offers depends on the chat as well as on the row, so a change there has to
+    /// reach the rows already on screen: Stop goes when the agent takes no interrupts, and the field
+    /// for a secret once a third person reads the chat.
+    @Test func whatTheRowsOnScreenOfferFollowsTheChat() async throws {
+        func snapshot(sequence: UInt64, takesInterrupts: Bool, memberCount: UInt64) -> ConversationWindowSnapshotFfi {
+            let session = F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Session",
+                    "body": ["capabilities": ["interrupt": takesInterrupts]],
+                ],
+                version: sequence)
+            let rows = F.records.filter { [F.eventId(9), F.eventId(10)].contains($0.messageIdHex) }
+            var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: sequence, title: "Codex")
+            snapshot.header.memberCount = memberCount
+            snapshot.messages = ([session] + rows).map { ProjectionMigrationTests.conversationMessage($0) }
+            return snapshot
+        }
+        var row = chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1)
+        row.conversationKind = .direct
+        let chat = try await HostedConversation(
+            row, showing: snapshot(sequence: 1, takesInterrupts: true, memberCount: 2))
+        let host = chat.host
+        let content = try #require(host.window.contentView)
+        let takesASecret = { !Self.descendants(of: content, as: NSSecureTextField.self).isEmpty }
+        let offersBoth = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == true } != nil
+        #expect(offersBoth)
+
+        await chat.show(snapshot(sequence: 2, takesInterrupts: false, memberCount: 2))
+        let offersNoStop = await host.settleDrawing { takesASecret() && Self.drawsStop(in: $0) == false } != nil
+        #expect(offersNoStop)
+
+        await chat.show(snapshot(sequence: 3, takesInterrupts: false, memberCount: 3))
+        let asksForNoSecret = await host.settle { !takesASecret() }
+        #expect(asksForNoSecret)
+        await chat.close()
+    }
+
     @Test func activityBarAndSessionControlsUseOptionLabelsAndParameterSubtitles() async throws {
         let rawGrok = "grok-4.7[context=256k,reasoning_effort=high,fast=true]"
         let rawAuto = "default[]"
@@ -606,6 +644,20 @@ import Vision
         #expect(DrawnText.contains("Model: grok-4.7", in: controlsDrawing))
         #expect(DrawnText.contains("context=256k", in: controlsDrawing))
         #expect(!DrawnText.contains("[context=", in: controlsDrawing))
+    }
+
+    /// Whether the round Stop button is drawn beside a task row's Open Thread, nil without that row.
+    private static func drawsStop(in rep: NSBitmapImageRep) -> Bool? {
+        guard let openThread = boundsOfText(L10n.string("Open Thread"), in: rep) else { return nil }
+        let scale = HostedViewWindow.scale
+        let y = Int(openThread.midY * scale)
+        return (Int((openThread.maxX + 14) * scale)..<Int((openThread.maxX + 45) * scale)).contains { x in
+            (rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 1) < 0.3
+        }
+    }
+
+    private static func descendants<T: NSView>(of view: NSView, as type: T.Type) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { descendants(of: $0, as: type) }
     }
 
     private static func boundsOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGRect? {
