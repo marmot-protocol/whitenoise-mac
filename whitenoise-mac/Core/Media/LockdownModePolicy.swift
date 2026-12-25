@@ -44,7 +44,7 @@ final class LockdownModeMonitor {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.refresh()
+                    _ = self?.refresh()
                 }
             }
         }
