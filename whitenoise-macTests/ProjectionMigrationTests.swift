@@ -2921,6 +2921,36 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(!String(paragraph.characters).contains(npub))
     }
 
+    /// Each row is handed the names of everyone mentioned in the loaded messages. Only a name it shows
+    /// makes it a different row: otherwise one mention of someone new would redraw and measure them all.
+    @Test func aRowChangesOnlyWithANameItShows() throws {
+        let alex = "npub1alex"
+        let sam = "npub1sam"
+        let mention = timelineMessage(
+            id: "mention", groupIdHex: "group", sender: "peer", plaintext: "Ask nostr:\(alex)", recordedAt: 10,
+            contentTokens: MarkdownDocumentFfi(
+                blocks: [
+                    .paragraph(inlines: [
+                        .text(content: "Ask "), .nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: alex)),
+                    ])
+                ],
+                truncated: false))
+        let plain = timelineMessage(
+            id: "plain", groupIdHex: "group", sender: "peer", plaintext: "Hello", recordedAt: 20)
+        func rows(_ names: MarkdownMentionNames) -> [MessageItem] {
+            MessageItem.timeline(
+                from: TimelinePageFfi(messages: [mention, plain], hasMoreBefore: false, hasMoreAfter: false),
+                activeAccountIdHex: nil, mentionNames: names)
+        }
+
+        let before = rows([alex: "Alex"])
+        let withSomeoneNew = rows([alex: "Alex", sam: "Sam"])
+        let renamed = rows([alex: "Lex"])
+        #expect(before == withSomeoneNew)
+        #expect(before.first != renamed.first)
+        #expect(before.last == renamed.last)
+    }
+
     @Test func blockedConversationProjectionHidesAuthorsAndTheirQuotedContent() {
         let blocked = timelineMessage(
             id: "blocked",

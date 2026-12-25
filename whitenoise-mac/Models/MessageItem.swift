@@ -760,8 +760,8 @@ extension MessageItem {
     //
     // `contentMarkdown` is a deterministic display projection of the message content
     // (the core's `contentTokens`), fully determined by the content-bearing fields
-    // compared below — chiefly `body`, `mentionNames`, `isDeleted`, and `presentation`. Two items that
-    // agree on those always carry the same AST, so excluding it from equality is sound
+    // compared below — chiefly `body`, the names it shows, `isDeleted`, and `presentation`. Two items
+    // that agree on those always carry the same AST, so excluding it from equality is sound
     // while avoiding an O(AST) traversal on every comparison. That traversal otherwise
     // ran for each row whenever SwiftUI diffed the transcript (and on any Set/Dictionary
     // use), adding up across a live-update burst. The remaining fields are the
@@ -783,7 +783,7 @@ extension MessageItem {
             && lhs.senderImagePayload == rhs.senderImagePayload
             && lhs.body == rhs.body
             && lhs.wireBody == rhs.wireBody
-            && lhs.mentionNames == rhs.mentionNames
+            && lhs.showsSameNames(as: rhs)
             && lhs.sentAt == rhs.sentAt
             && lhs.timelineAt == rhs.timelineAt
             && lhs.timelineKind == rhs.timelineKind
@@ -804,6 +804,16 @@ extension MessageItem {
             && lhs.timeLabel == rhs.timeLabel
             && lhs.statusLabel == rhs.statusLabel
             && lhs.metadataLabel == rhs.metadataLabel
+    }
+
+    /// Whether an item with the same `wireBody` names the people in it the same. `mentionNames` holds
+    /// everyone mentioned in the loaded messages, and a change to someone else's name there does not
+    /// make this a different row.
+    nonisolated private func showsSameNames(as other: MessageItem) -> Bool {
+        mentionNames == other.mentionNames
+            || Set(mentionNames.keys).union(other.mentionNames.keys).allSatisfy { bech32 in
+                mentionNames[bech32] == other.mentionNames[bech32] || !wireBody.contains(bech32)
+            }
     }
 
     // Hashes a cheap, well-distributed subset of the equality fields. Hashing only a
