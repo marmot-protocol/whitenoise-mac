@@ -386,6 +386,7 @@ struct ConversationObservationIsolationTests {
             conversation: nil, chat: chat, locale: Locale(identifier: "en"), endingGroupIDs: []
         )
 
+        #expect(!Self.changes(menu.body) { workspace.setArchivedChats([chat], forAccountId: accountId) })
         #expect(Self.changes(menu.body) { workspace.setArchivedChats([], forAccountId: accountId) })
     }
 
@@ -406,9 +407,8 @@ struct ConversationObservationIsolationTests {
     @Test func productScreenAnalyticsObserverIsolatesSelectedChatUpdatesFromParentView() async throws {
         let workspace = WorkspaceState.preview()
         let account = try #require(workspace.activeAccount)
-        let firstChat = try #require(workspace.activeChats.first)
-        let secondChat = try #require(workspace.activeChats.first { $0.id != firstChat.id })
-        workspace.selectChat(firstChat)
+        let chat = try #require(workspace.activeChats.first)
+        workspace.selectChat(chat)
 
         let session = SessionState()
         let counter = BodyCounter()
@@ -425,20 +425,10 @@ struct ConversationObservationIsolationTests {
         defer { host.close() }
         #expect(await host.settle { counter.count == 1 })
 
-        let updatedSecond = ChatItem(
-            id: secondChat.id,
-            title: secondChat.title,
-            subtitle: secondChat.subtitle,
-            preview: "Ping",
-            updatedAt: Date(timeIntervalSince1970: 1_800_000_900),
-            avatarSeed: secondChat.avatarSeed,
-            pictureURL: secondChat.pictureURL,
-            unreadCount: secondChat.unreadCount + 1,
-            isDirect: secondChat.isDirect,
-            pendingConfirmation: secondChat.pendingConfirmation,
-            selfMembership: secondChat.selfMembership
-        )
-        workspace.upsertChat(updatedSecond, forAccountId: account.id)
+        var updated = chat
+        updated.title = "Renamed"
+        workspace.upsertChat(updated, forAccountId: account.id)
+        #expect(workspace.selectedChat == updated)
         await Self.flushLayout(in: host)
 
         #expect(

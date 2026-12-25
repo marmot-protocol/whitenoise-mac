@@ -1833,8 +1833,17 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     /// rows must not be redrawn by the second.
     @Test func wholeListUpdateLeavesTheInboxAlone() async {
         let runtime = FakeMarmotRuntime(accounts: [])
-        let shown = Self.presentedChatRow(
+        var shown = Self.presentedChatRow(
             chatListRow(groupIdHex: "shown", title: "Shown", preview: "hi", sender: "peer", timelineAt: 2))
+        // With a picture, so the inbox reads the pictures the second update goes through as well.
+        shown.avatarAsset = AvatarAssetFfi(
+            target: "shown", reference: "shown-ref", availability: .ready, acquisition: nil,
+            contentRevision: 1, byteCount: 1)
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "shown-ref", availability: .ready, contentRevision: 1, byteCount: 1,
+                deferred: false, bytes: Data([1]), mediaType: "image/png", width: 1, height: 1)
+        ]
         let below = Self.presentedChatRow(
             chatListRow(groupIdHex: "below", title: "Below", preview: "hi", sender: "peer", timelineAt: 1))
         func wholeList(_ rows: [PresentedChatRowFfi], revision: UInt64) -> PresentedChatListSnapshotFfi {
@@ -1859,6 +1868,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         model.start()
         defer { model.stop() }
         #expect(await waitFor { firstList.didReach && model.windowSnapshot != nil })
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.groupImagePayload?.data) == [Data([1])])
 
         let redrawn = ObservationInvalidationFlag()
         withObservationTracking {
