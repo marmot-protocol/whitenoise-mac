@@ -399,7 +399,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     func purgeAccount(
         _ accountDigest: String,
         removeUnreadable: Bool = true,
-        matching predicate: (@Sendable (Metadata) -> Bool)? = nil
+        matching predicate: (@Sendable (Metadata, _ cacheID: String) -> Bool)? = nil
     ) async {
         await waitForActivePurge()
 
@@ -425,7 +425,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             return
         }
 
-        let shouldRemove: @Sendable (Metadata) -> Bool = predicate ?? { $0.accountDigest == accountDigest }
+        let shouldRemove = predicate ?? { metadata, _ in metadata.accountDigest == accountDigest }
         let handle = beginPurge(scope: .account(accountDigest)) { [self] in
             removeEntries(root: root, symmetricKey: symmetricKey, shouldRemove: shouldRemove)
             if removeUnreadable {
@@ -456,7 +456,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
 
         await Task.detached(priority: .utility) { [self] in
             fileMutationLock.withLock {
-                let removedAny = removeEntries(root: root, symmetricKey: symmetricKey) { metadata in
+                let removedAny = removeEntries(root: root, symmetricKey: symmetricKey) { metadata, _ in
                     shouldRemove(metadata, now)
                 }
                 if removedAny {
@@ -935,7 +935,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
     private func removeEntries(
         root: URL,
         symmetricKey: SymmetricKey,
-        shouldRemove: (Metadata) -> Bool
+        shouldRemove: (Metadata, _ cacheID: String) -> Bool
     ) -> Bool {
         guard
             let shardDirectories = try? FileManager.default.contentsOfDirectory(
@@ -958,7 +958,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             for entryDirectory in entryDirectories where Self.isDirectory(entryDirectory) {
                 guard case .readable(let metadata) = metadataStatus(in: entryDirectory, symmetricKey: symmetricKey)
                 else { continue }
-                if shouldRemove(metadata) {
+                if shouldRemove(metadata, entryDirectory.lastPathComponent) {
                     do {
                         try FileManager.default.removeItem(at: entryDirectory)
                         removedAny = true

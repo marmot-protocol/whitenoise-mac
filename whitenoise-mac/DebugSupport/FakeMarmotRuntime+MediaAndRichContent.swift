@@ -521,6 +521,7 @@
                 _downloadedMediaMessageIds.append(messageIdHex)
             }
             await mediaDownloadGate.passIfArmed()
+            try Task.checkCancellation()
             if blockedMediaMessageIds.contains(messageIdHex.lowercased()) {
                 throw MarmotKitError.HeldForBlockedAccount
             }

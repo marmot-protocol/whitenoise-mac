@@ -840,6 +840,32 @@ extension ChatListSelectionTests {
         #expect(model.selectedIds == ["a", "b"])
     }
 
+    /// The app removes what it kept of a chat when it hears that the chat was deleted. Opening another
+    /// profile ends the batch, but MDK finishes the delete it has begun.
+    @MainActor
+    @Test func aDeletedChatIsReportedAlsoWhenTheAccountIsLeftMeanwhile() async throws {
+        let runtime = leftChatsRuntime(groupIds: ["a", "b"])
+        runtime.groupMutationGateEnabled = true
+        var reported: [String] = []
+        let scope = AccountScope(
+            account: AccountItem.samples[0], runtime: runtime, chatWasDeleted: { reported.append($0) })
+        let model = scope.chatListSelection
+        let chats = ["a", "b"].map { selectionChat($0, selfMembership: .left) }
+        model.updateVisibleChats(chats.map(\.id), query: ChatListSearchQuery.unfiltered(.left))
+        model.begin(with: "a")
+        model.selectAll()
+        #expect(model.requestDelete(chats))
+        let deleting = model.confirmDelete(try #require(model.pendingDelete))
+        #expect(await waitFor { runtime.didReachGroupMutationGate })
+
+        model.stop()
+        runtime.releaseGroupMutationGate()
+        await deleting?.value
+
+        #expect(runtime.locallyDeletedGroupIds == ["a"])
+        #expect(reported == ["a"])
+    }
+
     @MainActor
     @Test func failedDeletesStaySelectedAndAreReportedTogether() async throws {
         let runtime = leftChatsRuntime(groupIds: ["a", "b", "c"])

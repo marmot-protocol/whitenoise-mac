@@ -1433,7 +1433,8 @@ extension WorkspaceState {
         }
 
         do {
-            _ = try await client.deleteGroupLocal(
+            try await ChatDeletion.delete(
+                in: self, client: client, accountId: accountId,
                 accountRef: accountRef,
                 groupIdHex: groupIdHex
             )

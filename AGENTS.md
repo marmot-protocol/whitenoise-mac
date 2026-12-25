@@ -468,6 +468,9 @@ build.
 - Settings → Storage → Manage Storage (`ManageStorageViewModel`) reads MDK's attachment storage
   figures and removes in bulk. Bulk removals report counts, not hashes, so every removal runs the
   shell's `attachmentsDidChange` hook, which clears the host media cache.
+- When a chat is deleted from this Mac, MDK leaves the app's decrypted copies of its photos and files
+  to the app. Delete a chat through `ChatDeletion` (`Core/ChatDeletion.swift`), or call the account
+  scope's `chatWasDeleted` hook for it.
 - The account list (`WorkspaceState.accounts`) is MDK's, mirrored by `AccountRoster`
   (`Core/AccountRoster.swift`), its only writer. After changing an account, call
   `accountRoster.reload(from:)` instead of reading `listAccounts` and saving the result: reloads

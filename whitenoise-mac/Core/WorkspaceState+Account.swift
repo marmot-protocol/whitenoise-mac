@@ -209,6 +209,8 @@ extension WorkspaceState {
         resetComposeContacts()
         clearFollows()
         pruneMessageCache(keeping: groupIdHex)
+        // The downloads are those of the profile being left.
+        resetMediaDownloadStateStores()
         clearConversationMetadata()
         // Lookup caches are scoped to the active account's view (directory display names and
         // group membership visibility can differ per account); drop them on switch so the new
@@ -259,12 +261,8 @@ extension WorkspaceState {
 
         let expiredMedia = Set(report.groups.flatMap(\.mediaCiphertextSha256).map { $0.lowercased() })
         if !expiredMedia.isEmpty {
-            // One still downloading, or still being written, would put its file back after the purge.
-            let dropped = mediaAttachmentDownloads.cancel {
+            cancelMediaDownloads {
                 $0.accountId == account.id && expiredMedia.contains($0.ciphertextSha256)
-            }
-            for key in dropped {
-                mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
             }
             await mediaDiskCache.purgeEntries(accountId: account.id, ciphertextSha256s: Array(expiredMedia))
             await refreshMediaCacheFootprint()

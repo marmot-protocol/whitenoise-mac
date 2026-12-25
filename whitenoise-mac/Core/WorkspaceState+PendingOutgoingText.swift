@@ -135,6 +135,8 @@ extension WorkspaceState {
                 )
             }
         } catch {
+            // Its row is dropped when its chat is deleted or its profile is left: no failure to report.
+            guard pendingOutgoingTextMessagesByConversation.key(holding: id) != nil else { return }
             var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token instead of creating another semantic send on retry.

@@ -173,6 +173,8 @@ extension WorkspaceState {
                 groupIdHex: draftKey.chatId
             )
         } catch {
+            // Its row is dropped when its chat is deleted or its profile is left: no failure to report.
+            guard pendingOutgoingMediaMessagesByConversation.key(holding: id) != nil else { return }
             var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token rather than creating another semantic media send on retry.
