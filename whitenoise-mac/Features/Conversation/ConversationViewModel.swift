@@ -132,8 +132,9 @@ final class ConversationViewModel {
     /// observation: the transcript writes it as it scrolls and no view renders from it.
     @ObservationIgnored private(set) var visibleMessageIds: Set<String> = []
     /// Whether the transcript is scrolled to its end, as the transcript measures it: neither a tall last
-    /// message partly on screen nor a hidden row after the last one shown can be told from the ids.
-    @ObservationIgnored private var isAtBottom = false
+    /// message partly on screen nor a hidden row after the last one shown can be told from the ids. Nil until
+    /// the transcript shows the window.
+    @ObservationIgnored private var isAtBottom: Bool?
     /// The visible messages the reader has actually reached (`timelineReadableMessageIds`), empty
     /// until the open has landed. Read marking, including when the app regains focus, uses these.
     @ObservationIgnored private(set) var readableMessageIds: Set<String> = []
@@ -823,10 +824,10 @@ final class ConversationViewModel {
 
     /// Where to reopen the window so the rows it had are in the new one too: the newest messages when
     /// the reader is at the end of the chat, else around its middle row, since MarmotKit puts the message
-    /// it opens at in the middle. Nil until rows are on screen, when the window opens where it was first
-    /// asked to.
+    /// it opens at in the middle. Nil until the transcript shows the window, which then opens where it was
+    /// first asked to.
     private var readerPlace: (mode: ConversationOpenModeFfi, messageIdHex: String?)? {
-        guard let snapshot, !snapshot.messages.isEmpty, !visibleMessageIds.isEmpty else { return nil }
+        guard let snapshot, !snapshot.messages.isEmpty, let isAtBottom else { return nil }
         if isAtBottom, !snapshot.hasMoreAfter { return (.latest, nil) }
         return (.message, snapshot.messages[(snapshot.messages.count - 1) / 2].timeline.messageIdHex)
     }

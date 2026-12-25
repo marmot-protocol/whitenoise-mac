@@ -108,9 +108,10 @@ struct DirectChatChooserTests {
         let recorder = Recorder()
         let model = DirectChatChooserViewModel()
 
-        await model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
+        model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
 
         #expect(model.presentation == nil)
+        #expect(await waitFor { !recorder.startedFirst.isEmpty })
         #expect(recorder.startedFirst == [Self.peer])
         #expect(recorder.started.isEmpty)
     }
@@ -123,10 +124,10 @@ struct DirectChatChooserTests {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        await DirectChatChooserViewModel().choose(Self.recipient(), from: .workspace(state))
+        DirectChatChooserViewModel().choose(Self.recipient(), from: .workspace(state))
 
+        #expect(await waitFor { state.selection == .chat("held-by-marmotkit") })
         #expect(runtime.createGroupAttempts.isEmpty)
-        #expect(state.selection == .chat("held-by-marmotkit"))
     }
 
     @Test func anExistingChatIsOfferedAlongsideANewOne() async throws {
@@ -134,7 +135,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let presentation = try #require(model.presentation)
         #expect(presentation.choices.map(\.id) == ["dm"])
         #expect(recorder.started.isEmpty)
@@ -150,7 +151,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let choice = try #require(model.presentation?.choices.first)
         await model.open(choice, from: source)
 
@@ -165,7 +166,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [], archived: [Self.chat("archived")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         let choice = try #require(model.presentation?.choices.first)
         #expect(choice.isArchived)
         await model.open(choice, from: source)
@@ -201,7 +202,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         #expect(model.presentation?.accountId == "account-a")
         recorder.activeAccountId = "account-b"
         await model.startNew(from: source)
@@ -209,12 +210,16 @@ struct DirectChatChooserTests {
         #expect(recorder.startedUnder == ["account-a"])
     }
 
+    /// The chat is started in a task. An account switch already on its way when the person is chosen
+    /// must not move the chat to the account switched to.
     @Test func aFirstDirectChatIsBoundToTheAccountItWasChosenUnder() async {
         let recorder = Recorder()
-        let model = DirectChatChooserViewModel()
+        let source = Self.source(active: [], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
+        DirectChatChooserViewModel().choose(Self.recipient(), from: source)
+        recorder.activeAccountId = "account-b"
 
+        #expect(await waitFor { !recorder.startedUnder.isEmpty })
         #expect(recorder.startedUnder == ["account-a"])
     }
 
@@ -251,7 +256,7 @@ struct DirectChatChooserTests {
         let model = DirectChatChooserViewModel()
         let source = Self.source(active: [Self.chat("dm")], recorder: recorder)
 
-        await model.choose(Self.recipient(), from: source)
+        model.choose(Self.recipient(), from: source)
         model.cancel()
         await model.startNew(from: source)
 

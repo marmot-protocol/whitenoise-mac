@@ -3287,6 +3287,8 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         #expect(model.snapshot?.revision == ConversationWindowRevisionFfi(generation: "reopened", sequence: 2))
         #expect(model.unreadDivider == divider)
+        // Nothing was on screen yet, so it opens where the first one was to.
+        #expect(conversation.targets == ["automatic -", "automatic -"])
     }
 
     /// Reopening brings back the messages that were loaded: at the newest ones only when the reader is at
@@ -3296,6 +3298,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
     @Test(arguments: [
         ReaderPlace(name: "reading back", visible: ["b", "c", "d"], reopensAt: "message c"),
         ReaderPlace(name: "partway through a tall last message", visible: ["e"], reopensAt: "message c"),
+        ReaderPlace(name: "in an agent thread that has no replies yet", visible: [], reopensAt: "message c"),
         ReaderPlace(
             name: "at the end, below which a blocked person's message is hidden", visible: ["c", "d"],
             isAtBottom: true, reopensAt: "latest -"),
