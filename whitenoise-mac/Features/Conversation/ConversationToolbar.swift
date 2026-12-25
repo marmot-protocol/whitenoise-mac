@@ -208,7 +208,7 @@ struct ConversationToolbarModifier: ViewModifier {
                     .accessibilityIdentifier("conversation.more.menu")
                 }
             }
-            .messageDeletionConfirmation()
+            .messageDeletionConfirmation(in: model)
             .modifier(
                 SelectedMessagesDeletionConfirmation(
                     messenger: messenger,
@@ -565,8 +565,14 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
         let workspace = messenger.workspace
         Task { @MainActor in
             defer { isDeleting = false }
-            await confirmed.deleteIfCurrent(scope: scope, in: messenger) { message in
-                await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
+            await conversationModel.attempt {
+                await confirmed.deleteIfCurrent(scope: scope, in: messenger) { message in
+                    if let failure = await FailedSendDiscard.run(
+                        message, model: conversationModel, workspace: workspace)
+                    {
+                        conversationModel.actionFailure = failure
+                    }
+                }
             }
         }
     }
@@ -636,17 +642,19 @@ struct SelectedMessagesDeletion: Equatable {
         return choices
     }
 
-    /// Apply the answer only while it still describes this window's active selection.
+    /// Apply the answer only while it still describes this window's active selection. Returns the
+    /// message to show when a deletion failed, or `nil`.
+    @discardableResult
     func deleteIfCurrent(
         scope: MessageDeletionScope,
         in messenger: MessengerCommandContext,
         discardFailedSend: (MessageItem) async -> Void
-    ) async {
+    ) async -> String? {
         guard canDelete, let chat = messenger.activeChat(matching: chatId),
             Self(workspace: messenger.workspace, chat: chat) == self
-        else { return }
-        guard scope == .forMe || canDeleteForEveryone else { return }
-        await messenger.workspace.deleteSelectedMessages(scope: scope, discardFailedSend: discardFailedSend)
+        else { return nil }
+        guard scope == .forMe || canDeleteForEveryone else { return nil }
+        return await messenger.workspace.deleteSelectedMessages(scope: scope, discardFailedSend: discardFailedSend)
     }
 
     /// The chat's name is part of the snapshot only when the alert quotes it: only Delete for

@@ -1672,7 +1672,7 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
     }
 
     static func deleteAllLocalData(
-        purgeAccountKeychain: () throws -> Void = MarmotAccountKeychain.purgeAllAccountKeys,
+        purgeAccountKeychain: () throws -> Void = { try MarmotAccountKeychain.purgeAllAccountKeys() },
         shutdown: () async -> Void,
         rootPath: String,
         fileManager: FileManager = .default
@@ -2458,13 +2458,16 @@ nonisolated enum MarmotAccountKeychainPurgeError: LocalizedError, Equatable {
 nonisolated enum MarmotAccountKeychain {
     private static let service = AppFlavor.current.marmotKeychainService
 
-    static func purgeAllAccountKeys() throws {
+    /// One `SecItemDelete` call removes one login-keychain item on macOS, however many match, so
+    /// this repeats it until the keychain says none is left.
+    static func purgeAllAccountKeys(delete: (CFDictionary) -> OSStatus = SecItemDelete) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
         ]
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
+        var status: OSStatus
+        repeat { status = delete(query as CFDictionary) } while status == errSecSuccess
+        guard status == errSecItemNotFound else {
             throw MarmotAccountKeychainPurgeError.deleteFailed(status)
         }
     }

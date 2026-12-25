@@ -105,6 +105,9 @@ final class ConversationViewModel {
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
     /// next press. Scoped to this conversation, so it goes away with the chat it was said in.
     private(set) var voiceRecordingNotice: VoiceRecordingStartFailure?
+    /// Why the last thing asked for in this conversation did not happen (a reaction, an edit, an
+    /// answered invitation), shown above the composer or whatever stands in its place.
+    var actionFailure: String?
     private(set) var snapshot: ConversationWindowSnapshotFfi?
     private(set) var isLoading = false
     /// True while a page, a jump, or a return to the latest is in flight on the active
@@ -120,6 +123,12 @@ final class ConversationViewModel {
 
     private var windowCommandsInFlightBySubscription: [ObjectIdentifier: Int] = [:]
     private(set) var error: ConversationFeatureError?
+    /// Why a chat that has shown nothing yet could not be opened. The model keeps trying, so this
+    /// goes away by itself.
+    var openingFailure: String? {
+        guard !hasPresentedWindow, case .unavailable(let reason) = error else { return nil }
+        return reason
+    }
     /// Set from the first snapshot of an open that MarmotKit anchored on the first unread row.
     private(set) var unreadDivider: ConversationUnreadDivider?
     /// True once a snapshot has been handed to the snapshot observer, i.e. the transcript renders
@@ -128,6 +137,10 @@ final class ConversationViewModel {
     /// The messages the transcript currently reports on screen, for paging. Ignored by
     /// observation: the transcript writes it as it scrolls and no view renders from it.
     @ObservationIgnored private(set) var visibleMessageIds: Set<String> = []
+    /// Whether the transcript is scrolled to its end, as the transcript measures it: neither a tall last
+    /// message partly on screen nor a hidden row after the last one shown can be told from the ids. Nil until
+    /// the transcript shows the window.
+    @ObservationIgnored private var isAtBottom: Bool?
     /// The visible messages the reader has actually reached (`timelineReadableMessageIds`), empty
     /// until the open has landed. Read marking, including when the app regains focus, uses these.
     @ObservationIgnored private(set) var readableMessageIds: Set<String> = []
@@ -173,10 +186,6 @@ final class ConversationViewModel {
     @ObservationIgnored private let productAnalytics: ProductAnalyticsRecorder?
     @ObservationIgnored private var subscription: ConversationWindowSubscription?
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
-    /// One deadline task is sufficient because every completed sweep causes the authoritative
-    /// conversation subscription to replace the snapshot. Cancelling the model therefore fences
-    /// both paging and expiry work without a separate staleness generation.
-    @ObservationIgnored private var retentionExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var reinitStatusTask: Task<Void, Never>?
     @ObservationIgnored private var snapshotObserver: (@MainActor (ConversationWindowSnapshotFfi) async -> Void)?
     @ObservationIgnored private var capturesUnreadDivider = false
@@ -357,8 +366,6 @@ final class ConversationViewModel {
         historyNavigationCommandsInFlightBySubscription.removeAll()
         subscriptionTask?.cancel()
         subscriptionTask = nil
-        retentionExpiryTask?.cancel()
-        retentionExpiryTask = nil
         reinitStatusTask?.cancel()
         reinitStatusTask = nil
         if let subscription {
@@ -380,8 +387,9 @@ final class ConversationViewModel {
         }
     }
 
-    func setVisibleMessageIds(_ ids: Set<String>) {
+    func setVisibleMessageIds(_ ids: Set<String>, isAtBottom: Bool) {
         visibleMessageIds = ids
+        self.isAtBottom = isAtBottom
     }
 
     /// Whether MarmotKit's window follows the tail. An unread open, a jump and any page that
@@ -767,55 +775,107 @@ final class ConversationViewModel {
         }
     }
 
+    /// Follows MarmotKit's window for as long as the conversation is open. MarmotKit ends a window for
+    /// good when it replaces the worker behind it, and an open can fail, so this keeps opening another.
+    /// The rows already shown stay on screen meanwhile.
     private func runSubscription(
         mode: ConversationOpenModeFfi,
         messageIdHex: String?,
         timing: ProductAnalyticsRecorder.Timing?
     ) async {
-        do {
-            let subscription = try await runtime.openConversationWindow(
-                accountRef: account.accountRef,
-                groupIdHex: groupIdHex,
-                mode: mode,
-                messageIdHex: messageIdHex,
-                initialRows: 50,
-                timeoutMs: 0
-            )
-            // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.
-            guard !Task.isCancelled else {
-                await runtime.cancelConversationWindow(subscription: subscription)
-                return
+        var target = (mode: mode, messageIdHex: messageIdHex)
+        var rows = 50
+        // Times the wait for the chat to open, so only the first attempt counts.
+        var timing = timing
+        var isTargetMissing = false
+        var retry = StreamRetryDelay()
+        while !Task.isCancelled {
+            do {
+                try await followWindow(mode: target.mode, messageIdHex: target.messageIdHex, rows: rows) {
+                    productAnalytics?.recordTiming(.timelineWindow, since: timing)
+                    timing = nil
+                    isTargetMissing = false
+                    retry.reset()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
+                timing = nil
+                self.error = .unavailable(UserFacingError.message(for: error))
+                isLoading = false
+                isTargetMissing = isTargetMissing || Self.isMissingTarget(error)
             }
-            self.subscription = subscription
-            guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
-                throw CancellationError()
+            guard !Task.isCancelled else { return }
+            if let ended = subscription {
+                subscription = nil
+                await runtime.cancelConversationWindow(subscription: ended)
             }
-            let streamGeneration = initial.revision.generation
+            try? await retry.wait()
+            if isTargetMissing {
+                target = (.latest, nil)
+            } else if let readerPlace {
+                target = readerPlace
+            }
+            // As large as the window that closed: an open agent thread is drawn from the rows under its
+            // task, whose own row can be far above the ones on screen.
+            rows = max(rows, snapshot?.messages.count ?? 0)
+        }
+    }
+
+    /// Where to reopen the window so the rows it had are in the new one too: the newest messages when
+    /// the reader is at the end of the chat, else around its middle row, since MarmotKit puts the message
+    /// it opens at in the middle. Nil until the transcript shows the window, which then opens where it was
+    /// first asked to.
+    private var readerPlace: (mode: ConversationOpenModeFfi, messageIdHex: String?)? {
+        guard let snapshot, !snapshot.messages.isEmpty, let isAtBottom else { return nil }
+        if isAtBottom, !snapshot.hasMoreAfter { return (.latest, nil) }
+        return (.message, snapshot.messages[(snapshot.messages.count - 1) / 2].timeline.messageIdHex)
+    }
+
+    /// Opens one window and installs its snapshots until MarmotKit ends it. `didOpen` runs once the
+    /// first one is installed.
+    private func followWindow(
+        mode: ConversationOpenModeFfi,
+        messageIdHex: String?,
+        rows: Int,
+        didOpen: () -> Void
+    ) async throws {
+        let subscription = try await runtime.openConversationWindow(
+            accountRef: account.accountRef,
+            groupIdHex: groupIdHex,
+            mode: mode,
+            messageIdHex: messageIdHex,
+            initialRows: UInt32(rows),
+            timeoutMs: 0
+        )
+        // `subscriptionTask` is owned and cancelled synchronously by `stopWindow()`.
+        guard !Task.isCancelled else {
+            await runtime.cancelConversationWindow(subscription: subscription)
+            return
+        }
+        self.subscription = subscription
+        guard let initial = runtime.conversationWindowSnapshot(subscription: subscription) else {
+            // It closed before it could be read.
+            throw MarmotKitError.ConversationWindowClosed
+        }
+        let streamGeneration = initial.revision.generation
+        await install(
+            initial,
+            for: subscription,
+            expectedStreamGeneration: streamGeneration
+        )
+        guard !Task.isCancelled, self.subscription === subscription else { return }
+        didOpen()
+
+        while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
+            guard !Task.isCancelled, self.subscription === subscription else { return }
+            guard replacement.revision.generation == streamGeneration else { return }
             await install(
-                initial,
+                replacement,
                 for: subscription,
                 expectedStreamGeneration: streamGeneration
             )
             guard !Task.isCancelled, self.subscription === subscription else { return }
-            productAnalytics?.recordTiming(.timelineWindow, since: timing)
-
-            while let replacement = try await runtime.nextConversationWindowSnapshot(subscription: subscription) {
-                guard !Task.isCancelled, self.subscription === subscription else { return }
-                guard replacement.revision.generation == streamGeneration else { break }
-                await install(
-                    replacement,
-                    for: subscription,
-                    expectedStreamGeneration: streamGeneration
-                )
-                guard !Task.isCancelled, self.subscription === subscription else { return }
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            productAnalytics?.recordTiming(.timelineWindow, since: timing, outcome: .failure)
-            self.error = .unavailable(UserFacingError.message(for: error))
-            isLoading = false
         }
     }
 
@@ -853,7 +913,6 @@ final class ConversationViewModel {
         for messageIdHex in autoExpandedIds {
             expandedBodies.insert(messageIdHex)
         }
-        scheduleRetentionExpiry(for: replacement)
         if replacement.header.lifecycle == .reinitialized {
             reinitStatusTask?.cancel()
             reinitStatusTask = Task { [weak self] in
@@ -931,38 +990,6 @@ final class ConversationViewModel {
         pollVotesRecord = record
         pollVotes.reproject(poll: record.deleted ? nil : record.poll.map(MessagePoll.init(projection:)))
     }
-
-    private func scheduleRetentionExpiry(for snapshot: ConversationWindowSnapshotFfi) {
-        retentionExpiryTask?.cancel()
-        retentionExpiryTask = nil
-        guard
-            let expiresAt = snapshot.messages.compactMap(\.timeline.retentionExpiresAt).filter({ $0 > 0 }).min()
-        else { return }
-
-        let deadlineMilliseconds = expiresAt.multipliedReportingOverflow(by: 1_000)
-        guard !deadlineMilliseconds.overflow else { return }
-        let runtime = runtime
-        let accountRef = account.accountRef
-        retentionExpiryTask = Task { [weak self] in
-            let nowMilliseconds = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-            if deadlineMilliseconds.partialValue > nowMilliseconds {
-                let delayMilliseconds = deadlineMilliseconds.partialValue - nowMilliseconds
-                do {
-                    try await Task.sleep(for: .milliseconds(Int64(clamping: delayMilliseconds)))
-                } catch {
-                    return
-                }
-            }
-            guard !Task.isCancelled else { return }
-            let sweepNowMilliseconds = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
-            _ = try? await runtime.sweepExpiredRetention(
-                accountRef: accountRef,
-                nowMs: sweepNowMilliseconds
-            )
-            guard !Task.isCancelled else { return }
-            self?.retentionExpiryTask = nil
-        }
-    }
 }
 
 extension ConversationViewModel {
@@ -973,6 +1000,14 @@ extension ConversationViewModel {
 
     func dismissVoiceRecordingNotice() {
         voiceRecordingNotice = nil
+    }
+
+    /// Runs something the user asked for here and shows the failure it returns, if any. Asking for
+    /// something new clears the last failure; finishing it does not, so an action that succeeds
+    /// cannot take down the failure of another that was running beside it.
+    func attempt(_ action: () async -> String?) async {
+        actionFailure = nil
+        if let failure = await action() { actionFailure = failure }
     }
 }
 

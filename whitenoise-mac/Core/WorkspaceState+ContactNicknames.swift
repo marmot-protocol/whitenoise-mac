@@ -240,15 +240,8 @@ extension WorkspaceState {
     /// Relabel this sender in every materialized timeline window, not just the selected chat: a
     /// background chat's cached window would otherwise keep the stale label until reprojection.
     private func relabelTimelineSenders(accountIdHex: String, nickname: String?) {
-        var didChangeSelectedChat = false
-        for (groupIdHex, store) in messageTimelineStores {
-            guard store.relabelSender(accountIdHex: accountIdHex, nickname: nickname) else { continue }
-            if case .chat(let selectedGroupIdHex) = selection, selectedGroupIdHex == groupIdHex {
-                didChangeSelectedChat = true
-            }
-        }
-        if didChangeSelectedChat {
-            selectedChatRevision &+= 1
+        for store in messageTimelineStores.values {
+            store.relabelSender(accountIdHex: accountIdHex, nickname: nickname)
         }
     }
 
@@ -275,7 +268,6 @@ extension WorkspaceState {
     /// group's `mentionNamesCache` entry is stamped with the nickname set, so it rebuilds against
     /// the new label whenever it is next read.
     private func relabelTimelineMentions(ofContactAccountIdHex contact: String) {
-        var didChangeSelectedChat = false
         for (groupIdHex, store) in messageTimelineStores {
             // The label is resolved through the same projection this window was built from, over
             // the same roster entry, so an in-place relabel and the next re-projection cannot
@@ -287,13 +279,7 @@ extension WorkspaceState {
                 !member.npub.isEmpty
             else { continue }
             let label = Self.mentionNames(from: [member], nicknames: activeContactNicknames)[member.npub]
-            guard store.relabelMention(bech32: member.npub, name: label) else { continue }
-            if case .chat(let selectedGroupIdHex) = selection, selectedGroupIdHex == groupIdHex {
-                didChangeSelectedChat = true
-            }
-        }
-        if didChangeSelectedChat {
-            selectedChatRevision &+= 1
+            store.relabelMention(bech32: member.npub, name: label)
         }
     }
 

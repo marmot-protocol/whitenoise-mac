@@ -210,6 +210,10 @@
         var blockedUsersByAccountRef: [String: [BlockedUserFfi]] = [:]
         var getBlockedUsersError: Error?
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
+        /// Answers each `subscribeBlockedUsers` call, given its number from 1, in place of the snapshots above.
+        var subscribeBlockedUsersHandler: (@Sendable (Int) throws -> BlockListSubscription)?
+        var subscribeBlockedUsersCallCount: Int { recordedStateLock.withLock { _subscribeBlockedUsersCallCount } }
+        var _subscribeBlockedUsersCallCount = 0
         var blockUserError: Error?
         var unblockUserError: Error?
         var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?
@@ -466,6 +470,11 @@
             set { recordedStateLock.withLock { _openConversationWindowCallCount = newValue } }
         }
         var _openConversationWindowCallCount = 0
+        /// The rows each conversation window was asked to open with, in call order.
+        var openedConversationWindowRows: [UInt32?] {
+            recordedStateLock.withLock { _openedConversationWindowRows }
+        }
+        var _openedConversationWindowRows: [UInt32?] = []
         var openConversationWindowHandler:
             (
                 @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
@@ -720,6 +729,8 @@
         var unreactFromMessageCallCount = 0
         /// Thrown by `unreactFromMessage` after it is counted.
         var unreactFromMessageError: Error?
+        /// Thrown by `reactToMessage`, `deleteMessage` and `editMessage` after they are counted.
+        var messageActionError: Error?
         var deleteMessageCallCount = 0
         var editMessageCallCount = 0
         var uploadMediaCallCount: Int {
@@ -820,7 +831,11 @@
         var dismissReinitSuccessorError: Error?
         var nextRetentionSweepDueResult = RetentionSweepDueFfi(dueAtMs: nil)
         var nextRetentionSweepDueError: Error?
-        var nextRetentionSweepDueCallCount = 0
+        let nextRetentionSweepDueGate = AsyncFfiGate()
+        var nextRetentionSweepDueCallCount: Int {
+            recordedStateLock.withLock { _nextRetentionSweepDueCallCount }
+        }
+        var _nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
         var lastPackageFetchBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
@@ -833,6 +848,12 @@
         var uploadedProfileImageBlossomServer: String?
         var uploadedProfileImageURL = "https://blossom.example/profile-image.jpg"
         var relayPublishErrors: [RelayRole: Error] = [:]
+        /// Thrown by `accountRelayLists` while set.
+        var relayListsError: Error?
+        /// When armed, holds the first `accountRelayLists` read until released.
+        let relayListsGate = BlockingFfiGate()
+        /// Thrown by `userProfile` while set.
+        var userProfileError: Error?
         var lastSetInboxBootstrapRelays: [String] = []
         var lastSetNip65BootstrapRelays: [String] = []
         var refreshedProfileIds: [String] {
@@ -992,6 +1013,8 @@
         var didReachGroupInviteGate: Bool {
             groupInviteGate.didReach
         }
+        /// Thrown by `acceptGroupInvite` and `declineGroupInvite` after they are counted.
+        var groupInviteAnswerError: Error?
         /// Issue #310 reentrancy-test support: when armed, the first group mutation FFI call suspends
         /// until `releaseGroupMutationGate()` is invoked, holding the first invocation in-flight so a
         /// test can issue an overlapping duplicate and assert the WorkspaceState guard dropped it.
@@ -1417,7 +1440,11 @@
         var updateMessageRetentionCallCount = 0
         var lastRetentionSecs: UInt64?
         var secureDeleteExpiredCallCount = 0
-        var sweepExpiredRetentionCallCount = 0
+        /// The profiles `sweepExpiredRetention` ran for, by account ref, in order.
+        var sweptRetentionAccountRefs: [String] {
+            recordedStateLock.withLock { _sweptRetentionAccountRefs }
+        }
+        var _sweptRetentionAccountRefs: [String] = []
         var setChatManuallyUnreadCallCount = 0
         var lastManuallyUnreadValue: Bool?
         var setChatMutedCallCount = 0
@@ -1437,7 +1464,13 @@
             parseMarkdownCallCount += 1
             return MarkdownDocumentFfi(blocks: [], truncated: false)
         }
-        var retentionSweepReport = RetentionSweepReportFfi(groups: [])
+        /// What the next sweep of each profile reports, by account ref. MDK names what it pruned in one
+        /// report only, so each is handed out once.
+        var retentionSweepReports: [String: RetentionSweepReportFfi] {
+            get { recordedStateLock.withLock { _retentionSweepReports } }
+            set { recordedStateLock.withLock { _retentionSweepReports = newValue } }
+        }
+        var _retentionSweepReports: [String: RetentionSweepReportFfi] = [:]
         var setChatManuallyUnreadError: Error?
         var setChatMutedError: Error?
         var clearChatMutedError: Error?

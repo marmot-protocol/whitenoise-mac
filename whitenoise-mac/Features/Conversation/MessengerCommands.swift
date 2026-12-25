@@ -321,7 +321,8 @@ struct ConversationMenuItems: View {
     var body: some View {
         let workspace = messenger.workspace
         let actions = ChatMenuActions(workspace: workspace, chat: chat)
-        let isArchived = workspace.archivedChatItem(accountId: messenger.accountID, chatId: chat.id) != nil
+        // Not `archivedChatItem`, whose index is not observed.
+        let isArchived = workspace.archivedChatsByAccount[messenger.accountID]?.contains { $0.id == chat.id } == true
         let unreadAction = ConversationUnreadMenuAction.resolve(for: chat)
 
         let capabilities = conversation?.snapshot?.header.capabilities

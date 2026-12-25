@@ -96,7 +96,7 @@ extension WorkspaceState {
             mirrorPinnedChatIds(Set(state.orderedGroupIds), forAccountId: accountId)
         } catch {
             guard activeAccountId == accountId else { return }
-            lastError = UserFacingError.message(for: error)
+            setBackgroundStatus(UserFacingError.message(for: error))
         }
     }
 

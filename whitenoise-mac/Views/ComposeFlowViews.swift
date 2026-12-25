@@ -90,7 +90,7 @@ struct NewChatPanelView: View {
                                 isDisabled: workspace.isCreatingChat,
                                 onPaste: pasteIntoSearch
                             ) { recipient in
-                                Task { await directChatChooser.choose(recipient, from: chooserSource) }
+                                directChatChooser.choose(recipient, from: chooserSource)
                             }
                         } else {
                             let results = workspace.composeSearchResults(matching: trimmedQuery)
@@ -183,7 +183,7 @@ struct NewChatPanelView: View {
                 sanitizedPictureURL: contact.sanitizedPictureURL,
                 isBusy: workspace.creatingDirectChatIdHex == contact.accountIdHex
             ) {
-                Task { await directChatChooser.choose(contact.recipient, from: chooserSource) }
+                directChatChooser.choose(contact.recipient, from: chooserSource)
             }
             .accessibilityIdentifier("compose.contact.\(contact.accountIdHex)")
             .disabled(workspace.isCreatingChat && workspace.creatingDirectChatIdHex != contact.accountIdHex)
@@ -197,7 +197,7 @@ struct NewChatPanelView: View {
                 person: person,
                 isBusy: workspace.creatingDirectChatIdHex == person.accountIdHex
             ) {
-                Task { await directChatChooser.choose(person.recipient, from: chooserSource) }
+                directChatChooser.choose(person.recipient, from: chooserSource)
             }
             .accessibilityIdentifier("compose.discovered.\(person.accountIdHex)")
             .disabled(workspace.isCreatingChat && workspace.creatingDirectChatIdHex != person.accountIdHex)
@@ -259,7 +259,7 @@ struct NewChatPanelView: View {
         ComposeKeyboardEntry(id: id) {
             // The rows are disabled while a chat is being created; Return honours that too.
             guard !workspace.isCreatingChat else { return }
-            Task { await directChatChooser.choose(recipient, from: chooserSource) }
+            directChatChooser.choose(recipient, from: chooserSource)
         }
     }
 }

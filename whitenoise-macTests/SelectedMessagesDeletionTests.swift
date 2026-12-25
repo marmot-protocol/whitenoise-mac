@@ -62,8 +62,10 @@ struct SelectedMessagesDeletionTests {
 
     @Test(arguments: [false, true])
     func unnamedConversationsExplainWhoLosesTheMessageWithoutQuotingARawIdentifier(direct: Bool) {
-        var chat = ChatItem.samples[direct ? 1 : 0]
-        chat.title = chat.id
+        let id = ChatItem.samples[direct ? 1 : 0].id
+        let chat = ChatItem(
+            id: id, title: id, hasPlaceholderTitle: true, subtitle: "", preview: "", updatedAt: nil, avatarSeed: id,
+            pictureURL: nil, unreadCount: 0, isDirect: direct)
         let workspace = selection(in: chat, messages: [message("sent", in: chat)])
         let body = SelectedMessagesDeletion(workspace: workspace, chat: chat).message(locale: english)
 
@@ -149,7 +151,8 @@ struct SelectedMessagesDeletionTests {
         let hidden = ["one", "two", "three"].map { message($0, in: chat, outgoing: $0 != "two") }
         let workspace = selection(in: chat, messages: hidden + [kept])
         workspace.selectedTimelineMessageIds = Set(hidden.map(\.id))
-        let revision = workspace.selectedChatRevision
+        let store = workspace.messageTimelineStores[chat.id]
+        let builds = store?.displayItemsBuildCount ?? 0
 
         await workspace.deleteSelectedMessages(scope: .forMe) { _ in Issue.record("unexpected discard") }
 
@@ -158,7 +161,7 @@ struct SelectedMessagesDeletionTests {
         #expect(workspace.messageTimelineStores[chat.id]?.messageIDs == [kept.id])
         // One projection for the whole selection, not one per message: the `+1` is the single
         // `applyProjection` in `hideMessageLocally`.
-        #expect(workspace.selectedChatRevision == revision &+ 1)
+        #expect(store?.displayItemsBuildCount == builds + 1)
         #expect(workspace.selectedTimelineMessageIds.isEmpty)
     }
 

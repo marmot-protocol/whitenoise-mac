@@ -347,6 +347,28 @@ struct CustomEmojiTests {
         #expect(runtime.downloadMediaCallCount == 3)
     }
 
+    /// Photos ahead of it in line used to cost an emoji its image: a minute's wait counted as a failure.
+    @MainActor
+    @Test func anEmojiThatWaitsLongInLineIsDrawnOnceItArrives() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(mediaType: "image/png", fileName: "party.png")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "message", index: 0, reference: reference), download: try Self.pngDownload())
+        let limiter = MediaAttachmentDownloadLimiter(maxConcurrent: 1)
+        try await limiter.acquire()
+        let store = Self.store(runtime: runtime, limiter: limiter)
+
+        MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+            store.load(reference, messageIdHex: "message")
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!store.isUnavailable(reference))
+        await limiter.release()
+
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadMediaCallCount == 1)
+    }
+
     @MainActor
     @Test func cancellingTheStoreDropsADownloadInFlightWithoutGivingUpOnIt() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])

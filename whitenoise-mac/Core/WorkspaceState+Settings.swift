@@ -152,17 +152,20 @@ extension WorkspaceState {
             }
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             profileDraft = ProfileDraft(profile: profile, fallbackName: formFallbackName)
-            publishedProfile = profileDraft
+            profileReading = .published(profileDraft)
             let displayName = profileDraft.primaryDisplayName(fallback: fallbackName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture)
             beginProfileNostrAddressCheck()
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            profileDraft = ProfileDraft(fallbackName: formFallbackName)
-            // A profile that could not be read is not a profile with unsaved edits in it. Without
-            // this the page would open showing Cancel and Save over a form nobody has touched.
-            publishedProfile = profileDraft
+            let message = UserFacingError.message(for: error)
+            setSettingsError(message, accountId: accountId)
+            // Without `publishedProfile` the form stays closed: MarmotKit publishes blank fields too,
+            // so saving this draft would clear the profile nobody could read. An earlier read stays.
+            if publishedProfile == nil {
+                profileReading = .failed(message)
+                profileDraft = ProfileDraft(fallbackName: formFallbackName)
+            }
             let displayName =
                 (try? await FFIExecutor.run {
                     client.displayName(accountIdHex: accountIdHex)
@@ -314,7 +317,7 @@ extension WorkspaceState {
     }
 
     func saveProfile() async {
-        guard let client, let activeAccount, !isSavingProfile else { return }
+        guard let client, let activeAccount, publishedProfile != nil, !isSavingProfile else { return }
         // Normalized on the way out rather than on every keystroke: `NIP05Identifier` lowercases
         // the local part and canonicalizes the domain, and doing that under the cursor would
         // rewrite what someone is halfway through typing.
@@ -339,7 +342,7 @@ extension WorkspaceState {
             // Only a publish that landed moves the baseline, which is what puts Cancel and Save
             // away. A failure leaves the fields as typed against the old baseline, so the actions
             // stay up and the same Save can be pressed again.
-            publishedProfile = profileDraft
+            profileReading = .published(profileDraft)
             beginProfileNostrAddressCheck()
         } catch {
             guard activeAccountId == accountId else { return }
@@ -348,6 +351,11 @@ extension WorkspaceState {
     }
 
     // MARK: - Editing the profile
+
+    /// The profile as published, or nil while it has not been read.
+    var publishedProfile: ProfileDraft? {
+        if case .published(let profile) = profileReading { profile } else { nil }
+    }
 
     /// Whether the form has been moved off what is published — the question the page's actions are
     /// the answer to.
@@ -384,9 +392,9 @@ extension WorkspaceState {
     /// what it reads, so anything typed before it lands is discarded without a word. That window
     /// used to be unreachable: the page opened read-only and its Edit button was disabled while
     /// loading. With the fields live from the moment the page appears, the window is exactly when
-    /// somebody arrives and starts typing.
+    /// somebody arrives and starts typing. Off, too, when the profile could not be read.
     var isProfileFormEnabled: Bool {
-        !isSavingProfile && !isLoadingSettings
+        publishedProfile != nil && !isSavingProfile && !isLoadingSettings
     }
 
     /// Whether the form as typed can be published: a name, and an address that is either absent or
@@ -503,7 +511,7 @@ extension WorkspaceState {
         profileNostrAddressCheckTask?.cancel()
         profileNostrAddressCheckTask = nil
         publishedNostrAddressVerification = .none
-        publishedProfile = nil
+        profileReading = .unread
     }
 
     func showProfileImagePicker() {

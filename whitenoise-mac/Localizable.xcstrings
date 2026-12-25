@@ -14489,6 +14489,138 @@
         }
       }
     },
+    "A group change could not be kept because you are no longer a member of that chat.": {
+      "comment": "Toast: the user's group change was taken back, and they are no longer in the group.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Gruppenänderung konnte nicht beibehalten werden, da du nicht mehr Mitglied dieses Chats bist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conservar un cambio del grupo porque ya no eres miembro de ese chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ryhmämuutosta ei voitu säilyttää, koska et ole enää kyseisen keskustelun jäsen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une modification du groupe n’a pas pu être conservée, car vous ne faites plus partie de cette discussion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una modifica al gruppo non è stata mantenuta perché non fai più parte di quella chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível manter uma alteração do grupo porque já não és membro dessa conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменение группы не удалось сохранить, поскольку вы больше не участник этого чата."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık o sohbetin üyesi olmadığınız için bir grup değişikliği korunamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由于你已不是该聊天的成员，无法保留一项群组更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由於你已不是該聊天的成員，無法保留一項群組變更。"
+          }
+        }
+      }
+    },
+    "A group invitation was superseded. Check the chat members before inviting again.": {
+      "comment": "Toast: the user's invitation lost to another member's change and was taken back.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Gruppeneinladung wurde ersetzt. Prüfe die Chatmitglieder, bevor du erneut einlädst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una invitación al grupo fue reemplazada. Revisa los miembros del chat antes de volver a invitar."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ryhmäkutsu korvattiin. Tarkista keskustelun jäsenet ennen kuin kutsut uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une invitation au groupe a été remplacée. Vérifiez les membres de la discussion avant de renouveler l’invitation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un invito al gruppo è stato sostituito. Controlla i membri della chat prima di invitare di nuovo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um convite para o grupo foi substituído. Verifica os membros da conversa antes de convidar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приглашение в группу было заменено. Проверьте участников чата, прежде чем приглашать снова."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir grup davetinin yerini başka bir değişiklik aldı. Yeniden davet etmeden önce sohbet üyelerini kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一项群组邀请已被替换。再次邀请前请检查聊天成员。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一項群組邀請已被取代。再次邀請前請檢查聊天成員。"
+          }
+        }
+      }
+    },
     "A group is quarantined when White Noise can’t safely load its stored encryption state on this Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -14615,6 +14747,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "群組至少需要一名管理員。請先將其他成員設為管理員。"
+          }
+        }
+      }
+    },
+    "A group update was superseded. Check the current chat details before trying again.": {
+      "comment": "Toast: the user's change to the group's name, picture or settings lost to another member's change.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Gruppenaktualisierung wurde ersetzt. Prüfe die aktuellen Chatdetails, bevor du es erneut versuchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una actualización del grupo fue reemplazada. Revisa los detalles actuales del chat antes de volver a intentarlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ryhmäpäivitys korvattiin. Tarkista keskustelun nykyiset tiedot ennen kuin yrität uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une mise à jour du groupe a été remplacée. Vérifiez les détails actuels de la discussion avant de réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un aggiornamento del gruppo è stato sostituito. Controlla i dettagli attuali della chat prima di riprovare."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma atualização do grupo foi substituída. Verifica os detalhes atuais da conversa antes de tentar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление группы было заменено. Проверьте текущие сведения о чате, прежде чем повторить попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir grup güncellemesinin yerini başka bir değişiklik aldı. Yeniden denemeden önce güncel sohbet ayrıntılarını kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一项群组更新已被替换。重试前请检查当前聊天详情。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一項群組更新已被取代。重試前請檢查目前的聊天詳細資訊。"
           }
         }
       }
@@ -14812,6 +15010,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "有一個連結請求可供檢視。"
+          }
+        }
+      }
+    },
+    "A member removal was superseded. Check the chat members before trying again.": {
+      "comment": "Toast: the user's removal of a member lost to another member's change and was taken back.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Mitgliederentfernung wurde ersetzt. Prüfe die Chatmitglieder, bevor du es erneut versuchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La eliminación de un miembro fue reemplazada. Revisa los miembros del chat antes de volver a intentarlo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jäsenen poisto korvattiin. Tarkista keskustelun jäsenet ennen kuin yrität uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La suppression d’un membre a été remplacée. Vérifiez les membres de la discussion avant de réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La rimozione di un membro è stata sostituita. Controlla i membri della chat prima di riprovare."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A remoção de um membro foi substituída. Verifica os membros da conversa antes de tentar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаление участника было заменено. Проверьте участников чата, прежде чем повторить попытку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir üye kaldırma işleminin yerini başka bir değişiklik aldı. Yeniden denemeden önce sohbet üyelerini kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一项成员移除操作已被替换。重试前请检查聊天成员。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一項成員移除操作已被取代。重試前請檢查聊天成員。"
           }
         }
       }
@@ -21461,6 +21725,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "另一部裝置正在使用不同的量子安全金鑰登入您的帳號。請從此 Mac 連結它，否則您的聯絡人會看到安全警告。"
+          }
+        }
+      }
+    },
+    "Another group update replaced your change. Check the current chat details.": {
+      "comment": "Toast: another member's change already did what the user's change would have done.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Gruppenaktualisierung hat deine Änderung ersetzt. Prüfe die aktuellen Chatdetails."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra actualización del grupo reemplazó tu cambio. Revisa los detalles actuales del chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toinen ryhmäpäivitys korvasi muutoksesi. Tarkista keskustelun nykyiset tiedot."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre mise à jour du groupe a remplacé votre modification. Vérifiez les détails actuels de la discussion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un altro aggiornamento del gruppo ha sostituito la tua modifica. Controlla i dettagli attuali della chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra atualização do grupo substituiu a tua alteração. Verifica os detalhes atuais da conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое обновление группы заменило ваше изменение. Проверьте текущие сведения о чате."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir grup güncellemesi değişikliğinizin yerini aldı. Güncel sohbet ayrıntılarını kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一次群组更新替换了你的更改。请检查当前聊天详情。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一次群組更新取代了你的變更。請檢查目前的聊天詳細資訊。"
           }
         }
       }
@@ -42269,6 +42599,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法載入聊天記錄"
+          }
+        }
+      }
+    },
+    "Couldn't load conversation": {
+      "comment": "Title in an open chat that has shown nothing yet, while MarmotKit cannot open it. The reason is on the line below.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konversation konnte nicht geladen werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar la conversación"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskustelua ei voitu ladata"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger la conversation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare la conversazione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar a conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить беседу"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet yüklenemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入對話"
           }
         }
       }
@@ -80855,6 +81251,72 @@
         }
       }
     },
+    "Load profile photo": {
+      "comment": "Tooltip and accessibility label for revealing a profile photo held under Lockdown Mode.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profilfoto laden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargar foto de perfil"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lataa profiilikuva"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charger la photo de profil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica foto profilo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregar foto de perfil"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить фото профиля"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil fotoğrafını yükle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载头像照片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "載入大頭貼照"
+          }
+        }
+      }
+    },
     "Loading MLS state…": {
       "extractionState": "manual",
       "localizations": {
@@ -86228,6 +86690,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你離開期間的訊息可能不完整。"
+          }
+        }
+      }
+    },
+    "Messages that haven’t been sent yet will be lost if you quit now.": {
+      "comment": "Body of the question asked when quitting the app (⌘Q) while a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gesendete Nachrichten gehen verloren, wenn du White Noise jetzt beendest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los mensajes que aún no se han enviado se perderán si sales ahora."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viestit, joita ei ole vielä lähetetty, menetetään, jos lopetat nyt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les messages qui n’ont pas encore été envoyés seront perdus si vous quittez maintenant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I messaggi non ancora inviati andranno persi se esci ora."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As mensagens que ainda não foram enviadas serão perdidas se você sair agora."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если закрыть White Noise сейчас, ещё не отправленные сообщения будут потеряны."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi çıkarsan henüz gönderilmemiş mesajlar kaybolacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果现在退出，尚未发送的消息将会丢失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果現在結束，尚未傳送的訊息將會遺失。"
           }
         }
       }
@@ -95016,6 +95544,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "未下載"
+          }
+        }
+      }
+    },
+    "Not Everything Was Sent": {
+      "comment": "Title of the alert in the Forward To sheet after some of the forwarded messages could not be sent.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht alles wurde gesendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se envió todo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikkea ei lähetetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout n’a pas été envoyé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato inviato tutto"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem tudo foi enviado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлено не всё"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hepsi gönderilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分内容未发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分內容未傳送"
           }
         }
       }
@@ -109688,6 +110282,72 @@
         }
       }
     },
+    "Quit": {
+      "comment": "Button that quits the app although a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çık"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束"
+          }
+        }
+      }
+    },
     "Quit and reopen White Noise to restore this group.": {
       "comment": "Shown instead of a Retry button for a quarantined group that only the next account open can restore.",
       "extractionState": "manual",
@@ -109750,6 +110410,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "結束並重新開啟 White Noise 以復原此群組。"
+          }
+        }
+      }
+    },
+    "Quit with Unsent Messages?": {
+      "comment": "Title of the question asked when quitting the app (⌘Q) while a message has not been sent yet.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotz nicht gesendeter Nachrichten beenden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Salir con mensajes no enviados?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopetetaanko, vaikka viestejä on lähettämättä?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter avec des messages non envoyés ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uscire con messaggi non inviati?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair com mensagens não enviadas?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть White Noise с неотправленными сообщениями?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilmemiş mesajlar varken çıkılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未发送的消息，要退出吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有未傳送的訊息，要結束嗎？"
           }
         }
       }
@@ -120316,6 +121042,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "請檢查並核准你的簽署器的權限，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Review group changes": {
+      "comment": "Toast title when a group change of the user's was taken back because another member's won.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gruppenänderungen prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar cambios del grupo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkista ryhmän muutokset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifier les modifications du groupe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla le modifiche al gruppo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rever alterações do grupo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте изменения группы"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grup değişikliklerini gözden geçir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查群组更改"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查群組變更"
           }
         }
       }
@@ -163891,6 +164683,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "我們正在檢查你的個人資料和連線。"
+          }
+        }
+      }
+    },
+    "What couldn’t be sent is in “%@”. You can try again there.": {
+      "comment": "Text of the alert in the Forward To sheet after some of the forwarded messages could not be sent. The argument is the name of the chat they were forwarded to.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was nicht gesendet werden konnte, findest du in „%@“. Dort kannst du es erneut versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que no se pudo enviar está en «%@». Puedes volver a intentarlo allí."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lähettämättä jäänyt sisältö on keskustelussa ”%@”. Voit yrittää siellä uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce qui n’a pas pu être envoyé se trouve dans « %@ ». Vous pouvez y réessayer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciò che non è stato inviato si trova in “%@”. Puoi riprovare da lì."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que não pôde ser enviado está em “%@”. Você pode tentar novamente por lá."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "То, что не удалось отправить, находится в «%@». Там можно попробовать ещё раз."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönderilemeyenler “%@” sohbetinde. Oradan yeniden deneyebilirsin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能发送的内容在“%@”中，你可以在那里重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能傳送的內容在「%@」中，你可以在那裡重試。"
           }
         }
       }

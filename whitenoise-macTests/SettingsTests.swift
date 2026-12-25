@@ -339,20 +339,20 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        // The loader is a process-wide singleton, so leave it as this test found it.
-        ProfileImageLoader.shared.clearCache()
-        defer { ProfileImageLoader.shared.clearCache() }
+        let pictures = ProfileImageLoader(decoder: RemoteImageLoader())
 
         await state.bootstrap()
         state.showProfileImagePicker()
-        try await state.setProfileImage(croppedImageData: AvatarImageCropSource.data(fromFileURL: imageURL))
+        try await ProfileImageLoader.$shared.withValue(pictures) {
+            try await state.setProfileImage(croppedImageData: AvatarImageCropSource.data(fromFileURL: imageURL))
+        }
 
         let uploaded = try #require(runtime.uploadedProfileImageData)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: state.profileDraft.picture))
         #expect(published.absoluteString == runtime.uploadedProfileImageURL)
         #expect(uploaded.isEmpty == false)
         // The test host installs no runtime, so only the primed bytes can draw this picture.
-        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
+        #expect(await pictures.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// Same for the sign-up path, where the bytes have been drawing the pane's avatar all along:
@@ -375,8 +375,7 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        ProfileImageLoader.shared.clearCache()
-        defer { ProfileImageLoader.shared.clearCache() }
+        let pictures = ProfileImageLoader(decoder: RemoteImageLoader())
 
         await state.bootstrap()
         state.authenticationMode = .signUp
@@ -386,7 +385,7 @@ struct SettingsTests: WorkspaceTestSupport {
         state.signUpDraft.displayName = "Pepi"
         state.signUpDraft.about = "Hola"
 
-        await state.completeSignUp()
+        await ProfileImageLoader.$shared.withValue(pictures) { await state.completeSignUp() }
 
         #expect(state.lastError == nil)
         // The photo is the one reason a sign-up publishes after creating the identity: its URL
@@ -400,7 +399,7 @@ struct SettingsTests: WorkspaceTestSupport {
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: runtime.uploadedProfileImageURL))
         #expect(staged.data.isEmpty == false)
         // The test host installs no runtime, so only the primed bytes can draw this picture.
-        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
+        #expect(await pictures.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// A second picture committed while the first is still saving is refused with an error the
@@ -3240,6 +3239,47 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.profileDraft.about.isEmpty)
     }
 
+    /// MarmotKit publishes every field of the form, blank ones included, so a form opened over a
+    /// profile that could not be read would clear the published one on Save. An earlier read stays
+    /// when a later one fails.
+    @MainActor
+    @Test func aProfileThatCouldNotBeReadCannotBeSavedOver() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installProfile(
+            accountIdHex: account.accountIdHex,
+            profile: UserProfileMetadataFfi(
+                name: "marmota",
+                displayName: "Marmota",
+                about: "A marmot.",
+                picture: "https://example.com/marmota.png",
+                nip05: nil,
+                lud16: nil
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        runtime.userProfileError = FakeMarmotRuntimeError.unused
+
+        await state.loadSettingsData()
+        #expect(!state.isProfileFormEnabled)
+        state.profileDraft.displayName = "Pebble"
+        #expect(!state.hasUnsavedProfileEdits)
+        await state.saveProfile()
+        #expect(runtime.publishUserProfileCallCount == 0)
+
+        runtime.userProfileError = nil
+        await state.loadSettingsData()
+        #expect(state.isProfileFormEnabled)
+        #expect(state.profileDraft.about == "A marmot.")
+
+        runtime.userProfileError = FakeMarmotRuntimeError.unused
+        await state.loadSettingsData()
+        #expect(state.isProfileFormEnabled)
+        #expect(state.publishedProfile?.about == "A marmot.")
+        #expect(state.profileDraft.about == "A marmot.")
+    }
+
     /// Save publishes the canonical spelling of the address and moves the baseline onto it, which
     /// is what puts the actions away. A failed publish does neither — the fields stay as typed and
     /// the row stays up, so the same Save can be pressed again.
@@ -3528,6 +3568,38 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.publishedNostrAddressVerification == .none)
     }
 
+    /// Signing in to another profile does not go through `selectAccount`. When the new one's profile
+    /// then cannot be read, Save must not publish the first one's under it.
+    @MainActor
+    @Test func signingInToAnotherProfileDropsTheFirstOnesBaseline() async throws {
+        let first = desktopAccount()
+        let second = AccountSummaryFfi(
+            label: "Second",
+            accountIdHex: String(repeating: "2b", count: 32),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [first], createdAccount: second)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        await state.loadSettingsData()
+        try #require(state.isProfileFormEnabled)
+
+        runtime.userProfileError = FakeMarmotRuntimeError.unused
+        state.loginIdentity = "nsec1second"
+        await state.login()
+        try #require(state.activeAccount?.accountIdHex == second.accountIdHex)
+        await state.loadSettingsData()
+
+        let isFormOpen = state.isProfileFormEnabled
+        #expect(!isFormOpen)
+        await state.saveProfile()
+        #expect(runtime.publishUserProfileCallCount == 0)
+    }
+
     @MainActor
     @Test func staleProfileSaveDoesNotClobberSwitchedAccount() async throws {
         // Issue #287: `saveProfile` captures `accountRef` for the publish but writes `profileDraft` /
@@ -3700,6 +3772,54 @@ struct SettingsTests: WorkspaceTestSupport {
         return (model, runtime)
     }
 
+    /// Every change publishes a whole list, so one made over lists nobody has read would replace the
+    /// account's own relays with the defaults.
+    @MainActor
+    @Test func nothingIsPublishedOverRelayListsThatWereNotRead() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installRelayLists(
+            defaultRelays: ["wss://published.example"],
+            bootstrapRelays: ["wss://bootstrap.example"],
+            nip65: ["wss://profile.example"],
+            inbox: ["wss://inbox.example"]
+        )
+        runtime.relayListsError = FakeMarmotRuntimeError.unused
+        let model = RelaySettingsViewModel(accountRef: "Desktop Account", runtime: runtime)
+        await model.load()
+
+        #expect(model.endpoints.isEmpty)
+        let added = await model.addRelay("wss://new.example", roles: [.profile, .inbox])
+        await model.setRole(.inbox, isEnabled: false, forRelay: RelayRole.inbox.defaultRelays[0])
+        await model.restoreDefaults()
+        #expect(!added)
+        #expect(runtime.relayLists.nip65.relays == ["wss://profile.example"])
+        #expect(runtime.relayLists.inbox.relays == ["wss://inbox.example"])
+
+        runtime.relayListsError = nil
+        await model.load()
+        #expect(await model.addRelay("wss://new.example", roles: [.profile, .inbox]))
+        #expect(runtime.relayLists.nip65.relays == ["wss://profile.example", "wss://new.example"])
+        #expect(runtime.relayLists.inbox.relays == ["wss://inbox.example", "wss://new.example"])
+    }
+
+    /// Leaving Relays cancels the page's load but not the core's read. Coming back starts no second
+    /// read while that one runs, so what it finds has to be kept.
+    @MainActor
+    @Test func aRelayReadThatOutlivesItsPageFillsTheNextOne() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.relayListsGate.isEnabled = true
+        let model = RelaySettingsViewModel(accountRef: "Desktop Account", runtime: runtime)
+        let firstPage = Task { await model.load() }
+        while !runtime.relayListsGate.didReach { await Task.yield() }
+        firstPage.cancel()
+
+        await model.load()
+        runtime.relayListsGate.release()
+        await firstPage.value
+
+        #expect(model.settings != nil)
+    }
+
     @MainActor
     @Test func addRelayRejectsCleartextPublicWsRelay() async throws {
         let (model, runtime) = await relayEditingModel()
@@ -3720,7 +3840,7 @@ struct SettingsTests: WorkspaceTestSupport {
         await model.addRelay("ws://127.0.0.1:7000", roles: [.profile])
 
         #expect(
-            model.settings.nip65 == [
+            model.settings?.nip65 == [
                 "wss://profile.example", "wss://both.example", "wss://relay.example.com", "ws://127.0.0.1:7000",
             ])
         #expect(!RelayURLValidator.isCleartext("wss://relay.example.com"))
@@ -3747,8 +3867,8 @@ struct SettingsTests: WorkspaceTestSupport {
 
         #expect(await model.addRelay("wss://new.example", roles: [.profile, .inbox]))
 
-        #expect(model.settings.nip65.contains("wss://new.example"))
-        #expect(model.settings.inbox.contains("wss://new.example"))
+        #expect(model.settings?.nip65.contains("wss://new.example") == true)
+        #expect(model.settings?.inbox.contains("wss://new.example") == true)
         let endpoint = try #require(model.endpoints.first { $0.id == "wss://new.example" })
         #expect(endpoint.roles == [.profile, .inbox])
     }
@@ -3765,8 +3885,8 @@ struct SettingsTests: WorkspaceTestSupport {
         var sheetError: RelaySettingsError?
         let completed = await model.addRelay(relay, roles: [.profile, .inbox]) { sheetError = $0 }
         #expect(!completed)
-        #expect(model.settings.nip65.contains(relay))
-        #expect(!model.settings.inbox.contains(relay))
+        #expect(model.settings?.nip65.contains(relay) == true)
+        #expect(model.settings?.inbox.contains(relay) == false)
         #expect(sheetError == .unavailable(L10n.string("Relay update failed")))
         #expect(model.error == nil)
 
@@ -3786,8 +3906,8 @@ struct SettingsTests: WorkspaceTestSupport {
         // Inbox is available again. Profile already succeeded and cannot be reached this time.
         runtime.relayPublishErrors = [.profile: failure]
         #expect(await model.addRelay(relay, roles: [.profile, .inbox]))
-        #expect(model.settings.nip65.contains(relay))
-        #expect(model.settings.inbox.contains(relay))
+        #expect(model.settings?.nip65.contains(relay) == true)
+        #expect(model.settings?.inbox.contains(relay) == true)
         #expect(partial.isDuplicate(relay, endpoints: model.endpoints))
         #expect(model.error == nil)
     }
@@ -3798,8 +3918,8 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await model.setRole(.inbox, isEnabled: false, forRelay: "wss://both.example")
 
-        #expect(model.settings.inbox == ["wss://inbox.example"])
-        #expect(model.settings.nip65 == ["wss://profile.example", "wss://both.example"])
+        #expect(model.settings?.inbox == ["wss://inbox.example"])
+        #expect(model.settings?.nip65 == ["wss://profile.example", "wss://both.example"])
     }
 
     /// The core refuses to publish an empty relay list, so the last relay of a role cannot be
@@ -3814,8 +3934,8 @@ struct SettingsTests: WorkspaceTestSupport {
 
         #expect(model.settings == before)
         #expect(model.error == .lastRelay(.inbox))
-        #expect(model.settings.isOnlyRelay("wss://inbox.example", for: .inbox))
-        #expect(model.settings.rolesDependingOnly(on: "wss://inbox.example") == [.inbox])
+        #expect(model.settings?.isOnlyRelay("wss://inbox.example", for: .inbox) == true)
+        #expect(model.settings?.rolesDependingOnly(on: "wss://inbox.example") == [.inbox])
     }
 
     @MainActor
@@ -3839,21 +3959,21 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await model.removeRelay("wss://both.example")
 
-        #expect(model.settings.nip65 == ["wss://profile.example"])
-        #expect(model.settings.inbox == ["wss://inbox.example"])
+        #expect(model.settings?.nip65 == ["wss://profile.example"])
+        #expect(model.settings?.inbox == ["wss://inbox.example"])
         #expect(!model.endpoints.contains { $0.id == "wss://both.example" })
     }
 
     @MainActor
     @Test func restoreDefaultRelaysRewritesBothLists() async throws {
         let (model, _) = await relayEditingModel()
-        #expect(!model.settings.isDefaultRelayConfiguration)
+        #expect(model.settings?.isDefaultRelayConfiguration == false)
 
         await model.restoreDefaults()
 
-        #expect(model.settings.nip65 == MarmotClient.accountRelays)
-        #expect(model.settings.inbox == MarmotClient.seedRelays)
-        #expect(model.settings.isDefaultRelayConfiguration)
+        #expect(model.settings?.nip65 == MarmotClient.accountRelays)
+        #expect(model.settings?.inbox == MarmotClient.seedRelays)
+        #expect(model.settings?.isDefaultRelayConfiguration == true)
     }
 
     /// One union list, the prototype's overview: a relay in both lists is one row carrying both

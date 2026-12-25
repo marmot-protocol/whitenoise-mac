@@ -203,18 +203,9 @@ extension WorkspaceState {
         let activeRows = rows.filter { !$0.archived }
         let archivedRows = rows.filter(\.archived)
         let nicknames = contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
-        let readyAvatarReferences = AvatarAssetReads.readableReferences(preparedRows.values.map(\.avatarAsset))
         let avatarBytesByReference: [String: AvatarBytesFfi]
         if let preparedAvatarBytes {
             avatarBytesByReference = preparedAvatarBytes
-        } else if let client, !readyAvatarReferences.isEmpty,
-            let payloads = try? await AvatarAssetReads.read(
-                runtime: client,
-                accountRef: account.accountRef,
-                references: readyAvatarReferences
-            )
-        {
-            avatarBytesByReference = payloads
         } else {
             avatarBytesByReference = [:]
         }
@@ -251,12 +242,19 @@ extension WorkspaceState {
             let peerNickname = (prepared.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).flatMap {
                 nicknames.nickname(forContactAccountIdHex: $0)
             }
+            // `ChatListViewModel` reads the pictures. A list that comes without this one keeps the
+            // picture the chat has, as long as that is still the one MDK has for it.
+            let avatarPayload = AvatarAssetReads.readableReferences([prepared.avatarAsset]).first.flatMap {
+                let current = self.chatItem(accountId: account.id, chatId: row.groupIdHex)?.groupImagePayload
+                return AvatarAssetReads.drawablePayload(avatarBytesByReference[$0])
+                    ?? (current?.id.hasPrefix("\($0)#") == true ? current : nil)
+            }
             return ChatItem(
                 presented: prepared,
                 activeAccountIdHex: account.accountIdHex,
                 nickname: peerNickname,
                 nicknames: nicknames,
-                avatarBytes: prepared.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] },
+                avatarPayload: avatarPayload,
                 mentionNames: prepared.previewMentionsAnyone
                     ? self.cachedMentionNames(groupIdHex: row.groupIdHex) : [:],
                 departedPeer: departedPeer
@@ -604,6 +602,10 @@ extension WorkspaceState {
         if let pendingText = pendingOutgoingTextMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingTextMessagesByConversation[newKey, default: []].append(contentsOf: pendingText)
         }
+        // What sends those texts, one after the other: the predecessor's teardown would cancel it.
+        if let sending = outgoingTextSendTasks.removeValue(forKey: oldKey), outgoingTextSendTasks[newKey] == nil {
+            outgoingTextSendTasks[newKey] = sending
+        }
         if let pendingMedia = pendingOutgoingMediaMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingMediaMessagesByConversation[newKey, default: []].append(contentsOf: pendingMedia)
         }
@@ -793,10 +795,14 @@ extension WorkspaceState {
     }
 
     private func enrichedChatItemPreservingCurrentRowState(_ enrichedItem: ChatItem, current: ChatItem) -> ChatItem {
-        ChatItem(
+        // A pass that found no name has only a shortened id to offer, which is no better than the
+        // placeholder the chat already shows.
+        let titled = enrichedItem.name == nil && current.hasPlaceholderTitle ? current : enrichedItem
+        return ChatItem(
             id: current.id,
-            title: enrichedItem.title,
-            publishedTitle: enrichedItem.publishedTitle,
+            title: titled.title,
+            publishedTitle: titled.publishedTitle,
+            hasPlaceholderTitle: titled.hasPlaceholderTitle,
             subtitle: enrichedItem.subtitle,
             preview: current.preview,
             previewAttachmentKind: current.previewAttachmentKind,
@@ -1039,12 +1045,7 @@ extension WorkspaceState {
         // A direct chat's whole title is this one peer. When an invite arrives before the
         // inviter's kind:0 has propagated locally, this is the request that fetches it.
         requestPeerProfileRefresh(memberId)
-        let published = firstNonBlank([
-            resolved?.profileDisplayName,
-            resolved?.profileName,
-            fallbackDisplayName,
-            resolved?.directoryDisplayName,
-        ])
+        let published = PublishedName.resolve(resolved, rosterName: fallbackDisplayName)
         // A private nickname outranks every published source. Folding it in here is what makes
         // the override reach the DM's chat-row title, and through that the forward picker,
         // compose contacts, and the sidebar filter.
@@ -1075,8 +1076,8 @@ extension WorkspaceState {
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: pictureURL
         )
     }
@@ -1103,18 +1104,13 @@ extension WorkspaceState {
             activeAccount: activeAccount,
             client: client
         )
-        let published = firstNonBlank([
-            resolved?.profileDisplayName,
-            resolved?.profileName,
-            resolved?.directoryDisplayName,
-            remembered.displayName,
-        ])
+        let published = PublishedName.resolve(resolved) ?? PeerDisplayText.sanitize(remembered.displayName)
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: memberId)
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: resolved?.profilePicture?.nilIfBlank ?? remembered.pictureURL?.nilIfBlank
         )
     }
@@ -1166,14 +1162,10 @@ extension WorkspaceState {
             activeAccount: activeAccount,
             client: client
         )
-        let published = firstNonBlank([
-            resolved?.profileDisplayName,
-            resolved?.profileName,
-            resolved?.directoryDisplayName,
-            // The row's sender name belongs to its sender, so it names this peer only when the
-            // newest message is theirs — not when the peer came from paging back past our own.
-            row.lastMessage?.sender == memberId ? PeerDisplayText.sanitize(row.lastMessage?.senderDisplayName) : nil,
-        ])
+        // The row's sender name belongs to its sender, so it names this peer only when the
+        // newest message is theirs — not when the peer came from paging back past our own.
+        let rowName = row.lastMessage?.sender == memberId ? row.lastMessage?.senderDisplayName : nil
+        let published = PublishedName.resolve(resolved) ?? PeerDisplayText.sanitize(rowName)
         let pictureURL = resolved?.profilePicture?.nilIfBlank
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: memberId)
 
@@ -1191,8 +1183,8 @@ extension WorkspaceState {
 
         return ChatPeerProfile(
             accountIdHex: memberId,
-            displayName: nickname ?? published,
-            publishedDisplayName: nickname == nil ? nil : published,
+            publishedName: published,
+            nickname: nickname,
             pictureURL: pictureURL
         )
     }
@@ -1239,15 +1231,8 @@ extension WorkspaceState {
             return cached.resolved
         }
 
-        let resolved = try? await FFIExecutor.run { () -> ResolvedPeerFFI in
-            let profile = try? client.userProfile(accountIdHex: accountIdHex)
-            return ResolvedPeerFFI(
-                profileDisplayName: profile?.displayName,
-                profileName: profile?.name,
-                profilePicture: profile?.picture,
-                directoryDisplayName: client.displayName(accountIdHex: accountIdHex),
-                profileAbout: profile?.about
-            )
+        let resolved = try? await FFIExecutor.run {
+            ResolvedPeerFFI(accountIdHex: accountIdHex, client: client)
         }
         if activeAccountId == activeAccount.id, let resolved {
             // Stamp with a timestamp sampled *after* the off-main lookup returns, not the

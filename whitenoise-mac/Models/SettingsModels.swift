@@ -408,6 +408,14 @@ struct ProfileDraft: Equatable {
     }
 }
 
+/// What is known of the profile published for the account Settings shows.
+enum ProfileReading: Equatable {
+    case unread
+    /// It could not be read, for this reason. Not `unread`, so the page can offer to try again.
+    case failed(String)
+    case published(ProfileDraft)
+}
+
 nonisolated struct RelaySettingsSnapshot: Equatable, Sendable {
     var nip65: [String]
     var inbox: [String]

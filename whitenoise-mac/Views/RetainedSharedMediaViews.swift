@@ -229,11 +229,13 @@ struct RetainedMediaTile: View {
     @Environment(\.displayScale) private var displayScale
     /// Chat info's strip while a profile is pushed over it: mounted, but off screen.
     @Environment(\.isCoveredByPushedProfile) private var isCovered
+    @Environment(\.mediaAutoDownloadPolicy) private var autoDownloadPolicy
     let item: RetainedAttachmentItem
     let model: any RetainedAttachmentProviding
     var sideLength: CGFloat?
     var cornerRadius: CGFloat = 4
     var isSelected = false
+    var loader: RemoteImageLoader = .shared
     var onShowInChat: ((RetainedAttachmentItem) -> Void)? = nil
     /// Hands the tile to the full-pane viewer, which downloads it if the tile could not.
     let onOpen: (RetainedAttachmentItem) -> Void
@@ -249,7 +251,9 @@ struct RetainedMediaTile: View {
     private static let gridPointSize: CGFloat = 320
 
     var body: some View {
-        let visiblePreview = preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
+        let visiblePreview =
+            autoDownloadPolicy.isLockdownModeEnabled
+            ? nil : preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
         Button {
             if item.reference != nil { onOpen(item) }
         } label: {
@@ -283,10 +287,14 @@ struct RetainedMediaTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(item.reference?.fileName ?? L10n.string("Attachment"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        // Nothing is fetched or decoded for a strip a pushed profile covers; uncovering it runs
-        // this again, as reappearing would.
-        .task(id: isCovered ? nil : localAssetState) {
+        // Nothing is fetched or decoded for a strip a pushed profile covers or while macOS Lockdown
+        // Mode is active; uncovering or leaving Lockdown Mode runs this again.
+        .task(id: previewLoadTaskKey) {
             guard !isCovered else { return }
+            if autoDownloadPolicy.isLockdownModeEnabled {
+                preview = nil
+                return
+            }
             switch localAssetState {
             case .unknown:
                 return
@@ -316,6 +324,19 @@ struct RetainedMediaTile: View {
         case retained(String)
     }
 
+    private struct PreviewLoadTaskKey: Hashable {
+        let isLockdownModeEnabled: Bool
+        let assetState: LocalAssetState
+    }
+
+    private var previewLoadTaskKey: PreviewLoadTaskKey? {
+        guard !isCovered else { return nil }
+        return PreviewLoadTaskKey(
+            isLockdownModeEnabled: autoDownloadPolicy.isLockdownModeEnabled,
+            assetState: localAssetState
+        )
+    }
+
     private var localAssetState: LocalAssetState {
         guard let asset = localAsset else { return .unknown }
         return asset.reference.map(LocalAssetState.retained) ?? .absent
@@ -332,21 +353,34 @@ struct RetainedMediaTile: View {
     /// Bubbles fetch what scrolls into view without a click; this is the same request, routed
     /// through the core's policy fence. A refusal leaves the download glyph for an explicit tap.
     private func requestAutomatically() async {
-        guard item.target != nil, item.rejection == nil else { return }
+        guard !autoDownloadPolicy.isLockdownModeEnabled, item.target != nil, item.rejection == nil else { return }
         guard let result = try? await model.requestAutomatically(for: item) else { return }
         try? Task.checkCancellation()
+        guard !autoDownloadPolicy.isLockdownModeEnabled else { return }
         if result.status.state == .ready {
             await model.refreshLocalAssets()
         }
     }
 
     private func loadPreviewIfAvailable() async {
+        guard !autoDownloadPolicy.isLockdownModeEnabled else {
+            preview = nil
+            return
+        }
         guard let asset = localAsset, let retainedReference = asset.reference, let reference = item.reference
         else {
             preview = nil
             return
         }
         guard preview?.reference != retainedReference else { return }
+        let payloadID = "retained:\(retainedReference)"
+        let maxPixelSize = (sideLength ?? Self.gridPointSize) * max(1, displayScale) * 1.5
+        // A tile is built anew each time it scrolls into view. While its picture is still decoded,
+        // the file is not read from MDK again.
+        if let decoded = loader.decodedImage(forLocalImageID: payloadID, maxPixelSize: maxPixelSize) {
+            preview = LoadedPreview(reference: retainedReference, image: Image(nsImage: decoded.nsImage))
+            return
+        }
         preview = nil
         do {
             let bytes = try await model.readRetainedAsset(
@@ -354,20 +388,28 @@ struct RetainedMediaTile: View {
                 byteCount: asset.byteCount
             )
             try Task.checkCancellation()
-            let loadedPayload = DownloadedMediaPayload(
-                id: "retained:\(retainedReference)",
-                data: bytes
-            )
-            let maxPixelSize = (sideLength ?? Self.gridPointSize) * max(1, displayScale) * 1.5
+            guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                preview = nil
+                return
+            }
+            let loadedPayload = DownloadedMediaPayload(id: payloadID, data: bytes)
             switch item.category {
             case .image:
-                let decoded = await RemoteImageLoader.shared.image(for: loadedPayload, maxPixelSize: maxPixelSize)
+                let decoded = await loader.image(for: loadedPayload, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = decoded.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0.nsImage)) }
             case .video:
                 let poster = await videoPoster(
                     payload: loadedPayload, reference: reference, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
+                guard !autoDownloadPolicy.isLockdownModeEnabled else {
+                    preview = nil
+                    return
+                }
                 preview = poster.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0)) }
             default:
                 return
@@ -379,9 +421,9 @@ struct RetainedMediaTile: View {
         }
     }
 
-    private func playbackFileURL(
-        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi
-    ) async -> URL? {
+    private func videoPoster(
+        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi, maxPixelSize: CGFloat
+    ) async -> NSImage? {
         let attachment = MessageMediaAttachment(id: item.id, reference: reference)
         let download = MessageMediaDownload(
             payload: payload,
@@ -389,28 +431,43 @@ struct RetainedMediaTile: View {
             mediaType: attachment.mediaType,
             sizeBytes: UInt64(payload.byteCount)
         )
-        return await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-    }
-
-    private func videoPoster(
-        payload: DownloadedMediaPayload, reference: MediaAttachmentReferenceFfi, maxPixelSize: CGFloat
-    ) async -> NSImage? {
-        guard let url = await playbackFileURL(payload: payload, reference: reference) else { return nil }
-        defer { MessageMediaPlaybackFileStore.remove(at: url) }
-        guard !Task.isCancelled else { return nil }
-        return await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
+        return await RetainedVideoPoster.firstFrame(
+            of: download, attachment: attachment, maxPixelSize: maxPixelSize, loader: loader)
     }
 
 }
 
-/// The first frame of a video file, bounded to `maxPixelSize` on its long edge.
+/// The first frame of a video, bounded to `maxPixelSize` on its long edge.
 nonisolated enum RetainedVideoPoster {
-    static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> NSImage? {
+    static func firstFrame(of url: URL, maxPixelSize: CGFloat) async -> CGImage? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 64),
+            !header.isEmpty,
+            MediaContentSniffer.audioVisualFormat(of: header) != nil
+        else { return nil }
+
+        let boundedEdge = min(max(1, maxPixelSize), 4096)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-        guard let (frame, _) = try? await generator.image(at: .zero) else { return nil }
-        return NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
+        generator.maximumSize = CGSize(width: boundedEdge, height: boundedEdge)
+        return try? await generator.image(at: .zero).image
+    }
+
+    /// The first frame of a decrypted video, kept in the loader's cache. It is read from a scratch
+    /// copy of the video made for it alone, deleted as soon as the frame is read (or the read is
+    /// cancelled), so the poster leaves no plaintext behind.
+    static func firstFrame(
+        of download: MessageMediaDownload, attachment: MessageMediaAttachment, maxPixelSize: CGFloat,
+        loader: RemoteImageLoader = .shared
+    ) async -> NSImage? {
+        await loader.image(forLocalImageID: download.payload.id, maxPixelSize: maxPixelSize) {
+            guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+            else { return nil }
+            defer { MediaPlaybackTempStore.remove(at: url) }
+            guard !Task.isCancelled else { return nil }
+            return await firstFrame(of: url, maxPixelSize: maxPixelSize)
+        }?.nsImage
     }
 }
 

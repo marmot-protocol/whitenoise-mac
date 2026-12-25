@@ -422,6 +422,8 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             log.error(
                 "Failed to obtain cache encryption key for account purge: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
+            // Without its key the cache cannot tell the entries apart, and some of them have to go.
+            await purgeAll()
             return
         }
 

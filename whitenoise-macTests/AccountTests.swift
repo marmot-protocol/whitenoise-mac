@@ -2941,6 +2941,35 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.composeContactsGeneration == 42)
     }
 
+    /// On macOS one `SecItemDelete` call removes one login-keychain item, so a single call left every
+    /// other signed-in account's private key on the Mac after Erase App Data.
+    @Test func purgeAllAccountKeysDeletesEveryAccountKeyAndNothingElse() throws {
+        let accountKeyService = AppFlavor.current.marmotKeychainService
+        var keychain = [accountKeyService, "another-app", accountKeyService, accountKeyService]
+
+        try MarmotAccountKeychain.purgeAllAccountKeys { query in
+            let service = (query as NSDictionary)[kSecAttrService] as? String
+            guard let match = keychain.firstIndex(where: { service == nil || $0 == service }) else {
+                return errSecItemNotFound
+            }
+            keychain.remove(at: match)
+            return errSecSuccess
+        }
+
+        #expect(keychain == ["another-app"])
+    }
+
+    /// Erase App Data must not go on to report success while a key it could not delete is still there.
+    @Test func purgeAllAccountKeysReportsAKeyItCannotDeleteAfterDeletingOthers() {
+        var results = [errSecSuccess, errSecAuthFailed]
+
+        #expect(throws: MarmotAccountKeychainPurgeError.deleteFailed(errSecAuthFailed)) {
+            try MarmotAccountKeychain.purgeAllAccountKeys { _ in
+                results.isEmpty ? errSecItemNotFound : results.removeFirst()
+            }
+        }
+    }
+
     @Test func deleteAllLocalDataThrowsAndPreservesStorageWhenAccountKeychainPurgeFails() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory

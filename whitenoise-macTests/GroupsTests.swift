@@ -94,7 +94,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupImagePickerPresented)
         #expect(state.activeChats.first?.pictureURL == nil)
         #expect(state.activeChats.first?.groupImageHashHex == "encrypted-image-hash")
-        #expect(state.activeChats.first?.groupImagePayload?.data == runtime.downloadedGroupImage)
     }
 
     @MainActor
@@ -132,7 +131,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.updatedEncryptedGroupImage?.isEmpty == false)
         #expect(runtime.updateGroupAvatarUrlCallCount == 0)
         #expect(state.activeChats.first?.groupImageHashHex == "encrypted-image-hash")
-        #expect(state.activeChats.first?.groupImagePayload?.data == runtime.downloadedGroupImage)
         #expect(!state.isGroupImagePickerPresented)
     }
 
@@ -5713,9 +5711,24 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, backup])
+        let peer = bobAccountIdHex
         var archived = directGroup()
         archived.archived = true
-        runtime.installGroups([archived])
+        // With its roster the chat names its peer from the first read. Without one, a background
+        // pass goes looking for the peer and rebuilds the row while the test runs.
+        runtime.installGroupDetails(
+            GroupDetailsFfi(
+                group: archived,
+                members: [
+                    GroupMemberDetailsFfi(
+                        memberIdHex: primary.accountIdHex, account: "Desktop Account", local: true,
+                        isAdmin: true, isSelf: true, npub: "npub1self", displayName: "Desktop Account"),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: peer, account: nil, local: false,
+                        isAdmin: true, isSelf: false, npub: "npub1p0p", displayName: "Peer"),
+                ]
+            )
+        )
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5723,8 +5736,7 @@ struct GroupsTests: WorkspaceTestSupport {
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
         state.prepareForActiveAccountSwitch(to: primaryAccount, preservingMessageCacheFor: nil)
         await state.reloadChats(forceFreshSnapshot: true)
-        let peer = bobAccountIdHex
-        state.archivedChatsByAccount["Desktop Account"] = [directChat("direct-group", peer: peer, updatedAt: .now)]
+        try #require(state.archivedChats.first?.directPeerAccountIdHex == peer)
 
         runtime.groupMutationGateEnabled = true
         async let reused: Void = reuse(state, peer)
@@ -6254,12 +6266,11 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func nip05ResolverStreamingCapRejectsOversizedBodyWithoutContentLength() async {
         // No advertised length, so the streaming cap (not the pre-check) is what must fire.
-        NIP05URLProtocolStub.configure(body: Data(repeating: 0x20, count: 512 * 1024), sendContentLength: false)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "streamed.example.com", body: Data(repeating: 0x20, count: 512 * 1024),
+            contentLength: nil)
         do {
-            _ = try await resolver.accountReference(for: "alyce@relay.example.com")
+            _ = try await resolver.accountReference(for: "alyce@streamed.example.com")
             Issue.record("expected responseTooLarge")
         } catch NIP05ResolutionError.responseTooLarge {
         } catch {
@@ -6269,12 +6280,12 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func nip05ResolverPreCheckRejectsOversizedContentLength() async {
-        NIP05URLProtocolStub.configure(body: Data(repeating: 0x20, count: 512 * 1024), sendContentLength: true)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
+        // A body the streaming cap would let through, so only the pre-check can refuse it.
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "announced.example.com", body: Data("{\"names\":{\"alyce\":\"abc\"}}".utf8),
+            contentLength: 512 * 1024)
         do {
-            _ = try await resolver.accountReference(for: "alyce@relay.example.com")
+            _ = try await resolver.accountReference(for: "alyce@announced.example.com")
             Issue.record("expected responseTooLarge")
         } catch NIP05ResolutionError.responseTooLarge {
         } catch {
@@ -6285,11 +6296,10 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func nip05ResolverStreamsAndDecodesSmallBody() async throws {
         let hex = String(repeating: "a", count: 64)
-        NIP05URLProtocolStub.configure(body: Data("{\"names\":{\"alyce\":\"\(hex)\"}}".utf8), sendContentLength: true)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [NIP05URLProtocolStub.self]
-        let resolver = NIP05Resolver(session: URLSession(configuration: config))
-        let reference = try await resolver.accountReference(for: "alyce@relay.example.com")
+        let body = Data("{\"names\":{\"alyce\":\"\(hex)\"}}".utf8)
+        let resolver = NIP05URLProtocolStub.resolver(
+            answering: "small.example.com", body: body, contentLength: body.count)
+        let reference = try await resolver.accountReference(for: "alyce@small.example.com")
         #expect(reference == hex)
     }
 

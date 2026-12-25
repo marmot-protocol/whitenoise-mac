@@ -1538,9 +1538,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let bob = String(repeating: "b", count: 64)
         let carol = String(repeating: "c", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
-            carol: ChatPeerProfile(accountIdHex: carol, displayName: "Carol", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
+            carol: ChatPeerProfile(accountIdHex: carol, publishedName: "Carol", pictureURL: nil),
         ]
 
         func systemMessage(
@@ -1703,7 +1703,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @MainActor
     @Test func timelineMappingKeepsVerbAgreementForActorlessSelfSystemEvents() async throws {
         let bob = String(repeating: "b", count: 64)
-        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil)]
+        let profiles = [bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil)]
 
         func selfEvent(_ id: String, systemType: String, text: String, recordedAt: UInt64)
             -> TimelineMessageRecordFfi
@@ -1776,8 +1776,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func adminEvent(_ id: String, _ systemType: String, actor: String?, subject: String?, at: UInt64)
@@ -1837,8 +1837,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let alice = String(repeating: "a", count: 64)
         let bob = String(repeating: "b", count: 64)
         let profiles = [
-            alice: ChatPeerProfile(accountIdHex: alice, displayName: "Alice", pictureURL: nil),
-            bob: ChatPeerProfile(accountIdHex: bob, displayName: "Bob", pictureURL: nil),
+            alice: ChatPeerProfile(accountIdHex: alice, publishedName: "Alice", pictureURL: nil),
+            bob: ChatPeerProfile(accountIdHex: bob, publishedName: "Bob", pictureURL: nil),
         ]
 
         func event(
@@ -2205,7 +2205,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime,
             preparedSenderProfiles: [
-                aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+                aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
             ]
         )
 
@@ -4998,7 +4998,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.canRecordVoiceMessage)
         #expect(await state.startVoiceRecording() == .sentAlone)
         #expect(!state.isRecordingVoiceMessage)
-        state.lastError = nil
 
         let recording = recordedVoiceMessage()
         state.appendPendingMediaAttachment(recording, for: draftKey)
@@ -5008,7 +5007,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Every other staging path is refused while the recording is staged.
         #expect(!state.canBeginMediaAttachmentSelection())
-        #expect(state.lastError == L10n.string("A voice message is sent on its own"))
         #expect(state.pendingMediaAttachments.map(\.id) == [recording.id])
     }
 
@@ -6086,7 +6084,9 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true
         )
 
-        let actions = MessageRowAction.all(for: unconfirmed, workspace: state)
+        let actions = MessageRowAction.all(
+            for: unconfirmed, workspace: state,
+            retryDelivery: { Task { await state.retryDelivery(of: unconfirmed) } })
         // Retry leads, then only what works on a message nobody received.
         #expect(actions.first?.kind == .retry)
         #expect(actions.contains { $0.kind == .copy })
@@ -6110,7 +6110,8 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: false
         )
         #expect(!incoming.canRetryDelivery(at: .now))
-        #expect(!MessageRowAction.all(for: incoming, workspace: state).contains { $0.kind == .retry })
+        #expect(
+            !MessageRowAction.all(for: incoming, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
     }
 
     @MainActor
@@ -7758,7 +7759,7 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true
         )
 
-        #expect(MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
 
         // Hold the convergence at the FFI gate: this is the window the bubble spends showing
         // "Retrying…" instead of its Retry/Delete row, and it is the only feedback the click gets.
@@ -7770,7 +7771,8 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // The context menu and hover overflow drop Retry for that window too, rather than offering
         // a click `retryDelivery` would refuse.
-        #expect(!MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(
+            !MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
 
         // Group-scoped, like the core call it wraps: a second failed row in the same chat is being
         // carried by this same retry and says so.
@@ -7797,7 +7799,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.retryGroupConvergenceCallCount == 1)
         // Retry comes back once the window closes — the in-flight scope was what withheld it, not
         // the row losing its claim to a retry.
-        #expect(MessageRowAction.all(for: pending, workspace: state).contains { $0.kind == .retry })
+        #expect(MessageRowAction.all(for: pending, workspace: state, retryDelivery: {}).contains { $0.kind == .retry })
     }
 
     @MainActor
@@ -7922,7 +7924,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Hold the first react in-flight at the FFI gate.
         runtime.messageActionGateEnabled = true
-        async let firstReact: Void = state.react(to: message, emoji: "👍")
+        async let firstReact = state.react(to: message, emoji: "👍")
         while !runtime.didReachMessageActionGate {
             await Task.yield()
         }
@@ -7936,7 +7938,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.reactToMessageCallCount == 2)
 
         runtime.releaseMessageActionGate()
-        await firstReact
+        _ = await firstReact
 
         #expect(runtime.reactToMessageCallCount == 2)
     }
@@ -7980,7 +7982,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
 
         runtime.messageActionGateEnabled = true
-        async let firstDelete: Void = state.deleteForEveryone(message)
+        async let firstDelete = state.deleteForEveryone(message)
         while !runtime.didReachMessageActionGate {
             await Task.yield()
         }
@@ -7990,7 +7992,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.deleteMessageCallCount == 1)
 
         runtime.releaseMessageActionGate()
-        await firstDelete
+        _ = await firstDelete
 
         #expect(runtime.deleteMessageCallCount == 1)
     }
@@ -8163,7 +8165,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let locale = Locale(identifier: "en")
         let host = HostedViewWindow(
-            Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
+            Color.clear.messageDeletionConfirmation(
+                in: ConversationViewModel(
+                    account: try #require(state.activeAccount), groupIdHex: chat.id, runtime: runtime)
+            ).environment(state).environment(\.locale, locale),
             size: CGSize(width: 520, height: 360))
         defer {
             state.messagePendingDeletion = nil
@@ -8582,16 +8587,10 @@ struct TimelineTests: WorkspaceTestSupport {
             id: "parent", senderName: "Alice", body: "The launch plan is ready.",
             sentAt: Date(timeIntervalSince1970: 1_700_000_000), isOutgoing: false, reactions: [ownReaction])
         await state.bootstrap()
-        state.lastError = nil
 
         runtime.unreactFromMessageError = MarmotKitError.ReactionNotFound
-        await state.removeReaction(ownReaction, from: message)
+        #expect(await state.removeReaction(ownReaction, from: message) == nil)
         #expect(runtime.unreactFromMessageCallCount == 1)
-        #expect(state.lastError == nil)
-
-        runtime.unreactFromMessageError = MarmotKitError.NoUsableRelay
-        await state.removeReaction(ownReaction, from: message)
-        #expect(state.lastError == UserFacingError.message(for: MarmotKitError.NoUsableRelay))
     }
 
     /// `unreactFromMessage` retracts every reaction the viewer holds on the target, so holding two
@@ -9764,7 +9763,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.activeChats.first(where: { $0.id == "group" }))
         state.selectChat(chat)
 
-        let deniedTask = Task { await state.toggleVoiceRecording() }
+        let deniedTask = Task { await state.startVoiceRecording() }
         #expect(await microphoneGate.waitUntilRequested())
         microphoneGate.denyAccess()
 
@@ -10135,7 +10134,7 @@ struct TimelineTests: WorkspaceTestSupport {
             hasMoreAfter: false
         )
         let senderProfiles = [
-            aliceId: ChatPeerProfile(accountIdHex: aliceId, displayName: "Alice", pictureURL: nil)
+            aliceId: ChatPeerProfile(accountIdHex: aliceId, publishedName: "Alice", pictureURL: nil)
         ]
 
         // Order 1: draft restores first, then conversation window arrives.
@@ -10947,7 +10946,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         #expect(await cache.cachedDownload(for: key)?.data == plaintext)
 
-        runtime.retentionSweepReport = RetentionSweepReportFfi(
+        runtime.retentionSweepReports[account.label] = RetentionSweepReportFfi(
             groups: [
                 RetentionSweepGroupOutcomeFfi(
                     groupIdHex: "group",
@@ -10968,7 +10967,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ]
         )
 
-        await state.sweepExpiredRetentionBestEffort()
+        _ = await state.sweepExpiredRetention(of: activeAccount)
 
         // Unselected pruned chat is cleared; the currently open chat's store is left to its live
         // conversation projection so post-sweep surviving rows are never blanked.

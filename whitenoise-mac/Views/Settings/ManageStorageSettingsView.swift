@@ -120,16 +120,16 @@ private struct ManageStorageUsageSection: View {
                 }
                 // Stale figures stay visible, but not as if they were current.
                 if model.usageRefresh.failed {
-                    ManageStorageRetryRow(message: L10n.string("Couldn't load storage usage")) {
+                    SettingsRetryRow(message: L10n.string("Couldn't load storage usage")) {
                         Task { await model.refreshUsage() }
                     }
                 }
             } else if model.usageRefresh.failed {
-                ManageStorageRetryRow(message: L10n.string("Couldn't load storage usage")) {
+                SettingsRetryRow(message: L10n.string("Couldn't load storage usage")) {
                     Task { await model.load() }
                 }
             } else {
-                ManageStorageLoadingRow()
+                SettingsLoadingRow()
             }
         }
     }
@@ -195,11 +195,11 @@ private struct ManageStorageChatsSection: View {
                 .buttonStyle(.plain)
             }
             if model.chatsFailed {
-                ManageStorageRetryRow(message: L10n.string("Couldn't load chats")) {
+                SettingsRetryRow(message: L10n.string("Couldn't load chats")) {
                     Task { await model.loadMoreChats() }
                 }
             } else if model.chats.hasMore {
-                ManageStorageLoadingRow()
+                SettingsLoadingRow()
                     .task(id: "\(model.epoch)/\(model.chats.pageCount)") {
                         await model.loadMoreChats()
                     }
@@ -390,14 +390,14 @@ private struct ManageStorageAttachmentsTablePane: View {
             if rows.isEmpty {
                 if model.attachmentsFailed.contains(scope) {
                     VStack(spacing: 12) {
-                        ManageStorageRetryRow(message: L10n.string("Couldn't load attachments")) {
+                        SettingsRetryRow(message: L10n.string("Couldn't load attachments")) {
                             Task { await model.loadMoreAttachments(scope) }
                         }
                     }
                     .padding(28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if pages.hasMore {
-                    ManageStorageLoadingRow()
+                    SettingsLoadingRow()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ContentUnavailableView(
@@ -620,7 +620,7 @@ private struct ManageStorageTableFooterBar: View {
     var body: some View {
         HStack(spacing: 12) {
             if failed {
-                ManageStorageRetryRow(message: L10n.string("Couldn't load attachments"), retry: onLoadMore)
+                SettingsRetryRow(message: L10n.string("Couldn't load attachments"), retry: onLoadMore)
             } else if hasMore {
                 Button(action: onLoadMore) {
                     HStack(spacing: 8) {
@@ -840,31 +840,6 @@ struct ManageStorageByteText: View {
     }
 }
 
-struct ManageStorageLoadingRow: View {
-    var body: some View {
-        HStack {
-            Spacer()
-            ProgressView()
-                .controlSize(.small)
-            Spacer()
-        }
-        .accessibilityLabel(Text(L10n.string("Loading…")))
-    }
-}
-
-struct ManageStorageRetryRow: View {
-    let message: String
-    let retry: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            SettingsStatusNote(text: message, intention: .failure)
-            Button(L10n.string("Try Again"), action: retry)
-                .wnSecondaryButtonStyle()
-        }
-    }
-}
-
 extension View {
     fileprivate func manageStorageRemoveOlderConfirmation(
         _ cutoff: Binding<ManageStoragePresentation.RemovalCutoff?>,
@@ -999,8 +974,6 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
             ManageStorageRemoveOlderMenu(pendingRemoval: .constant(nil), inProgress: true)
             ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false)
             ManageStorageByteText(bytes: 1_234_567)
-            ManageStorageLoadingRow()
-            ManageStorageRetryRow(message: "Couldn't load chats") {}
         }
         .formStyle(.grouped)
         .frame(width: 560, height: 420)

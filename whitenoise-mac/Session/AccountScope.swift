@@ -34,14 +34,14 @@ final class AccountScope {
     let refusedIntents: RefusedIntentNoticesViewModel
     /// Peer post-quantum key-change alerts (`Marmot.peerPqKeyAlerts`).
     let peerPqKeyAlerts: PeerPqKeyAlertsViewModel
-    /// Background disappearing-message retention sweep scheduler driven by `nextRetentionSweepDue`.
-    @ObservationIgnored let retentionSweep: RetentionSweepScheduler
     /// Reports to the White Noise team and Block and Report, with their transient feedback.
     let moderationReporter: ModerationReporter
     /// The download toast: what attachment downloads saved, and which failed in which chat.
     let mediaDownloadNotices = MediaDownloadNoticesViewModel()
     /// The pending invitations whose pictures the user chose to load (`InviteImageHold.swift`).
     let inviteImageReveals = InviteImageReveals()
+    /// Session-only avatar reveals under macOS Lockdown Mode (`LockdownModePolicy.swift`).
+    let lockdownAvatarReveals = LockdownAvatarReveals()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.
@@ -90,7 +90,6 @@ final class AccountScope {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        sweepExpiredRetention: @escaping @MainActor () async -> Bool = { false },
         openAttachmentSource: (@MainActor (_ groupIdHex: String, _ messageIdHex: String) async -> Void)? = nil,
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
     ) {
@@ -212,16 +211,6 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
-        self.retentionSweep = RetentionSweepScheduler(
-            accountRef: account.accountRef,
-            accountIdHex: account.accountIdHex,
-            runtime: runtime,
-            onSweep: { [attachmentLibrary] in
-                let hadFailure = await sweepExpiredRetention()
-                await attachmentLibrary.handleAccountHistoryInvalidation()
-                return hadFailure
-            }
-        )
         self.productAnalytics = productAnalytics
         self.moderationReporter = ModerationReporter(
             accountRef: account.accountRef,
@@ -294,27 +283,34 @@ final class AccountScope {
         recoveryStatus.start()
         refusedIntents.start()
         peerPqKeyAlerts.start()
-        retentionSweep.start()
         deviceLinking.start()
         agentRequests.start()
         translationSettings.refreshAvailabilityIfNeeded()
+        let lockdownObserverID = LockdownModeMonitor.shared.observeChanges { [weak self] _ in
+            guard let self else { return }
+            self.attachmentPolicyTask?.cancel()
+            self.attachmentPolicyTask = Task { [attachmentPolicy = self.attachmentPolicy] in
+                await attachmentPolicy.refreshForCurrentConnectivity()
+            }
+        }
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
         addCancellation {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
-                refusedIntents, peerPqKeyAlerts, retentionSweep, productAnalytics, settingsModel,
+                refusedIntents, peerPqKeyAlerts, productAnalytics, settingsModel,
                 groupChangeAdvisory,
                 moderationReporter, stickers,
                 emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests,
-                translationSettings, attachmentLibrary
+                translationSettings, attachmentLibrary, lockdownAvatarReveals
             ] in
+            LockdownModeMonitor.shared.removeObserver(lockdownObserverID)
+            lockdownAvatarReveals.reset()
             translationSettings.stop()
             agentRequests.stop()
             attachmentLibrary.stop()
             peerPqKeyAlerts.stop()
-            retentionSweep.stop()
             chatListModel.stop()
             chatListSelection.stop()
             chatListSearch.stop()

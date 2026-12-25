@@ -53,7 +53,7 @@ struct QuarantinedGroupsSettingsView: View {
                 SettingsSection(footer: QuarantinedGroupReason.explanation) {
                     switch EmptyListState(model: model, requested: requestedModel == ObjectIdentifier(model)) {
                     case .loading:
-                        ManageStorageLoadingRow()
+                        SettingsLoadingRow()
                     case .retry:
                         Button(L10n.string("Retry Loading")) { Task { await model.load() } }
                             .wnSecondaryButtonStyle()

@@ -8,8 +8,8 @@ struct AgentRowActions {
     var isDirectChat: Bool
     /// The signed-in user's account id, used only for display-only rights/owner hints (`D-182`).
     var localAccountIdHex: String = ""
-    /// Whether the named agent advertises interrupt support (`D-196`).
-    var canInterrupt: @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true }
+    /// The agents (lowercased account ids) that take no interrupts (`D-196`).
+    var uninterruptibleAgents: Set<String> = []
     var send: @MainActor (AgentRequest) -> Void
     var isSending: @MainActor (AgentRequest) -> Bool
     var openThread: @MainActor (_ taskFirstEventIdHex: String) -> Void
@@ -17,6 +17,10 @@ struct AgentRowActions {
     var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
     /// Copies an item's text the way the app copies any message: concealed from clipboard history.
     var copyText: @MainActor @Sendable (String) -> Void
+
+    func canInterrupt(_ agentAccountIdHex: String) -> Bool {
+        !uninterruptibleAgents.contains(agentAccountIdHex.lowercased())
+    }
 
     static let inert = AgentRowActions(
         canAnswerSecret: true, isDirectChat: true, send: { _ in }, isSending: { _ in false }, openThread: { _ in },
@@ -587,6 +591,9 @@ private struct AgentQuestionBodyView: View {
                         actions: actions,
                         isDisabled: message.agent?.requests.contains { !$0.isSettled } ?? false
                     )
+                    // An answer is for the question as it was asked. Once the agent edits it, nothing
+                    // picked or typed before may go out: a secret would reach the whole chat.
+                    .id(question)
                 }
             }
         } else {
@@ -696,7 +703,7 @@ private struct AgentQuestionForm: View {
     private var replies: [AgentQuestionReply] {
         question.questions.compactMap { asked in
             let options = asked.offered.map(\.id).filter { picked[asked.id]?.contains($0) == true }
-            let text = typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = asked.takesText ? typed[asked.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             let answerText = (text?.isEmpty ?? true) ? nil : typed[asked.id]
             guard !options.isEmpty || answerText != nil else { return nil }
             return AgentQuestionReply(question: asked.id, options: options, text: answerText)

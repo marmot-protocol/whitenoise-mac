@@ -471,6 +471,33 @@ struct SettingsStatusNote: View {
     }
 }
 
+/// A group whose contents are still being read.
+struct SettingsLoadingRow: View {
+    var body: some View {
+        HStack {
+            Spacer()
+            ProgressView()
+                .controlSize(.small)
+            Spacer()
+        }
+        .accessibilityLabel(Text(L10n.string("Loading…")))
+    }
+}
+
+/// A group whose contents could not be read: why, and Try Again.
+struct SettingsRetryRow: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SettingsStatusNote(text: message, intention: .failure)
+            Button(L10n.string("Try Again"), action: retry)
+                .wnSecondaryButtonStyle()
+        }
+    }
+}
+
 /// `White Noise · 1.4 (212)`, the line that closes the settings surface.
 ///
 /// Unlocalised on purpose: the product name is a name, and the two numbers are numbers, so
@@ -532,6 +559,19 @@ struct SettingsVersionFooter: View {
     }
     .formStyle(.grouped)
     .frame(width: 520, height: 360)
+}
+
+#Preview("Loading and failed groups") {
+    Form {
+        SettingsSection(title: "Loading") {
+            SettingsLoadingRow()
+        }
+        SettingsSection(title: "Failed") {
+            SettingsRetryRow(message: "Couldn't load chats") {}
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 240)
 }
 
 #Preview("Settings section description and footer") {

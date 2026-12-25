@@ -57,6 +57,7 @@
             let result: UserProfileMetadataFfi? =
                 accountIdsMissingProfiles.contains(accountIdHex) ? nil : (profilesByAccountId[accountIdHex] ?? profile)
             userProfileGate.passIfArmed()
+            if let userProfileError { throw userProfileError }
             return result
         }
         func releaseUserProfileGate() {
@@ -350,6 +351,8 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
+            relayListsGate.passIfArmed()
+            if let relayListsError { throw relayListsError }
             return relayLists
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
@@ -458,6 +461,11 @@
             return blockedUsersByAccountRef[accountRef] ?? blockedUsers
         }
         func subscribeBlockedUsers(accountRef: String) throws -> BlockListSubscription {
+            let callIndex = recordedStateLock.withLock {
+                _subscribeBlockedUsersCallCount += 1
+                return _subscribeBlockedUsersCallCount
+            }
+            if let subscribeBlockedUsersHandler { return try subscribeBlockedUsersHandler(callIndex) }
             let initial = blockedUserSnapshots.first ?? BlockListSnapshotFfi(revision: 0, users: blockedUsers)
             return FakeBlockListSubscription(initial: initial, updates: Array(blockedUserSnapshots.dropFirst()))
         }

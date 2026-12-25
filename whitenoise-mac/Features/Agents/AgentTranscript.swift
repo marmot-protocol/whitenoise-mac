@@ -81,10 +81,9 @@ nonisolated struct AgentTranscript {
         session != nil || runningTurn != nil || !waiting.isEmpty || !activeSubagents.isEmpty || livenessNotice != nil
     }
 
-    /// Whether the agent identified by `agentAccountIdHex` advertises interrupt support (`D-196`).
-    func canInterrupt(agentAccountIdHex: String) -> Bool {
-        let key = agentAccountIdHex.lowercased()
-        return agents.first { $0.agentAccountIdHex == key }?.canInterrupt ?? true
+    /// The agents that advertise no interrupt support (`D-196`).
+    var uninterruptibleAgents: Set<String> {
+        Set(agents.filter { !$0.canInterrupt }.map(\.id))
     }
 
     /// The ids of the rows the main chat shows, oldest first: where its reader is measured from.

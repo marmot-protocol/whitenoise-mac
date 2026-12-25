@@ -51,10 +51,27 @@ nonisolated enum RefusedIntentPresentation {
             L10n.string("The group changed while this was waiting to send. Check the chat, then try again.")
         }
     }
+
+    /// A change MDK took back because another change of the group won (`GroupChangeSuperseded`).
+    static func supersededMessage(changeKind: String, outcome: String) -> String {
+        switch (outcome, changeKind) {
+        case ("already_satisfied", _):
+            L10n.string("Another group update replaced your change. Check the current chat details.")
+        case ("not_member", _):
+            L10n.string("A group change could not be kept because you are no longer a member of that chat.")
+        case (_, "invite"):
+            L10n.string("A group invitation was superseded. Check the chat members before inviting again.")
+        case (_, "remove_members"):
+            L10n.string("A member removal was superseded. Check the chat members before trying again.")
+        default:
+            L10n.string("A group update was superseded. Check the current chat details before trying again.")
+        }
+    }
 }
 
-/// Raises a toast when MDK drops a queued send because the settled group refused it, or (since
-/// 0.18.0, `GroupChangeNotDelivered`) gives up a group change whose call had already returned.
+/// Raises a toast when MDK drops a queued send because the settled group refused it, gives up a group
+/// change whose call had already returned (since 0.18.0, `GroupChangeNotDelivered`), or takes one back
+/// because another change of the group won (`GroupChangeSuperseded`).
 /// The given-up changes are also kept in `groupChangesNotDelivered` for a host that misses the
 /// event; reading and acknowledging those on start is not adopted yet.
 ///
@@ -66,8 +83,10 @@ final class RefusedIntentNoticesViewModel {
     static let displayDuration: Duration = .seconds(6)
     private static let rememberedIntentLimit = 64
 
-    private(set) var notice: ModerationReportNotice?
+    /// The notice to show now. MDK can report several changes at once, so the others wait behind it.
+    var notice: ModerationReportNotice? { waitingNotices.first }
 
+    private var waitingNotices: [ModerationReportNotice] = []
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
@@ -89,34 +108,25 @@ final class RefusedIntentNoticesViewModel {
     func stop() {
         eventsTask?.cancel()
         eventsTask = nil
-        notice = nil
+        waitingNotices = []
     }
 
     func dismissNotice(_ id: ModerationReportNotice.ID) {
         guard notice?.id == id else { return }
-        notice = nil
+        waitingNotices.removeFirst()
     }
 
-    /// Shows the refusal unless this intent was already announced. Returns whether it was shown.
-    @discardableResult
-    func announce(
-        intentIdHex: String,
-        intentKind: String,
-        reason: String,
-        artifact: OversizedArtifactFfi? = nil
-    ) -> Bool {
+    /// Shows the notice, after any already waiting, unless this intent was announced before or a waiting
+    /// notice says the same.
+    func announce(intentIdHex: String, title: String, message: String) {
         let intentId = intentIdHex.lowercased()
-        guard !announcedIntentIds.contains(intentId) else { return false }
+        guard !announcedIntentIds.contains(intentId) else { return }
         announcedIntentIds.append(intentId)
         if announcedIntentIds.count > Self.rememberedIntentLimit {
             announcedIntentIds.removeFirst(announcedIntentIds.count - Self.rememberedIntentLimit)
         }
-        notice = ModerationReportNotice(
-            kind: .failure,
-            title: RefusedIntentPresentation.title(intentKind: intentKind),
-            message: RefusedIntentPresentation.message(reason: reason, artifact: artifact)
-        )
-        return true
+        guard !waitingNotices.contains(where: { $0.title == title && $0.message == message }) else { return }
+        waitingNotices.append(ModerationReportNotice(kind: .failure, title: title, message: message))
     }
 
     private func observe(_ subscription: EventsSubscription) async {
@@ -129,17 +139,37 @@ final class RefusedIntentNoticesViewModel {
                 return
             }
             guard let event else { return }
-            guard case .groupEvent(let eventAccountIdHex, _, _, let groupEvent) = event,
-                eventAccountIdHex.lowercased() == accountIdHex
-            else { continue }
-            switch groupEvent {
-            case .queuedIntentRefused(let intentIdHex, let intentKind, let reason, let artifact, _):
-                announce(intentIdHex: intentIdHex, intentKind: intentKind, reason: reason, artifact: artifact)
-            case .groupChangeNotDelivered(let commitIdHex, let intentKind, let reason):
-                announce(intentIdHex: commitIdHex, intentKind: intentKind, reason: reason)
+            switch event {
+            case .groupEvent(let eventAccountIdHex, _, _, let groupEvent)
+            where eventAccountIdHex.lowercased() == accountIdHex:
+                announceRefusal(in: groupEvent)
+            case .groupChangeSuperseded(let eventAccountIdHex, _, _, let commitIdHex, let kind, let outcome, _)
+            where eventAccountIdHex.lowercased() == accountIdHex && outcome != "reissued":
+                // MDK sends a "reissued" change again by itself.
+                announce(
+                    intentIdHex: commitIdHex,
+                    title: L10n.string("Review group changes"),
+                    message: RefusedIntentPresentation.supersededMessage(changeKind: kind, outcome: outcome))
             default:
                 break
             }
+        }
+    }
+
+    private func announceRefusal(in groupEvent: GroupEventKindFfi) {
+        switch groupEvent {
+        case .queuedIntentRefused(let intentIdHex, let intentKind, let reason, let artifact, _):
+            announce(
+                intentIdHex: intentIdHex,
+                title: RefusedIntentPresentation.title(intentKind: intentKind),
+                message: RefusedIntentPresentation.message(reason: reason, artifact: artifact))
+        case .groupChangeNotDelivered(let commitIdHex, let intentKind, let reason):
+            announce(
+                intentIdHex: commitIdHex,
+                title: RefusedIntentPresentation.title(intentKind: intentKind),
+                message: RefusedIntentPresentation.message(reason: reason))
+        default:
+            break
         }
     }
 }

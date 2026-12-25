@@ -1,11 +1,128 @@
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
 
 private let aliceAccountIdHex = String(repeating: "a", count: 64)
 private let bidiOnlyPublishedName = "\u{202E}\u{200F}"
+
+/// Whoever the app names, it calls them the same everywhere: your nickname for them, else the name
+/// they publish, else a shortened key.
+@MainActor
+struct PersonNameTests: WorkspaceTestSupport {
+    private let alice = aliceAccountIdHex
+
+    @Test func thePublishedNameIsTheProfilesBeforeTheRostersAndTheDirectorys() {
+        var known = WorkspaceState.ResolvedPeerFFI(
+            profileDisplayName: "Alice", profileName: "alice", directoryDisplayName: "Directory")
+        #expect(PublishedName.resolve(known, rosterName: "Roster") == "Alice")
+        known.profileDisplayName = " "
+        #expect(PublishedName.resolve(known, rosterName: "Roster") == "alice")
+        known.profileName = bidiOnlyPublishedName
+        #expect(PublishedName.resolve(known, rosterName: "Roster") == "Roster")
+        #expect(PublishedName.resolve(known) == "Directory")
+    }
+
+    /// Their picture arrives while the nickname is on, and still no name. All that refresh has to call
+    /// them is the nickname, which must not become what the chat goes back to without it.
+    @Test func aNicknameTakenOffLeavesTheChatAsItWasThoughAPictureArrivedMeanwhile() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        func publish(picture: String?) -> UserProfileMetadataFfi {
+            UserProfileMetadataFfi(
+                name: nil, displayName: nil, about: nil, picture: picture, nip05: nil, lud16: nil)
+        }
+        runtime.installDirectGroup(
+            directGroup(), selfAccountIdHex: account.accountIdHex, otherAccountIdHex: alice, otherDisplayName: "",
+            otherProfile: publish(picture: nil))
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        await state.settlePeerProfileRefreshQueue()
+        let before = try #require(state.activeChats.first)
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
+
+        runtime.installProfile(accountIdHex: alice, profile: publish(picture: "https://example.com/alice.png"))
+        state.peerProfileFFICache = [:]
+        state.schedulePeerProfileReprojection(ids: [alice])
+        await state.runPeerProfileReprojectionForTesting()
+        let named = state.activeChats.first
+        #expect(named?.title == "Mum")
+        #expect(named?.pictureURL == "https://example.com/alice.png")
+
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
+        let after = state.activeChats.first
+        #expect(after?.title == before.title)
+        #expect(after?.name == before.name)
+    }
+
+    @Test func aReactionOrVoteIsUnderTheNickname() async {
+        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: [desktopAccount()]) })
+        await state.bootstrap()
+        state.peerProfileFFICache[alice] = WorkspaceState.CachedPeerProfile(
+            resolved: WorkspaceState.ResolvedPeerFFI(profileDisplayName: "Alice"), resolvedAt: Date())
+        #expect(state.reactionReactorDisplay(accountIdHex: alice).name == "Alice")
+
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
+
+        #expect(state.reactionReactorDisplay(accountIdHex: alice).name == "Mum")
+    }
+
+    @Test func aKeyWarningIsUnderTheNickname() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.profilesByAccountId[alice] = UserProfileMetadataFfi(
+            name: nil, displayName: "Alice", about: nil, picture: nil, nip05: nil, lud16: nil)
+        runtime.peerPqKeyAlertsList = [
+            PeerPqKeyAlertFfi(
+                accountIdHex: alice, observedPqKeyHashHex: nil, pinnedPqKeyHashHex: String(repeating: "9", count: 64),
+                groupIdHex: nil, leafIndex: nil, source: .keyPackage, firstSeenAt: 1_760_000_000)
+        ]
+        let model = PeerPqKeyAlertsViewModel(accountRef: "me", accountIdHex: "me", runtime: runtime)
+        await model.refreshNow()
+        #expect(model.displayName(forAccountIdHex: alice, nicknames: .none) == "Alice")
+
+        let nicknames = ContactNicknames(ownerAccountIdHex: "me", byContactIdHex: [alice: "Mum"])
+
+        #expect(model.displayName(forAccountIdHex: alice, nicknames: nicknames) == "Mum")
+    }
+
+    @Test func aReportSaysWhoSentItByName() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.contentReportPage.reports = [
+            ContentReportFfi(
+                reportIdHex: "report", messageIdHex: "message", messageAuthor: "author", reporter: alice,
+                reason: .spam, explanation: "", reportedAt: 1_700_000_000, dismissed: false)
+        ]
+        let model = GroupSafetyViewModel(accountRef: "me", groupIdHex: "group", runtime: runtime)
+        await model.load(canModerate: true)
+        let names = [alice: "Mum"]
+
+        let host = HostedViewWindow(
+            GroupModerationSheet(model: model, memberName: { names[$0] ?? "" }, dismiss: {})
+                .environment(\.locale, Locale(identifier: "en")),
+            size: CGSize(width: 620, height: 360))
+        defer { host.close() }
+        #expect(await host.settleDrawing { DrawnText.contains("Reported by Mum", in: $0) } != nil)
+    }
+
+    /// The names in Media & Files come straight from the people's own profiles.
+    @Test func aMediaSenderShowsNeitherTheirWholeKeyNorTextThatReordersTheCaption() {
+        func name(_ profile: WorkspaceState.ResolvedPeerFFI) -> String {
+            SharedMediaViewerSender(accountIdHex: alice, profile: profile, nicknames: .none).displayName
+        }
+        #expect(name(.init()) == DisplayText.short(alice))
+        #expect(name(.init(profileDisplayName: bidiOnlyPublishedName, profileName: "alice")) == "alice")
+        #expect(name(.init(profileDisplayName: "Alice\u{202E} (you)")) == "Alice (you)")
+    }
+
+    /// The window opens on every chat's media, so most senders' profiles have not been read yet.
+    @Test func aMediaSenderIsUnderTheNicknameBeforeTheirProfileIsKnown() {
+        let nicknames = ContactNicknames(ownerAccountIdHex: "me", byContactIdHex: [alice: "Mum"])
+        let known = SharedMediaViewerSender.known(profiles: [:], nicknames: nicknames)
+        #expect(known[alice]?.displayName == "Mum")
+    }
+}
 
 struct ContactNicknameValueTests {
 
@@ -238,14 +355,15 @@ struct ContactNicknameValueTests {
         #expect(renamed.publishedTitle == nil)
     }
 
-    /// A published name the sanitizer strips to nothing must still leave the row a baseline title.
-    /// `applyingNickname(nil)` restores `publishedTitle ?? title`, so without one, clearing the
-    /// nickname promotes the nickname itself to the contact's published name.
-    @Test func directChatKeepsABaselineWhenThePublishedNameSanitizesAway() {
+    /// Someone who published no name, or one the sanitizer strips to nothing, must still leave the
+    /// row a baseline title. `applyingNickname(nil)` restores `publishedTitle ?? title`, so without
+    /// one, clearing the nickname promotes the nickname itself to the contact's published name.
+    @Test(arguments: [bidiOnlyPublishedName, nil])
+    func directChatKeepsABaselineWithoutAPublishedName(_ published: String?) {
         let peer = ChatPeerProfile(
             accountIdHex: aliceAccountIdHex,
-            displayName: "Mum",
-            publishedDisplayName: bidiOnlyPublishedName,
+            publishedName: published,
+            nickname: "Mum",
             pictureURL: nil
         )
 
@@ -255,6 +373,7 @@ struct ContactNicknameValueTests {
         #expect(unprojected.title == "Mum")
         #expect(unprojected.publishedTitle == shortened)
         #expect(unprojected.applyingNickname(nil).title == shortened)
+        #expect(unprojected.applyingNickname(nil).name == nil)
 
         // The row's own projected title keeps precedence over that fallback.
         let projected = ChatItem(row: directChatRow(title: "Alice"), activeAccountIdHex: "self", directPeer: peer)
@@ -268,8 +387,7 @@ struct ContactNicknameValueTests {
             activeAccountIdHex: "self",
             directPeer: ChatPeerProfile(
                 accountIdHex: aliceAccountIdHex,
-                displayName: "Alice",
-                publishedDisplayName: nil,
+                publishedName: "Alice",
                 pictureURL: nil
             )
         )
@@ -284,7 +402,7 @@ struct ContactNicknameValueTests {
         let resolved = ChatItem(
             row: directChatRow(title: "Alice"),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: "Alice", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: "Alice", pictureURL: nil)
         )
         #expect(resolved.directPeerAccountIdHex == aliceAccountIdHex)
 
@@ -302,7 +420,7 @@ struct ContactNicknameValueTests {
         let named = ChatItem(
             row: directChatRow(title: ""),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: "Mum", pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: "Mum", pictureURL: nil)
         )
         #expect(named.rememberedDirectPeerTitle == "Mum")
 
@@ -310,7 +428,7 @@ struct ContactNicknameValueTests {
         let nameless = ChatItem(
             row: directChatRow(title: ""),
             activeAccountIdHex: "self",
-            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, displayName: nil, pictureURL: nil)
+            directPeer: ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: nil, pictureURL: nil)
         )
         #expect(nameless.title == DisplayText.short(aliceAccountIdHex))
         #expect(nameless.rememberedDirectPeerTitle == nil)

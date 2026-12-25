@@ -246,10 +246,12 @@ struct ConversationActionsAndRichMediaTests {
                         sizeBytes: 9
                     )
                 },
-                sendText: { _, _ in sendCount += 1 },
-                sendMedia: { _, _ in sendCount += 1 },
-                reportError: { _ in },
-                finish: {}
+                send: { _, _ in
+                    sendCount += 1
+                    return true
+                },
+                finish: {},
+                openChat: { _ in }
             )
         )
         var closed = false
@@ -328,15 +330,15 @@ struct ConversationActionsAndRichMediaTests {
             messages: [firstMessage, secondMessage],
             dependencies: MessageForwardDependencies(
                 fetchAttachment: { _, _ in nil },
-                sendText: { body, _ in
-                    if body == "First" {
+                send: { message, _ in
+                    if message.text == "First" {
                         await sendGate.passIfArmed()
                     }
-                    sentBodies.append(body)
+                    sentBodies.append(message.text)
+                    return true
                 },
-                sendMedia: { _, _ in },
-                reportError: { _ in },
-                finish: { finished = true }
+                finish: { finished = true },
+                openChat: { _ in }
             )
         )
         var closed = false

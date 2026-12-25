@@ -90,20 +90,10 @@ extension WorkspaceState {
         let relays = await peerProfileLookupRelaysForActiveAccount()
         try? await client.refreshProfile(accountIdHex: member.accountIdHex, relays: relays)
         peerProfileFFICache[member.accountIdHex] = nil
-        let resolved = try? await FFIExecutor.run { () -> ResolvedPeerFFI in
-            let profile = try? client.userProfile(accountIdHex: member.accountIdHex)
-            return ResolvedPeerFFI(
-                profileDisplayName: profile?.displayName,
-                profileName: profile?.name,
-                profilePicture: profile?.picture,
-                directoryDisplayName: client.displayName(accountIdHex: member.accountIdHex)
-            )
+        let resolved = try? await FFIExecutor.run {
+            ResolvedPeerFFI(accountIdHex: member.accountIdHex, client: client)
         }
-        let published = firstNonBlank([
-            PeerDisplayText.sanitize(resolved?.profileDisplayName),
-            PeerDisplayText.sanitize(resolved?.profileName),
-            PeerDisplayText.sanitize(resolved?.directoryDisplayName),
-        ])
+        let published = PublishedName.resolve(resolved)
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: member.accountIdHex)
         return NewChatRecipient(
             sourceQuery: query,
@@ -712,7 +702,7 @@ extension WorkspaceState {
     /// for another.
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
-    /// account is active by the time this runs, nothing is created.
+    /// account is active by the time this runs, nothing happens.
     /// A caller that presents its own result can receive the chat ID without selecting it or changing New Chat’s draft and error UI.
     @discardableResult
     func startDirectChat(
@@ -721,6 +711,7 @@ extension WorkspaceState {
         expectedAccountId: String? = nil,
         presentResult: Bool = true
     ) async -> String? {
+        if let expectedAccountId, activeAccountId != expectedAccountId { return nil }
         guard !ChatCreationFailure.isOwnAccount(recipient, signedInAs: activeAccount) else {
             if presentResult { lastError = ChatCreationFailure.ownAccountMessage }
             return nil
@@ -743,7 +734,6 @@ extension WorkspaceState {
             return existing.id
         }
         guard let client, let activeAccount, !isCreatingChat else { return nil }
-        if let expectedAccountId, activeAccount.id != expectedAccountId { return nil }
         if presentResult {
             lastError = nil
             startChatInvitePrompt = nil

@@ -55,6 +55,46 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(DrawnText.contains("iPhone", in: drawing))
     }
 
+    /// A list nobody could read is not an empty one: no "not linked", and no all clear on sign-ins.
+    @Test func devicesPageDoesNotCallAListItCouldNotReadEmpty() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        let model = DeviceLinkingViewModel(
+            accountRef: "account-1", accountIdHex: String(repeating: "1", count: 64), runtime: runtime)
+        let host = HostedViewWindow(
+            DevicesSettingsView(model: model, profileName: "Alice").frame(width: 760, height: 720),
+            size: CGSize(width: 760, height: 720)
+        )
+        defer { host.close() }
+
+        #expect(await host.settle { runtime.deviceLinking.deviceReadCount > 0 })
+        let failed = try #require(await host.steadyDrawing())
+        #expect(!DrawnText.contains("Not linked to other devices yet", in: failed))
+        #expect(!DrawnText.contains("No unrecognized sign-ins", in: failed))
+
+        runtime.deviceLinking.error = nil
+        #expect(await host.clickLabel("Try Again"))
+        #expect(
+            await host.settleDrawing {
+                DrawnText.contains("Not linked to other devices yet", in: $0)
+                    && DrawnText.contains("No unrecognized sign-ins", in: $0)
+            } != nil)
+
+        // A check that fails says so beside a list with something in it, too.
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: String(repeating: "c", count: 64), client: "whitenoise", appearedAt: 1_760_000_000,
+                lastSeenAt: 1_760_000_000, beforeThisDevice: false, signedIn: true, state: .prompt,
+                linkedBySlotIdHex: nil, previouslyLinkedHere: false)
+        ]
+        await model.checkSignIns()
+        runtime.deviceLinking.error = FakeMarmotRuntimeError.unused
+        #expect(await host.clickLabel("Check Now"))
+        let reason = DeviceLinkPresentation.errorMessage(for: FakeMarmotRuntimeError.unused)
+        #expect(await host.settleDrawing { DrawnText.contains(reason, in: $0) } != nil)
+    }
+
     @Test func deviceLinkPromptSheetProtectsScreenSharingHidesEmojiUntilVerifiedAndUsesCheckboxes() async {
         final class RecordingSharingTypeWindow: NSWindow {
             var assignedSharingTypes: [NSWindow.SharingType] = []
@@ -893,6 +933,31 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(sheetSize.width >= 440)
         // Title, the URL field with its helper, and the footer: no longer the Use For group.
         #expect(sheetSize.height >= 140)
+    }
+
+    /// Lists that could not be read are not the defaults: the page names no relay and offers to read
+    /// them again.
+    @Test func relaysPageDoesNotShowDefaultsForListsItCouldNotRead() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.relayListsError = FakeMarmotRuntimeError.unused
+        let model = RelaySettingsViewModel(accountRef: "account-1", runtime: runtime)
+        let host = HostedViewWindow(
+            RelaySettingsView(model: model)
+                .environment(WorkspaceState.preview())
+                .frame(width: 760, height: 640),
+            size: CGSize(width: 760, height: 640)
+        )
+        defer { host.close() }
+
+        #expect(await host.settle { model.error != nil })
+        let failed = try #require(await host.steadyDrawing())
+        for relay in Set(RelayRole.allCases.flatMap(\.defaultRelays)) {
+            #expect(!DrawnText.contains(relay, in: failed))
+        }
+
+        runtime.relayListsError = nil
+        #expect(await host.clickLabel("Try Again"))
+        #expect(await host.settle { model.error == nil && !model.endpoints.isEmpty })
     }
 
     @Test func developerModeKeyPackagesQuarantinedGroupsAndAIAgentsRenderCleanly() async {
