@@ -52,8 +52,9 @@ struct DirectChatChooserTests {
     /// Records what the chooser asked the workspace to do.
     private final class Recorder {
         var opened: [String] = []
+        var startedFirst: [String] = []
         var started: [String] = []
-        /// The account each Start New was bound to, in call order.
+        /// The account each start was bound to, in call order.
         var startedUnder: [String?] = []
         /// What the source reports as the active account; a test changes it to simulate a switch.
         var activeAccountId: String? = "account-a"
@@ -73,6 +74,10 @@ struct DirectChatChooserTests {
                 if choice.isArchived { recorder.events.append("unarchived \(choice.id)") }
                 recorder.opened.append(choice.id)
                 recorder.events.append("opened \(choice.id)")
+            },
+            startFirst: { recipient, accountId in
+                recorder.startedFirst.append(recipient.accountIdHex)
+                recorder.startedUnder.append(accountId)
             },
             startNew: { recipient, accountId in
                 recorder.started.append(recipient.accountIdHex)
@@ -106,7 +111,22 @@ struct DirectChatChooserTests {
         await model.choose(Self.recipient(), from: Self.source(active: [], recorder: recorder))
 
         #expect(model.presentation == nil)
-        #expect(recorder.started == [Self.peer])
+        #expect(recorder.startedFirst == [Self.peer])
+        #expect(recorder.started.isEmpty)
+    }
+
+    /// MarmotKit can hold a direct chat the list does not show: one from an attempt that timed out,
+    /// or any chat before the list has loaded. Founding a group instead gave the person a second chat.
+    @Test func aFirstDirectChatOpensTheOneMarmotKitAlreadyHolds() async {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.startDirectConversationReusedGroupId = "held-by-marmotkit"
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+
+        await DirectChatChooserViewModel().choose(Self.recipient(), from: .workspace(state))
+
+        #expect(runtime.createGroupAttempts.isEmpty)
+        #expect(state.selection == .chat("held-by-marmotkit"))
     }
 
     @Test func anExistingChatIsOfferedAlongsideANewOne() async throws {
@@ -198,7 +218,7 @@ struct DirectChatChooserTests {
         #expect(recorder.startedUnder == ["account-a"])
     }
 
-    /// The workspace side: a Start New bound to an account that is no longer active creates nothing.
+    /// The workspace side: a start bound to an account that is no longer active creates nothing.
     @Test func theWorkspaceSourceDoesNotStartANewChatUnderAnotherAccount() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let state = WorkspaceState(clientFactory: { runtime })
@@ -207,6 +227,7 @@ struct DirectChatChooserTests {
         let source = DirectChatChooserSource.workspace(state)
         #expect(source.activeAccountId() == state.activeAccountId)
 
+        await source.startFirst(Self.recipient(), "Another Account")
         await source.startNew(Self.recipient(), "Another Account")
 
         #expect(runtime.createdGroupMemberRefs.isEmpty)

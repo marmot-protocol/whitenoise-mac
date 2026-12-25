@@ -17,6 +17,9 @@ struct DirectChatChooserSource {
     let conversations: @MainActor () -> (active: [ChatItem], archived: [ChatItem])
     /// Opens an existing chat, bringing an archived one back into the chat list first.
     let open: @MainActor (DirectChatChoice) async -> Void
+    /// Starts the direct chat with a person who has none here, or opens the one MarmotKit already
+    /// holds. Under the given account only: nothing happens if the active account has changed since.
+    let startFirst: @MainActor (NewChatRecipient, _ accountId: String?) async -> Void
     /// Creates a new direct chat with the person, even when one already exists, under the given
     /// account only: the chat is not created if the active account has changed since.
     let startNew: @MainActor (NewChatRecipient, _ accountId: String?) async -> Void
@@ -46,6 +49,9 @@ extension DirectChatChooserSource {
                     else { return }
                 }
                 workspace.selectChat(choice.chat)
+            },
+            startFirst: { [weak workspace] recipient, accountId in
+                await workspace?.startDirectChat(with: recipient, expectedAccountId: accountId)
             },
             startNew: { [weak workspace] recipient, accountId in
                 await workspace?.startDirectChat(
@@ -79,7 +85,7 @@ final class DirectChatChooserViewModel {
         )
         guard !choices.isEmpty else {
             presentation = nil
-            await source.startNew(recipient, accountId)
+            await source.startFirst(recipient, accountId)
             return
         }
         presentation = DirectChatChooserPresentation(
