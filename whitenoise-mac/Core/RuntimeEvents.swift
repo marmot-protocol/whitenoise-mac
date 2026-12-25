@@ -13,7 +13,7 @@ nonisolated struct RuntimeEvents: AsyncSequence, Sendable {
         AsyncIterator(events: self)
     }
 
-    struct AsyncIterator: AsyncIteratorProtocol {
+    nonisolated struct AsyncIterator: AsyncIteratorProtocol {
         fileprivate let events: RuntimeEvents
 
         func next() async -> MarmotEventFfi? {

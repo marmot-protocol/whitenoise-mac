@@ -61,6 +61,7 @@ final class PackBrowserModel<Pack> {
         defer { if !Task.isCancelled { isLoading = false } }
         do {
             try await source.sync(search)
+            guard !Task.isCancelled else { return }
             syncError = nil
         } catch {
             guard !Self.isCancellation(error) else { return }

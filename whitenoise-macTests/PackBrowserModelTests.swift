@@ -12,7 +12,7 @@ struct PackBrowserModelTests {
     private final class Packs {
         var syncError: (any Error)?
         var lookupError: (any Error)?
-        /// Holds a search, or a lookup, until its gate is released.
+        /// Holds a sync, a search or a lookup until its gate is released.
         var gates: [String: AsyncFfiGate] = [:]
         private(set) var lookedUp: [String] = []
 
@@ -25,7 +25,10 @@ struct PackBrowserModelTests {
 
         var source: PackBrowserModel<String>.Source {
             .init(
-                sync: { _ in if let error = self.syncError { throw error } },
+                sync: { search in
+                    await self.gates["sync \(search)"]?.passIfArmed()
+                    if search != "cats", let error = self.syncError { throw error }
+                },
                 discover: { search in
                     await self.gates[search]?.passIfArmed()
                     return ["pack for “\(search)”"]
@@ -66,6 +69,29 @@ struct PackBrowserModelTests {
         second.release()
         await current.value
         #expect(!model.isLoading)
+        #expect(model.discovered == ["pack for “”"])
+    }
+
+    /// The first sync gets through after the search that replaced it was told the relays can't be
+    /// reached. Try Again must stay.
+    @Test func aReplacedSearchDoesNotHideItsSuccessorsFailure() async {
+        let packs = Packs()
+        packs.syncError = Self.offline
+        let first = packs.gate("sync cats")
+        defer { first.release() }
+        let model = PackBrowserModel(source: packs.source)
+
+        model.search = "cats"
+        let replaced = Task { await model.discover() }
+        #expect(await waitFor { first.didReach })
+        replaced.cancel()
+        model.search = ""
+        await model.discover()
+        #expect(model.syncError != nil)
+
+        first.release()
+        await replaced.value
+        #expect(model.syncError == UserFacingError.message(for: Self.offline))
         #expect(model.discovered == ["pack for “”"])
     }
 

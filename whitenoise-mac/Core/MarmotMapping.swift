@@ -1015,7 +1015,7 @@ nonisolated extension MessageItem {
     /// "You" is never spliced into a third-person template: every target language except Chinese
     /// conjugates the verb (or case-marks the pronoun) for the subject, so "%@ made %@ an admin"
     /// with "You" reads "Tú nombró administrador a …". Each "you" case has its own key instead.
-    private struct SystemEventPeople {
+    private nonisolated struct SystemEventPeople {
         /// The names, or nil when the event doesn't say who. Not to be shown for "you".
         let actor: String?
         let subject: String?
