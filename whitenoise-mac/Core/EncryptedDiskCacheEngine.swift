@@ -5,7 +5,7 @@
 //  Shared encrypted, generation-gated, bounded LRU on-disk cache engine used by both
 //  `MessageMediaDiskCache` and `LinkPreviewDiskCache`. Owns Keychain key memoization, AES-GCM
 //  sealing/opening, atomic staging + replacement rollback, concurrent purge coordination,
-//  incremental footprint tracking, and oldest-first eviction.
+//  incremental footprint tracking, and eviction of the entries unused longest.
 //
 
 import CryptoKit
@@ -253,8 +253,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         accountDigest: String,
         cacheID: @escaping @Sendable (SymmetricKey) -> String,
         validateMetadata: @escaping @Sendable (Metadata, TimeInterval) -> Bool,
-        requiresPayload: @escaping @Sendable (Metadata) -> Bool,
-        onHit: (@Sendable (Metadata, URL, TimeInterval) -> Void)? = nil
+        requiresPayload: @escaping @Sendable (Metadata) -> Bool
     ) async -> (metadata: Metadata, payload: Data?)? {
         await waitForActivePurge(affecting: accountDigest)
         guard let start = beginAccess(for: accountDigest) else { return nil }
@@ -289,8 +288,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                 now: now,
                 start: start,
                 validateMetadata: validateMetadata,
-                requiresPayload: requiresPayload,
-                onHit: onHit
+                requiresPayload: requiresPayload
             )
         }.value
 
@@ -544,7 +542,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
 
     private nonisolated struct CacheEntry {
         let directory: URL
-        let cachedAtUnixSeconds: TimeInterval
+        let lastUsedAtUnixSeconds: TimeInterval
         let byteCount: UInt64
     }
 
@@ -661,8 +659,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         now: TimeInterval,
         start: AccessHandle,
         validateMetadata: (Metadata, TimeInterval) -> Bool,
-        requiresPayload: (Metadata) -> Bool,
-        onHit: ((Metadata, URL, TimeInterval) -> Void)?
+        requiresPayload: (Metadata) -> Bool
     ) -> (metadata: Metadata, payload: Data?)? {
         let entryDirectory = Self.entryDirectory(for: cacheID, root: root)
         let metadataURL = entryDirectory.appendingPathComponent(configuration.metadataFileName)
@@ -704,7 +701,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         }
 
         guard requiresPayload(metadata) else {
-            onHit?(metadata, entryDirectory, now)
+            Self.touch(entryDirectory, now: now)
             return (metadata, nil)
         }
 
@@ -726,7 +723,7 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                 using: symmetricKey,
                 authenticatedBy: payloadAAD(for: cacheID)
             )
-            onHit?(metadata, entryDirectory, now)
+            Self.touch(entryDirectory, now: now)
             return (metadata, plaintext)
         } catch {
             log.error(
@@ -735,6 +732,17 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
             removeEntryAfterFailedRead(entryDirectory: entryDirectory, root: root, start: start)
             return nil
         }
+    }
+
+    /// Notes that an entry was used, at most once an hour: eviction starts with the one unused longest.
+    private static func touch(_ entryDirectory: URL, now: TimeInterval) {
+        let values = try? entryDirectory.resourceValues(forKeys: [.contentModificationDateKey])
+        let lastUsed = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        guard now - lastUsed >= 3_600 else { return }
+        try? FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: now)],
+            ofItemAtPath: entryDirectory.path
+        )
     }
 
     private func removeEntryAfterFailedRead(entryDirectory: URL, root: URL, start: AccessHandle) {
@@ -1076,10 +1084,10 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
         }
 
         entries.sort {
-            if $0.cachedAtUnixSeconds == $1.cachedAtUnixSeconds {
+            if $0.lastUsedAtUnixSeconds == $1.lastUsedAtUnixSeconds {
                 return $0.directory.path < $1.directory.path
             }
-            return $0.cachedAtUnixSeconds < $1.cachedAtUnixSeconds
+            return $0.lastUsedAtUnixSeconds < $1.lastUsedAtUnixSeconds
         }
 
         for entry in entries {
@@ -1164,7 +1172,8 @@ nonisolated final class EncryptedDiskCacheEngine<Metadata: EncryptedDiskCacheMet
                 let timestamp = evictionTimestamp(for: entryDirectory)
                 entryCount += 1
                 byteCount = Self.addingWithSaturation(byteCount, bytes)
-                entries.append(CacheEntry(directory: entryDirectory, cachedAtUnixSeconds: timestamp, byteCount: bytes))
+                entries.append(
+                    CacheEntry(directory: entryDirectory, lastUsedAtUnixSeconds: timestamp, byteCount: bytes))
             }
         }
         return CacheScan(
