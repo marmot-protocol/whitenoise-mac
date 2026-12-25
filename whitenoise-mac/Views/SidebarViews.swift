@@ -1229,6 +1229,24 @@ private struct ChatListPlaceholder: View {
         .frame(width: 320, height: 240)
 }
 
+struct EmptyDrawerState: View {
+    @Environment(\.locale) private var locale
+
+    let allChatsAreInArchive: Bool
+
+    var body: some View {
+        WNEmptyStateView(
+            title: L10n.string("No Chats", locale: locale),
+            description: L10n.string(
+                allChatsAreInArchive ? "Your chats are in the Archived filter." : "Start a new chat to send a message.",
+                locale: locale
+            ),
+            systemImage: "bubble.left.and.bubble.right"
+        )
+        .padding()
+    }
+}
+
 private struct ArchivedEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 

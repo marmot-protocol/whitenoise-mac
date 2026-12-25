@@ -433,7 +433,7 @@ its owner before making a UI change.
 | --- | --- |
 | Semantic colors/type | [Palette](../whitenoise-mac/Views/Palette); `WNColor`, `WNNSColor`, legacy `WNTextStyle`, identity `WNAccentColorSet`. |
 | Main shell/sidebar | [MessengerShellView](../whitenoise-mac/Views/MessengerShellView.swift), [SidebarViews](../whitenoise-mac/Views/SidebarViews.swift). |
-| Transcript/composer | [TranscriptTableView](../whitenoise-mac/Views/TranscriptTableView.swift), [ComposerViews](../whitenoise-mac/Views/ComposerViews.swift). |
+| Transcript/composer | [TranscriptTableView](../whitenoise-mac/Views/TranscriptTableView.swift), [ConversationView](../whitenoise-mac/Views/Conversation/ConversationView.swift), [Composer](../whitenoise-mac/Views/Composer). |
 | Settings and category ownership | [SettingsPanelView](../whitenoise-mac/Views/Settings/SettingsPanelView.swift), [SettingsModels](../whitenoise-mac/Models/SettingsModels.swift) (`SettingsPage`), [Features](../whitenoise-mac/Features). |
 | Group/contact info and media | [GroupDetails](../whitenoise-mac/Views/GroupDetails), [ContactDetails](../whitenoise-mac/Views/ContactDetails). |
 | Onboarding | [Onboarding](../whitenoise-mac/Views/Onboarding). |
