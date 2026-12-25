@@ -194,7 +194,7 @@
                     "request reported", "The request was turned down and the sign-in refused.",
                     DebugLinkingScenario(
                         surface: .sheet,
-                        report: reportRequest,
+                        report: { reportRequest($0) },
                         act: {
                             $0.linking.showPrompt(DebugFixtures.promptId)
                             await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
@@ -204,7 +204,7 @@
                     "couldn’t report", "The refusal didn’t go through. Retry works.",
                     DebugLinkingScenario(
                         surface: .sheet,
-                        report: reportRequest,
+                        report: { reportRequest($0) },
                         act: {
                             $0.linking.showPrompt(DebugFixtures.promptId)
                             $0.state.nextActionError = MarmotKitError.TransportClosed
@@ -216,7 +216,7 @@
                     DebugLinkingScenario(
                         surface: .sheet,
                         unansweredRequests: 3,
-                        report: reportRequest,
+                        report: { reportRequest($0) },
                         act: { await $0.linking.handleRepeatedLinkRequests() }
                     )),
             ]

@@ -120,7 +120,7 @@
             _ title: String, _ note: String,
             report: @escaping @MainActor (FakeDeviceLinkingState) -> Void
         ) -> DebugScreen {
-            screen(id, title, note, DebugLinkingScenario(surface: .settings, report: report))
+            screen(title, note, DebugLinkingScenario(surface: .settings, report: report))
         }
 
         private static var moves: [DeviceGroupMoveViewFfi] {
