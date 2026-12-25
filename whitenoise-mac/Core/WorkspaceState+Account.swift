@@ -122,28 +122,20 @@ extension WorkspaceState {
     /// conversation blanks and every row re-enriches, reading as a full window reload for a tap
     /// that changes nothing.
     ///
-    /// Doing literally nothing is not enough, though: this avatar is also the only way back to the
-    /// chats from Settings. So a same-account tap still leaves a non-chat surface, it just gets
-    /// there through the ordinary chat-selection path rather than an account switch.
+    /// Doing literally nothing is not enough, though: with no chat open the tap still opens one, only
+    /// through the ordinary chat-selection path rather than an account switch.
     private func reselectActiveAccount() {
         // The composer covers the chat list, so a rail tap still dismisses it.
         if isNewChatComposerVisible {
             closeNewChatComposer()
         }
         // Already looking at a conversation: leave every cache, listener, and selection alone.
-        guard isShowingSettings || selection == nil else { return }
-        // The avatar is also the way back from Settings, which is where a settings-anchored account
-        // switch leaves the user — so this is the moment that switch's chat decision finally gets
-        // made, and it has to honor the same per-account memory the rail does. It asks without
-        // forgetting: a tap can land while the account's rows are still the stale cache, which is no
-        // basis for deciding a memory is dead.
+        guard selection == nil else { return }
+        // Which chat honors the same per-account memory a switch does. It asks without forgetting: a
+        // tap can land while the account's rows are still the stale cache, which is no basis for
+        // deciding a memory is dead.
         let outcome = rememberedChatOutcomeForActiveAccount()
-        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else {
-            if isShowingSettings {
-                selection = nil
-            }
-            return
-        }
+        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else { return }
         withRememberedChatPreserved(outcome.preservesMemory) { selectChat(chat) }
     }
 

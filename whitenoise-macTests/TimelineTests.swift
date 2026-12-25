@@ -2273,7 +2273,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let didReachReadMarker = await waitFor { runtime.didReachMarkTimelineMessageReadGate }
         #expect(didReachReadMarker)
 
-        state.selection = .settings(.overview)
+        state.selection = nil
         runtime.releaseMarkTimelineMessageReadGate()
         _ = await firstMark
 
@@ -2342,7 +2342,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let didReachReadMarker = await waitFor { runtime.didReachMarkTimelineMessageReadGate }
         #expect(didReachReadMarker)
 
-        state.selection = .settings(.overview)
+        state.selection = nil
         runtime.releaseMarkTimelineMessageReadGate()
         _ = await firstMark
 
@@ -5844,22 +5844,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.selectChat(ChatItem.samples[1])
 
-        #expect(!state.isTimelineSelectionMode)
-    }
-
-    @MainActor
-    @Test func openingSettingsEndsMessageSelectionForGood() {
-        // Settings unmounts the conversation, so the view's own chat-change reset never runs; the
-        // selection must not be waiting for the user when they come back.
-        let state = WorkspaceState.preview()
-        let design = ChatItem.samples[0]
-        state.selectedTimelineMessageIds = ["design-parent"]
-
-        state.showSettings()
-        #expect(!state.isTimelineSelectionMode)
-
-        state.selectChat(design)
-        #expect(state.selectedChat?.id == design.id)
         #expect(!state.isTimelineSelectionMode)
     }
 
@@ -9382,7 +9366,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(await microphoneGate.waitUntilRequested())
         #expect(state.isPreparingVoiceRecording)
 
-        state.showSettings(.profile)
+        state.showNewChat()
         state.selectChat(chat)
 
         microphoneGate.grantAccess()
@@ -9396,7 +9380,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // A denial that lands after the user left the chat has no composer to be said over.
         let deniedTask = Task { await state.startVoiceRecording() }
         #expect(await microphoneGate.waitUntilRequested())
-        state.showSettings(.profile)
+        state.showNewChat()
         microphoneGate.denyAccess()
         #expect(await deniedTask.value == nil)
     }
@@ -9490,24 +9474,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.voiceRecordingHistory.count == Int(1 / interval))
 
         state.resetVoiceRecording(deleteFile: false)
-    }
-
-    @MainActor
-    @Test func showSettingsStopsInProgressVoiceRecording() throws {
-        // #311: navigating to Settings removes the composer (its Stop/Cancel buttons) from the
-        // hierarchy; it must also stop the recorder so the mic is not left hot with no control.
-        let state = WorkspaceState.preview()
-        let url = try armInProgressVoiceRecording(on: state)
-
-        state.showSettings(.profile)
-
-        #expect(!state.isRecordingVoiceMessage)
-        #expect(state.voiceRecorder == nil)
-        #expect(state.voiceRecordingURL == nil)
-        #expect(state.voiceRecordingMeterTask == nil)
-        #expect(state.voiceRecordingSamples.isEmpty)
-        #expect(state.voiceRecordingDurationSeconds == 0)
-        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @MainActor

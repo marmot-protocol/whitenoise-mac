@@ -1475,10 +1475,9 @@ struct ChatListTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func returningToTheChatsFromSettingsKeepsAnArchivedRememberedChat() async throws {
-        // The rail avatar is the way back from Settings, and it picks a conversation for the user —
-        // so it needs the same protection as the post-snapshot pass, or a settings-anchored account
-        // switch would quietly forget an archived memory on the way out.
+    @Test func tappingTheActiveAccountAvatarKeepsAnArchivedRememberedChat() async throws {
+        // With no chat open the tap picks one for the user, so it needs the same protection as the
+        // post-snapshot pass, or it would quietly forget an archived memory.
 
         let account = AccountItem(
             id: "Desktop Account",
@@ -1496,7 +1495,6 @@ struct ChatListTests: WorkspaceTestSupport {
         state.activeAccountId = account.id
         state.setChats([newest], forAccountId: account.id)
         state.setArchivedChats([remembered], forAccountId: account.id)
-        state.showSettings(.overview)
 
         state.selectAccount(account)
 
@@ -1548,12 +1546,11 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         let state = WorkspaceState(accounts: [account], chatRestorationStore: store)
         state.activeAccountId = account.id
-        state.showSettings(.overview)
 
         state.selectAccount(account)
 
-        // Nothing to land on yet, so the tap leaves Settings without a conversation — and, crucially,
-        // with the memory intact for `selectInitialChatIfNeeded()` to honor.
+        // Nothing to land on yet, so the tap opens no conversation — and, crucially, leaves the
+        // memory intact for `selectInitialChatIfNeeded()` to honor.
         #expect(state.selection == nil)
         #expect(store.targetsByAccount[account.accountIdHex] == "not-loaded-yet")
 
