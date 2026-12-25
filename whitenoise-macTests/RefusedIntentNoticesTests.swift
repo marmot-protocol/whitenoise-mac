@@ -3,8 +3,8 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// MarmotKit 0.15 `QueuedIntentRefused`: a send that waited for its group to settle was dropped.
-/// Nothing retries it, so the user gets a toast — once per intent, for this account only.
+/// A send or group change of the user's that MDK dropped, gave up or took back after the call that made
+/// it had returned. Nothing retries it, so the user gets a toast, once for each and for this account only.
 @MainActor
 struct RefusedIntentNoticesTests: WorkspaceTestSupport {
     private static let account = AccountItem.samples[0]
@@ -21,6 +21,14 @@ struct RefusedIntentNoticesTests: WorkspaceTestSupport {
             event: .queuedIntentRefused(
                 intentIdHex: intentId, intentKind: kind, reason: reason, artifact: artifact, sizeClass: sizeClass)
         )
+    }
+
+    private static func superseded(
+        account: AccountItem? = nil, kind: String = "group_profile", outcome: String = "conflict"
+    ) -> MarmotEventFfi {
+        .groupChangeSuperseded(
+            accountIdHex: (account ?? Self.account).accountIdHex, accountLabel: "jeff", groupIdHex: "group",
+            commitIdHex: "commit-1", kind: kind, outcome: outcome, reason: "the winning branch changed it")
     }
 
     @Test func aRefusalShowsItsKindAndReason() async {
@@ -55,14 +63,45 @@ struct RefusedIntentNoticesTests: WorkspaceTestSupport {
         #expect(model.notice?.message == RefusedIntentPresentation.message(reason: "not_delivered"))
     }
 
+    /// Another member's change can win over ours after the call that made ours succeeded, and MDK then
+    /// takes ours back. Unless it sends ours again itself, only this tells the user that it is gone.
+    @Test func aChangeThatLostToAnotherMembersIsAnnounced() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = RefusedIntentNoticesViewModel(accountIdHex: Self.account.accountIdHex, runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        // Both name one commit, so announcing the first would keep the second from showing.
+        runtime.eventHub.emit(Self.superseded(kind: "remove_members", outcome: "reissued"))
+        runtime.eventHub.emit(Self.superseded(kind: "remove_members", outcome: "not_member"))
+        await Self.waitUntil { model.notice != nil }
+
+        #expect(
+            model.notice?.message
+                == RefusedIntentPresentation.supersededMessage(changeKind: "remove_members", outcome: "not_member"))
+    }
+
+    /// What to look at depends on the change, unless how it ended says more.
+    @Test func aLostChangeSaysWhatToCheck() {
+        let message = RefusedIntentPresentation.supersededMessage(changeKind:outcome:)
+        let byKind = ["invite", "remove_members", "group_profile"].map { message($0, "conflict") }
+        let alreadyDone = message("remove_members", "already_satisfied")
+        let left = message("remove_members", "not_member")
+
+        #expect(Set(byKind + [alreadyDone, left]).count == 5)
+        #expect(message("invite", "already_satisfied") == alreadyDone)
+        #expect(message("invite", "not_member") == left)
+        #expect(message("something_new", "something_new") == message("group_profile", "conflict"))
+    }
+
     @Test func aRepeatedDeliveryOfTheSameIntentIsAnnouncedOnce() {
         let model = RefusedIntentNoticesViewModel(accountIdHex: Self.account.accountIdHex, runtime: nil)
 
-        #expect(model.announce(intentIdHex: "ABC", intentKind: "leave", reason: "x"))
+        #expect(model.announce(intentIdHex: "ABC", title: "Title", message: "Message"))
         let first = model.notice
-        #expect(!model.announce(intentIdHex: "abc", intentKind: "leave", reason: "x"))
+        #expect(!model.announce(intentIdHex: "abc", title: "Title", message: "Message"))
         #expect(model.notice == first)
-        #expect(model.announce(intentIdHex: "def", intentKind: "leave", reason: "x"))
+        #expect(model.announce(intentIdHex: "def", title: "Title", message: "Message"))
     }
 
     @Test func otherAccountsAndOtherGroupEventsAreIgnored() async {
@@ -72,6 +111,7 @@ struct RefusedIntentNoticesTests: WorkspaceTestSupport {
         defer { model.stop() }
 
         runtime.eventHub.emit(Self.refused(account: AccountItem.samples[1], intentId: "other"))
+        runtime.eventHub.emit(Self.superseded(account: AccountItem.samples[1]))
         // A matching event after the ignored one proves it was consumed and skipped.
         runtime.eventHub.emit(Self.refused(intentId: "mine", kind: "app_message"))
         await Self.waitUntil { model.notice != nil }
