@@ -693,6 +693,8 @@ struct AccountAttachmentLibraryTests {
         await workspace.bootstrap()
 
         let coordinator = MediaLibraryWindowCoordinator(workspace: workspace)
+        var mainWindowShown = 0
+        coordinator.installPresentationActions(showLibrary: {}, showMain: { mainWindowShown += 1 })
         coordinator.open()
         #expect(coordinator.accountID == discoverySearcherAccount.label)
 
@@ -730,7 +732,9 @@ struct AccountAttachmentLibraryTests {
         )
         #expect(missingTarget == nil)
         #expect(workspace.selectedChat?.id == toArchive.id)
-        #expect(workspace.lastError == L10n.string("The selected message is no longer available."))
+        // The main window says so, and comes forward to be read.
+        #expect(workspace.backgroundStatus == L10n.string("The selected message is no longer available."))
+        #expect(mainWindowShown == 3)
 
         let nextAccount = try #require(
             workspace.signedInAccounts.first { $0.accountIdHex == secondAccount.accountIdHex }
@@ -1562,11 +1566,13 @@ struct AccountAttachmentLibraryTests {
             mainViewerHost.dismiss()
         }
 
-        // Jumping to an unavailable group must not dismiss an open viewer.
+        // Jumping to an unavailable group must not dismiss an open viewer: the main window comes
+        // forward and says so above it.
         let missing = coordinator.openAttachmentSource(groupIdHex: "missing-group", messageIdHex: "m-1")
         #expect(missing == nil)
         #expect(mainViewerHost.content != nil)
-        #expect(events.isEmpty)
+        #expect(events == ["showMain"])
+        events = []
 
         // Jumping to the already-selected chat must dismiss the main window's viewer before showing it.
         let target = try #require(coordinator.openAttachmentSource(groupIdHex: group.groupIdHex, messageIdHex: "m-1"))

@@ -147,7 +147,7 @@ struct SignOutSheet: View {
         let wipes = wipesLocalData
         if wipes {
             stage = .wiping
-            session.reportWipe(await workspace.removeAccount(account))
+            await session.erase(account, in: workspace)
         } else {
             stage = .signingOut
             await workspace.signOutAccount(account)

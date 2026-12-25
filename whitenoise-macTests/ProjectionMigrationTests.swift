@@ -3375,6 +3375,25 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         #expect(conversation.targets == ["automatic -", "automatic -"])
     }
 
+    @MainActor
+    @Test func aWindowThatCannotReopenLeavesTheMessagesOnScreen() async {
+        let closing = Self.window()
+        let conversation = ReopeningConversation(
+            [.success(closing)] + Array(repeating: .failure(.StorageFull(details: "")), count: 50))
+        let model = conversation.model
+        await model.setSnapshotObserver { _ in }
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.hasPresentedWindow }
+
+        closing.close()
+        await Self.waitUntil { model.error != nil }
+
+        #expect(model.error != nil)
+        #expect(model.openingFailure == nil)
+        #expect(model.snapshot?.messages.map(\.timeline.messageIdHex) == ["a", "b", "c", "d", "e"])
+    }
+
     /// Reopening brings back the messages that were loaded: at the newest ones only when the reader is at
     /// the end of the chat, which the ids on screen cannot tell, and otherwise around the middle one,
     /// because MarmotKit puts the message it opens at in the middle.
@@ -4017,6 +4036,27 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         releaseLoad?.resume()
         await installTask.value
         #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+    }
+
+    @MainActor
+    @Test func aChatListThatCannotReopenStaysOnScreen() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        runtime.chatListStreamEndsAfterUpdates = true
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        await model.setSnapshotObserver { _ in
+            // The stream ends after this list, and opening another fails from now on.
+            runtime.openPresentedChatListErrors = Array(repeating: FakeMarmotRuntimeError.unused, count: 50)
+        }
+        model.start()
+        defer { model.stop() }
+
+        // The third try means that the second one's failure has been dealt with.
+        #expect(await waitFor(attempts: 400) { runtime.chatListSubscriptionCount >= 3 })
+
+        #expect(model.loadFailure == nil)
+        #expect(!model.presentedRows.isEmpty)
     }
 
     @MainActor

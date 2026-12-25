@@ -737,6 +737,7 @@ extension WorkspaceState {
         guard activeAccountId == account.id, !enrichedItems.isEmpty else { return }
 
         let incremental = enrichedItems.count == 1
+        let nicknames = contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         var activeChats = chatsByAccount[account.id] ?? []
         var archivedChats = archivedChatsByAccount[account.id] ?? []
         var didUpdateActive = false
@@ -745,7 +746,8 @@ extension WorkspaceState {
         for enrichedItem in enrichedItems {
             if let index = chatIndex(accountId: account.id, chatId: enrichedItem.id) {
                 let current = activeChats[index]
-                let next = enrichedChatItemPreservingCurrentRowState(enrichedItem, current: current)
+                let next = enrichedChatItemPreservingCurrentRowState(
+                    enrichedItem, current: current, nicknames: nicknames)
                 guard next != current else { continue }
                 if incremental {
                     upsertChat(next, forAccountId: account.id)
@@ -758,7 +760,8 @@ extension WorkspaceState {
 
             guard let index = archivedChatIndex(accountId: account.id, chatId: enrichedItem.id) else { continue }
             let current = archivedChats[index]
-            let next = enrichedChatItemPreservingCurrentRowState(enrichedItem, current: current)
+            let next = enrichedChatItemPreservingCurrentRowState(
+                enrichedItem, current: current, nicknames: nicknames)
             guard next != current else { continue }
             if incremental {
                 upsertArchivedChat(next, forAccountId: account.id)
@@ -776,15 +779,18 @@ extension WorkspaceState {
         }
     }
 
-    private func enrichedChatItemPreservingCurrentRowState(_ enrichedItem: ChatItem, current: ChatItem) -> ChatItem {
-        // A pass that found no name has only a shortened id to offer, which is no better than the
-        // placeholder the chat already shows.
-        let titled = enrichedItem.name == nil && current.hasPlaceholderTitle ? current : enrichedItem
-        return ChatItem(
+    private func enrichedChatItemPreservingCurrentRowState(
+        _ enrichedItem: ChatItem,
+        current: ChatItem,
+        nicknames: ContactNicknames
+    ) -> ChatItem {
+        // A pass that found no published name has only a shortened id to offer, which is no better
+        // than the placeholder the chat already has.
+        let titled = enrichedItem.hasPlaceholderTitle && current.hasPlaceholderTitle ? current : enrichedItem
+        let merged = ChatItem(
             id: current.id,
-            title: titled.title,
-            publishedTitle: titled.publishedTitle,
-            hasPlaceholderTitle: titled.hasPlaceholderTitle,
+            title: titled.publishedTitle ?? titled.title,
+            hasPlaceholderTitle: enrichedItem.hasPlaceholderTitle,
             subtitle: enrichedItem.subtitle,
             preview: current.preview,
             previewAttachmentKind: current.previewAttachmentKind,
@@ -820,6 +826,10 @@ extension WorkspaceState {
             pendingConfirmation: current.pendingConfirmation,
             selfMembership: current.selfMembership,
             lifecycle: current.lifecycle
+        )
+        // The nickname of this moment: it may have been set or taken away since the pass began.
+        return merged.applyingNickname(
+            merged.directPeerAccountIdHex.flatMap { nicknames.nickname(forContactAccountIdHex: $0) }
         )
     }
 

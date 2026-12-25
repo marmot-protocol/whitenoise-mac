@@ -41,6 +41,15 @@ final class SessionState {
     /// notice, so the newly activated scope opens its prompt sheet or compromise flow once on load.
     @ObservationIgnored private var pendingLinkPromptAction: PendingLinkPromptAction?
 
+    /// Signs `account` out and erases it from this Mac, for Sign Out and Erase Data. What the wipe
+    /// left undone goes to the shell's report.
+    func erase(_ account: AccountItem, in workspace: WorkspaceState) async {
+        let linkedDevices = workspace.client.map { linkedDevicesNoticeStore(for: $0) }
+        reportWipe(await workspace.removeAccount(account))
+        guard !workspace.accounts.contains(where: { $0.id == account.id }) else { return }
+        linkedDevices?.clear(accountIdHex: account.accountIdHex)
+    }
+
     func requestLinkPromptReview(forAccountIdHex accountIdHex: String) {
         let normalized = accountIdHex.lowercased()
         if let scope = accountScope, scope.account.accountIdHex.lowercased() == normalized {

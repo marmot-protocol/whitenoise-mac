@@ -112,7 +112,10 @@ final class MediaLibraryWindowCoordinator {
             let chat = workspace.activeChats.first(where: { $0.id == groupIdHex })
                 ?? workspace.archivedChats.first(where: { $0.id == groupIdHex })
         else {
-            workspace?.lastError = L10n.string("The selected message is no longer available.")
+            // This window has no place for it, so the main one says so.
+            workspace?.setBackgroundStatus(L10n.string("The selected message is no longer available."))
+            showMainWindow?()
+            ConversationWindowIdentity.window?.makeKeyAndOrderFront(nil)
             return nil
         }
 

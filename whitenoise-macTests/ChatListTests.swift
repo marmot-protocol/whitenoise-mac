@@ -3841,6 +3841,53 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let title = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
         #expect(title == nickname ?? L10n.string("Unnamed group"))
+
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
+        let cleared = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
+        #expect(cleared == L10n.string("Unnamed group"))
+    }
+
+    /// A pass over several chats looks their people up one after the other and lands once. What you
+    /// call someone by then counts, not what you called them when the pass came past their chat.
+    @MainActor
+    @Test(arguments: [nil, "Ali"])
+    func aNicknameChangedDuringAPassSurvivesIt(_ nickname: String?) async throws {
+        let account = desktopAccount()
+        let accountItem = AccountItem(summary: account)
+        let alice = String(repeating: "a1", count: 32)
+        let bob = String(repeating: "b2", count: 32)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles = [alice, bob]
+        let state = WorkspaceState(accounts: [accountItem], clientFactory: { runtime })
+        state.activeAccountId = accountItem.id
+        state.client = runtime
+        let rows = [("with-alice", alice), ("with-bob", bob)].map { groupIdHex, peer in
+            var group = directGroup()
+            group.groupIdHex = groupIdHex
+            runtime.installGroupDetails(
+                GroupDetailsFfi(
+                    group: group,
+                    members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex), Self.otherMember(peer)]
+                )
+            )
+            return Self.leftDirectChatRow(groupIdHex: groupIdHex, peerIdHex: peer).row
+        }
+        state.setChats(rows.map { state.baseChatItem(from: $0, account: accountItem) }, forAccountId: accountItem.id)
+        await state.enrichChatRows(rows, account: accountItem)
+        let ownTitle = try #require(state.chatItem(accountId: accountItem.id, chatId: "with-alice")?.title)
+        state.setContactNickname(nickname == nil ? "Ali" : nil, forContactAccountIdHex: alice)
+
+        // The second pass has been past Alice's chat once it waits for who is in Bob's.
+        state.invalidateGroupMembers(for: "with-bob")
+        runtime.groupDetailsGateEnabled = true
+        let pass = Task { await state.enrichChatRows(rows, account: accountItem) }
+        await runtime.groupDetailsGate.waitUntilReached()
+        state.setContactNickname(nickname, forContactAccountIdHex: alice)
+        runtime.releaseGroupDetailsGate()
+        await pass.value
+
+        let title = state.chatItem(accountId: accountItem.id, chatId: "with-alice")?.title
+        #expect(title == nickname ?? ownTitle)
     }
 
     @MainActor
