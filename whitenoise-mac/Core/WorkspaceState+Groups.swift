@@ -56,7 +56,7 @@ extension WorkspaceState {
         let generation = claimConversationMetadataGeneration(for: chat.id)
         let epoch = conversationMetadataEpoch
 
-        guard !chat.isDirect, let client, let activeAccount, let accountId = activeAccountId else {
+        guard let client, let activeAccount, let accountId = activeAccountId else {
             if conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
             {
@@ -79,6 +79,15 @@ extension WorkspaceState {
                 conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
             else { return }
+            // Only a chat whose members something has asked for: storing them looks up everyone's
+            // profile on the relays.
+            if groupMemberDetailsCache[chat.id] != nil {
+                storeGroupMembers(
+                    resolvedDetails.members,
+                    welcomerAccountIdHex: resolvedDetails.group.welcomerAccountIdHex,
+                    for: chat.id
+                )
+            }
             conversationMetadataByChat[chat.id] = ConversationMetadata(
                 memberCount: resolvedDetails.members.count,
                 disappearingMessageSecs: resolvedDetails.group.disappearingMessageSecs,
@@ -86,7 +95,9 @@ extension WorkspaceState {
                 reinitSuccessorGroupIdHex: resolvedDetails.group.successorGroupIdHex
             )
         } catch {
+            // A read the group's next change cancelled says nothing about what is shown.
             guard
+                !Task.isCancelled,
                 activeAccountId == accountId,
                 conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation

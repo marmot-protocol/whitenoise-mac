@@ -735,7 +735,8 @@ final class WorkspaceState {
     /// Per-group membership cache used by chat-list enrichment and timeline sender-name
     /// projection. Group rows already carry the latest group metadata; these call sites only
     /// need members to identify direct chats and provide member-name fallbacks, so cache just
-    /// that membership slice and invalidate it on membership-changing subscription events.
+    /// that membership slice. The open chat's is replaced when its group changes
+    /// (`FollowsGroupChanges`), any other chat's when it is opened.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's
