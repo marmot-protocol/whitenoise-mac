@@ -1,7 +1,10 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues { @Entry var initialImageZoom: ImageZoomState? = nil }
+
 struct MessageImageGalleryOverlay: View {
+    @Environment(\.initialImageZoom) private var initialZoom
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.mediaDownloadNotices) private var mediaDownloadNotices
     let presentation: MessageImageGalleryPresentation
@@ -135,6 +138,7 @@ struct MessageImageGalleryOverlay: View {
         // Paging out of a magnified photo would drop the next one in at someone else's
         // zoom, so each image starts fitted. Flutter suppresses paging entirely while
         // zoomed; the chevrons above disable for the same reason.
+        .onAppear { if let initialZoom { zoom = initialZoom } }
         .onChange(of: selectedIndex) { zoom.reset() }
     }
 

@@ -666,7 +666,10 @@ private struct SelectedMemberChipFlow: View {
 
 // MARK: - Set Up Group
 
+extension EnvironmentValues { @Entry var initialGroupPicture: GroupDraftPicture? = nil }
+
 struct NameGroupPanelView: View {
+    @Environment(\.initialGroupPicture) private var initialPicture
     @Environment(WorkspaceState.self) private var workspace
     /// The picture Create founds the group with, and why a pick failed. Held by the drawer rather
     /// than here, so going back to change the members keeps the picture, as it keeps the name.
@@ -805,6 +808,7 @@ struct NameGroupPanelView: View {
             workspace.composeGoBack()
         }
         .task {
+            if let initialPicture { draftPicture = initialPicture }
             isNameFocused = true
         }
     }

@@ -345,6 +345,7 @@ private enum PollHover {
 }
 
 private struct PollOptionRow: View {
+    @Environment(\.initialRowHover) private var initialRowHover
     @State private var isHovering = false
     let option: MessagePoll.Option
     let visualState: PollOptionVisualState
@@ -388,6 +389,7 @@ private struct PollOptionRow: View {
             }
             .buttonStyle(.plain)
             .pointerStyle(.link)
+            .onAppear { if initialRowHover == option.label { isHovering = true } }
             .onHover { isHovering = $0 }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(labelText)
@@ -517,8 +519,11 @@ nonisolated enum PollFooter {
     }
 }
 
+extension EnvironmentValues { @Entry var initialPollDraft: PollDraft? = nil }
+
 /// Sheet for composing a group poll. It dismisses only after MDK accepts the poll.
 struct PollComposerSheet: View {
+    @Environment(\.initialPollDraft) private var initialDraft
     let onSend: (PollDraft.Submission) async throws -> Void
     let onCancel: () -> Void
 
@@ -632,6 +637,7 @@ struct PollComposerSheet: View {
         .onSubmit(send)
         .frame(width: 440)
         .opensWithoutFieldFocus()
+        .onAppear { if let initialDraft { draft = initialDraft } }
         .interactiveDismissDisabled(isSending)
         .onChange(of: draft) {
             issue = nil

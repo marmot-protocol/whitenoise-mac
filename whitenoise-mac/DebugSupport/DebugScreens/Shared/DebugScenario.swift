@@ -26,6 +26,7 @@
         }
 
         var start: Start = .chats
+        var savesInTemporaryFolder = false
         /// The profiles on this Mac, the open one first. The usual one, or none when signed out.
         var profiles: [AccountSummaryFfi]?
         var isOffline = false

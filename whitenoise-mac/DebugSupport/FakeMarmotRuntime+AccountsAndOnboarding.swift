@@ -65,6 +65,7 @@
         }
         func normalizeMemberRef(memberRef: String) throws -> MemberRefFfi {
             recordSyncCall("normalizeMemberRef")
+            if invalidMemberRefs.contains(memberRef) { throw MarmotKitError.InvalidIdentity(details: "Invalid key") }
             if let member = normalizedMembersByRef[memberRef] {
                 return member
             }
@@ -79,6 +80,7 @@
                 _refreshedProfileIds.append(accountIdHex)
                 _lastProfileRefreshRelays = relays
             }
+            await memberLookupGate?.passIfArmed()
             if let delay = profileRefreshDelaysByAccountId[accountIdHex] {
                 try await Task.sleep(nanoseconds: delay)
             }
@@ -480,6 +482,7 @@
             await subscription.next()
         }
         func blockUser(accountRef: String, userAccountIdHex: String) async throws {
+            await chatInfoActionGate.passIfArmed()
             if let blockUserError { throw blockUserError }
             guard
                 !blockedUsers.contains(where: { $0.publicKey.caseInsensitiveCompare(userAccountIdHex) == .orderedSame })
@@ -487,6 +490,7 @@
             blockedUsers.append(BlockedUserFfi(publicKey: userAccountIdHex, isPrivate: true, createdAtMs: 0))
         }
         func unblockUser(accountRef: String, userAccountIdHex: String) async throws {
+            await chatInfoActionGate.passIfArmed()
             if let unblockUserError { throw unblockUserError }
             blockedUsers.removeAll { $0.publicKey.caseInsensitiveCompare(userAccountIdHex) == .orderedSame }
         }

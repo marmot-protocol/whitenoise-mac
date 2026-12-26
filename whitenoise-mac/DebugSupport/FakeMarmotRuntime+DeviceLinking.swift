@@ -308,6 +308,7 @@
         func confirmPeerPqKey(
             accountRef: String, peerAccountIdHex: String, observedPqKeyHashHex: String?
         ) async throws {
+            await chatInfoActionGate.passIfArmed()
             if let peerPqKeyActionError { throw peerPqKeyActionError }
             confirmedPeerPqKeys.append((peerAccountIdHex, observedPqKeyHashHex))
             peerPqKeyAlertsList.removeAll {

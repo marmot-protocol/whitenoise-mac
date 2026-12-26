@@ -144,6 +144,7 @@
             return historyNoticeRecords
         }
         func dismissHistoryNotice(accountRef: String, noticeId: String) async throws -> Bool {
+            await dismissHistoryGate.passIfArmed()
             if let recoveryActionError { throw recoveryActionError }
             dismissedHistoryNoticeIds.append(noticeId)
             guard let index = historyNoticeRecords.firstIndex(where: { $0.noticeId == noticeId }) else { return false }
@@ -170,12 +171,14 @@
                 notices: historyNoticeRecords)
         }
         func cancelLeave(accountRef: String, groupIdHex: String) async throws {
+            await composerActionGate.passIfArmed()
             cancelLeaveGroupIds.append(groupIdHex)
             if let cancelLeaveError { throw cancelLeaveError }
         }
         func confirmGroupRejoin(
             accountRef: String, welcomeIdHex: String, localStateToken: String
         ) async throws -> GroupRecoveryStatusFfi {
+            await chatInfoActionGate.passIfArmed()
             if let recoveryActionError { throw recoveryActionError }
             guard
                 let match = groupRecoveryStatuses.values.first(where: {
@@ -226,12 +229,15 @@
         func contentReports(
             accountRef: String, groupIdHex: String, messageId: String?, after: String?, limit: UInt32
         ) throws -> ContentReportPageFfi {
+            if after != nil { nextReportsGate?.passIfArmed() }
             contentReportRequests.append((groupIdHex, messageId, after))
             return contentReportPage
         }
         func dismissReports(
             accountRef: String, groupIdHex: String, reportIds: [String], explanation: String
         ) async throws -> SendSummaryFfi {
+            await dismissReportGate?.passIfArmed()
+            if let dismissReportFailure { throw dismissReportFailure }
             dismissedReportIDs.append(reportIds)
             contentReportPage.reports.removeAll { reportIds.contains($0.reportIdHex) }
             return SendSummaryFfi(published: 1, messageIds: ["dismiss-report"])
@@ -242,6 +248,8 @@
             nil
         }
         func forgetGroupLocal(accountRef: String, groupIdHex: String) async throws -> Bool {
+            await chatInfoActionGate.passIfArmed()
+            if let forgetLocalError { throw forgetLocalError }
             forgottenGroupIDs.append(groupIdHex)
             let existed = groups.contains { $0.groupIdHex == groupIdHex }
             groups.removeAll { $0.groupIdHex == groupIdHex }
@@ -494,6 +502,7 @@
             } else {
                 throw FakeMarmotRuntimeError.unused
             }
+            if heldRosterGroupId == groupIdHex { await chatInfoActionGate.passIfArmed() }
             await groupDetailsGate.passIfArmed()
             return result
         }
@@ -651,6 +660,8 @@
         /// Refused like MDK when the activation is not `eligible`; otherwise a group change that passes
         /// the advisory gate like every other.
         func enableAccountDevices(accountRef: String, groupIdHex: String) async throws -> GroupMutationResultFfi {
+            await chatInfoActionGate.passIfArmed()
+            if let enableDevicesError { throw enableDevicesError }
             let readiness =
                 accountDevicesReadiness[groupIdHex]
                 ?? AccountDevicesReadinessFfi(activation: .notAdmin, ownAccount: nil, blockingAccounts: [])
@@ -770,6 +781,7 @@
             return request
         }
         func acknowledgeDisbandFailure(accountRef: String, groupIdHex: String) async throws -> Bool {
+            await chatInfoActionGate.passIfArmed()
             acknowledgeDisbandFailureCallCount += 1
             if let acknowledgeDisbandFailureError { throw acknowledgeDisbandFailureError }
             // `GroupDisbandState` reads a failure off either record, so either one holding it counts,
@@ -1068,6 +1080,7 @@
             return nextRetentionSweepDueResult
         }
         func dismissReinitSuccessorNotice(accountRef: String, groupIdHex: String) async throws {
+            await composerActionGate.passIfArmed()
             if let dismissReinitSuccessorError { throw dismissReinitSuccessorError }
             dismissedReinitSuccessorGroupIds.append(groupIdHex)
             if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {

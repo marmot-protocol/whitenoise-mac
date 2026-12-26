@@ -1,9 +1,14 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var composerGIFKey: String? = GiphyBuildConfig.current().apiKey
+}
+
 /// Standalone composer view so high-frequency draft edits, mention/emoji pickers, dictation
 /// updates, and voice-recording meter ticks invalidate only the composer instead of
 /// `ConversationView.body` and the transcript table.
 struct ConversationComposerControls: View {
+    @Environment(\.composerGIFKey) private var composerGIFKey
     let workspace: WorkspaceState
     let chat: ChatItem
     let model: ConversationViewModel
@@ -91,7 +96,7 @@ struct ConversationComposerControls: View {
                     // A GIF goes out as its GIPHY text envelope, through the same durable text
                     // send the conversation model uses, so it needs no composer state of its own.
                     ComposerAttachmentMenu(
-                        giphyAPIKey: canUseComposer ? GiphyBuildConfig.current().apiKey : nil,
+                        giphyAPIKey: canUseComposer ? composerGIFKey : nil,
                         isDisabled: workspace.isSending,
                         onAttachFiles: onAttachFiles,
                         // Not a `sendDraft()`, so the send signal never moves; scroll to it here.

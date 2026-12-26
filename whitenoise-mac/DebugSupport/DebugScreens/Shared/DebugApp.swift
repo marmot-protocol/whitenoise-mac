@@ -18,6 +18,21 @@
         let runtime: FakeMarmotRuntime
         let workspace: WorkspaceState
         let session = SessionState()
+        var initialPollDraft: PollDraft?
+        var initialDraftPicture: GroupDraftPicture?
+        var presentedSheet: AnyView?
+        var sheetReached: () -> Bool = { false }
+        var initialImageZoom: ImageZoomState?
+        var prepareConversation: ((AccountScope, String) -> Void)?
+        var dictationEngine: DictationEngine?
+        var translationCatalog: MessageTranslationLanguageCatalog?
+        @ObservationIgnored var fileDrag: DebugDrop?
+        var gifKey: String? = "debug-screens"
+        let linkConfirmation = ExternalLinkConfirmationController()
+        var windowAppearsActive: Bool?
+        var sidebarSearchKey: SidebarSearchKey?
+        var sidebarMediaPolicy: MediaAutoDownloadPolicy?
+        var sidebarOfficials = OfficialAccounts.current
         let settings: SettingsWindowCoordinator
         let mediaLibrary: MediaLibraryWindowCoordinator
         let addProfile = AddProfileSheetModel()
@@ -27,6 +42,10 @@
         @ObservationIgnored weak var settingsWindow: NSWindow?
         /// Leaves the next profile signed in to waiting for its setup to load.
         @ObservationIgnored var holdsNextProfile = false
+        /// Reads and sends kept in progress until the chat closes.
+        @ObservationIgnored var heldChatReads: [BlockingFfiGate] = []
+        @ObservationIgnored var heldChatActions: [AsyncFfiGate] = []
+
         @ObservationIgnored private let conversationProjection = ConversationProjectionCoordinator()
         @ObservationIgnored private var accountUpdate: Task<Void, Never>?
         @ObservationIgnored private var acting: Task<Void, Never>?
@@ -53,7 +72,8 @@
             var failure: MarmotKitError?
             if case .launching(let reason) = scenario.start { failure = reason }
             workspace = DebugFixtures.makeWorkspace(
-                runtime: runtime, failure: failure, appearance: appearance, language: language)
+                runtime: runtime, failure: failure, appearance: appearance, language: language,
+                savesInTemporaryFolder: scenario.savesInTemporaryFolder)
             workspace.isOffline = scenario.isOffline
             settings = SettingsWindowCoordinator(workspace: workspace)
             settings.installAddProfileAction { [weak workspace, addProfile] in
@@ -125,11 +145,30 @@
         func finish() {
             guard !isFinished else { return }
             isFinished = true
+            presentedSheet = nil
+            sheetReached = { false }
+            fileDrag?.draggingPasteboard.releaseGlobally()
+            fileDrag = nil
             acting?.cancel()
             accountUpdate?.cancel()
             // What was held goes on for a moment, up to opening the chats. Without a runtime that starts
             // nothing new.
             workspace.client = nil
+            for gate in heldChatReads { gate.release() }
+            for gate in heldChatActions { gate.release() }
+            runtime.stickerSyncGate.release()
+            runtime.composerActionGate.release()
+            runtime.messageDraftReadGate.release()
+            runtime.messageActionGate.release()
+            runtime.groupInviteGate.release()
+            runtime.createGroupGate.release()
+            runtime.groupMutationGate.release()
+            runtime.groupDetailsGate.release()
+            runtime.installStickerPackGate.release()
+            runtime.fetchStickerAssetGate.release()
+            runtime.syncEmojiSetsGate.release()
+            runtime.fetchEmojiSetAssetGate.release()
+            runtime.installEmojiSetGate.release()
             runtime.loginGate.release()
             runtime.createIdentityGate.release()
             runtime.onboardingRunGate.release()
@@ -161,6 +200,12 @@
 
         func synchronizeConversationProjection() async {
             guard !isFinished else { return }
+            if let prepareConversation, let scope = session.accountScope, let chat = workspace.selectedChat {
+                prepareConversation(scope, chat.id)
+            }
+            if let dictationEngine, let chat = workspace.selectedChat {
+                _ = session.accountScope?.conversationModel(groupIdHex: chat.id, dictationEngine: dictationEngine)
+            }
             await conversationProjection.synchronize(scope: session.accountScope, workspace: workspace)
         }
 
@@ -174,6 +219,7 @@
                 runtime: workspace.client,
                 connectivityAvailable: !workspace.isOffline,
                 preferences: workspace.preferences,
+                translationCatalog: translationCatalog,
                 ownerAuthenticator: scenario.ownerAuthenticator,
                 relayListsDidChange: { [weak workspace] in
                     guard let workspace, let accountID = activatingAccountID else { return }
@@ -317,6 +363,13 @@
             return list.bounds.height > 0 && list.visibleRect.maxY >= list.bounds.maxY - 1
         }
 
+        /// Bring the newly revealed rows into view after a disclosure changes the height.
+        func scrollChatInfo(by distance: CGFloat) async {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let list = chatInfoList else { return }
+            list.scroll(NSPoint(x: 0, y: list.visibleRect.minY + distance))
+        }
+
         /// What scrolls in Chat Info: the outermost list in the window's trailing half.
         private var chatInfoList: NSView? {
             guard let content = window?.contentView else { return nil }
@@ -353,9 +406,19 @@
                 case .nothing:
                     DebugEmptyWindow()
                 case .app:
-                    ContentView(settings: app.settings, addProfile: app.addProfile, mediaLibrary: app.mediaLibrary)
+                    ContentView(
+                        externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
+                        addProfile: app.addProfile, mediaLibrary: app.mediaLibrary, mediaPolicy: app.sidebarMediaPolicy)
                 }
             }
+            .transformEnvironment(\.appearsActive) { active in
+                if let override = app.windowAppearsActive { active = override }
+            }
+            .environment(\.initialPollDraft, app.initialPollDraft)
+            .environment(\.initialImageZoom, app.initialImageZoom)
+            .environment(\.sidebarSearchKey, app.sidebarSearchKey)
+            .environment(\.officialAccounts, app.sidebarOfficials)
+            .environment(\.composerGIFKey, app.gifKey)
             .environment(app.workspace)
             .environment(app.session)
             .modifier(DebugAppUpdates(app: app))

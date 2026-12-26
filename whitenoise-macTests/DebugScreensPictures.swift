@@ -8,14 +8,14 @@ import Testing
 @testable import whitenoise_mac
 
 /// Not a check: draws every state of Debug Screens to a file, to look through many at once. It runs only
-/// when asked, with a folder to put the pictures in and, for a few sections only, their titles:
+/// when asked, with a folder to put the pictures in and, for a few parts or sections only, their titles:
 ///
 ///     TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIONS="Photos,Polls" \\
 ///         just test-only DebugScreensPictures
 ///
 /// `TEST_RUNNER_DEBUG_SCREENS_SIZE="1180x2400"` draws a taller window, for long chats.
 ///
-/// Glass draws as nothing, because it needs a window on screen.
+/// Glass is white here, because the real thing needs a window on screen.
 @MainActor
 @Suite(.serialized)
 struct DebugScreensPictures {
@@ -27,8 +27,12 @@ struct DebugScreensPictures {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let wanted = ProcessInfo.processInfo.environment["DEBUG_SCREENS_SECTIONS"]?.split(separator: ",").map(
             String.init)
-        var waiting = DebugParts.all.flatMap(\.sections).filter { wanted?.contains($0.title) ?? true }
-            .flatMap(\.screens)[...]
+        var waiting = DebugParts.all.flatMap { part in
+            part.sections.filter { section in
+                wanted.map { $0.contains(part.title) || $0.contains(section.title) } ?? true
+            }
+        }
+        .flatMap(\.screens)[...]
         // People's pictures come through one loader for the whole app.
         ProfileImageLoader.shared.install(runtime: DebugFixtures.makeRuntime(), accountRef: "pictures")
         defer { ProfileImageLoader.shared.install(runtime: nil, accountRef: nil) }
@@ -58,44 +62,85 @@ struct DebugScreensPictures {
         }
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
         app.begin()
-        // Whatever the state does next, and its pictures and files.
+        if let check = screen.check, await !window.settle(until: { check.isReached(app) }) {
+            Issue.record("\(screen.name) was drawn before it was reached")
+        }
+        // Its pictures and files, and whatever still moves.
         try? await Task.sleep(for: .seconds(2.5))
         let name = screen.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: " -")
-        for (suffix, shown) in [
-            ("", window.main), (" (sheet)", window.main.attachedSheet), (" (settings)", window.settings),
-            (" (settings sheet)", window.settings?.attachedSheet), (" (popover)", window.main.childWindows?.last),
-        ] {
-            guard let picture = shown.flatMap(Self.picture) else { continue }
-            try? picture.write(to: folder.appendingPathComponent(name + suffix + ".png"))
-        }
+        // Settings is a window of its own, and then it is the one to look at.
+        guard let picture = Self.picture(of: window.settings ?? window.main) else { return }
+        try? picture.write(to: folder.appendingPathComponent(name + ".png"))
     }
 
+    /// A window with the sheets and popovers over it, each in its place.
     private static func picture(of window: NSWindow) -> Data? {
-        guard let view = window.contentView, let layer = view.layer else { return nil }
-        view.layoutSubtreeIfNeeded()
-        view.displayIfNeeded()
+        var windows = [window]
+        var next = 0
+        while next < windows.count {
+            // AppKit lays an empty glass window over an alert, which would cover it.
+            let children = (windows[next].childWindows ?? []).filter { !$0.className.contains("GlassEffect") }
+            let sheet = [windows[next].attachedSheet].compactMap(\.self)
+            windows += (children + sheet).filter { !windows.contains($0) }
+            next += 1
+        }
+        let frames = windows.map { $0.convertToScreen($0.contentView?.frame ?? .zero) }
+        let area = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
         guard
             let picture = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width), pixelsHigh: Int(view.bounds.height),
+                bitmapDataPlanes: nil, pixelsWide: Int(area.width), pixelsHigh: Int(area.height),
                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                 bytesPerRow: 0, bitsPerPixel: 0),
             let context = NSGraphicsContext(bitmapImageRep: picture)?.cgContext
         else { return nil }
-        context.setFillColor(.white)
-        context.fill(view.bounds)
+        for (window, frame) in zip(windows, frames) {
+            context.saveGState()
+            context.translateBy(x: frame.minX - area.minX, y: frame.minY - area.minY)
+            let bounds = CGRect(origin: .zero, size: frame.size)
+            if window !== windows[0] {
+                context.setFillColor(.black.copy(alpha: 0.2)!)
+                context.fill(bounds.insetBy(dx: -1, dy: -1))
+            }
+            context.setFillColor(.white)
+            context.fill(bounds)
+            context.clip(to: bounds)
+            draw(window, in: context)
+            context.restoreGState()
+        }
+        return picture.representation(using: .png, properties: [:])
+    }
+
+    private static func draw(_ window: NSWindow, in context: CGContext) {
+        guard let view = window.contentView, let layer = view.layer else { return }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
         if view.isFlipped {
             context.translateBy(x: 0, y: view.bounds.height)
             context.scaleBy(x: 1, y: -1)
         }
-        func glass(in layer: CALayer) -> [CALayer] {
-            let kind = NSStringFromClass(type(of: layer))
-            if kind.contains("Backdrop") || kind.contains("SDF") { return [layer] }
-            return (layer.sublayers ?? []).flatMap(glass)
+        // Glass draws as nothing outside a screen. What lies on a button or a menu of glass still can, over
+        // white. The sidebar and popovers are glass behind their content, which would cover it.
+        func isSmall(_ layer: CALayer) -> Bool {
+            layer.bounds.width * layer.bounds.height < view.bounds.width * view.bounds.height / 5
         }
-        let hidden = glass(in: layer).filter { !$0.isHidden }
+        var hidden: [CALayer] = []
+        var backed: [CALayer] = []
+        func prepare(_ layer: CALayer) {
+            let kind = NSStringFromClass(type(of: layer))
+            let inside = layer.sublayers ?? []
+            if kind == "SwiftUI.SDFLayer", !inside.isEmpty, isSmall(layer) {
+                if layer.backgroundColor == nil { backed.append(layer) }
+            } else if kind.contains("Backdrop") || kind.contains("SDF") {
+                if !layer.isHidden { hidden.append(layer) }
+                return
+            }
+            inside.forEach(prepare)
+        }
+        prepare(layer)
         for layer in hidden { layer.isHidden = true }
+        for layer in backed { layer.backgroundColor = .init(gray: 1, alpha: 0.94) }
         layer.render(in: context)
         for layer in hidden { layer.isHidden = false }
-        return picture.representation(using: .png, properties: [:])
+        for layer in backed { layer.backgroundColor = nil }
     }
 }

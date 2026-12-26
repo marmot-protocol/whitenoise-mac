@@ -1,0 +1,144 @@
+// coverage:ignore-file
+//
+//  DebugChatPart+Sheets.swift
+//
+//  Earlier versions of a message and the people who voted in a poll.
+//
+
+#if DEBUG
+    import MarmotKit
+    import SwiftUI
+
+    extension DebugChatPart {
+        private enum Page { case full, more, empty, loading, failed }
+
+        static let history = DebugSection(
+            "Message Edit History",
+            [
+                history("all versions", "The sender changed the meeting time twice.", .full),
+                history("earlier versions", "There are more changes to read.", .more),
+                history("no versions", "This Mac doesn’t have the older versions.", .empty),
+                history("loading versions", "The changes are still loading.", .loading),
+                history("couldn’t load versions", "The earlier messages couldn’t be read.", .failed),
+            ])
+
+        private static func history(_ title: String, _ note: String, _ page: Page) -> DebugScreen {
+            let current = "Meet by the library at half past six."
+            let scenario = DebugScenario.chat([
+                DebugMessage(.dan, "Where shall we meet?", 45),
+                DebugMessage(.carol, current, 38).edited(times: 2),
+            ]).preparing { app in
+                guard let record = app.runtime.timelinePagesByGroupId[DebugFixtures.groupIdHex]?.messages.last else {
+                    return
+                }
+                let versions = [current, "Meet by the library at six.", "Meet at five."].enumerated().map { i, text in
+                    TimelineEditVersionFfi(
+                        messageIdHex: i == 2 ? record.messageIdHex : "\(record.messageIdHex)-edit-\(i)",
+                        editedAt: record.timelineAt + UInt64(2 - i) * 30, plaintext: text)
+                }
+                switch page {
+                case .loading: app.runtime.editHistoryReadGate = app.holdRead()
+                case .failed: app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
+                case .empty: break
+                case .full, .more:
+                    app.runtime.messageEditHistoryPages[record.messageIdHex] = versions.splitPages(more: page == .more)
+                }
+            }.then { app in
+                app.workspace.messagePendingEditHistory = await app.lastMessage()
+            }
+            return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
+                switch page {
+                case .full: app.shows("Current") || app.shows("Meet at five.")
+                case .more: app.shows("Load More")
+                case .loading: app.runtime.editHistoryReadGate?.didReach == true
+                case .failed: app.shows("Retry")
+                case .empty: app.shows("Earlier versions aren’t available on this Mac.")
+                }
+            }
+        }
+
+        static let votes = DebugSection(
+            "Chat Poll Votes",
+            [
+                votes("by option", "The group can see who chose each day.", .full),
+                votes("more votes", "The list continues on another page.", .more),
+                votes("no votes", "Nobody has chosen a day yet.", .empty),
+                votes("loading votes", "The list of voters is still loading.", .loading),
+                votes("couldn’t load votes", "The list couldn’t be read.", .failed),
+            ])
+
+        private static let meeting = DebugMessage(.carol, "When can you meet?", 30)
+            .poll([("Thursday", 2), ("Friday", 1)], endsAt: DebugFixtures.daysAgo(-2))
+
+        private static func votes(_ title: String, _ note: String, _ page: Page) -> DebugScreen {
+            let empty = DebugMessage(.carol, "When can you meet?", 30).poll([("Thursday", 0), ("Friday", 0)])
+            let scenario = DebugScenario.chat([page == .empty ? empty : meeting]).preparing { app in
+                let votes = [DebugChats.Person.carol, .dan, .erin].enumerated().map { i, person in
+                    PollVoteFfi(
+                        voterAccountIdHex: person.id, optionIds: [i == 1 ? "option-1" : "option-0"],
+                        votedAt: DebugFixtures.minutesAgo(Double(25 - i * 5)))
+                }
+                switch page {
+                case .loading: app.runtime.pollVotesGates = [app.holdRead()]
+                case .failed: app.runtime.pollVotesError = MarmotKitError.NoUsableRelay
+                case .empty: break
+                case .full: app.runtime.pollVotePages = [.init(votes: votes, hasMoreAfter: false)]
+                case .more:
+                    app.runtime.pollVotePages = [
+                        .init(votes: Array(votes.prefix(2)), hasMoreAfter: true),
+                        .init(votes: Array(votes.suffix(1)), hasMoreAfter: false),
+                    ]
+                }
+            }.then { app in
+                guard let item = await app.lastMessage(), let poll = item.poll else { return }
+                app.chatModel?.showPollVotes(messageIdHex: item.id, poll: poll)
+            }
+            return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
+                guard let model = app.chatModel?.pollVotes else { return false }
+                switch page {
+                case .full: return model.votes.count == 3
+                case .more: return model.hasMoreAfter
+                case .empty: return model.showsNoVotes
+                case .loading: return model.isLoading && app.heldChatReads.first?.didReach == true
+                case .failed: return model.failed
+                }
+            }
+        }
+
+        static let voting = DebugSection(
+            "Voting in Chat",
+            [
+                DebugScreen(
+                    "already voted", "The reader has chosen one day.",
+                    .chat([DebugMessage(.carol, "Which day?", 45).poll([("Thursday", 2), ("Friday", 1)], chosen: [0])])
+                ).shows { $0.hasLoadedChat },
+                DebugScreen(
+                    "read only", "The group has invited the reader, who can’t vote yet.",
+                    .chat([meeting]) {
+                        $0.isInvitation = true
+                        $0.isMine = false
+                        $0.admins = [.carol]
+                    }
+                ).shows { $0.chatModel?.snapshot?.pendingConfirmation == true },
+                DebugScreen(
+                    "sending a vote", "The reader has just chosen Friday.",
+                    .chat([meeting]).preparing { $0.runtime.pollVoteGates = [$0.holdAction()] }.then { app in
+                        guard let item = await app.lastMessage(), let poll = item.poll else { return }
+                        try? await app.chatModel?.votePoll(option: "option-1", messageIdHex: item.id, poll: poll)
+                    }
+                ).shows {
+                    $0.chatModel?.pendingPollSelections.isEmpty == false && $0.heldChatActions.first?.didReach == true
+                },
+            ])
+    }
+
+    private extension Array where Element == TimelineEditVersionFfi {
+        func splitPages(more: Bool) -> [TimelineEditHistoryPageFfi] {
+            guard more else { return [.init(versions: reversed(), hasMoreBefore: false)] }
+            return [
+                .init(versions: prefix(2).reversed(), hasMoreBefore: true),
+                .init(versions: Array(suffix(1)), hasMoreBefore: false),
+            ]
+        }
+    }
+#endif

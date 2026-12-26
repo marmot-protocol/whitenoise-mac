@@ -113,7 +113,7 @@
         @MainActor
         static func makeWorkspace(
             runtime: FakeMarmotRuntime, failure: MarmotKitError?, appearance: AppearancePreference,
-            language: AppLanguage
+            language: AppLanguage, savesInTemporaryFolder: Bool = false
         ) -> WorkspaceState {
             let cacheRoot = URL(fileURLWithPath: runtime.storageRootPath)
                 .appendingPathComponent("media-cache", isDirectory: true)
@@ -127,6 +127,10 @@
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),
                 preferences: preferences,
+                mediaDownloadDestinationStore: savesInTemporaryFolder
+                    ? UserDefaultsMediaDownloadDestinationStore(
+                        defaults: EphemeralUserDefaults(), downloadsFolder: cacheRoot.deletingLastPathComponent())
+                    : nil,
                 clientFactory: {
                     if let failure { throw failure }
                     return runtime

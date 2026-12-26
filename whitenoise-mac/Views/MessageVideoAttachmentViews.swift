@@ -86,6 +86,7 @@ struct MessageVideoAttachmentPlayer: View {
     @State private var playbackPreparationID: UUID?
     @State private var playbackTask: Task<Void, Never>?
     @State private var endOfPlaybackObserver: NSObjectProtocol?
+    @Environment(\.initialRowHover) private var initialRowHover
     @State private var isHovering = false
 
     private var isPreparingPlayback: Bool {
@@ -132,6 +133,7 @@ struct MessageVideoAttachmentPlayer: View {
             }
         }
         .contentShape(Rectangle())
+        .onAppear { if initialRowHover != nil { isHovering = true } }
         .onHover { isHovering = $0 }
         // Transcript rows are intentionally eager, so scrolling this tile out of the viewport
         // does not trigger onDisappear. Tear down here as well to release the player and delete

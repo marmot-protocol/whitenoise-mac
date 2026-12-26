@@ -1,0 +1,89 @@
+// coverage:ignore-file
+//
+//  DebugChatPart+Windows.swift
+//
+//  Conversation sizes, dragging files and received animations.
+//
+
+#if DEBUG
+    import AppKit
+
+    extension DebugChatPart {
+        static let sizes = DebugSection(
+            "Chat Window",
+            [
+                resize("narrowest", "The window is as narrow as it goes.", ChatInfoWindowMinimum.fullWidth),
+                resize(
+                    "narrow with chat info", "Chat Info is open at the smallest window size.",
+                    ChatInfoWindowMinimum.fullWidth, info: true),
+                resize("very wide", "The chat stretches across a large display.", 2040),
+                drag(false), drag(true),
+            ])
+        private static func resize(_ title: String, _ note: String, _ width: CGFloat, info: Bool = false) -> DebugScreen
+        {
+            DebugScreen(
+                title, note,
+                .chat(club).then { app in
+                    if info { await app.openChatInfo() }
+                    app.window?.setContentSize(NSSize(width: width, height: width > 1200 ? 900 : 620))
+                }
+            ).shows {
+                $0.hasLoadedChat && $0.window?.contentView?.bounds.width == width
+                    && $0.workspace.isGroupDetailsPresented == info
+            }
+        }
+        private static func drag(_ editing: Bool) -> DebugScreen {
+            DebugScreen(
+                editing ? "over an edit" : "holding a file",
+                editing
+                    ? "A file can’t be added while editing a message."
+                    : "The reader is holding a picture over the chat.",
+                .chat(club + [DebugMessage(.me, "I’ll bring the map.", 2)]).then { app in
+                    guard let item = await app.lastMessage() else { return }
+                    if editing {
+                        app.workspace.startEditingMessage(item)
+                        await app.wait { app.workspace.editingMessageContext != nil }
+                        try? await Task.sleep(for: .milliseconds(300))
+                    }
+                    let root = URL(fileURLWithPath: app.runtime.storageRootPath)
+                    let photo = root.appendingPathComponent("Walk.jpg")
+                    do {
+                        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                        try DebugMedia.photo(.forest).data.write(to: photo)
+                        app.drop([photo], holding: true)
+                    } catch { return }
+                }
+            ).shows {
+                $0.hasLoadedChat && ($0.workspace.editingMessageContext != nil) == editing
+                    && $0.fileDrag != nil && $0.workspace.pendingMediaAttachments.isEmpty
+            }
+        }
+
+        static let animations = DebugSection(
+            "GIFs in Chat",
+            [
+                gif("playing", "A friend sent a moving picture.", "sea"),
+                gif("click to load", "Automatic loading is off.", "night", held: true),
+                gif("loading", "The picture is downloading.", "waiting"),
+                gif("couldn’t load", "The download failed.", "failed"),
+                gif("unsupported", "The picture arrived in a format the app can’t play.", "unsupported"),
+            ])
+        private static func gif(_ title: String, _ note: String, _ name: String, held: Bool = false) -> DebugScreen {
+            let address = "https://media.giphy.com/media/debug-screens/\(name).gif"
+            return DebugScreen(
+                title, note,
+                .chat([DebugMessage(.dan, "Look at this!", 12), DebugMessage(.dan, address + "\nvia GIPHY", 11)])
+                    .preparing { app in
+                        app.workspace.preferences.remoteGIFLoading.setAutomaticallyLoads(!held)
+                    }
+            ).shows { app in
+                guard app.hasLoadedChat, let url = URL(string: address),
+                    app.messageControl(named: "GIF via GIPHY") != nil
+                else { return false }
+                if name == "sea" { return GiphyPlaybackCache.shared.playback(for: url) != nil }
+                if name == "unsupported" { return GiphyPlaybackCache.shared.isUnsupported(url) }
+                return app.workspace.preferences.remoteGIFLoading.automaticallyLoads != held
+            }
+        }
+    }
+#endif

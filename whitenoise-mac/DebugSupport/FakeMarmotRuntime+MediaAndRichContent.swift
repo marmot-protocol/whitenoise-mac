@@ -222,10 +222,12 @@
             url: String,
             maxBytes: UInt64
         ) async throws -> Data {
-            downloadedProfileImageRequests.append(url)
-            downloadedProfileImageCalls.append(
-                (accountRef: accountRef, profileAccountIdHex: profileAccountIdHex, url: url, maxBytes: maxBytes)
-            )
+            recordedStateLock.withLock {
+                downloadedProfileImageRequests.append(url)
+                downloadedProfileImageCalls.append(
+                    (accountRef: accountRef, profileAccountIdHex: profileAccountIdHex, url: url, maxBytes: maxBytes)
+                )
+            }
             if blockedProfileImageAccountIds.contains(profileAccountIdHex.lowercased()) {
                 throw MarmotKitError.HeldForBlockedAccount
             }
@@ -330,6 +332,7 @@
             return limit.map { Array(packs.prefix(Int($0))) } ?? packs
         }
         func syncStickerPacks(accountRef: String) async throws -> StickerSyncResultFfi {
+            await stickerSyncGate.passIfArmed()
             syncStickerPacksCallCount += 1
             if let syncStickerPacksError { throw syncStickerPacksError }
             return StickerSyncResultFfi(
@@ -383,6 +386,7 @@
         func sendTaggedSticker(
             accountRef: String, groupIdHex: String, stickerRef: StickerRefFfi, messageTags: [[String]]
         ) async throws -> SendSummaryFfi {
+            await composerActionGate.passIfArmed()
             if let sendStickerError { throw sendStickerError }
             sentStickers.append((groupIdHex, stickerRef, messageTags))
             return SendSummaryFfi(published: 1, messageIds: ["sticker-\(sentStickers.count)"])
@@ -412,6 +416,7 @@
         }
         func fetchEmojiSet(accountRef: String, input: String) async throws -> EmojiSetFfi {
             if let emojiSetActionError { throw emojiSetActionError }
+            await composerActionGate.passIfArmed()
             guard let set = fetchableEmojiSets[input] ?? emojiSetStore.first(where: { $0.coordinate == input }) else {
                 throw MarmotKitError.EmojiSetNotFound
             }
@@ -461,6 +466,7 @@
         }
         func uninstallEmojiSet(accountRef: String, coordinate: String) async throws -> Bool {
             if let emojiSetActionError { throw emojiSetActionError }
+            await composerActionGate.passIfArmed()
             guard let index = emojiSetStore.firstIndex(where: { $0.coordinate == coordinate }) else { return false }
             let wasInstalled = emojiSetStore[index].installed != nil
             emojiSetStore[index].installed = nil

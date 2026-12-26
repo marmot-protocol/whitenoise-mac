@@ -232,6 +232,7 @@ private struct ConversationHoverSelectionCoordinatorKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var initialRowHover: String? = nil
     var conversationHoverSelectionCoordinator: ConversationHoverSelectionCoordinator {
         get { self[ConversationHoverSelectionCoordinatorKey.self] }
         set { self[ConversationHoverSelectionCoordinatorKey.self] = newValue }
@@ -240,6 +241,7 @@ extension EnvironmentValues {
 
 struct ConversationMessageRow: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.initialRowHover) private var initialRowHover
     /// The pointer is over this row while messages are being selected.
     @State private var isSelectionHovering = false
     let message: MessageItem
@@ -300,6 +302,7 @@ struct ConversationMessageRow: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { toggleSelection() }
+                        .onAppear { if initialRowHover != nil { isSelectionHovering = true } }
                         .onHover { isSelectionHovering = $0 }
                         .onDisappear { isSelectionHovering = false }
                         .padding(.horizontal, -TranscriptRowHighlight.horizontalReach)

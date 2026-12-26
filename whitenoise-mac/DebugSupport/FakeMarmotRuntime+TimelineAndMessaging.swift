@@ -70,6 +70,8 @@
                     limit: limit
                 )
             )
+            editHistoryReadGate?.passIfArmed()
+            if let editHistoryReadError { throw editHistoryReadError }
             var pages = messageEditHistoryPages[targetMessageIdHex] ?? []
             guard !pages.isEmpty else {
                 return TimelineEditHistoryPageFfi(versions: [], hasMoreBefore: false)
@@ -653,6 +655,7 @@
                     ))
                 return _pollActionError
             }
+            await pollCreationGate?.passIfArmed()
             if let error {
                 throw error
             }

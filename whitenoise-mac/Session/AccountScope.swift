@@ -370,7 +370,11 @@ final class AccountScope {
     func conversationModel(
         groupIdHex: String,
         mode: ConversationOpenModeFfi = .automatic,
-        messageIdHex: String? = nil
+        messageIdHex: String? = nil,
+        dictationEngine: DictationEngine = .live,
+        audioTranscriptions: AudioTranscriptionsViewModel? = nil,
+        makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
+        readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() }
     ) -> ConversationViewModel {
         if let existing = conversations[groupIdHex]?.model {
             return existing
@@ -385,8 +389,11 @@ final class AccountScope {
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests,
+            dictationEngine: dictationEngine,
             dictationSettlements: dictationSettlements,
             translationSettings: translationSettings,
+            audioTranscriptions: audioTranscriptions, makeReadAloudSpeaker: makeReadAloudSpeaker,
+            readAloudVoices: readAloudVoices,
             isRecordingVoiceMessage: isRecordingVoiceMessage
         )
         let cancellation = addCancellation { [model] in model.stop() }

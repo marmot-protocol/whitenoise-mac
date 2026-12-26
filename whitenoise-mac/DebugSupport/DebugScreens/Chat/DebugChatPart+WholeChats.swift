@@ -22,9 +22,86 @@
                 DebugScreen("other languages", "Scripts that are tall, dense, or read from the right.", languages),
                 DebugScreen("reactions", "From one to more than fit.", reactions),
                 DebugScreen("what happens to a message", "Sent, edited, deleted, reported, or never sent.", fates),
+                DebugScreen("replies", "People reply to photos, deleted messages and each other.", replies),
+                DebugScreen("history on this mac", "Earlier messages came from a device or a backup.", imported),
+                DebugScreen("more albums", "Larger albums end with a photo, a video or a retry button.", albums),
+                DebugScreen("more formatting", "Details unfold and a long code sample reaches the limit.", details),
+                DebugScreen("unrecognised messages", "Some messages need a newer app.", unknown),
                 DebugScreen("group notices", "The lines about people and settings.", notices),
                 DebugScreen("polls", "Open, answered and closed.", polls),
             ].map { $0.shows { $0.hasLoadedChat } })
+
+        private static let replies = DebugScenario.chat([
+            DebugMessage(.carol, "I’ve found a spot for the picnic.", 95).called("picnic").edited(),
+            DebugMessage(.carol, "Just past the bridge.", 94).reacted("❤️", by: [.dan]),
+            DebugMessage(.carol, "There’s a path down to the water.", 93),
+            DebugMessage(.me, "On the left?", 90).inThread(under: "picnic").called("left"),
+            DebugMessage(.me, "Or the side with the gate?", 89),
+            DebugMessage(.dan, "On the left.", 85).inThread(under: "picnic", answering: "left"),
+            DebugMessage(.carol, "Here’s the view", 81).carrying(.photo(.sea)).answering("left")
+                .reacted("😍", by: [.me, .dan]).called("view"),
+            DebugMessage(.me, "Beautiful.", 78).answering("view"),
+            DebugMessage(.dan, "", 75).deleted().called("gone"),
+            DebugMessage(.erin, "What did I miss?", 74).answering("gone"),
+            DebugMessage(.me, "Bring a rug.", 70).called("rug"),
+            DebugMessage(.me, "A waterproof one!", 69).answering("rug"),
+        ])
+
+        private static let imported = DebugScenario.chat(club).preparing { app in
+            app.changeOpenConversation { window in
+                let slot = String(repeating: "a2", count: 16)
+                window.messages[0].timeline.importedFrom = .init(deviceSlotIdHex: slot, deviceLabel: "Kitchen tablet")
+                window.messages[0].timeline.historyImportProvenance = .device(deviceSlotIdHex: slot)
+                window.messages[3].timeline.historyImportProvenance = .backup(
+                    source: BackupHistorySourceFfi(
+                        recoveryPublicKeyHex: String(repeating: "8b", count: 32),
+                        backupIdHex: String(repeating: "8c", count: 32),
+                        headSha256Hex: String(repeating: "8d", count: 32), writtenAt: DebugFixtures.daysAgo(1)))
+            }
+        }
+
+        private static let albums = DebugScenario.chat(
+            "Photo Walk",
+            {
+                let five = DebugPictures.Scene.allCases.prefix(5).map { DebugMedia.photo($0) }
+                return [
+                    DebugMessage(.dan, "Shortlist", 96).carrying(five),
+                    DebugMessage(.me, "One more", 74).carrying(five + [.photo(.night)]),
+                    DebugMessage(.carol, "Here’s the sunset too", 62).carrying(five + [.video(.sea), .video(.sunset)]),
+                    DebugMessage(.erin, "All of mine", 58).carrying(
+                        five + [.video(.snow).unavailable, .photo(.night)]),
+                    DebugMessage(.dan, "And the last clip", 37).carrying(.video(.forest).unavailable),
+                ]
+            }())
+
+        private static let details = DebugScenario.chat(
+            "Trip Notes",
+            [
+                DebugMessage(.carol, "The route", 55).formatted(
+                    .title("The route", level: 1), .thematicBreak,
+                    .lines(
+                        "Departure ", .timestamp(unixSeconds: Int64(DebugFixtures.minutesAgo(-75)), style: .shortTime)),
+                    .mathBlock(content: "d = v × t")),
+                DebugMessage(.dan, "Directions", 49).formatted(
+                    .details(
+                        summary: ["Directions"], open: false,
+                        body: [.lines("Take the second path on the right.")], blankLinesBefore: Data([0]))),
+                DebugMessage(.me, "If it rains", 44).formatted(
+                    .details(
+                        summary: ["If it rains"], open: true,
+                        body: [.lines("Meet under the station clock.")], blankLinesBefore: Data([0]))),
+                DebugMessage(.erin, "Route file", 35).formatted(
+                    [.code("route = [bridge, mill, quay]")], truncated: true),
+                DebugMessage(.dan, "The booking reference is " + String(repeating: "KH4V2G", count: 20), 20),
+            ])
+
+        private static let unknown = DebugScenario.chat([
+            DebugMessage(.dan, "Can you open this?", 45),
+            DebugMessage(.dan, "Meet at the quay", 43).ofKind(3456),
+            DebugMessage(.carol, "Which day?", 30).ofKind(1068),
+            .notice("group_updated", 25, by: .carol, text: "Carol updated the group."),
+            DebugMessage(.me, "I’ll try again later.", 17),
+        ])
 
         private static let smallGroup = DebugScenario.chat(DebugChats.all[0].messages)
 
@@ -44,7 +121,7 @@
                 DebugMessage(.me, "❤️", 12),
             ])
 
-        private static let bigGroup = DebugScenario.chat(
+        static let bigGroup = DebugScenario.chat(
             "Harbour Swimmers", with: DebugChats.Person.crowd(49),
             {
                 let people = DebugChats.Person.crowd(49)
@@ -55,8 +132,10 @@
                     "Done.",
                 ]
                 return (0..<40).map { index in
-                    DebugMessage(
-                        index % 7 == 5 ? .me : people[(index / 2) * 5 % people.count], words[index % words.count],
+                    let swimmer = people[(index / 2) * 5 % people.count]
+                    let speaker: DebugChats.Person = index == 34 ? .longName : index % 7 == 5 ? .me : swimmer
+                    return DebugMessage(
+                        speaker, words[index % words.count],
                         Double(400 - index * 9))
                 }
             }()
@@ -99,8 +178,17 @@
                 DebugMessage(.erin, "", 140).carrying(
                     .file("Installer.app.pdf", "application/pdf", kind: .executable, openClass: .runsCode)),
                 DebugMessage(.erin, "", 130).carrying(DebugMedia.pdf("Old invoice.pdf").unavailable),
+                DebugMessage(.dan, "", 90).changed {
+                    $0.media = [
+                        .rejected(
+                            attachmentIndex: 0, rejection: .init(kind: .unsupportedFormat, detail: "Unknown format"))
+                    ]
+                },
                 DebugMessage(.carol, "", 30).carrying(DebugMedia.voice(seconds: 6).unavailable),
-                DebugMessage(.me, "Got it all, thanks", 10).carrying(.photo(.city), .pdf()),
+                DebugMessage(.me, "Everything from the exhibition", 10)
+                    .carrying(
+                        .photo(.city), .photo(.dawn), .gif(.night), .song("Opening night.wav", seconds: 32),
+                        .pdf("Programme.pdf")),
             ])
 
         private static let formattedText = DebugScenario.chat(
@@ -170,7 +258,7 @@
                     DebugMessage(.farid, "Next one is my turn to choose!", 50).reacted("👍", by: people)
                         .reacted("❤️", by: [.dan, .me]).reacted("😂", by: [.erin]).reacted("🎉", by: [.priya])
                         .reacted("📚", by: [.carol]).reacted("🤓", by: [.hana]).reacted("👀", by: [.layla]),
-                    DebugMessage(.me, "🥳", 40).reacted("❤️", by: [.carol, .dan]),
+                    DebugMessage(.me, "🥳", 40).reacted("❤️", by: [.carol, .dan]).reacted(":marmot:", by: [.me]),
                     DebugMessage(.carol, "", 30).carrying(.photo(.meadow)).reacted("😍", by: [.me, .dan, .erin]),
                 ]
             }())
@@ -187,6 +275,8 @@
                 DebugMessage(.dan, "Buy my shelves at a very special price", 130).reported,
                 DebugMessage(.carol, "This one goes away in a week.", 120).disappearing(after: 604_800),
                 DebugMessage(.me, "This one the group never saw.", 60).notInGroupHistory,
+                DebugMessage(.me, "Who has the spare key?", 55).sending,
+                DebugMessage(.me, "I’ll bring it.", 50).edited().sending,
                 DebugMessage(.me, "This one never left.", 40).failed,
                 DebugMessage(.me, "On its way", 0.05).sending,
             ])
@@ -205,10 +295,13 @@
                 .notice("member_removed", 220, by: .dan, about: .farid),
                 .notice("member_left", 210, about: .longName),
                 DebugMessage(.erin, "Oh no, who’s left?", 200),
+                .notice("group_reinitialized", 150, by: .dan),
+                .notice("group_disbanded", 120, by: .dan),
             ])
 
         private static let polls = DebugScenario.chat(
             [
+                DebugMessage(.carol, "Next week looks good.", 301),
                 DebugMessage(.carol, "Which day?", 300).poll([("Thursday", 3), ("Friday", 1), ("Sunday", 0)]),
                 DebugMessage(.me, "What shall I bring?", 200)
                     .poll([("Cake", 2), ("Bread", 1), ("Wine", 3)], multiple: true, chosen: [0, 2], participants: 4),
@@ -216,6 +309,9 @@
                     .poll(
                         [("Yes", 4), ("No, somewhere with chairs that don’t wobble and a kettle that works", 2)],
                         chosen: [0], endsAt: DebugFixtures.minutesAgo(30), isOpen: false),
+                DebugMessage(.me, "Can we move to Tuesday?", 26).poll([("Yes", 1), ("No", 0)]).notInGroupHistory,
+                DebugMessage(.me, "Earlier or later?", 19).poll([("Earlier", 0), ("Later", 0)]).failed,
+                DebugMessage(.me, "What time?", 0).poll([("Six", 0), ("Seven", 0)]).sending,
             ])
     }
 #endif

@@ -8,6 +8,8 @@ enum SidebarSearchKey {
     case enter
 }
 
+extension EnvironmentValues { @Entry var sidebarSearchKey: SidebarSearchKey? }
+
 extension View {
     /// Routes ↑, ↓ and Return from the sidebar's search field to its message results.
     ///
@@ -24,6 +26,7 @@ extension View {
 private struct SidebarSearchKeyRouting: ViewModifier {
     let isActive: Bool
     let handle: (SidebarSearchKey) -> Bool
+    @Environment(\.sidebarSearchKey) private var key
     @State private var router = SidebarSearchKeyRouter()
 
     func body(content: Content) -> some View {
@@ -38,6 +41,7 @@ private struct SidebarSearchKeyRouting: ViewModifier {
                     router.stop()
                 }
             }
+            .onChange(of: key) { _, key in if isActive, let key { _ = handle(key) } }
             .onDisappear { router.stop() }
     }
 }

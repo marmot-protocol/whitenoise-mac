@@ -234,6 +234,10 @@
         var subscribeBlockedUsersHandler: (@Sendable (Int) throws -> BlockListSubscription)?
         var subscribeBlockedUsersCallCount: Int { recordedStateLock.withLock { _subscribeBlockedUsersCallCount } }
         var _subscribeBlockedUsersCallCount = 0
+        var heldRosterGroupId: String?
+        let chatInfoActionGate = AsyncFfiGate()
+        var forgetLocalError: Error?
+        var enableDevicesError: Error?
         var blockUserError: Error?
         var unblockUserError: Error?
         var quarantinedGroupRecords: [AppQuarantinedGroupFfi] = []
@@ -247,6 +251,7 @@
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
+        let dismissHistoryGate = AsyncFfiGate()
         var historyNoticeRecords: [HistoryNoticeFfi] = []
         /// Thrown by reading what recovery left behind: a chat's status or the quarantined groups.
         var recoveryReadError: MarmotKitError?
@@ -271,6 +276,8 @@
         var _accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)?
         /// `cancelLeave`: the groups it was called for, and an optional refusal.
         var cancelLeaveGroupIds: [String] = []
+        let stickerSyncGate = AsyncFfiGate()
+        let composerActionGate = AsyncFfiGate()
         var cancelLeaveError: Error?
         /// `reactionAttachment`, keyed by reaction message id.
         var reactionAttachments: [String: AttachmentEntryFfi] = [:]
@@ -520,6 +527,8 @@
             (
                 @Sendable (Int, String, ConversationOpenModeFfi, String?) async throws -> ConversationWindowSubscription
             )?
+        var editHistoryReadGate: BlockingFfiGate?
+        var editHistoryReadError: Error?
         var messageEditHistoryPages: [String: [TimelineEditHistoryPageFfi]] = [:]
         var messageEditHistoryRequests:
             [(messageIdHex: String, beforeEditedAt: UInt64?, beforeMessageIdHex: String?, limit: UInt32)] = []
@@ -591,6 +600,11 @@
             set { recordedStateLock.withLock { _pollActionError = newValue } }
         }
         var _pollActionError: Error?
+        var pollCreationGate: AsyncFfiGate? {
+            get { recordedStateLock.withLock { _pollCreationGate } }
+            set { recordedStateLock.withLock { _pollCreationGate = newValue } }
+        }
+        private var _pollCreationGate: AsyncFfiGate?
         /// The Nth `castPollVote` suspends at `pollVoteGates[N]` while that gate is armed, so a test can
         /// hold several votes in flight and settle them in an order of its choosing.
         var pollVoteGates: [AsyncFfiGate] {
@@ -1191,6 +1205,11 @@
         var keepsPublishedProfiles = false
         /// The only profile `groups` belong to, for the debug screens. Nil gives every profile the same chats.
         var chatsOwnerAccountRef: String?
+        var memberLookupGate: AsyncFfiGate?
+        var nextReportsGate: BlockingFfiGate?
+        var dismissReportGate: AsyncFfiGate?
+        var dismissReportFailure: MarmotKitError?
+        var invalidMemberRefs: Set<String> = []
         var normalizedMembersByRef: [String: MemberRefFfi] = [:]
         var groupDetailsById: [String: GroupDetailsFfi] = [:]
         var groupManagementStateById: [String: GroupManagementStateFfi] = [:]

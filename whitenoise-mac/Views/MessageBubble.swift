@@ -45,6 +45,7 @@ struct MessageBubble: View {
     /// Custom emoji are uploaded media too: a pending invitation's, or a blocked sender's, do not
     /// download as the message renders.
     @Environment(\.mediaAutoDownloadPolicy) private var mediaAutoDownloadPolicy
+    @Environment(\.initialRowHover) private var initialRowHover
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
@@ -71,6 +72,8 @@ struct MessageBubble: View {
     @State private var deliveryClock = Date.now
     /// The open Report Message sheet's model, built when Report is picked.
     @State private var reportModel: ReportMessageViewModel?
+    @Environment(\.initialReactionRemoval) private var initialRemoval
+    @Environment(\.initialBlockTarget) private var initialBlockTarget
     /// The author a picked Block is waiting on confirmation for.
     @State private var blockTarget: MessageBlockTarget?
     /// A picked removal that would also retract the account's other reactions, held for
@@ -376,6 +379,9 @@ struct MessageBubble: View {
             )
         }
         .onAppear {
+            if let initialRemoval { reactionPendingRemoval = .init(pick: .remove(initialRemoval), completeRead: nil) }
+            if let initialBlockTarget { blockTarget = initialBlockTarget }
+            if initialRowHover != nil { inlineActionPresentation.isHoveringRow = true }
             hoverSelectionCoordinator.register(
                 messageID: message.id, isSelectable: $isSelectable, isMenuTarget: $isMenuTarget,
                 resetHover: { [$inlineActionPresentation] in
@@ -1394,4 +1400,9 @@ struct MessageDoubleClickReactionAccessibilityModifier: ViewModifier {
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var initialBlockTarget: MessageBlockTarget? = nil
+    @Entry var initialReactionRemoval: MessageReaction? = nil
 }

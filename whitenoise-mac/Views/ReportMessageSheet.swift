@@ -12,6 +12,7 @@ struct ReportMessageSheet: View {
     let dismiss: () -> Void
     /// The pop-up opens on a placeholder, so nothing is reported until the reporter picks a reason.
     @State private var chosenReason: ReportReasonFfi?
+    var initialReason: ReportReasonFfi? = nil
 
     var body: some View {
         @Bindable var model = model
@@ -29,6 +30,7 @@ struct ReportMessageSheet: View {
             // explanation is already a bordered field, and a box around it read as a box in a box.
             VStack(alignment: .leading, spacing: 16) {
                 ReportReasonPicker(reason: $chosenReason)
+                    .onAppear { if let initialReason { chosenReason = initialReason } }
                     .disabled(model.isLocked)
                     .onChange(of: chosenReason) { _, reason in
                         if let reason { model.reason = reason }

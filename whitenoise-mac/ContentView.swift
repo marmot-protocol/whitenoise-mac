@@ -23,11 +23,12 @@ struct ContentView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @Environment(\.openSettings) private var openSettings
-    @State private var externalLinkConfirmation = ExternalLinkConfirmationController()
+    @State var externalLinkConfirmation = ExternalLinkConfirmationController()
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
     var mediaLibrary: MediaLibraryWindowCoordinator? = nil
+    var mediaPolicy: MediaAutoDownloadPolicy?
     @State private var timestampReferenceDate = Date()
     /// Session-only Lockdown Mode avatar reveals while signed out (e.g. `ProfileChooserView`).
     @State private var signedOutLockdownAvatarReveals = LockdownAvatarReveals()
@@ -236,7 +237,7 @@ struct ContentView: View {
             .environment(
                 \.mediaAutoDownloadPolicy,
                 Self.resolvedMediaAutoDownloadPolicy(
-                    scopePolicy: currentAccountScope?.blockedUsers.mediaPolicy,
+                    scopePolicy: mediaPolicy ?? currentAccountScope?.blockedUsers.mediaPolicy,
                     lockdownEnabled: LockdownModeMonitor.shared.isEnabled
                 )
             )

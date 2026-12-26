@@ -209,6 +209,7 @@ final class ConversationViewModel {
         dictationSettlements: DictationSettlements? = nil,
         translationSettings: MessageTranslationSettingsViewModel? = nil,
         audioTranscriptionEngine: AudioTranscriptionEngine = .live,
+        audioTranscriptions: AudioTranscriptionsViewModel? = nil,
         makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
         readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() },
         isRecordingVoiceMessage: @escaping @MainActor () -> Bool = { false }
@@ -241,7 +242,7 @@ final class ConversationViewModel {
         )
         let dictation = ComposerDictationController(engine: dictationEngine, settlements: dictationSettlements)
         self.dictation = dictation
-        self.audioTranscriptions = AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
+        self.audioTranscriptions = audioTranscriptions ?? AudioTranscriptionsViewModel(engine: audioTranscriptionEngine)
         self.agents = AgentChatModel(groupIdHex: groupIdHex, ledger: agentRequests)
         // The translation model reads each message's current revision from this model's window;
         // the reference is filled in once `self` exists.

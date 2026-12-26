@@ -371,6 +371,9 @@ nonisolated struct RemoteMediaTransport: Sendable {
     /// by answer set.
     @concurrent
     func fetch(_ url: URL, accept: String = "*/*") async throws -> RemoteMediaFetchResult {
+        #if DEBUG
+            if let answer = try await DebugWeb.answer(url) { return answer }
+        #endif
         // Shared by every address and every hop. It runs only while a fetch slot is held: a fetch
         // queued behind slow ones on the same host must not time out before it ever connects.
         var budget = Self.totalDeadline
