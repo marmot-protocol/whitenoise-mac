@@ -95,6 +95,23 @@ class VersionsTests(unittest.TestCase):
         for branch in ("develop", "master"):
             self.assertEqual(self.git("rev-parse", branch), self.head)
 
+    def test_reinstall_after_fast_forward_uses_the_permanent_branch_for_every_mix(self):
+        old = self.mix("task/one")
+        self.git("switch", v.DEBUG)
+        self.git("merge", "--ff-only", v.TOOL)
+        v.install(self.repo, self.home)
+        self.store = v.Versions(self.home, self.folder / "isolated cache")
+        latest = self.commit("Config/Info.plist", plistlib.dumps({"CFBundleURLTypes": ["new"]}).decode())
+        self.store.load()
+        entries = {item["branch"]: item for item in self.store.catalog()["versions"]}
+        self.assertEqual(set(entries), {"develop", "task/one", v.ALL})
+        self.assertEqual(entries["task/one"]["build"], old)
+        for entry in entries.values():
+            self.assertEqual(entry["inputs"][v.DEBUG], latest)
+            self.assertNotIn(v.TOOL, entry["inputs"])
+        fresh = self.mix("task/one")
+        self.assertEqual(fresh["inputs"], entries["task/one"]["inputs"])
+
     def test_mix_is_private_and_catalog_uses_pinned_inputs(self):
         self.git("branch", "task-two", self.head)
         fixture = v.fixture_path(self.home, "task/one")

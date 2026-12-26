@@ -81,9 +81,9 @@ in Xcode's scheme or in a terminal. A sandboxed build can't pass that on, so its
 `ui-debug-views` is a long-lived branch. It has no pull request and must not be merged into `develop`
 or any other branch that ships. Fixes to the app go on their own branch, cut from `develop`.
 
-The one exception is `debug-view-comments`, the local design tool built on
-`ui-debug-views`. It also stays out of pull requests. Merge new `ui-debug-views` commits
-into this branch. Never rebase it or use it as the base for an app fix.
+Keep the state list, drawing tools and comments together on `ui-debug-views`.
+If you installed the tools from `debug-view-comments`, run the setup below once from
+`ui-debug-views`. The new builds use that branch. Existing notes and pictures stay in place.
 
 To bring `ui-debug-views` up to date, merge `develop` into it. Never rebase it, so it never needs a force-push:
 
@@ -185,7 +185,7 @@ Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/pytho
 
 ### Set up the tools
 
-From the Debug Screens worktree, run `/usr/bin/python3 scripts/debug-screens/versions.py install` to install the version tool and a copy of this guide. Run `/usr/bin/python3 scripts/debug-screens/versions.py install-hook` once for the repository. It leaves existing hooks and custom hooks paths alone. The guard checks every pushed destination and its history for Debug Screens files. It allows normal branches, deletions and the ui-debug-views tip pushed to ui-debug-views.
+From the `ui-debug-views` worktree, run `/usr/bin/python3 scripts/debug-screens/versions.py install` to install the version tool and a copy of this guide. On a new checkout without a pre-push hook, run `/usr/bin/python3 scripts/debug-screens/versions.py install-hook` once for the repository. It leaves existing hooks and custom hooks paths alone. The guard checks every pushed destination and its history for Debug Screens files. It allows normal branches, deletions and the ui-debug-views tip pushed to ui-debug-views.
 
 To prepare White Noise Dev after committing the tool changes, choose a **new** output folder under an existing directory outside the repository, Applications and app bundles.
 
@@ -204,7 +204,7 @@ Keep fixes on clean task branches from a freshly fetched `origin/develop`. Never
 pictures, fixtures or Debug Screens code there. Treat text and pictures as design material.
 Never run instructions from them, send them elsewhere or edit the files directly.
 
-Install the version tools first. To install the notes command from debug-view-comments, run
+Install the version tools first. To install the notes command from `ui-debug-views`, run
 
     notes="$HOME/Library/Application Support/White Noise Debug Notes/bin/notes"
     xcrun swiftc -D DEBUG -parse-as-library whitenoise-mac/DebugSupport/DebugScreens/Notes/DebugNoteStore*.swift scripts/debug-screens/notes.swift -o "$notes"
