@@ -585,6 +585,8 @@ struct TranscriptTableViewTests {
         harness.resize(height: 600)
         await harness.deliverReports()
 
+        #expect(harness.window.isVisible)
+        #expect(!NSScreen.screens.contains { $0.frame.intersects(harness.window.frame) })
         #expect(harness.model.appliedRequestIds == [opening])
         #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
     }
@@ -799,7 +801,7 @@ final class TranscriptFooterHarness {
     init() {
         host = NSHostingView(rootView: TranscriptFooterHarnessView(model: model))
         host.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
-        window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window = OffscreenTestWindow(size: host.frame.size, styleMask: [.titled])
         window.contentView = host
         window.orderBack(nil)
         settle()
@@ -1011,7 +1013,7 @@ final class TranscriptTableHarness {
         model = TranscriptTableHarnessModel(rows: rows, followsBottom: followsBottom)
         host = NSHostingView(rootView: TranscriptTableHarnessView(model: model))
         host.frame = NSRect(x: 0, y: 0, width: 520, height: height)
-        window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window = OffscreenTestWindow(size: host.frame.size, styleMask: [.titled])
         window.contentView = host
         window.orderBack(nil)
         settle()

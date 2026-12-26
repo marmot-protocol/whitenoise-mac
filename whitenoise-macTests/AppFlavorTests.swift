@@ -3,6 +3,7 @@
 //  whitenoise-macTests
 //
 
+import AppKit
 import Foundation
 import MarmotKit
 import Testing
@@ -19,6 +20,16 @@ struct AppFlavorTests {
         // And the host must recognise itself, or it bootstraps the flavor's real Marmot root and
         // connects to relays for the whole run.
         #expect(AppLaunchConfiguration.current.isUnitTestHost)
+    }
+
+    @MainActor
+    @Test func unitTestHostKeepsWindowsOffTheDesktop() {
+        #expect(NSApplication.shared.activationPolicy() == .accessory)
+        let screens = NSScreen.screens.map(\.frame)
+        let visible = NSApplication.shared.windows.filter { window in
+            window.isVisible && screens.contains { $0.intersects(window.frame) }
+        }.map { "\(type(of: $0)) at \($0.frame)" }
+        #expect(visible.isEmpty)
     }
 
     @Test func missingOrUnknownFlavorReadsAsProduction() {

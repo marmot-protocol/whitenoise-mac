@@ -892,6 +892,8 @@ final class WorkspaceState {
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
+            // Simulated banner clicks and deep links must not take focus from the developer.
+            guard !AppLaunchConfiguration.current.isBackgroundTestHost else { return }
             NSApplication.shared.activate(ignoringOtherApps: $0)
         },
         conversationWindowVisibilityProvider: @escaping @MainActor () -> Bool = {
