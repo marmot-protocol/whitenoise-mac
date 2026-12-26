@@ -199,7 +199,6 @@ final class WorkspaceState {
     var searchText = ""
     var sidebarMessageSearchResultsByGroupId: [String: GlobalMessageSearchResult] = [:]
     var sidebarMessageSearchResultQuery = ""
-    var isSearchingSidebarMessages = false
     @ObservationIgnored var sidebarMessageSearchTask: Task<Void, Never>?
     /// Whether the one-time data-sharing prompt is up over Chats. See `WorkspaceState+ImprovementsPrompt`.
     var isImprovementsPromptPresented = false
@@ -278,7 +277,6 @@ final class WorkspaceState {
             && draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && editingMessageContext == nil
     }
-    var isRefreshing = false
     var isSending = false
     var isRecordingVoiceMessage = false
     /// Synchronous guard for the mic-permission await in `startVoiceRecording()` so a second
