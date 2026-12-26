@@ -20,6 +20,7 @@
         let session = SessionState()
         let settings: SettingsWindowCoordinator
         let mediaLibrary: MediaLibraryWindowCoordinator
+        let appLock: AppLockController
         let addProfile = AddProfileSheetModel()
         let linkConfirmation = ExternalLinkConfirmationController()
         /// Custom…, dropped from Chat Info's timer button. The app opens it from a menu.
@@ -97,6 +98,13 @@
             settings = SettingsWindowCoordinator(workspace: workspace)
             settings.loginController = LaunchAtLoginController(service: DebugLaunchAtLoginService())
             settings.speechModelStatus = .unknown
+            appLock = AppLockController(
+                preference: workspace.preferences.appLock, authenticator: scenario.ownerAuthenticator)
+            settings.installAppLockGuard { [weak appLock] page in
+                guard let appLock, appLock.isLocked else { return false }
+                appLock.enqueueOrOpenSettings(page: page) { _ in }
+                return true
+            }
             settings.installAddProfileAction { [weak workspace, addProfile] in
                 if let workspace { addProfile.begin(in: workspace) }
             }
@@ -104,6 +112,15 @@
             mediaLibrary.installDictationCanceller { [weak session] in
                 session?.accountScope?.selectedConversationModel?.dictation.cancel(restoringDraft: true)
             }
+            mediaLibrary.installAppLockGuard { [weak appLock] in appLock?.isLocked == true }
+            appLock.installHandlers(
+                onDidLock: { [weak self] in self?.didLock() },
+                onDidUnlock: { [weak self] in
+                    if let window = self?.window { ConversationWindowIdentity.coveredByViewer.remove(window) }
+                },
+                onReplayDeepLink: { [weak workspace] in workspace?.handleDeepLinkURL($0) },
+                onReplayNotificationResponse: { _ in },
+                onReplaySettingsOpen: { [weak settings] in settings?.open(at: $0) })
         }
 
         // MARK: - Opening
@@ -137,6 +154,7 @@
                 if failure != nil { await workspace.bootstrap() }
                 return
             }
+            reconcileAppLock()
             await synchronizeAccountScope()
             await scenario.arrange(self)
             // Nobody is watching yet for a profile that signed out.
@@ -203,6 +221,25 @@
         }
 
         // MARK: - What the app's scene does
+
+        private func didLock() {
+            if let window { ConversationWindowIdentity.coveredByViewer.add(window) }
+            for window in [window, settingsWindow, mediaLibraryWindow].compactMap(\.self) {
+                window.makeFirstResponder(nil)
+                for sheet in window.sheets { window.endSheet(sheet) }
+            }
+            workspace.cancelVoiceRecording()
+            guard let conversation = session.accountScope?.selectedConversationModel else { return }
+            conversation.dictation.cancel(restoringDraft: true)
+            conversation.readAloud.end()
+            conversation.voicePlayback.stop()
+            conversation.playbackFocus.yieldAll()
+        }
+
+        func reconcileAppLock() {
+            appLock.reconcileSignedInAccounts(
+                workspace.signedInAccounts, activeAccountId: workspace.activeAccountId, phase: workspace.phase)
+        }
 
         func accountDidChange() {
             accountUpdate?.cancel()
@@ -474,7 +511,8 @@
         var body: some View {
             let content = ContentView(
                 externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
-                addProfile: app.addProfile, mediaLibrary: app.mediaLibrary, mediaPolicy: app.sidebarMediaPolicy)
+                addProfile: app.addProfile, appLock: app.appLock, mediaLibrary: app.mediaLibrary,
+                mediaPolicy: app.sidebarMediaPolicy)
             Group {
                 if let surround = app.scenario.surround { surround(app, content) } else { content }
             }
@@ -516,6 +554,7 @@
                     app.settings.synchronize()
                     app.mediaLibrary.synchronize()
                     app.addProfile.synchronize(with: workspace)
+                    app.reconcileAppLock()
                     if workspace.phase == .ready, session.needsScope(forAccountId: workspace.activeAccount?.id) {
                         app.accountDidChange()
                     }
@@ -530,10 +569,12 @@
                     app.settings.synchronize()
                     app.mediaLibrary.synchronize()
                     app.addProfile.synchronize(with: workspace)
+                    app.reconcileAppLock()
                 }
                 .onChange(of: workspace.activeAccountId) {
                     app.settings.synchronize()
                     app.mediaLibrary.synchronize()
+                    app.reconcileAppLock()
                     app.accountDidChange()
                 }
                 .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {

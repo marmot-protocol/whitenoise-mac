@@ -50,10 +50,15 @@
 
     /// Answers the Touch ID question without asking it.
     nonisolated final class DebugOwnerAuthenticator: DeviceOwnerAuthenticating {
-        nonisolated enum Answer: Sendable { case approve, cancel, fail, wait }
+        nonisolated enum Answer: Sendable { case approve, cancel, fail, wait, unavailable }
         private let answer: Answer
 
         init(_ answer: Answer) { self.answer = answer }
+
+        func canAuthenticate() -> DeviceOwnerAuthenticationAvailability {
+            answer == .unavailable
+                ? .unavailable(message: L10n.string("Authentication isn’t available on this Mac.")) : .available
+        }
 
         func authenticate(localizedReason: String) async -> DeviceOwnerAuthenticationResult {
             switch answer {
@@ -63,7 +68,7 @@
             case .cancel:
                 try? await Task.sleep(for: .milliseconds(500))
                 return .cancelled
-            case .fail:
+            case .fail, .unavailable:
                 return .failed(message: L10n.string("Authentication isn’t available on this Mac."))
             case .wait:
                 try? await Task.sleep(for: .seconds(3_600))

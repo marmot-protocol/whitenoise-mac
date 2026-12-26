@@ -5,6 +5,7 @@ struct SettingsWindowView: View {
     let coordinator: SettingsWindowCoordinator
     let workspace: WorkspaceState
     let session: SessionState
+    var appLock: (any AppLockPresenting)?
 
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
@@ -12,10 +13,14 @@ struct SettingsWindowView: View {
     @State private var postQuantumStatusAccountRef: String?
     @State private var securityStatusRefreshToken = 0
 
+    private var isAppLocked: Bool {
+        appLock?.isLocked == true
+    }
+
     var body: some View {
         ZStack {
             Color.clear
-            if workspace.showsMessengerChrome,
+            if !isAppLocked, workspace.showsMessengerChrome,
                 let scope = session.accountScope,
                 let account = workspace.activeAccount,
                 scope.account.id == account.id,
@@ -42,7 +47,10 @@ struct SettingsWindowView: View {
                     .toolbar(removing: .sidebarToggle)
                 } detail: {
                     SettingsPanelView(
-                        model: scope.settingsModel, deviceLinking: scope.deviceLinking, page: coordinator.page
+                        model: scope.settingsModel,
+                        deviceLinking: scope.deviceLinking,
+                        appLock: appLock,
+                        page: coordinator.page
                     )
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline { OfflineNoticeBubble() }
@@ -72,6 +80,12 @@ struct SettingsWindowView: View {
                     onOpenDevicesSettings: openDevicesSettings
                 )
                 .id(scope.account.id)
+            }
+
+            if let appLock, appLock.isLocked {
+                AppLockScreenView(controller: appLock, compact: true)
+                    .navigationTitle(L10n.string("Locked", locale: workspace.preferredLocale))
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
             }
         }
         .background {

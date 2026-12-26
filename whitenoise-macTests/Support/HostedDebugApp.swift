@@ -65,7 +65,8 @@ final class HostedDebugApp {
         app.mediaLibraryWindow = window
         show(
             AccountMediaLibraryWindowView(
-                workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary), in: window)
+                workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary,
+                appLock: app.appLock), in: window)
     }
 
     func close() {

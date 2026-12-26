@@ -13,7 +13,7 @@
         static let all: [DebugPart] = [
             DebugOnboarding.part, DebugSidebarPart.part, DebugChatPart.part, DebugAgentsPart.part,
             DebugComposerPart.part, DebugChatInfoPart.part, DebugSheetsPart.part, DebugSettingsPart.part,
-            DebugRecovery.part, DebugLinking.part,
+            DebugRecovery.part, DebugLinking.part, DebugLockPart.part,
         ]
     }
 

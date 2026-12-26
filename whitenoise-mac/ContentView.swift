@@ -27,16 +27,21 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
+    var appLock: AppLockController?
     var mediaLibrary: MediaLibraryWindowCoordinator? = nil
     var mediaPolicy: MediaAutoDownloadPolicy?
     @State private var timestampReferenceDate = Date()
     /// Session-only Lockdown Mode avatar reveals while signed out (e.g. `ProfileChooserView`).
     @State private var signedOutLockdownAvatarReveals = LockdownAvatarReveals()
 
+    private var isAppLocked: Bool {
+        appLock?.isLocked == true
+    }
+
     /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
-    /// stay as they were underneath (M-13, M-108).
+    /// stay as they were underneath (M-13, M-108). Suppressed while App Lock covers the window.
     private var showsAddProfileSheet: Bool {
-        addProfile.isPresented(in: workspace)
+        !isAppLocked && addProfile.isPresented(in: workspace)
     }
 
     private var isCardWindow: Bool {
@@ -73,7 +78,7 @@ struct ContentView: View {
             .alert(
                 L10n.string("Open External Link?"),
                 isPresented: Binding(
-                    get: { externalLinkConfirmation.pending != nil },
+                    get: { !isAppLocked && externalLinkConfirmation.pending != nil },
                     set: { if !$0 { externalLinkConfirmation.cancel() } }
                 ),
                 presenting: externalLinkConfirmation.pending
@@ -105,9 +110,20 @@ struct ContentView: View {
             // Settings sat in this window. A no-op unless the chat window is key by then; if it
             // becomes key afterwards, the didBecomeKey handler below marks it instead.
             .onChange(of: settings.isPresented) { _, presented in
-                guard !presented else { return }
+                guard !presented, !isAppLocked else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
+                }
+            }
+            .onChange(of: isAppLocked) { wasLocked, locked in
+                if locked {
+                    externalLinkConfirmation.cancel()
+                } else if wasLocked {
+                    Task {
+                        await workspace.handleConversationVisibilityChange(
+                            visibleMessageIds: visibleConversationMessageIds
+                        )
+                    }
                 }
             }
             .onChange(of: session.accountScope?.deviceLinking.presentedSheet) {
@@ -157,7 +173,11 @@ struct ContentView: View {
                 // No Settings guard: marking read already requires the chat window to be key
                 // (`selectedConversationIsVisible`), so nothing is marked while Settings is in front.
                 Task {
-                    await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
+                    if !isAppLocked {
+                        await workspace.handleConversationVisibilityChange(
+                            visibleMessageIds: visibleConversationMessageIds
+                        )
+                    }
                     workspace.recordForegroundLocalReady(since: foregroundStartedAt)
                     await workspace.refreshAccountProfiles()
                 }
@@ -169,14 +189,19 @@ struct ContentView: View {
             ) { notification in
                 settings.updateDeviceLinkHost(
                     sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
-                guard ConversationWindowIdentity.matches(notification.object) else { return }
+                guard !isAppLocked, ConversationWindowIdentity.matches(notification.object) else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
             }
             // Presented here rather than from the messenger shell because `\.locale` is injected
             // at this root, and a sheet is a separate presentation that does not inherit it.
-            .sheet(isPresented: $workspace.isImprovementsPromptPresented) {
+            .sheet(
+                isPresented: Binding(
+                    get: { !isAppLocked && workspace.isImprovementsPromptPresented },
+                    set: { if !$0 { workspace.dismissImprovementsPrompt() } }
+                )
+            ) {
                 if let model = session.accountScope?.settingsModel.diagnostics {
                     HelpImproveWhiteNoiseSheet(model: model) {
                         workspace.dismissImprovementsPrompt()
@@ -189,7 +214,7 @@ struct ContentView: View {
                     for: NSWindow.didDeminiaturizeNotification
                 )
             ) { notification in
-                guard ConversationWindowIdentity.matches(notification.object) else { return }
+                guard !isAppLocked, ConversationWindowIdentity.matches(notification.object) else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
@@ -197,35 +222,46 @@ struct ContentView: View {
     }
 
     private var shellWithPresentations: some View {
-        MessengerShellView(settings: settings, addProfile: addProfile, mediaLibrary: mediaLibrary)
-            .background { MainWindowRegistration() }
-            // Attached here, not on the conversation pane: a chat-list delete is most likely with
-            // no chat selected, and the sidebar row menu cannot host its own dialog.
-            .chatDestructiveActionsConfirmation()
-            // Group changes made from the panes ask here. Sheets that make one host their own.
-            // Held while the Add Profile sheet covers the window; the prompt stays pending and asks
-            // once the card closes.
-            .groupChangeAdvisoryAlert(showsAddProfileSheet ? nil : session.accountScope?.groupChangeAdvisory)
-            // Device-linking sheets open only on explicit user action (or when the user already
-            // opened Add Device to wait for a request). Held, not closed, while Add Profile is up.
-            .deviceLinkSheet(
-                settings.hostsDeviceLinkSheet || showsAddProfileSheet ? nil : currentAccountScope?.deviceLinking,
-                profileName: workspace.activeAccount?.displayName,
-                locale: workspace.preferredLocale,
-                suggestionAllowed: currentAccountScope.map {
-                    $0.onboarding.canEnterChats && $0.onboarding.hasShownIncompleteSetup
-                } == true,
-                onOpenDevicesSettings: { settings.open(at: .devices) }
-            )
-            // While the Add Profile sheet is up, the sheet hosts this alert: the sign-in pane raises it
-            // for a key whose profile was unlinked.
-            .modifier(DeviceUnlinkAlertHost(isEnabled: !showsAddProfileSheet))
-            // Driven by the onboarding state alone: Cancel and finishing both end it there.
-            .sheet(isPresented: .constant(showsAddProfileSheet)) {
-                AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
-                    .environment(\.locale, workspace.preferredLocale)
+        ZStack {
+            if let appLock, appLock.isLocked {
+                AppLockScreenView(controller: appLock)
+                    .navigationTitle(L10n.string("Locked", locale: workspace.preferredLocale))
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
+            } else {
+                MessengerShellView(settings: settings, addProfile: addProfile, mediaLibrary: mediaLibrary)
+                    // Attached here, not on the conversation pane: a chat-list delete is most likely with
+                    // no chat selected, and the sidebar row menu cannot host its own dialog.
+                    .chatDestructiveActionsConfirmation()
             }
-            .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
+        }
+        .background { MainWindowRegistration() }
+        // Group changes made from the panes ask here. Sheets that make one host their own.
+        // Held while the Add Profile sheet or App Lock covers the window; the prompt stays
+        // pending and asks once the card or lock closes.
+        .groupChangeAdvisoryAlert(
+            isAppLocked || showsAddProfileSheet ? nil : session.accountScope?.groupChangeAdvisory
+        )
+        // Device-linking sheets open only on explicit user action (or when the user already
+        // opened Add Device to wait for a request). Held, not closed, while Add Profile or
+        // App Lock is up.
+        .deviceLinkSheet(
+            isAppLocked || settings.hostsDeviceLinkSheet || showsAddProfileSheet
+                ? nil : currentAccountScope?.deviceLinking,
+            profileName: workspace.activeAccount?.displayName,
+            locale: workspace.preferredLocale,
+            suggestionAllowed: currentAccountScope.map {
+                $0.onboarding.canEnterChats && $0.onboarding.hasShownIncompleteSetup
+            } == true,
+            onOpenDevicesSettings: { settings.open(at: .devices) }
+        )
+        // While the Add Profile sheet or App Lock is up, do not reveal account alerts here.
+        .modifier(DeviceUnlinkAlertHost(isEnabled: !isAppLocked && !showsAddProfileSheet))
+        // Driven by the onboarding state alone: Cancel and finishing both end it there.
+        .sheet(isPresented: .constant(!isAppLocked && showsAddProfileSheet)) {
+            AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
+                .environment(\.locale, workspace.preferredLocale)
+        }
+        .accountWipeReportAlert(session, isEnabled: !isAppLocked && !showsAddProfileSheet)
     }
 
     private var shellWithEnvironment: some View {
@@ -291,7 +327,11 @@ struct ContentView: View {
             // semantics, while primary monochrome controls apply scoped `.tint(WNColor.fillPrimary)`
             // and switches apply dark-safe `.tint(WNColor.switchOnTint)`.
             .onOpenURL { url in
-                workspace.handleDeepLinkURL(url)
+                if let appLock {
+                    appLock.enqueueOrRouteDeepLink(url) { workspace.handleDeepLinkURL($0) }
+                } else {
+                    workspace.handleDeepLinkURL(url)
+                }
             }
     }
 

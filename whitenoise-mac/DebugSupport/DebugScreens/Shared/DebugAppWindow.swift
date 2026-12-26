@@ -55,8 +55,10 @@
         let app: DebugApp
 
         var body: some View {
-            SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
-                .environment(\.copyConfirmationDuration, DebugApp.copyConfirmationDuration)
+            SettingsWindowView(
+                coordinator: app.settings, workspace: app.workspace, session: app.session, appLock: app.appLock
+            )
+            .environment(\.copyConfirmationDuration, DebugApp.copyConfirmationDuration)
         }
     }
 
@@ -66,7 +68,7 @@
         var body: some View {
             if let app = controller.app, app.mediaLibrary.isPresented {
                 AccountMediaLibraryWindowView(
-                    workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary
+                    workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary, appLock: app.appLock
                 )
                 .environment(\.locale, app.workspace.preferredLocale)
                 .background { DebugWindowReader { [weak app] in app?.mediaLibraryWindow = $0 } }

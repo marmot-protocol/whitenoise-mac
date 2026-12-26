@@ -100,17 +100,25 @@
             CommandGroup(replacing: .appSettings) {
                 if let app = controller.app {
                     SettingsCommandButton(
-                        isEnabled: app.workspace.showsMessengerChrome, locale: locale, coordinator: app.settings)
+                        isEnabled: app.workspace.showsMessengerChrome && !app.appLock.isLocked, locale: locale,
+                        coordinator: app.settings)
                 }
+            }
+            CommandGroup(after: .appSettings) {
+                Button(L10n.string("Lock White Noise", locale: locale)) { controller.app?.appLock.lockNow() }
+                    .keyboardShortcut("l", modifiers: [.command, .control])
+                    .disabled(controller.app?.appLock.canLockManually != true)
             }
             CommandGroup(after: .sidebar) {
                 if let app = controller.app {
                     MediaLibraryCommandButton(
-                        isEnabled: app.workspace.showsMessengerChrome, locale: locale, coordinator: app.mediaLibrary)
+                        isEnabled: app.workspace.showsMessengerChrome && !app.appLock.isLocked, locale: locale,
+                        coordinator: app.mediaLibrary)
                 }
             }
             MessengerCommands(
-                locale: locale, endingGroupIDs: controller.app?.session.accountScope?.endingGroupIds ?? [])
+                locale: locale, endingGroupIDs: controller.app?.session.accountScope?.endingGroupIds ?? [],
+                isLocked: controller.app?.appLock.isLocked == true)
             CommandGroup(after: .singleWindowList) {
                 WindowVisibilityToggle(windowID: DebugPickerView.id)
                 Button {

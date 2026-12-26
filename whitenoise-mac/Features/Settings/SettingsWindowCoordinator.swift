@@ -124,6 +124,7 @@ final class SettingsWindowCoordinator {
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
     @ObservationIgnored private var showAddProfile: (() -> Void)?
+    @ObservationIgnored private var shouldDeferPresentation: (@MainActor (SettingsPage?) -> Bool)?
     /// Waiting for Add Profile's sheet to end before Settings comes back (`returnFromAddProfile`).
     @ObservationIgnored private var sheetEndObserver: NSObjectProtocol?
     /// Brings Settings back if that sheet's end is never announced; cancelled once it is.
@@ -185,6 +186,11 @@ final class SettingsWindowCoordinator {
         showAddProfile = addProfile
     }
 
+    /// Defers Settings opens while App Lock covers private content.
+    func installAppLockGuard(_ shouldDefer: @escaping @MainActor (SettingsPage?) -> Bool) {
+        shouldDeferPresentation = shouldDefer
+    }
+
     func register(_ window: NSWindow, sheetIsPresented: Bool = false) {
         self.window = window
         adoptVisibleWindow()
@@ -239,6 +245,9 @@ final class SettingsWindowCoordinator {
     }
 
     func open(at destination: SettingsPage? = nil, show: (() -> Void)? = nil) {
+        if shouldDeferPresentation?(destination) == true {
+            return
+        }
         guard let workspace, workspace.showsMessengerChrome, let account = workspace.activeAccount else { return }
         cancelDeferredReopen()
         if let lastErrorAccountID, lastErrorAccountID != account.id {
