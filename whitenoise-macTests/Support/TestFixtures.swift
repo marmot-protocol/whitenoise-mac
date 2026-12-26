@@ -309,6 +309,10 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.removeAll { matching.contains($0.identifier) }
     }
 
+    func removeAllNotifications() {
+        deliveredRequests = []
+    }
+
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {
         let unique = identifiers.filter { !$0.isEmpty }
         guard !unique.isEmpty else { return }
@@ -378,6 +382,8 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
     func removeNotifications(
         forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
     ) async {}
+
+    func removeAllNotifications() {}
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
 

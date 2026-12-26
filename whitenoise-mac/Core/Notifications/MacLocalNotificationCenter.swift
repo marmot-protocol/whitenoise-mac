@@ -109,6 +109,13 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
+    func removeAllNotifications() {
+        // A unit test that injects no center runs on White Noise Dev's real one.
+        guard !AppLaunchConfiguration.isRunningUnderTest else { return }
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     nonisolated static func notificationIdentifiers(
         matchingAccountIdHexes accountIdHexes: Set<String>,
         groupIdHexes: Set<String>?,

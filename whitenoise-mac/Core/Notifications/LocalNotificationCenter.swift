@@ -14,6 +14,8 @@ protocol LocalNotificationCenter: AnyObject {
     func removeNotifications(
         forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
     ) async
+    /// Withdraws all of this Mac's notifications, delivered or still pending.
+    func removeAllNotifications()
     /// Dismisses specific delivered notifications (for example after an inline action succeeds).
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async
     func setResponseHandler(

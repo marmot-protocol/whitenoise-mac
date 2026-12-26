@@ -696,11 +696,6 @@ extension WorkspaceState {
         let selectedGroupId = wasActive ? selectedChat?.id : nil
         suppressMediaDiskStores(forAccountId: removedAccountId)
         defer { resumeMediaDiskStores(forAccountId: removedAccountId) }
-        if account.unlinked {
-            // Once removed it is out of the list every later sweep reads.
-            await localNotificationCenter.removeNotifications(
-                forAccountIdHexes: [removedAccountIdHex.lowercased()], groupIdHexes: nil, includingIdentifiers: [])
-        }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
         // MDK answered that it no longer holds the account, so it is gone too.
@@ -734,6 +729,8 @@ extension WorkspaceState {
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [removedAccountIdHex], groupIdHexes: nil, includingIdentifiers: [])
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
             // Nothing is reported: the app carries on from the installed list, and the user's
             // delete went through.
@@ -1051,6 +1048,7 @@ extension WorkspaceState {
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         resetToNewInstallState(storageRootPath: storageRootPath)
+        localNotificationCenter.removeAllNotifications()
     }
 
     private func recreateClientForOnboarding() async -> Error? {
