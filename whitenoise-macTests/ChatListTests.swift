@@ -3860,14 +3860,14 @@ struct ChatListTests: WorkspaceTestSupport {
         }
         await state.settlePeerProfileRefreshQueue()
         await state.runPeerProfileReprojectionForTesting()
+        state.selection = .chat("direct-group")
 
         publishName("Alice Renamed")
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL)
         await state.showContactDetails(accountIdHex: Self.whoLeft, displayName: "Alice", pictureURL: nil)
 
-        let isRenamed = await waitFor {
-            state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title == "Alice Renamed"
-        }
+        // The open chat's header reads the selected chat.
+        let isRenamed = await waitFor { state.selectedChat?.title == "Alice Renamed" }
         #expect(isRenamed)
     }
 

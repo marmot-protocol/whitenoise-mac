@@ -84,7 +84,10 @@ struct AddingAProfileTests {
         await Self.addProfile(in: state)
 
         #expect(try await openSharedGroup() == 2)
-        #expect(runtime.recordedMarkReadCalls.map(\.accountRef) == [desktopAccount().label, Self.added.label])
+        let markedRead = [desktopAccount().label, Self.added.label].map {
+            RecordedMarkReadCall(accountRef: $0, groupIdHex: shared.groupIdHex, messageIdHex: "latest")
+        }
+        #expect(runtime.recordedMarkReadCalls == markedRead)
     }
 
     @Test func aDraftOfTheProfileBeforeItIsStillThere() async throws {
@@ -100,5 +103,9 @@ struct AddingAProfileTests {
 
         let draft = state.draftText
         #expect(draft == "Not finished yet")
+        // Quitting now saves it for the next launch.
+        await state.flushComposerDraftPersistence()
+        let stored = runtime.storedMessageDraft(accountRef: first.accountRef, groupIdHex: chat.id)?.content
+        #expect(stored == "Not finished yet")
     }
 }

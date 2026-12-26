@@ -28,6 +28,7 @@ struct FfiGateTests {
         let gate = BlockingFfiGate()
         gate.isEnabled = true
         gate.release()
+        defer { gate.release() }
 
         let passed = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
