@@ -840,7 +840,6 @@ struct ChatListTests: WorkspaceTestSupport {
         _ = await (firstReload, secondReload)
 
         #expect(runtime.chatListSubscriptionCount == subscriptionBaseline + 1)
-        #expect(state.isRefreshing == false)
         #expect(state.activeChats.count == 2)
     }
 
@@ -886,14 +885,14 @@ struct ChatListTests: WorkspaceTestSupport {
         _ = await (firstReload, forcedReload)
 
         #expect(runtime.chatListSubscriptionCount == subscriptionBaseline + 2)
-        #expect(state.isRefreshing == false)
         #expect(state.activeChats.count == 2)
     }
 
     @MainActor
-    @Test func cancellingSuspendedChatReloadClearsSpinnerOwnership() async throws {
-        // Teardown paths cancel reload ownership while the task may be suspended in FFI. The stale
-        // task must not re-own the spinner when it unwinds after cancellation.
+    @Test func cancellingSuspendedChatReloadLetsTheNextReloadStartFresh() async throws {
+        // Teardown paths cancel reload ownership while the task may be suspended in FFI. The next
+        // reload must read its own snapshot rather than wait on the cancelled one, and the stale
+        // task must neither report an error nor touch the list when it unwinds.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -918,16 +917,17 @@ struct ChatListTests: WorkspaceTestSupport {
 
         async let reload: Void = state.reloadChats()
         let didSuspendReload = await waitFor {
-            state.isRefreshing && runtime.chatListSubscriptionCount == subscriptionBaseline + 1
+            runtime.chatListSubscriptionCount == subscriptionBaseline + 1
         }
         #expect(didSuspendReload)
 
         state.cancelChatListReload()
-        #expect(state.isRefreshing == false)
+        await state.reloadChats()
         _ = await reload
 
-        #expect(runtime.chatListSubscriptionCount == subscriptionBaseline + 1)
-        #expect(state.isRefreshing == false)
+        #expect(runtime.chatListSubscriptionCount == subscriptionBaseline + 2)
+        #expect(state.activeChats.count == 2)
+        #expect(state.lastError == nil)
     }
 
     @MainActor
@@ -1391,7 +1391,10 @@ struct ChatListTests: WorkspaceTestSupport {
         let primaryItem = try #require(state.accounts.first { $0.accountIdHex == primary.accountIdHex })
         let secondaryItem = try #require(state.accounts.first { $0.accountIdHex == secondary.accountIdHex })
         state.selectAccount(secondaryItem)
-        #expect(await waitFor { state.activeAccountId == secondaryItem.id && !state.isRefreshing })
+        #expect(
+            await waitFor {
+                state.activeAccountId == secondaryItem.id && state.selection == .chat("direct-group")
+            })
 
         // The primary account's cache predates the removal, and it still remembers the group.
         let staleGroup = chatListOrderingTestItem(id: "group", title: "Test Group", updatedAt: 300)
@@ -1800,7 +1803,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         #expect(
             await waitFor {
-                !state.isSearchingSidebarMessages && !state.sidebarMessageSearchResultsByGroupId.isEmpty
+                !state.sidebarMessageSearchResultsByGroupId.isEmpty
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
         #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)

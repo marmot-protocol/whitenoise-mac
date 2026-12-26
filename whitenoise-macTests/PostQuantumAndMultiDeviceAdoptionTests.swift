@@ -105,7 +105,6 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
 
         let model = ConversationViewModel(account: account, groupIdHex: groupId, runtime: runtime)
         await model.refreshReinitSuccessorStatus()
-        #expect(model.reinitSuccessorGroupIdHex == successorId)
         #expect(model.reinitSuccessorStatus == .notReceived)
 
         await model.dismissReinitSuccessorNotice()

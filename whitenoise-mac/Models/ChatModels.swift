@@ -159,9 +159,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// Whether the group is still in use, being ended, or over. Independent of membership: a
     /// disband ends the group for everyone at once, members included.
     let lifecycle: GroupLifecycle
-    /// Precomputed once from `displayedAt` (which is immutable for a given value) to
-    /// avoid re-formatting the date on every chat-row render.
-    let timestampLabel: String
 
     /// Whether this chat has at least one unread @-mention of the active account.
     var hasMention: Bool { unreadMentionCount > 0 }
@@ -367,9 +364,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         return copy
     }
 
-    /// Re-derives the relative spelling against a wall-clock reference date. Views use
-    /// this when the calendar day changes; `timestampLabel` remains the cheap mapping-time
-    /// value used during ordinary renders.
+    /// The time the row prints (`displayedAt`), spelled relative to a wall-clock reference date so
+    /// it follows the calendar day.
     nonisolated func timestampLabel(
         at now: Date,
         locale: Locale = AppLanguage.currentLocale
@@ -456,11 +452,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.pendingConfirmation = pendingConfirmation
         self.selfMembership = selfMembership
         self.lifecycle = lifecycle
-        if let displayedAt = lastMessageAt ?? updatedAt {
-            self.timestampLabel = DisplayText.relativeTimestamp(for: displayedAt)
-        } else {
-            self.timestampLabel = ""
-        }
     }
 }
 

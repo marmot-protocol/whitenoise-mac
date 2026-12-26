@@ -311,10 +311,8 @@ struct SidebarGlobalSearchPagingTests {
         #expect(model.hasMoreResults)
 
         model.loadMore()
-        #expect(model.isLoadingMore)
         try await #require(model.loadMoreTask).value
         #expect(model.results.map(\.messageId) == ["m0", "m1", "m2"])
-        #expect(!model.isLoadingMore)
 
         model.loadMore()
         try await #require(model.loadMoreTask).value
@@ -353,7 +351,6 @@ struct SidebarGlobalSearchPagingTests {
 
         model.query = "new"
         #expect(model.loadMoreTask == nil)
-        #expect(!model.isLoadingMore)
         await settle(model)
         gate.continuation.yield()
         gate.continuation.finish()

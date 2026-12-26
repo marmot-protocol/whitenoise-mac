@@ -135,12 +135,6 @@ extension WorkspaceState {
     func performChatListReload(accountId: String, generation: UInt64) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
         cancelChatListEnrichment()
-        isRefreshing = true
-        defer {
-            if ownsChatListReload(generation: generation, accountId: accountId) {
-                isRefreshing = false
-            }
-        }
 
         do {
             let snapshot = try await client.presentedChatList(
@@ -181,7 +175,6 @@ extension WorkspaceState {
         reloadChatsTask = nil
         reloadChatsTaskAccountId = nil
         reloadChatsGeneration &+= 1
-        isRefreshing = false
     }
 
     /// Cancels in-flight chat-list enrichment work (departed-DM backfill and unnamed-group

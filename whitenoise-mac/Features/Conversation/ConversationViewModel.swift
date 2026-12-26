@@ -176,9 +176,6 @@ final class ConversationViewModel {
     /// ReInit post-quantum successor status for a reinitialized chat, read on chat open because
     /// MDK computes the day-elapsed transition on read.
     private(set) var reinitSuccessorStatus: ReInitSuccessorStatusFfi?
-    /// The successor group id when this chat has been reinitialized, used to follow the successor
-    /// seamlessly when MDK stitches the chat.
-    private(set) var reinitSuccessorGroupIdHex: String?
     private(set) var isDismissingReinitNotice = false
     private(set) var dismissReinitNoticeFailure: String?
 
@@ -306,7 +303,6 @@ final class ConversationViewModel {
     func refreshReinitSuccessorStatus() async {
         guard let details = try? await runtime.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex)
         else { return }
-        reinitSuccessorGroupIdHex = details.group.successorGroupIdHex
         reinitSuccessorStatus = details.group.successorStatus
     }
 

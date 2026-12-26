@@ -37,9 +37,6 @@ final class ChatListSearchViewModel {
     /// The window's rows: the first page of the shown matches, more as the list pages forward.
     private(set) var rows: [PresentedChatRowFfi] = []
     private(set) var hasMoreRows = false
-    /// Earlier matches the window let go of while paging forward: MDK retains at most 200 rows
-    /// around the visible anchor, so scrolling back up pages them in again.
-    private(set) var hasEarlierRows = false
 
     var isTruncated: Bool { matchIds.count > ChatListSearchQuery.maxShownMatches }
 
@@ -82,7 +79,6 @@ final class ChatListSearchViewModel {
         matchIds = []
         rows = []
         hasMoreRows = false
-        hasEarlierRows = false
         guard let query else {
             phase = .inactive
             return
@@ -221,7 +217,6 @@ final class ChatListSearchViewModel {
         matchIds = []
         rows = []
         hasMoreRows = false
-        hasEarlierRows = false
         phase = .inactive
     }
 
@@ -375,6 +370,5 @@ final class ChatListSearchViewModel {
         windowSnapshot = snapshot
         rows = snapshot.rows
         hasMoreRows = snapshot.hasMoreAfter
-        hasEarlierRows = snapshot.hasMoreBefore
     }
 }
