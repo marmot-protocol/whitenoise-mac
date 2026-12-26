@@ -195,7 +195,7 @@ extension WorkspaceState {
         }
         guard activeAccountId == account.id, !Task.isCancelled else { return }
         let reading = ChatListReading(snapshot: snapshot, account: account, askedAt: askedAt)
-        if let newestChatList, newestChatList.account.id == account.id, reading.isOlder(than: newestChatList) {
+        if let newestChatList, newestChatList.account.id == account.id, !reading.isNewer(than: newestChatList) {
             return
         }
         newestChatList = reading

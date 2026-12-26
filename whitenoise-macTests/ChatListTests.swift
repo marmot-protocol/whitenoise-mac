@@ -916,12 +916,7 @@ struct ChatListTests: WorkspaceTestSupport {
         archived.rows[0].row.archived = true
         runtime.presentedChatListSnapshot = archived
         let model = ChatListViewModel(account: account, runtime: runtime)
-        @MainActor func connect() async {
-            await model.setSnapshotObserver {
-                await state.applyPresentedChatListSnapshot($0.snapshot, account: $0.account, askedAt: $0.askedAt)
-            }
-        }
-        await connect()
+        await Self.connect(model, to: state)
         model.start()
         defer { model.stop() }
         #expect(await waitFor { state.archivedChats.map(\.id) == ["earlier"] })
@@ -929,10 +924,30 @@ struct ChatListTests: WorkspaceTestSupport {
         runtime.presentedChatListSnapshot = Self.presentedList(["earlier"])
         await state.reloadChats(forceFreshSnapshot: true)
         state.selectChat(try #require(state.activeChats.first))
-        await connect()
+        await Self.connect(model, to: state)
 
         #expect(state.activeChats.map(\.id) == ["earlier"])
         #expect(state.selection == .chat("earlier"))
+    }
+
+    /// A chat this app has just started is not yet in the last list that arrived.
+    @MainActor
+    @Test func aLiveListHandedOverAgainKeepsAChatStartedSince() async {
+        let (state, account, runtime) = Self.workspaceWithoutChats()
+        runtime.presentedChatListSnapshot = Self.presentedList(["earlier"])
+        let model = ChatListViewModel(account: account, runtime: runtime)
+        await Self.connect(model, to: state)
+        model.start()
+        defer { model.stop() }
+        #expect(await waitFor { state.activeChats.map(\.id) == ["earlier"] })
+
+        runtime.presentedChatListSnapshot = Self.presentedList(["earlier", "started"])
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: "started", title: "Support", avatarSeed: "started", pictureURL: nil)
+        await Self.connect(model, to: state)
+
+        let chatIds = Set(state.activeChats.map(\.id))
+        #expect(chatIds == ["earlier", "started"])
     }
 
     /// Each profile's store counts on its own, so its lists are not compared with those of another profile.
@@ -949,7 +964,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.activeChats.map(\.id) == ["three"])
     }
 
-    @Test func theOlderOfTwoChatListsIsTheOneWithTheLowerRevisionThenTheEarlierOne() {
+    @Test func theNewerOfTwoChatListsIsTheOneWithTheHigherRevisionThenTheLaterOne() {
         let account = AccountItem(id: "me", accountRef: "me", displayName: "Me", accountIdHex: "me")
         let start = ContinuousClock.now
         func reading(store: UInt8 = 1, revision: UInt64, second: Int) -> ChatListReading {
@@ -962,13 +977,14 @@ struct ChatListTests: WorkspaceTestSupport {
         }
         let list = reading(revision: 5, second: 5)
 
-        #expect(reading(revision: 4, second: 9).isOlder(than: list))
-        #expect(!reading(revision: 6, second: 1).isOlder(than: list))
-        #expect(reading(revision: 5, second: 1).isOlder(than: list))
-        #expect(!reading(revision: 5, second: 9).isOlder(than: list))
+        #expect(!reading(revision: 4, second: 9).isNewer(than: list))
+        #expect(reading(revision: 6, second: 1).isNewer(than: list))
+        #expect(!reading(revision: 5, second: 1).isNewer(than: list))
+        #expect(reading(revision: 5, second: 9).isNewer(than: list))
+        #expect(!list.isNewer(than: list))
         // Another store starts to count again.
-        #expect(!reading(store: 2, revision: 1, second: 9).isOlder(than: list))
-        #expect(reading(store: 2, revision: 9, second: 1).isOlder(than: list))
+        #expect(reading(store: 2, revision: 1, second: 9).isNewer(than: list))
+        #expect(!reading(store: 2, revision: 9, second: 1).isNewer(than: list))
     }
 
     /// Teardown cancels a reload that may be waiting for MarmotKit. The list that comes back then belongs to
@@ -4403,6 +4419,14 @@ struct ChatListTests: WorkspaceTestSupport {
             state.backgroundStatus
                 == String(format: L10n.string("A sent draft could not be removed: %@"), detail)
         )
+    }
+
+    /// Connects a live list to the workspace as the app does. The last list that arrived is handed over at once.
+    @MainActor
+    private static func connect(_ model: ChatListViewModel, to state: WorkspaceState) async {
+        await model.setSnapshotObserver {
+            await state.applyPresentedChatListSnapshot($0.snapshot, account: $0.account, askedAt: $0.askedAt)
+        }
     }
 
     @MainActor

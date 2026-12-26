@@ -12,12 +12,13 @@ nonisolated struct ChatListReading {
     /// MDK's revision rises whenever a chat comes, goes or is renamed, so an older list never takes a chat
     /// away. What it does not count, such as previews, unread counts and pins, goes by time. That can be the
     /// wrong way round when a re-read and a live list cross, until the next live list, which MDK then sends.
-    func isOlder(than other: ChatListReading) -> Bool {
+    /// The last live list can be handed over again, and is no newer than itself.
+    func isNewer(than other: ChatListReading) -> Bool {
         let version = snapshot.presentationVersion
         let otherVersion = other.snapshot.presentationVersion
         if version.accountStoreEpoch == otherVersion.accountStoreEpoch, version.revision != otherVersion.revision {
-            return version.revision < otherVersion.revision
+            return version.revision > otherVersion.revision
         }
-        return askedAt < other.askedAt
+        return askedAt > other.askedAt
     }
 }
