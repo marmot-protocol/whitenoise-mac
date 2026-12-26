@@ -87,6 +87,7 @@ struct ConversationObservationIsolationTests {
                 safetyModel: safetyModel,
                 conversationModel: conversationModel,
                 isDirect: false,
+                directPeerAccountIdHex: nil,
                 showsDebugMetadata: false,
                 agentActions: .inert,
                 onOpenImageGallery: { _ in },
@@ -108,6 +109,7 @@ struct ConversationObservationIsolationTests {
                 safetyModel: safetyModel,
                 conversationModel: conversationModel,
                 isDirect: true,
+                directPeerAccountIdHex: incoming.senderAccountIdHex,
                 showsDebugMetadata: false,
                 agentActions: .inert,
                 onOpenImageGallery: { _ in },
@@ -120,6 +122,28 @@ struct ConversationObservationIsolationTests {
         defer { directRowHost.close() }
         let directRep = try #require(await directRowHost.steadyDrawing())
         #expect(!DrawnText.contains("Margaret", in: directRep))
+
+        // A direct chat that lost its third member still names that person's messages, so they
+        // never read as the remaining peer's.
+        let formerMemberRowHost = HostedViewWindow(
+            ConversationMessageRow(
+                message: incoming,
+                safetyModel: safetyModel,
+                conversationModel: conversationModel,
+                isDirect: true,
+                directPeerAccountIdHex: "remaining-peer",
+                showsDebugMetadata: false,
+                agentActions: .inert,
+                onOpenImageGallery: { _ in },
+                onNavigateToMessage: { _ in }
+            )
+            .frame(width: 520)
+            .environment(workspace),
+            size: CGSize(width: 560, height: 140)
+        )
+        defer { formerMemberRowHost.close() }
+        let formerMemberRep = try #require(await formerMemberRowHost.steadyDrawing())
+        #expect(DrawnText.contains("Margaret", in: formerMemberRep))
     }
 
     @MainActor
@@ -141,9 +165,14 @@ struct ConversationObservationIsolationTests {
             isDirect: true
         )
         #expect(groupContext != directContext)
+        // The peer decides which rows carry a name line, so learning it re-measures them.
+        var resolvedContext = directContext
+        resolvedContext.directPeerAccountIdHex = "alice"
+        #expect(resolvedContext != directContext)
 
         let incoming = MessageItem(
             id: "incoming",
+            senderAccountIdHex: "alice",
             senderName: "Alice",
             body: "Hi",
             sentAt: Date(timeIntervalSince1970: 1_800_000_000),
@@ -156,10 +185,10 @@ struct ConversationObservationIsolationTests {
             sentAt: Date(timeIntervalSince1970: 1_800_000_000),
             isOutgoing: true
         )
-        #expect(MessageBubble.showsSenderIdentity(for: incoming, isDirect: false))
-        #expect(!MessageBubble.showsSenderIdentity(for: incoming, isDirect: true))
-        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, isDirect: false))
-        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, isDirect: true))
+        #expect(MessageBubble.showsSenderIdentity(for: incoming, isDirect: false, directPeerAccountIdHex: "alice"))
+        #expect(!MessageBubble.showsSenderIdentity(for: incoming, isDirect: true, directPeerAccountIdHex: "alice"))
+        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, isDirect: false, directPeerAccountIdHex: "alice"))
+        #expect(!MessageBubble.showsSenderIdentity(for: outgoing, isDirect: true, directPeerAccountIdHex: "alice"))
     }
 
     @MainActor

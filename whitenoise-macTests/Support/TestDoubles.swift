@@ -317,6 +317,7 @@ struct TranscriptPerformanceRows: View {
                     safetyModel: safetyModel,
                     conversationModel: conversationModel,
                     isDirect: false,
+                    directPeerAccountIdHex: nil,
                     showsDebugMetadata: false,
                     agentActions: .inert
                 ) { _ in
