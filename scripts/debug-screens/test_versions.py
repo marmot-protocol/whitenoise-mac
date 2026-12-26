@@ -51,6 +51,7 @@ class VersionsTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def fake_product(self, folder, cache, manifest):
+        self.assertFalse((folder / "unsaved.swift").exists())
         self.assertFalse(v.git(folder, "remote"))
         self.assertEqual(v.git(folder, "branch", "--show-current"), v.MIX)
         self.assertNotEqual(subprocess.run([folder / ".git/hooks/pre-push"], cwd=folder,
@@ -122,7 +123,58 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(versions["task/one"]["inputs"]["task/one"], new)
         self.assertTrue(versions[v.ALL]["dirty"])
         with self.assertRaisesRegex(RuntimeError, "Commit changes"):
-            self.mix(v.ALL)
+            self.mix("task/one")
+        self.assertEqual(self.mix(v.ALL)["inputs"]["task/one"], new)
+        self.git("switch", v.TOOL)
+        self.assertEqual(self.mix("task-two")["inputs"][v.TOOL], self.tool)
+        with self.assertRaisesRegex(RuntimeError, "Commit changes"):
+            self.store.build(v.BASE, self.folder / "stamp.plist")
+
+    def test_bad_screen_list_only_affects_its_consumers_and_keeps_cached_builds(self):
+        self.git("branch", "unaffected", self.head)
+        one = self.mix("task/one")
+        combined = self.mix(v.ALL)
+        fixture = v.fixture_path(self.home, "task/one")
+        fixture.mkdir(parents=True)
+        for invalid in ("{", '["Sign In", false]'):
+            (fixture / "screens.json").write_text(invalid)
+            entries = {v["branch"]: v for v in self.store.catalog()["versions"]}
+            for cached in (one, combined):
+                item = entries[cached["branch"]]
+                self.assertIn("task/one", item["error"])
+                self.assertEqual(item["build"], cached)
+                self.assertEqual(item["inputs"]["task/one"], self.head)
+            self.assertIsNone(entries["unaffected"]["error"])
+            self.assertIsNone(entries[v.BASE]["error"])
+            with self.assertRaisesRegex(RuntimeError, "screens.json"):
+                self.mix(v.ALL)
+
+    def test_prune_only_superseded_apps_with_approval(self):
+        for branch in (v.BASE, v.ALL):
+            first = self.mix(branch)
+            second = self.mix(branch)
+            old = Path(first["app"])
+            receipt = old.parent / "validated"
+            receipt.write_text(first["id"])
+            command = ["/usr/bin/python3", self.script, "prune", branch]
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            with patch.object(v.subprocess, "check_output", return_value=str(old) + "/Contents/MacOS/App"):
+                with self.assertRaisesRegex(RuntimeError, "running"):
+                    self.store.cleanup(branch, prune=True)
+            newer = Path(second["app"]) / "Contents/Info.plist"
+            original = newer.read_bytes()
+            newer.write_bytes(plistlib.dumps({"CFBundleIdentifier": "other.app"}))
+            with self.assertRaisesRegex(RuntimeError, "cached app has changed"):
+                self.store.cleanup(branch, prune=True)
+            newer.write_bytes(original)
+            self.assertTrue(old.exists())
+            subprocess.run(command + ["--approved"], check=True, capture_output=True)
+            self.assertFalse(old.exists())
+            self.assertEqual(receipt.read_text(), first["id"])
+            self.assertTrue(Path(second["app"]).exists())
+            self.store.load()
+            item = next(entry for entry in self.store.catalog()["versions"] if entry["branch"] == branch)
+            self.assertEqual(item["build"], second)
 
     def test_registration_requires_a_mix_only_launcher_and_catalog(self):
         # Type-check generated registration against tiny stand-ins. No app or app target runs.
@@ -163,7 +215,10 @@ class VersionsTests(unittest.TestCase):
         folder.mkdir(parents=True)
         source = folder / "Fixtures.swift"
         source.write_text("[Sample.part]")
-        self.mix("task/one")
+        built = self.mix("task/one")
+        source.write_text("[Other.part]")
+        later = self.mix("task/one")
+        (Path(later["app"]).parent / "validated").write_text(later["id"])
         with self.assertRaisesRegex(RuntimeError, "has not merged"):
             self.store.promote("task/one", self.head)
         self.git("switch", "develop")
@@ -176,12 +231,21 @@ class VersionsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Only fixtures built"):
             self.store.promote("task/one", self.head)
         source.write_text("[Sample.part]")
+        receipt = Path(built["app"]).parent / "validated"
+        receipt.write_text(later["id"])
+        with self.assertRaisesRegex(RuntimeError, "Open a matching version"):
+            self.store.promote("task/one", self.head)
+        receipt.write_text(built["id"])
+        self.store.cleanup("task/one", prune=True)
         self.store.promote("task/one", self.head)
         source.write_text("[Different.part]")
         current = self.mix(v.BASE)
         registered = (Path(current["app"]) / "Contents/source").read_text()
         self.assertIn("Sample.part", registered)
         self.assertNotIn("Different.part", registered)
+        self.store.retire("task/one")
+        self.assertNotIn(v.FIXTURES, self.mix(v.BASE)["inputs"])
+        self.assertEqual(source.read_text(), "[Different.part]")
 
     def test_stamp_preserves_dev_scheme_and_mix_has_no_scheme(self):
         self.git("switch", v.TOOL)
@@ -242,6 +306,7 @@ class VersionsTests(unittest.TestCase):
     def test_squash_must_match_before_cleanup_and_stays_known(self):
         previous = self.head
         self.mix("task/one")
+        fix = self.commit("colors.swift", "updated")
         self.commit("settings.swift", "still waiting")
         self.head = self.git("rev-parse", "HEAD")
         build = self.mix("task/one")
@@ -266,6 +331,15 @@ class VersionsTests(unittest.TestCase):
         self.store.load()
         self.assertIn(self.head, self.store.catalog()["merged"])
         self.assertIn(previous, self.store.catalog()["merged"])
+        def included(*inputs):
+            result = subprocess.run(["/usr/bin/python3", self.script, "list", "--inside", ",".join(inputs),
+                                     "--fixes", ",".join([previous, fix, self.head, "f" * 40])],
+                                    cwd=self.folder, check=True, capture_output=True, text=True)
+            return set(json.loads(result.stdout)["included"])
+        self.assertEqual(included(previous), {previous})
+        self.assertEqual(included(other, self.tool), set())
+        self.assertEqual(included(self.head, self.tool), {previous, fix, self.head})
+        self.assertEqual(included(squash), {previous, fix, self.head})
 
 
 if __name__ == "__main__":

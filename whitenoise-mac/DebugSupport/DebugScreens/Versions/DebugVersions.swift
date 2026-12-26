@@ -55,12 +55,14 @@
             let branch: String
             let inputs: [String: String]
             let dirty: Bool
+            let error: String?
             let build: DebugBuild?
             var id: String { branch }
         }
         let schema: Int
         let versions: [Item]
         let merged: [String]
+        let included: [String]?
     }
 
     nonisolated struct DebugBuildError: LocalizedError {
@@ -96,12 +98,23 @@
             return Set(areas.flatMap(\.sections).flatMap(\.screens).map(\.name) + current.screens)
         }
 
-        func refresh() async {
+        @ObservationIgnored private var fixes = Set<String>()
+
+        func refresh(fixes: Set<String>? = nil) async {
+            if let fixes { self.fixes = fixes }
             guard !loading, building == nil, let root = DebugDesignFiles.root else { return }
             loading = true
             defer { loading = false }
             do {
-                let data = try await Self.run(root, ["list"])
+                var arguments = ["list"]
+                if let current, !self.fixes.isEmpty {
+                    let inputs = current.inputs.filter { $0.key != "@fixtures" && $0.key != "debug-view-comments" }
+                    arguments += [
+                        "--inside", inputs.values.sorted().joined(separator: ","),
+                        "--fixes", self.fixes.sorted().joined(separator: ","),
+                    ]
+                }
+                let data = try await Self.run(root, arguments)
                 let result = try JSONDecoder().decode(DebugVersionList.self, from: data)
                 guard result.schema == 1 else { throw DebugBuildError(message: "Update the version tools.") }
                 if !switching { list = result }
@@ -132,7 +145,7 @@
             Task {
                 do {
                     try await DebugHandoff.open(build, in: root, state: state, appearance: appearance)
-                    NSApp.terminate(nil)
+                    DebugHandoff.quitPicker()
                 } catch {
                     notice = error.localizedDescription
                     switching = false
@@ -196,7 +209,13 @@
                                 }
                                 .disabled(versions.building != nil)
                             }
-                            if item.build == nil || item.build?.inputs != item.inputs {
+                            if let error = item.error {
+                                Button {
+                                    versions.notice = error
+                                } label: {
+                                    Text(verbatim: "Can’t build \(title)…")
+                                }
+                            } else if item.build == nil || item.build?.inputs != item.inputs {
                                 Button {
                                     versions.build(item.branch)
                                 } label: {
@@ -205,6 +224,13 @@
                                 .disabled(versions.building != nil)
                             }
                         }
+                        Divider()
+                        Button {
+                            versions.build("develop")
+                        } label: {
+                            Text(verbatim: "Update Current App…")
+                        }
+                        .disabled(versions.building != nil)
                     } label: {
                         Text(verbatim: versions.current.map { DebugBuild.title($0.branch) } ?? "Local build")
                             .lineLimit(1).truncationMode(.middle)
@@ -238,8 +264,14 @@
                         .disabled(locked)
                     }
                 }
-                if let item = versions.entry, item.inputs != versions.current?.inputs {
-                    Text(verbatim: "This branch has newer changes")
+                if let item = versions.entry, let current = versions.current, item.error == nil,
+                    item.inputs != current.inputs
+                {
+                    if item.branch == "@all" || item.inputs[item.branch] != current.inputs[item.branch] {
+                        Text(verbatim: "This branch has newer changes")
+                    } else {
+                        Text(verbatim: "The app or Debug Screens has changed")
+                    }
                 }
                 if versions.entry?.dirty == true {
                     Text(verbatim: "Uncommitted changes aren’t in this build.")

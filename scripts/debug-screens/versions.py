@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -182,9 +183,12 @@ def fixtures(root, tasks, promoted):
         elif (folder / "Fixtures.swift").exists():
             snippets[branch] = (folder / "Fixtures.swift").read_text()
         if branch in tasks and (folder / "screens.json").exists():
-            names = json.loads((folder / "screens.json").read_text())
+            try:
+                names = json.loads((folder / "screens.json").read_text())
+            except (ValueError, OSError, RecursionError) as error:
+                raise RuntimeError(f"Check screens.json for {branch}. {error}") from error
             require(isinstance(names, list) and all(isinstance(item, str) for item in names),
-                    "screens.json must be a list of full state names.")
+                    f"Use a list of full state names in screens.json for {branch}.")
             screens.update(names)
     return snippets, sorted(screens)
 
@@ -276,15 +280,23 @@ def stamp(folder, output, manifest, mix):
 def compile_mix(folder, cache, manifest):
     plist = folder / "Config/DebugScreens.plist"
     stamp(folder, plist, manifest, True)
+    # Only modify the app's plist in this disposable checkout. A command-line override
+    # also applies to the MarmotKit resource bundle, whose source root is different.
+    plist.replace(folder / "Config/Info.plist")
     derived = cache / "DerivedData"
     log = cache / "build.log"
+    # Finder-launched apps have a minimal PATH. Use the project's local development
+    # identity so successive mixes keep the same identity on this Mac.
+    just = shutil.which("just", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
+    require(just, "Install just to build a Debug Screens version.")
+    signing = subprocess.check_output([just, "--evaluate", "LOCAL_SIGNING"], cwd=folder, text=True)
     command = ["xcodebuild", "build", "-quiet", "-project", "whitenoise-mac.xcodeproj",
                "-scheme", "whitenoise-mac (Production)", "-configuration", "Debug",
                "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(derived),
                "-clonedSourcePackagesDirPath", str(cache / "Packages"),
                "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG DEBUG_SCREENS_MIX",
-               "CODE_SIGNING_ALLOWED=NO", "ENABLE_APP_SANDBOX=NO", "CODE_SIGN_ENTITLEMENTS=",
-               "PRODUCT_BUNDLE_IDENTIFIER=" + BUNDLE, "INFOPLIST_FILE=Config/DebugScreens.plist"]
+               *shlex.split(signing),
+               "PRODUCT_BUNDLE_IDENTIFIER=" + BUNDLE]
     with log.open("w") as output:
         result = subprocess.run(command, cwd=folder, stdout=output, stderr=subprocess.STDOUT)
     if result.returncode:
@@ -320,6 +332,24 @@ def is_sha(value):
     return re.fullmatch("[0-9a-f]{40}", value) is not None
 
 
+def known_commits(repo, candidates):
+    hashes = {item for item in candidates if is_sha(item)}
+    if not hashes:
+        return set()
+    result = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                            cwd=repo, input="\n".join(hashes) + "\n", env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+                            capture_output=True, text=True, check=True)
+    return {line.split()[0] for line in result.stdout.splitlines() if line.endswith(" commit")}
+
+
+def contained(repo, commits, tips):
+    if not tips or not commits:
+        return set()
+    # Walk all candidate histories together, stopping at the supplied build inputs.
+    missing = git(repo, "rev-list", *commits, *("^" + sha for sha in tips)).splitlines()
+    return commits.difference(missing)
+
+
 class Versions:
     def __init__(self, root, cache):
         self.root = root
@@ -331,7 +361,7 @@ class Versions:
 
     def load(self):
         self.state = (read(self.index) if self.index.exists() else
-                      dict(schema=1, builds=[], heads={}, squashes={}, promoted={}, fixtureDigests={}))
+                      dict(schema=1, builds=[], heads={}, squashes={}, promoted={}))
         self.base = git(self.repo, "rev-parse", "refs/remotes/origin/develop")
         self.refs = dict(line.split(" ", 1) for line in git(
             self.repo, "for-each-ref", "--format=%(refname:strip=2) %(objectname)", "refs/heads").splitlines())
@@ -342,45 +372,65 @@ class Versions:
         # objects alone never prove a merge. One walk covers all previously built heads.
         candidates = set(self.branches.values()) | set(self.state["heads"])
         candidates.update(self.state["squashes"].values())
-        known = {item for item in candidates if is_sha(item)}
-        if known:
-            checked = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
-                                     cwd=self.repo, input="\n".join(known) + "\n",
-                                     capture_output=True, text=True, check=True)
-            known = {line.split()[0] for line in checked.stdout.splitlines() if line.endswith(" commit")}
-        unmerged = git(self.repo, "rev-list", *known, "^" + self.base).splitlines() if known else []
-        self.merged = known.difference(unmerged)
+        self.merged = contained(self.repo, known_commits(self.repo, candidates), {self.base})
         self.merged.update(key for key, value in self.state["squashes"].items() if value in self.merged)
         self.dirty = {branch for branch, path in worktrees(self.repo).items()
-                      if branch in self.branches or branch == self.tool
+                      if branch in self.branches or branch in (self.tool, BASE, "master")
                       if path.is_dir() and git(path, "status", "--porcelain")}
         self.active = sorted(branch for branch, sha in self.branches.items()
                              if sha not in self.merged or branch in self.dirty)
         self.promoted = {name: item for name, item in self.state["promoted"].items() if item["head"] in self.merged}
 
-    def snapshot(self, branch):
+    def included(self, inside, fixes):
+        if not inside or not fixes:
+            return set()
+        # A verified squash counts only once the squash itself is in this particular build.
+        # Old task commits can still be relevant after a branch disappears.
+        receipts = self.state["squashes"]
+        known = known_commits(self.repo, inside | fixes | set(receipts) | set(receipts.values()))
+        tips = inside & known
+        squashes = contained(self.repo, set(receipts.values()) & known, tips)
+        heads = {key for key, value in receipts.items() if value in squashes}
+        return (fixes & heads) | contained(self.repo, fixes & known, tips | (heads & known))
+
+    def targets(self, branch):
         require(branch in [BASE, *self.active, ALL], "This branch is no longer active.")
         tasks = self.active if branch == ALL else ([] if branch == BASE else [branch])
         inputs = {BASE: self.base, self.tool: self.refs[self.tool]}
         inputs.update((name, self.refs[name]) for name in tasks)
+        return inputs, tasks
+
+    def snapshot(self, branch):
+        inputs, tasks = self.targets(branch)
         swift, screens = fixtures(self.root, tasks, self.promoted)
         if swift or screens:
             inputs[FIXTURES] = hashlib.sha256(json.dumps([swift, screens]).encode()).hexdigest()
         return inputs, tasks, swift, screens
 
-    def catalog(self):
+    def catalog(self, inside=frozenset(), fixes=frozenset()):
         versions = []
         for branch in [BASE, *self.active, ALL]:
-            inputs = self.snapshot(branch)[0]
+            error = None
+            try:
+                inputs = self.snapshot(branch)[0]
+            except (OSError, RuntimeError, ValueError) as problem:
+                # A malformed local fixture should not hide the rest of the catalog.
+                inputs = self.targets(branch)[0]
+                error = str(problem)
             build = next((item for item in reversed(self.state["builds"])
                           if item["branch"] == branch and Path(item["app"]).is_dir()), None)
-            versions.append(dict(branch=branch, inputs=inputs, dirty=bool(self.dirty.intersection(inputs)), build=build))
-        return dict(schema=1, versions=versions, merged=sorted(self.merged))
+            versions.append(dict(branch=branch, inputs=inputs, dirty=bool(self.dirty.intersection(inputs)),
+                                 build=build, error=error))
+        return dict(schema=1, versions=versions, merged=sorted(self.merged),
+                    included=sorted(self.included(inside, fixes)))
 
     def build(self, branch, output_plist=None):
         inputs, tasks, swift, screens = self.snapshot(branch)
+        blocked = self.dirty.intersection({BASE, "master", self.tool if output_plist else branch})
+        require(not blocked, "Commit changes before building " + ", ".join(sorted(blocked)) + ".")
         dirty = self.dirty.intersection(inputs)
-        require(not dirty, "Commit changes before building " + ", ".join(sorted(dirty)) + ".")
+        if dirty:
+            print("Using committed changes only for " + ", ".join(sorted(dirty)) + ".", file=sys.stderr)
         for name in tasks:
             check_task(self.repo, inputs[name])
         areas, shared = changed_areas(self.repo, inputs, tasks)
@@ -409,7 +459,9 @@ class Versions:
             if name not in branches:
                 branches.append(name)
             if name in swift and name not in self.promoted:
-                self.state["fixtureDigests"].setdefault(name, {})[head] = hashlib.sha256(swift[name].encode()).hexdigest()
+                # Keep the digest tied to this precise launch receipt, even after pruning its app.
+                entries = self.state.setdefault("builtFixtures", {}).setdefault(key, {})
+                entries[name] = dict(head=head, digest=hashlib.sha256(swift[name].encode()).hexdigest())
         save(self.index, self.state)
         return result
 
@@ -438,37 +490,64 @@ class Versions:
         require(head in self.merged, "This branch has not merged.")
         require(branch not in self.state["promoted"], "These fixtures were already promoted.")
         snippet = (fixture_path(self.root, branch) / "Fixtures.swift").read_text()
-        expected = self.state["fixtureDigests"].get(branch, {}).get(head)
-        require(expected == hashlib.sha256(snippet.encode()).hexdigest(),
-                "Only fixtures built with the merged commit can be promoted.")
+        expected = dict(head=head, digest=hashlib.sha256(snippet.encode()).hexdigest())
+        matching = [key for key, entries in self.state.get("builtFixtures", {}).items()
+                    if entries.get(branch) == expected and re.fullmatch("[0-9a-f]{32}", key)]
+        require(matching, "Only fixtures built with the merged commit can be promoted.")
+        for key in matching:
+            receipt = self.index.parent / key / "validated"
+            if receipt.is_file() and receipt.resolve() == receipt and receipt.read_bytes() == key.encode():
+                break
+        else:
+            raise RuntimeError("Open a matching version in Debug Screens before promoting its fixtures.")
         self.state["promoted"][branch] = dict(head=head, swift=snippet)
         save(self.index, self.state)
 
-    def cleanup(self, branch):
-        require(branch not in SPECIAL and branch not in self.active, "This branch is still active.")
+    def retire(self, branch):
+        require(branch in self.state["promoted"], "This branch has no promoted fixtures.")
+        del self.state["promoted"][branch]
+        save(self.index, self.state)
+
+    def checked_app(self, item):
+        path = self.index.parent / item["id"] / "Debug Screens.app"
+        require(re.fullmatch("[0-9a-f]{32}", item["id"]) and item["app"] == str(path)
+                and path.resolve() == path, "Invalid build location.")
+        if path.exists():
+            info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
+            require(info.get("CFBundleIdentifier") == BUNDLE and json.loads(info["WNDebugVersion"]) == item,
+                    "The cached app has changed. Leave it in place.")
+        return path
+
+    def cleanup(self, branch, prune=False):
         builds = [item for item in self.state["builds"] if item["branch"] == branch]
-        require(builds and builds[-1]["inputs"][branch] in self.merged, "The last build has not merged.")
+        if prune:
+            # Keep every record from the last available build onward. A missing or moved
+            # newer app isn't a replacement for the one the menu can still open.
+            last = max((i for i, item in enumerate(builds) if Path(item["app"]).is_dir()), default=0)
+            if last == 0:
+                return
+            replacement = self.checked_app(builds[last])
+            require(replacement.is_dir() and all(item["app"] != str(replacement) for item in builds[:last]),
+                    "The newer build is missing or duplicated.")
+            builds = builds[:last]
+        else:
+            require(branch not in SPECIAL and branch not in self.active, "This branch is still active.")
+            require(builds and builds[-1]["inputs"][branch] in self.merged, "The last build has not merged.")
         processes = subprocess.check_output(["ps", "-axww", "-o", "command="], text=True)
         for item in builds:
-            path = self.index.parent / item["id"] / "Debug Screens.app"
-            require(re.fullmatch("[0-9a-f]{32}", item["id"]) and item["app"] == str(path)
-                    and path.resolve() == path, "Invalid build location.")
-            if path.exists():
-                info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
-                require(info.get("CFBundleIdentifier") == BUNDLE and json.loads(info["WNDebugVersion"]) == item,
-                        "The cached app has changed. Leave it in place.")
+            path = self.checked_app(item)
             require(str(path) not in processes, "Close the running branch version before removing it.")
         for item in builds:
             path = Path(item["app"])
             if path.exists():
                 shutil.rmtree(path)
-        self.state["builds"] = [item for item in self.state["builds"] if item["branch"] != branch]
+        self.state["builds"] = [item for item in self.state["builds"] if item not in builds]
         save(self.index, self.state)
 
     def run(self, args):
         if args.command == "list":
             self.load()
-            return self.catalog()
+            return self.catalog(set(args.inside.split(",")) - {""}, set(args.fixes.split(",")) - {""})
         self.index.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.index.parent / "build.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -488,8 +567,10 @@ class Versions:
                 return self.record_squash(args.branch, args.head, args.squash)
             if args.command == "promote":
                 return self.promote(args.branch, args.head)
-            if args.command == "cleanup":
-                return self.cleanup(args.branch)
+            if args.command == "retire":
+                return self.retire(args.branch)
+            if args.command in ("cleanup", "prune"):
+                return self.cleanup(args.branch, prune=args.command == "prune")
 
 
 def main():
@@ -498,17 +579,20 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for action in ("install", "install-hook", "list"):
+    for action in ("install", "install-hook"):
         commands.add_parser(action)
+    catalog = commands.add_parser("list")
+    catalog.add_argument("--inside", default="")
+    catalog.add_argument("--fixes", default="")
     commands.add_parser("stamp").add_argument("output", type=Path)
-    for action in ("build", "fixtures", "record-squash", "promote", "cleanup"):
+    for action in ("build", "fixtures", "record-squash", "promote", "retire", "cleanup", "prune"):
         command = commands.add_parser(action)
         command.add_argument("branch")
         if action in ("record-squash", "promote"):
             command.add_argument("head")
         if action == "record-squash":
             command.add_argument("squash")
-        if action == "cleanup":
+        if action in ("cleanup", "prune"):
             command.add_argument("--approved", action="store_true", required=True)
     args = parser.parse_args()
     root = Path.home() / "Library/Application Support/White Noise Debug Notes"

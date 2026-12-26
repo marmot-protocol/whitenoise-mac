@@ -53,6 +53,20 @@
             return request
         }
 
+        static func quitPicker() {
+            for window in NSApp.windows {
+                if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            }
+            NSApp.terminate(nil)
+        }
+
+        func fail(_ message: String) {
+            if let root = DebugDesignFiles.root {
+                try? Data(message.utf8).write(to: file(in: root, suffix: "failure"), options: .atomic)
+            }
+            Self.quitPicker()
+        }
+
         /// Called only once a fixture is on screen. A timed-out launch must not leave a second picker.
         func acknowledge() {
             guard let root = DebugDesignFiles.root else { return }
@@ -60,9 +74,11 @@
                 guard Self.incoming()?.token == token else { throw CancellationError() }
                 let receipt = Receipt(pid: getpid(), token: token, version: version)
                 let data = try JSONEncoder().encode(receipt)
+                let validated = root.appending(path: "Versions/\(version)/validated")
+                try Data(version.utf8).write(to: validated, options: .atomic)
                 if let opener { try data.write(to: Self.active(in: root, opener: opener), options: .atomic) }
                 try data.write(to: file(in: root, suffix: "ready"), options: .atomic)
-            } catch { NSApp.terminate(nil) }
+            } catch { fail("Couldn’t finish opening this version.") }
         }
 
         static func open(_ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference)
@@ -78,10 +94,12 @@
                 opener: opener, sender: getpid())
             let input = request.file(in: root, suffix: "request")
             let output = request.file(in: root, suffix: "ready")
+            let failure = request.file(in: root, suffix: "failure")
             try JSONEncoder().encode(request).write(to: input, options: .withoutOverwriting)
             defer {
                 try? FileManager.default.removeItem(at: input)
                 try? FileManager.default.removeItem(at: output)
+                try? FileManager.default.removeItem(at: failure)
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true
@@ -97,7 +115,7 @@
                 child.processIdentifier != getpid()
             else { throw DebugBuildError(message: "Couldn’t open the selected version.") }
             for _ in 0..<300 {
-                if child.isTerminated { break }
+                if child.isTerminated || FileManager.default.fileExists(atPath: failure.path) { break }
                 if let data = try? Data(contentsOf: output),
                     let ack = try? JSONDecoder().decode(Receipt.self, from: data),
                     ack.token == request.token, ack.pid == child.processIdentifier, ack.version == build.id
@@ -106,7 +124,11 @@
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
+            // Only the new, validated mix process. Never terminate Dev or a different build.
             if !child.isTerminated { child.terminate() }
+            if let message = try? String(contentsOf: failure, encoding: .utf8) {
+                throw DebugBuildError(message: message)
+            }
             throw DebugBuildError(message: "The new version didn’t open. You’re still on the previous version.")
         }
     }
