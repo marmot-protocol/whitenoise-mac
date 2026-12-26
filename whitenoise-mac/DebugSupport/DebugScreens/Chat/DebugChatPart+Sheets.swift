@@ -10,7 +10,7 @@
     import SwiftUI
 
     extension DebugChatPart {
-        private enum Page { case full, more, empty, loading, failed }
+        private enum Page { case full, more, moreLoading, moreFailed, empty, loading, failed }
 
         static let history = DebugSection(
             "Message Edit History",
@@ -18,6 +18,8 @@
                 history("all versions", "The sender changed the meeting time twice.", .full),
                 history("own message", "You changed the meeting time twice.", .full, own: true),
                 history("earlier versions", "There are more changes to read.", .more),
+                history("loading earlier versions", "Load More was pressed.", .moreLoading),
+                history("couldn’t load earlier versions", "The versions already read stay.", .moreFailed),
                 history("no versions", "This Mac doesn’t have the older versions.", .empty),
                 history("loading versions", "The changes are still loading.", .loading),
                 history("couldn’t load versions", "The earlier messages couldn’t be read.", .failed),
@@ -43,18 +45,28 @@
                 case .loading: app.runtime.editHistoryReadGate = app.holdRead()
                 case .failed: app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
                 case .empty: break
-                case .full, .more:
-                    app.runtime.messageEditHistoryPages[record.messageIdHex] = versions.splitPages(more: page == .more)
+                case .full, .more, .moreLoading, .moreFailed:
+                    app.runtime.messageEditHistoryPages[record.messageIdHex] = versions.splitPages(more: page != .full)
                 }
             }.then { app in
                 app.workspace.messagePendingEditHistory = await app.lastMessage()
+                guard page == .moreLoading || page == .moreFailed else { return }
+                await app.wait { app.canPress("Load More") }
+                if page == .moreLoading {
+                    app.runtime.editHistoryReadGate = app.holdRead()
+                } else {
+                    app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
+                }
+                await app.press("Load More")
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 switch page {
                 case .full: app.showsText("Meet at five.") && app.showsText("You") == own
                 case .more: app.shows("Load More")
                 case .loading: app.runtime.editHistoryReadGate?.didReach == true
-                case .failed: app.shows("Retry")
+                case .moreLoading: app.runtime.editHistoryReadGate?.didReach == true && app.showsText(current)
+                case .failed: app.shows("Retry") && !app.showsText("Meet by the library at six.")
+                case .moreFailed: app.shows("Retry") && app.showsText("Meet by the library at six.")
                 case .empty: app.shows("Earlier versions aren’t available on this Mac.")
                 }
             }
@@ -66,6 +78,8 @@
                 votes("by option", "The group can see who chose each day.", .full),
                 votes("blocked voter", "Dan’s vote still counts after you block him.", .full, blocked: true),
                 votes("more votes", "The list continues on another page.", .more),
+                votes("loading more votes", "Load More was pressed.", .moreLoading),
+                votes("couldn’t load more votes", "The votes already read stay.", .moreFailed),
                 votes("no votes", "Nobody has chosen a day yet.", .empty),
                 votes("loading votes", "The list of voters is still loading.", .loading),
                 votes("couldn’t load votes", "The list couldn’t be read.", .failed),
@@ -94,7 +108,9 @@
                 case .failed: app.runtime.pollVotesError = MarmotKitError.NoUsableRelay
                 case .empty: break
                 case .full: app.runtime.pollVotePages = [.init(votes: votes, hasMoreAfter: false)]
-                case .more:
+                case .more, .moreLoading, .moreFailed:
+                    // The first page comes through, the next one waits.
+                    if page == .moreLoading { app.runtime.pollVotesGates = [BlockingFfiGate(), app.holdRead()] }
                     app.runtime.pollVotePages = [
                         .init(votes: Array(votes.prefix(2)), hasMoreAfter: true),
                         .init(votes: Array(votes.suffix(1)), hasMoreAfter: false),
@@ -103,6 +119,10 @@
             }.then { app in
                 guard let item = await app.lastMessage(), let poll = item.poll else { return }
                 app.chatModel?.showPollVotes(messageIdHex: item.id, poll: poll)
+                guard page == .moreLoading || page == .moreFailed else { return }
+                await app.wait { app.canPress("Load More") }
+                if page == .moreFailed { app.runtime.pollVotesError = MarmotKitError.NoUsableRelay }
+                await app.press("Load More")
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard let model = app.chatModel?.pollVotes else { return false }
@@ -111,7 +131,10 @@
                 case .more: return model.hasMoreAfter
                 case .empty: return model.showsNoVotes
                 case .loading: return model.isLoading && app.heldChatReads.first?.didReach == true
-                case .failed: return model.failed
+                case .moreLoading:
+                    return model.isLoading && model.votes.count == 2 && app.heldChatReads.first?.didReach == true
+                case .failed: return model.failed && model.votes.isEmpty
+                case .moreFailed: return model.failed && model.votes.count == 2
                 }
             }
         }

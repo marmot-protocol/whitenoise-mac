@@ -222,8 +222,6 @@
                 profilePhoto(failed: true),
                 leavingProfile(skip: false),
                 leavingProfile(skip: true),
-                workingProfile(skipping: true),
-                workingProfile(skipping: false),
                 signerStep,
                 setup(
                     "review changes", "A profile is filled in but not shared yet.",
@@ -255,7 +253,7 @@
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.profile, .needsInput, issues: [.missing])),
-            ]
+            ] + workingProfile
         }
 
         private static func lookup(_ title: String, _ issue: OnboardingIssueFfi) -> DebugScreen {

@@ -85,35 +85,60 @@
                 showing: skip ? "Discard and Skip" : "Discard", in: .cardWithAlert)
         }
 
-        static func workingProfile(skipping: Bool) -> DebugScreen {
-            DebugScreen(
-                skipping ? "skipping" : "checking again",
-                skipping ? "Not Now was pressed and setup is moving on." : "Setup is looking for the profile again.",
-                scenario(
-                    setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile),
-                    script: DebugSetupScript(holdStep: true),
-                    act: { app in
-                        if skipping { await app.press("Not Now") } else { await app.onboarding?.retry(.profile) }
-                    })
-            ).shows(in: .card) {
-                $0.onboarding?.reviewingStep == .profile && $0.onboarding?.isBusy == true
+        /// A button that was pressed, with what it asked for still going on.
+        private static func held(
+            _ title: String, _ note: String, on base: DebugScenario, pressing buttons: [String],
+            step: OnboardingStepFfi = .relays
+        ) -> DebugScreen {
+            var scene = base
+            scene.act = { app in
+                await base.act(app)
+                for button in buttons {
+                    await app.wait { app.canPress(button) }
+                    await app.press(button)
+                }
+            }
+            return DebugScreen(title, note, scene).shows(in: .card) {
+                $0.onboarding?.reviewingStep == step && $0.onboarding?.isBusy == true
                     && $0.runtime.onboardingRunGate.didReach
             }
         }
 
+        static var workingProfile: [DebugScreen] {
+            [
+                held(
+                    "skipping", "Not Now was pressed and setup is moving on.",
+                    on: scenario(
+                        setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile),
+                        script: DebugSetupScript(holdStep: true)),
+                    pressing: ["Not Now"], step: .profile),
+                held(
+                    "saving", "Save was pressed and the profile is being shared.",
+                    on: scenario(
+                        setup: .init(
+                            snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile,
+                            photo: DebugFixtures.photo()),
+                        script: DebugSetupScript(holdStep: true)),
+                    pressing: ["Save"], step: .profile),
+            ]
+        }
+
         static var signerStep: DebugScreen {
             DebugScreen(
-                "approve while checking", "The signer needs approval while the profile is being checked.",
+                "approve while saving", "The signer needs approval before the profile can be shared.",
                 scenario(
                     setup: .init(
                         snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile), reviewing: .profile,
-                        isExternalSigner: true),
+                        isExternalSigner: true, photo: DebugFixtures.photo()),
                     script: DebugSetupScript(holdStep: true),
                     prepare: {
                         $0.runtime.nip46SessionsByAccountRef[DebugFixtures.account.label] = FakeNip46SessionHandle(
                             status: DebugFixtures.approvalStatus)
                     },
-                    act: { await $0.onboarding?.retry(.profile) })
+                    act: { app in
+                        await app.wait { app.canPress("Save") }
+                        await app.press("Save")
+                    })
             )
             .shows(in: .card) { $0.onboarding?.reviewingStep == .profile && $0.onboarding?.signerAuthChallenge != nil }
         }
@@ -123,31 +148,46 @@
                 editingRelay("invalid address", "Review Changes found an invalid relay address."),
                 editingRelay("discard changes", "Cancel asks before dropping the new relay.", discard: true),
                 editingRelay("invalid search", "The address entered for the search isn’t a relay URL.", search: true),
+                held(
+                    "searching", "The relay that was entered is being searched.",
+                    on: typingRelay("wss://garden.example.org", search: true), pressing: ["Search Relay"]),
+                held(
+                    "reviewing changes", "Review Changes was pressed and the new list is being checked.",
+                    on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
                 pressed(
-                    "save anyway", "The latest relay list couldn’t be confirmed.",
-                    on: scenario(
-                        setup: .init(
-                            snapshot: DebugSetup.snapshot(
-                                at:
-                                    DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
-                                proposal: DebugSetup.relayProposal(.relays, inconclusive: true)), reviewing: .relays)),
+                    "save anyway", "The latest relay list couldn’t be confirmed.", on: unconfirmedRelays(),
                     "Save Relay Changes", showing: "Save Anyway", in: .cardWithAlert),
+                held(
+                    "saving anyway", "Save Anyway was pressed and the list is being shared.",
+                    on: unconfirmedRelays(hold: true), pressing: ["Save Relay Changes", "Save Anyway"]),
             ]
+        }
+
+        private static func unconfirmedRelays(hold: Bool = false) -> DebugScenario {
+            scenario(
+                setup: .init(
+                    snapshot: DebugSetup.snapshot(
+                        at: DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
+                        proposal: DebugSetup.relayProposal(.relays, inconclusive: true)), reviewing: .relays),
+                script: DebugSetupScript(holdStep: hold))
+        }
+
+        private static func typingRelay(_ address: String, search: Bool = false) -> DebugScenario {
+            scenario(
+                setup: .init(
+                    snapshot: DebugSetup.snapshot(at: DebugSetup.relayDefaults),
+                    reviewing: .relays, relayMode: search ? .searching : .editing),
+                script: DebugSetupScript(holdStep: true),
+                act: { app in
+                    await app.replaceField(prompt: "wss://relay.example.com", with: address)
+                    await app.wait { app.showsText(address) }
+                })
         }
 
         static func editingRelay(_ title: String, _ note: String, search: Bool = false, discard: Bool = false)
             -> DebugScreen
         {
-            let scene = scenario(
-                setup: .init(
-                    snapshot: DebugSetup.snapshot(at: DebugSetup.relayDefaults),
-                    reviewing: .relays, relayMode: search ? .searching : .editing),
-                act: { app in
-                    await app.replaceField(
-                        prompt: "wss://relay.example.com",
-                        with: discard ? "wss://garden.example.org" : "relay with spaces")
-                    await app.wait { app.showsText(discard ? "garden.example.org" : "relay with spaces") }
-                })
+            let scene = typingRelay(discard ? "wss://garden.example.org" : "relay with spaces", search: search)
             return pressed(
                 title, note, on: scene, discard ? "Cancel" : search ? "Search Relay" : "Review Changes",
                 showing: discard ? "Discard" : "Enter a valid relay URL", in: discard ? .cardWithAlert : .card)

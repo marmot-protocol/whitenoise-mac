@@ -48,10 +48,16 @@
             }
         }
 
-        private static func chooser(_ title: String, _ note: String, query: String, showing: String) -> DebugScreen {
+        private static func chooser(
+            _ title: String, _ note: String, query: String, showing: String, selected: Bool = false
+        ) -> DebugScreen {
             DebugScreen(
                 title, note,
-                translation { app, _, _ in
+                translation { app, model, draft in
+                    if selected {
+                        model.selectTarget(.init(identifier: "es"), for: draft)
+                        await app.wait { app.shows("Use Translation") }
+                    }
                     await app.press("composer.translation.language")
                     await app.wait { app.shows("composer.translation.languageSearch") }
                     if !query.isEmpty { app.type(query) }
@@ -124,6 +130,9 @@
                 chooser(
                     "languages on this Mac", "You’ve opened the list of languages.", query: "",
                     showing: "Downloads on first use"),
+                chooser(
+                    "another language", "The draft is in Spanish. The list marks it.", query: "",
+                    showing: "Downloads on first use", selected: true),
                 chooser("matching language", "You’ve searched for Spanish.", query: "span", showing: "Spanish"),
                 chooser("no matches", "No language matches your search.", query: "zzqx", showing: "No Results"),
                 inventory("loading languages", "Your Mac is looking for languages.", .loading),

@@ -73,6 +73,8 @@ struct ConversationView: View {
     @Environment(SessionState.self) private var session
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
+    /// The window's policy, whose Lockdown Mode is the Mac's own.
+    @Environment(\.mediaAutoDownloadPolicy) private var windowMediaPolicy
     /// Whether the transcript is scrolled to the foot of its content, as the table reports it.
     @State private var isPinnedToBottom = false
     /// Whether an open subagent thread is scrolled to its own foot. Kept apart from
@@ -200,7 +202,7 @@ struct ConversationView: View {
             isBlockListKnown: blockedUsersModel.isKnown,
             automaticPermission: session.accountScope?.attachmentPolicy.effectivePermission
                 ?? AttachmentAutomaticPermissionFfi(images: false, videos: false, audio: false, files: false),
-            isLockdownModeEnabled: LockdownModeMonitor.shared.isEnabled
+            isLockdownModeEnabled: windowMediaPolicy.isLockdownModeEnabled || LockdownModeMonitor.shared.isEnabled
         )
     }
 
