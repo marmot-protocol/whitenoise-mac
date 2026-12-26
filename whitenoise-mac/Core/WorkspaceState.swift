@@ -934,7 +934,7 @@ final class WorkspaceState {
         accounts: [AccountItem] = [],
         chatsByAccount: [String: [ChatItem]] = [:],
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
-        remoteSignerSignIn: RemoteSignerSignInModel = RemoteSignerSignInModel(),
+        remoteSignerSignIn: RemoteSignerSignInModel? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
             NSApplication.shared.activate(ignoringOtherApps: $0)
@@ -975,7 +975,7 @@ final class WorkspaceState {
         relayHostProbe: any RelayHostReachabilityProbing = TCPRelayHostProbe(),
         connectivityPolicy: ConnectivityPolicy = .standard
     ) {
-        self.remoteSignerSignIn = remoteSignerSignIn
+        self.remoteSignerSignIn = remoteSignerSignIn ?? RemoteSignerSignInModel()
         self.accountRoster = AccountRoster(accounts: accounts)
         self.chatsByAccount = chatsByAccount.mapValues { Self.deduplicatedChats($0) }
         self.localNotificationCenter = localNotificationCenter ?? MacLocalNotificationCenter()
