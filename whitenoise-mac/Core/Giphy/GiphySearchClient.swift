@@ -24,7 +24,6 @@ nonisolated struct GiphySearchResult: Identifiable, Equatable, Sendable {
 }
 
 nonisolated enum GiphySearchError: LocalizedError, Equatable {
-    case missingAPIKey
     case queryTooLong
     case invalidRequest
     case badResponse
@@ -33,8 +32,6 @@ nonisolated enum GiphySearchError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .missingAPIKey:
-            L10n.string("GIF search isn't configured in this build.")
         case .queryTooLong:
             L10n.string("That GIF search is too long.")
         case .invalidRequest, .badResponse:

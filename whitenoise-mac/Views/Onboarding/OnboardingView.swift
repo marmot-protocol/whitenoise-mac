@@ -68,9 +68,6 @@ struct OnboardingView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: workspace.authenticationMode)
-        // Every field on every onboarding and account-setup pane shows focus as the soft halo
-        // rather than the dark outline.
-        .wnInputFocusStyle(.halo)
     }
 
     /// Whether the main window is the onboarding card right now (M-108): onboarding fills it, no
