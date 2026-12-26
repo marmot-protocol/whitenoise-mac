@@ -1146,28 +1146,16 @@ extension WorkspaceState {
         await reloadLeavingAMissedUnlink()
     }
 
+    /// Opens the profile just signed in to or created, the way every switch does. The profile before it
+    /// keeps its drafts and whatever it is still sending: only its own sign-out or removal ends those.
     func refreshAccounts(preferred summary: AccountSummaryFfi) async throws {
         guard let client else { return }
-        await flushComposerDraftPersistence()
         let preferredItems = try await AccountRoster.items(from: [summary], client: client)
         let preferredAccount = preferredItems.first ?? Self.accountItem(from: summary, resolved: nil)
         try await accountRoster.reload(from: client, including: preferredAccount)
-        resetComposeContacts()
-        clearFollows()
-        let switchedAccounts = activeAccountId != preferredAccount.id
-        activeAccountId = preferredAccount.id
-        invalidateNotificationSettingsOperations()
-        if switchedAccounts {
-            // Peer names are scoped to the active account's directory view, like every other
-            // switch path clears them; a sign-in or added profile must not inherit the last one's.
-            peerProfileFFICache.removeAll()
-            clearPeerProfileRefreshState()
-            // Nor its published profile, which Save would otherwise publish under the new one.
-            resetProfileEditingState()
+        if activeAccountId != preferredAccount.id {
+            prepareForActiveAccountSwitch(to: preferredAccount)
         }
-        preferences.savedActiveAccountId = preferredAccount.id
-        invalidateSidebarMessageSearch(clearQuery: true)
-        clearAllComposerDrafts()
         selection = nil
     }
 
