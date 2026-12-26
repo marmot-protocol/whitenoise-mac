@@ -187,6 +187,13 @@
                 held(
                     "saving anyway", "Save Anyway was pressed and the list is being shared.",
                     on: unconfirmedRelays(hold: true), pressing: ["Save Relay Changes", "Save Anyway"]),
+                failedSave,
+                failedSave.askingAgain(
+                    "saving anyway again", "Save Anyway was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        DebugSetupScript(holdStep: true).install(on: app.runtime)
+                        await saveAnyway(app)
+                    }, isAsking: { $0.onboarding?.isBusy == true && $0.runtime.onboardingRunGate.didReach }),
             ]
         }
 
@@ -214,13 +221,34 @@
             }
         }
 
-        private static func unconfirmedRelays(hold: Bool = false) -> DebugScenario {
+        private static var failedSave: DebugScreen {
+            let list = unconfirmedRelays(refusal: .TransportClosed)
+            return DebugScreen(
+                "couldn’t save anyway", "Save Anyway was pressed and the list couldn’t be shared.",
+                list.then { app in
+                    await list.act(app)
+                    await saveAnyway(app)
+                }
+            ).shows(in: .card) { app in
+                guard let error = app.onboarding?.error else { return false }
+                return app.showsText(error)
+            }
+        }
+
+        private static func saveAnyway(_ app: DebugApp) async {
+            for button in ["Save Relay Changes", "Save Anyway"] {
+                await app.wait { app.canPress(button) }
+                await app.press(button)
+            }
+        }
+
+        private static func unconfirmedRelays(hold: Bool = false, refusal: MarmotKitError? = nil) -> DebugScenario {
             scenario(
                 setup: .init(
                     snapshot: DebugSetup.snapshot(
                         at: DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
                         proposal: DebugSetup.relayProposal(.relays, inconclusive: true)), reviewing: .relays),
-                script: DebugSetupScript(holdStep: hold))
+                script: DebugSetupScript(refusal: refusal, holdStep: hold))
         }
 
         private static func typingRelay(

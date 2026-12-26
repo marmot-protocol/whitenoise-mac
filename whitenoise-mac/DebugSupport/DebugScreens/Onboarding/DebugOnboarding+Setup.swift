@@ -55,6 +55,37 @@
 
         // MARK: - Checklist
 
+        private static var signInToCancel: DebugScenario {
+            scenario(
+                setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile)),
+                act: { app in
+                    await app.wait {
+                        app.onboarding?.currentStep?.step == .profile && app.canPress("Review and Continue")
+                    }
+                })
+        }
+
+        private static var couldntCancel: DebugScreen {
+            DebugScreen(
+                "couldn’t cancel", "Cancelling was confirmed and failed.",
+                signInToCancel.then { app in
+                    await signInToCancel.act(app)
+                    app.runtime.beforeOnboardingCancel = { throw MarmotKitError.TransportClosed }
+                    _ = await app.onboarding?.cancel()
+                }
+            ).shows(in: .card, when: showsSetupError)
+        }
+
+        private static func cancelSignIn(_ app: DebugApp) async {
+            let gate = app.holdAction()
+            app.runtime.beforeOnboardingCancel = { await gate.passIfArmed() }
+            _ = await app.onboarding?.cancel()
+        }
+
+        private static func isCancellingSignIn(_ app: DebugApp) -> Bool {
+            app.onboarding?.isBusy == true && app.heldChatActions.last?.didReach == true
+        }
+
         static var checklist: [DebugScreen] {
             [
                 DebugScreen(
@@ -91,14 +122,19 @@
                 hoveredStep,
                 pressed(
                     "cancel sign-in", "Closing setup asks before signing out.",
-                    on: scenario(
-                        setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile)),
-                        act: { app in
-                            await app.wait {
-                                app.onboarding?.currentStep?.step == .profile && app.canPress("Review and Continue")
-                            }
-                        }),
+                    on: signInToCancel,
                     "Cancel Sign-In", showing: "Keep Setting Up", in: .cardWithAlert),
+                DebugScreen(
+                    "cancelling sign-in", "Cancelling was confirmed and hasn’t gone through yet.",
+                    signInToCancel.then { app in
+                        await signInToCancel.act(app)
+                        await cancelSignIn(app)
+                    }
+                ).shows(in: .card, when: isCancellingSignIn),
+                couldntCancel,
+                couldntCancel.askingAgain(
+                    "cancelling again", "Cancelling was confirmed again and the earlier error is still there.",
+                    asking: cancelSignIn, isAsking: isCancellingSignIn),
                 setup(
                     "relays need fixing", "Setup can’t go on until this is fixed.",
                     DebugSetup.relayDefaults, opensStep: false),
@@ -247,6 +283,10 @@
                 lookup("profile can’t be read", .malformed),
                 lookup("couldn’t load, other reason", .accessRestricted),
                 tryingAgain(.profile),
+                retryFailed,
+                again(
+                    "trying after an error", "Try Again was pressed once more and the earlier error is still there.",
+                    on: retryFailed, pressing: "Try Again"),
                 setup(
                     "couldn’t load, no way to skip", "Only Try Again is offered.",
                     DebugSetup.step(.profile, .retryableFailure, issues: [.timedOut], actions: [.retry])),
@@ -261,6 +301,15 @@
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.profile, .needsInput, issues: [.missing])),
             ] + workingProfile
+        }
+
+        private static var retryFailed: DebugScreen {
+            setup(
+                "Try Again failed", "The second attempt to look up the profile failed.",
+                DebugSetup.step(
+                    .profile, .retryableFailure, issues: [.timedOut], actions: [.retry, .continueWithout]),
+                refusal: .TransportClosed, act: { await $0.onboarding?.retry(.profile) }
+            ).shows(in: .card, when: showsSetupError)
         }
 
         private static func lookup(_ title: String, _ issue: OnboardingIssueFfi) -> DebugScreen {

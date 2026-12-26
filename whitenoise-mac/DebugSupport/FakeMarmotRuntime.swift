@@ -424,6 +424,7 @@
         var beginOnboardingError: Error?
         var onboardingDiscoveryRelayUpdates: [[String]] = []
         var cancelOnboardingCallCount = 0
+        var beforeOnboardingCancel: (@Sendable () async throws -> Void)?
         var runOnboardingCallCount = 0
         var proposedOnboardingProfiles: [UserProfileMetadataFfi] = []
         /// Thrown by `runOnboarding` in place of a checkpoint: storage failing, the account closed.
