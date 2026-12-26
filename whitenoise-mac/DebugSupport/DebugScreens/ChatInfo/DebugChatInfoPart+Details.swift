@@ -10,12 +10,14 @@
     extension DebugChatInfoPart {
         static func security(_ upgraded: Bool) -> @MainActor (DebugApp) -> Void {
             { app in
-                app.runtime.groupMlsStateById[id] = AppGroupMlsStateFfi(
+                guard var details = app.runtime.groupDetailsById[id] else { return }
+                details.mlsState = AppGroupMlsStateFfi(
                     groupIdHex: id, protocolProfile: .current, lifecycleState: .stable, epoch: 12, memberCount: 4,
                     unrecoverable: false,
                     requiredAppComponents: upgraded ? [0x8001, 0x8010, 0x8011] : [0x8001, 0x8011],
                     disbandingEnabled: false, disbanding: false, disbandingBlockers: [], disbandRequest: nil,
                     encryptionStatus: .postQuantum)
+                app.runtime.installGroupDetailsRecord(details)
             }
         }
         static func developer(_ app: DebugApp) { app.workspace.developerMode = true }

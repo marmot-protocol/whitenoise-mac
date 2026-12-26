@@ -425,10 +425,10 @@ import Testing
             return title.contains("header")
                 ? scope.recoveryStatus.isCatchingUp(groupIdHex: groupIdHex) : scope.recoveryStatus.isCatchingUp
         case "Broken Chat":
-            let messages = app.workspace.pendingOutgoingTextMessagesByConversation.values.joined()
+            let messages = app.workspace.outgoingMessages.byChat.values.joined()
             let chat = scope.selectedConversationModel
             return switch title {
-            case "message not delivered": messages.contains { $0.state == .failed }
+            case "message not delivered": messages.contains(where: \.isFailed)
             case "needs to be rejoined", "too far behind to send": !messages.isEmpty && chat?.actionFailure != nil
             case "couldn’t dismiss":
                 chat?.reinitSuccessorStatus == .notReceived && chat?.dismissReinitNoticeFailure != nil

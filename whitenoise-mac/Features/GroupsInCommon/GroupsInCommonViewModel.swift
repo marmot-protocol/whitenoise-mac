@@ -37,8 +37,8 @@ enum GroupsInCommon {
 
     /// The other person in a direct chat: the roster's one other member, else the chat row's peer.
     ///
-    /// The roster is the authority on who is in the conversation; the row only knows its peer
-    /// once chat-list enrichment has resolved them, and is nil before that. (It used to be read
+    /// The roster is the authority on who is in the conversation; the row only knows a peer MDK
+    /// presents, or one recorded before they or this account left. (It used to be read
     /// out of the avatar seed, which an MDK-presented row fills with a cache key — searching
     /// rosters for that found nobody, and chat info read "No groups in common".)
     static func directPeerAccountIdHex(

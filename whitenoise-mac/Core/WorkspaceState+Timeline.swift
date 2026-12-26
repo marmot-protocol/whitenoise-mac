@@ -92,56 +92,21 @@ extension WorkspaceState {
         accountId: String,
         groupIdHex: String
     ) {
-        let resolvedTokens = Set(records.compactMap(\.clientToken))
-        guard
-            !resolvedTokens.isEmpty,
-            let draftKey = selectedComposerDraftKey,
-            draftKey.accountId == accountId,
-            draftKey.chatId == groupIdHex
-        else { return }
-
-        let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
-        let reconciledIds = Set(
-            pending.compactMap { message in
-                resolvedTokens.contains(message.clientToken) ? message.id : nil
-            })
-        if !reconciledIds.isEmpty {
-            for id in reconciledIds {
-                pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
+        let chat = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
+        guard let outgoing = outgoingMessages.byChat[chat] else { return }
+        let rowIds = Dictionary(
+            records.compactMap { record in record.clientToken.map { ($0, record.messageIdHex) } },
+            uniquingKeysWith: { first, _ in first })
+        // Prime the projected row from the plaintext still owned by its optimistic
+        // message before removing that message. The encrypted disk cache is durable but
+        // asynchronous; without this handoff, the first frame would regress to a spinner.
+        for message in outgoing where !message.attachments.isEmpty {
+            guard let row = rowIds[message.clientToken].flatMap({ visibleMessagesById[$0] }) else { continue }
+            for attachment in row.mediaAttachments where attachment.rejectionKind == nil {
+                _ = mediaDownloadStateStore(for: row, attachment: attachment)
             }
-            let remaining = pending.filter { !reconciledIds.contains($0.id) }
-            pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
         }
-
-        let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
-        let reconciledMediaIds = Set(
-            pendingMedia.compactMap { message in
-                resolvedTokens.contains(message.clientToken) ? message.id : nil
-            })
-        if !reconciledMediaIds.isEmpty {
-            // Prime the projected row from the plaintext still owned by its optimistic
-            // message before removing that message. The encrypted disk cache is durable but
-            // asynchronous; without this handoff, the first frame would regress to a spinner.
-            for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
-                guard
-                    let record = records.first(where: {
-                        $0.clientToken == pendingMessage.clientToken
-                    }),
-                    let projectedMessage = visibleMessagesById[record.messageIdHex]
-                else { continue }
-                for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
-                    _ = mediaDownloadStateStore(
-                        for: projectedMessage,
-                        attachment: attachment
-                    )
-                }
-            }
-            for id in reconciledMediaIds {
-                pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
-            }
-            let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
-            pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-        }
+        outgoingMessages.remove { $0 == chat && rowIds[$1.clientToken] != nil }
     }
 
     func startReply(to message: MessageItem) {
@@ -595,51 +560,27 @@ extension WorkspaceState {
         else { return }
         isSending = true
         defer { isSending = false }
-        // Past the guards, so a send the core would refuse never moves the transcript. Both
-        // branches below empty the composer synchronously from here, so the bubble the user is
-        // scrolled to — pending or real — is part of the same view update.
+        // Past the guards, so a send the core would refuse never moves the transcript. The composer
+        // empties synchronously from here, so the bubble the user is scrolled to — pending or real —
+        // is part of the same view update.
         outgoingSendScrollGeneration &+= 1
 
-        if !mediaAttachments.isEmpty {
-            // Hand the send off and return: the composer empties immediately and the upload wait
-            // belongs to the pending outgoing bubble, not to the Send button.
-            handOffMediaSend(
-                mediaAttachments,
-                caption: text,
-                draftKey: draftKey,
-                account: activeAccount,
-                client: client
-            )
-            await deletePersistedComposerDraft(
-                for: draftKey,
-                accountRef: activeAccount.accountRef,
-                client: client
-            )
-            return
-        }
-
-        // Text empties the composer on hand-off too, before the publish rather than after it.
-        // Clearing only once `sendText`/`replyToMessage` returned meant the draft sat in the
-        // input for the whole relay round-trip — and since the message's own bubble appears
-        // from the local projection as soon as it is stored, the user saw the same text twice.
-        // What the composer gives up, the pending message below takes over: the transcript carries
-        // the message from here until the core has a row of its own for it.
-        let pending = PendingOutgoingTextMessage(
-            text: text,
+        // A recording goes out as audio and nothing else. Staging one already empties the composer
+        // and blocks every other staging path, so this is the last line of that invariant rather
+        // than a case the UI can reach. Dropping the caption here rather than at publish time also
+        // keeps the pending bubble honest: it never shows a caption the message will not carry.
+        let carriesVoiceMessage = mediaAttachments.contains(where: \.isVoiceMessage)
+        let message = PendingOutgoingMessage(
+            text: carriesVoiceMessage ? "" : text,
+            attachments: mediaAttachments,
+            // Read before the composer is cleared, which drops the banner along with the draft.
             replyContext: replyDraftContextByConversation[draftKey]
         )
         clearComposerAfterSend(for: draftKey, mediaAttachments: mediaAttachments)
-        // Parked in the same view update that empties the composer, and before the `await` below:
-        // deleting the persisted draft yields the main actor, so registering the row after it would
-        // leave a frame with the message in neither place — the disappearance this whole path
-        // exists to prevent. The media branch above hands off ahead of its own delete for the
-        // same reason.
-        beginPendingOutgoingTextSend(
-            pending,
-            for: draftKey,
-            account: activeAccount,
-            client: client
-        )
+        // In the same view update that empties the composer, and before the `await` below: it yields
+        // the main actor, so handing the message over after it would leave a frame with the message in
+        // neither place.
+        outgoingMessages.send(message, to: selectedChat.id, from: activeAccount, client: client)
         await deletePersistedComposerDraft(
             for: draftKey,
             accountRef: activeAccount.accountRef,
@@ -647,59 +588,10 @@ extension WorkspaceState {
         )
     }
 
-    /// Drops both halves of every outgoing text send: the publish chain and the pending rows that
-    /// chain is carrying. They are torn down together because a parked message whose publish task is
-    /// gone is a bubble that can never resolve — it would sit in the transcript claiming to be on its
-    /// way out with nothing left to send it.
-    func cancelAllOutgoingTextSends() {
-        for task in outgoingTextSendTasks.values {
-            task.cancel()
-        }
-        outgoingTextSendTasks.removeAll()
-        cancelAllPendingOutgoingTextSends()
-    }
-
-    func cancelOutgoingTextSends(for draftKey: ComposerDraftKey) {
-        outgoingTextSendTasks.removeValue(forKey: draftKey)?.cancel()
-        cancelPendingOutgoingTextSends(for: draftKey)
-    }
-
-    func cancelOutgoingTextSends(forAccountId accountId: String) {
-        for draftKey in outgoingTextSendTasks.keys.filter({ $0.accountId == accountId }) {
-            outgoingTextSendTasks.removeValue(forKey: draftKey)?.cancel()
-        }
-        cancelPendingOutgoingTextSends(forAccountId: accountId)
-    }
-
-    /// Moves a media draft out of the composer and into a pending outgoing message, then returns.
-    ///
-    /// Clearing the composer cancels any in-flight large-file draft copies so Send hands the whole
-    /// batch to MarmotKit's atomic upload-and-admit operation.
-    private func handOffMediaSend(
-        _ mediaAttachments: [PendingMediaAttachment],
-        caption: String,
-        draftKey: ComposerDraftKey,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) {
-        // A recording goes out as audio and nothing else. Staging one already empties the composer
-        // and blocks every other staging path, so this is the last line of that invariant rather
-        // than a case the UI can reach. Dropping the caption here rather than at publish time also
-        // keeps the pending bubble honest: it never shows a caption the message will not carry.
-        let carriesVoiceMessage = mediaAttachments.contains(where: \.isVoiceMessage)
-        // Read before the composer is cleared, which drops the banner along with the draft.
-        let replyContext = replyDraftContextByConversation[draftKey]
-        clearComposerAfterSend(for: draftKey, mediaAttachments: mediaAttachments)
-        beginPendingOutgoingMediaSend(
-            PendingOutgoingMediaMessage(
-                attachments: mediaAttachments,
-                caption: carriesVoiceMessage ? "" : caption,
-                replyContext: replyContext
-            ),
-            for: draftKey,
-            account: account,
-            client: client
-        )
+    /// Sends a failed message of the open chat again.
+    func retryOutgoingMessage(_ id: PendingOutgoingMessage.ID) {
+        guard let client, let activeAccount else { return }
+        outgoingMessages.retry(id, from: activeAccount, client: client)
     }
 
     /// Empties one conversation's composer.
@@ -721,45 +613,6 @@ extension WorkspaceState {
         let remainingAttachments = (pendingMediaAttachmentsByConversation[draftKey] ?? [])
             .filter { !sentIds.contains($0.id) }
         pendingMediaAttachmentsByConversation[draftKey] = remainingAttachments.isEmpty ? nil : remainingAttachments
-    }
-
-    /// Files the plaintext we just published under the same cache key the bubble will look it up
-    /// by, so an outgoing attachment renders from disk instead of round-tripping through Blossom.
-    ///
-    /// This is the durable copy, and it is what every render after the first one reads. The *first*
-    /// frame of the published row cannot come from here — opening the container, decrypting and
-    /// verifying is asynchronous, so a row that waited on it came up on a spinner over bytes this
-    /// process was still holding; it is primed from the outgoing message's own attachments instead
-    /// (`primeOwnSendMediaDownload`).
-    func cacheOutgoingMediaPlaintext(
-        _ attachments: [PendingMediaAttachment],
-        references: [MediaAttachmentReferenceFfi],
-        accountId: String,
-        groupIdHex: String
-    ) async {
-        // An attachment over the inline cap would evict most of the cache on its own, and MDK
-        // already retains the bytes it sent, so the bubble reads it back from there instead.
-        for (attachment, reference) in zip(attachments, references)
-        where OutgoingMediaDraftProcessor.isInline(attachment) {
-            let cacheKey = MessageMediaDiskCacheKey(
-                accountId: accountId,
-                groupIdHex: groupIdHex,
-                reference: reference
-            )
-            await mediaDiskCache.store(
-                MessageMediaDownload(
-                    data: attachment.data,
-                    fileName: attachment.fileName,
-                    mediaType: attachment.mediaType,
-                    sizeBytes: UInt64(attachment.data.count),
-                    // The id the cache would hand a read of this entry, so a row primed from the
-                    // send's own plaintext and one that later re-reads it from disk share a payload
-                    // identity — and with it one decoded image.
-                    payloadId: cacheKey.payloadID
-                ),
-                for: cacheKey
-            )
-        }
     }
 
     /// Advances the read marker to the newest row MarmotKit counts as unread activity. With
@@ -797,15 +650,12 @@ extension WorkspaceState {
         lastMarkedReadMarkers[groupIdHex] = marker
 
         do {
-            let row = try await commitReadMarker(
+            try await commitReadMarker(
                 marker,
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client
             )
-            if let row {
-                await applyChatRow(row, account: account, shouldEnrich: false)
-            }
         } catch {
             // Account switches clear these dictionaries, so never repopulate them for a stale
             // account. A same-account chat switch is different: roll back the per-group slot so
@@ -839,10 +689,10 @@ extension WorkspaceState {
         groupIdHex: String,
         account: AccountItem,
         client: any MarmotRuntime
-    ) async throws -> ChatListRowFfi? {
+    ) async throws {
         let accountRef = account.accountRef
         let messageId = marker.messageId
-        let row = try await FFIExecutor.run {
+        _ = try await FFIExecutor.run {
             try client.markTimelineMessageRead(
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
@@ -852,7 +702,7 @@ extension WorkspaceState {
         // Read-marker bookkeeping belongs to the account/group, not to the currently
         // selected conversation. Navigating to another chat while the FFI is in flight
         // must not discard a successful commit or leave the confirmed marker stale.
-        guard activeAccountId == account.id else { return nil }
+        guard activeAccountId == account.id else { return }
         let committedState = ReadMarker.afterSuccessfulCommit(
             current: lastMarkedReadMarkers[groupIdHex],
             confirmed: lastConfirmedReadMarkers[groupIdHex],
@@ -860,7 +710,6 @@ extension WorkspaceState {
         )
         lastMarkedReadMarkers[groupIdHex] = committedState.current
         lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
-        return row
     }
 
     /// Flush any read-marking that was deferred while the conversation was not visible.

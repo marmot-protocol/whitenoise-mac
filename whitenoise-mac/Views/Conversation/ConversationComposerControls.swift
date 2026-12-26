@@ -93,25 +93,20 @@ struct ConversationComposerControls: View {
         if showsTextField || showsDraftContext || showsAttachmentStrip {
             HStack(alignment: .bottom, spacing: ComposerFieldLayout.attachmentButtonSpacing) {
                 if showsAttachmentButton {
-                    // A GIF goes out as its GIPHY text envelope, through the same durable text
-                    // send the conversation model uses, so it needs no composer state of its own.
+                    let pickers = ComposerPickerSend(workspace: workspace, conversation: model)
                     ComposerAttachmentMenu(
                         giphyAPIKey: canUseComposer ? composerGIFKey : nil,
                         isDisabled: workspace.isSending,
                         onAttachFiles: onAttachFiles,
                         // Not a `sendDraft()`, so the send signal never moves; scroll to it here.
                         sendGIF: { media in
-                            try await model.sendText(media.wireText)
+                            try await pickers.gif(media)
                             Task { await onJumpToNewest() }
                         },
                         stickers: canUseComposer && !isBlockedDirectPeer && workspace.editingMessageContext == nil
                             ? model.stickers : nil,
                         sendSticker: { sticker in
-                            let reply = workspace.replyDraftContext?.targetMessageId
-                            try await model.stickers?.send(sticker, groupIdHex: model.groupIdHex, replyingTo: reply)
-                            if let reply, workspace.replyDraftContext?.targetMessageId == reply {
-                                workspace.cancelReply()
-                            }
+                            try await pickers.sticker(sticker)
                             Task { await onJumpToNewest() }
                         },
                         // Opens the field's emoji picker at the custom emoji (an edit, saved

@@ -492,6 +492,10 @@
         let followReadGate = BlockingFfiGate()
         let followListReadGate = BlockingFfiGate()
         var groups: [AppGroupRecordFfi] = []
+        /// The successors of the chats MDK has replaced, by their old id. It answers for one with the
+        /// chat that took its place.
+        var reinitSuccessorIds: [String: String] = [:]
+        var presentedChatListRowError: Error?
         /// Groups whose SelfRemove has published but not yet been committed by a remaining member —
         /// the durable, possibly permanent `leaveRequestPending` the chat list has to render.
         var pendingLeaveGroupIds: Set<String> = []
@@ -815,7 +819,6 @@
         var groupImageChangeError: Error?
         /// Thrown by `updateGroupAvatarUrl` the same way.
         var updateGroupAvatarUrlError: Error?
-        var downloadGroupImageCallCount = 0
         var downloadedGroupImage = Data([0x89, 0x50, 0x4E, 0x47])
         /// Advisory refusals the fake core raises on group changes, by group: each stands until the
         /// test clears it, exactly as MDK's does until the group catches up or the relay accepts.
@@ -927,7 +930,6 @@
         /// packages on this Mac. Each has its answer by then.
         let settingsReadGate = AsyncFfiGate()
         let localKeyPackagesGate = BlockingFfiGate()
-        var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
         /// not duplicate the per-account profile fetch.
@@ -937,8 +939,7 @@
         }
         var _userProfileCallCount = 0
         var accountRelayListsCallCount = 0
-        /// Per-group call count for `groupDetails`, used to assert chat-list enrichment runs
-        /// through the incremental per-row path (issue #40 regression).
+        /// Per-group call count for `groupDetails`.
         var groupDetailsCallCounts: [String: Int] {
             recordedStateLock.withLock { _groupDetailsCallCounts }
         }

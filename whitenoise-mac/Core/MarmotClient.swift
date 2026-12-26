@@ -392,7 +392,9 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// reads through `GroupMemberIds`, which knows the limits.
     func groupMemberIdsPage(accountRef: String, groupIdsHex: [String]) async throws -> [AppGroupMemberIdsFfi]
     func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi
-    func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi
+    /// `groupDetails` and `groupManagementState` of the same moment. Each of the two reads the whole group, so ask
+    /// for both like this. The details name the encryption state too.
+    func groupConversationSnapshot(accountRef: String, groupIdHex: String) async throws -> GroupConversationSnapshotFfi
     /// Invites the members MDK can reach (MarmotKit 0.17.0). `invite.summary` is nil when nobody was
     /// available and no commit was made; `invite.memberOutcomes` names every requested account.
     func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws
@@ -426,7 +428,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func updateGroupImage(accountRef: String, groupIdHex: String, plaintext: Data, mediaType: String) async throws
         -> SendSummaryFfi
     func clearGroupImage(accountRef: String, groupIdHex: String) async throws -> SendSummaryFfi
-    func downloadGroupBlossomImage(accountRef: String, groupIdHex: String) async throws -> Data
     func updateGroupProfile(accountRef: String, groupIdHex: String, name: String?, description: String?) async throws
         -> SendSummaryFfi
     func openChatListWindow(accountRef: String, view: ChatListViewFfi, initialRows: UInt32?) async throws

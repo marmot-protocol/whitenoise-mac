@@ -65,7 +65,7 @@
             let row = ChatItem(
                 id: id, title: chat.title, subtitle: chat.subtitle, preview: chat.preview, updatedAt: chat.updatedAt,
                 avatarSeed: id, pictureURL: nil, unreadCount: 0, isDirect: true)
-            app.workspace.upsertChat(row, forAccountId: account)
+            app.workspace.setChats(app.workspace.activeChats.map { $0.id == id ? row : $0 }, forAccountId: account)
             await followRead(failed: false)(app)
         }
         static let mediaStrip = DebugSection(

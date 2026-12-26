@@ -98,12 +98,8 @@
                     "unsent messages", "Quitting would lose a message that hasn’t been sent.",
                     DebugScenario(act: { app in
                         await app.wait { app.hasLoadedChat }
-                        guard let window = app.window, let chat = app.workspace.selectedComposerDraftKey,
-                            !Task.isCancelled
-                        else { return }
-                        app.workspace.pendingOutgoingTextMessagesByConversation[chat] = [
-                            PendingOutgoingTextMessage(text: "I’ll bring the books.", state: .failed)
-                        ]
+                        await app.failMessage("I’ll bring the books.")
+                        guard let window = app.window, !Task.isCancelled else { return }
                         guard !QuitConfirmation(workspace: app.workspace, ask: { false }).mayQuit() else { return }
                         // The app's own question, as a sheet: a modal alert would stop the list of states too.
                         // Quit only closes it.

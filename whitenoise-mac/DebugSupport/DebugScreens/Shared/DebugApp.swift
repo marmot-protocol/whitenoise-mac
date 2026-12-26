@@ -192,7 +192,7 @@
             workspace.leaveActiveConversation()
             workspace.stopNotificationListener()
             workspace.cancelChatListReload()
-            workspace.cancelChatListEnrichment()
+            workspace.resetDepartedPeerSearches()
             Task { [session, acting, accountUpdate, root = runtime.storageRootPath] in
                 await session.deactivate()
                 await acting?.value
@@ -250,7 +250,11 @@
                     chatListDidChange: { [weak workspace] in await workspace?.reloadChats(forceFreshSnapshot: true) }
                 ),
                 chatsDidChange: { [weak workspace] changes in
-                    guard let workspace, workspace.activeAccountId == activatingAccountID else { return }
+                    guard let workspace, let accountID = activatingAccountID else { return }
+                    for groupIdHex in changes.deletedGroupIds {
+                        workspace.purgeHiddenMessages(accountId: accountID, groupIdHex: groupIdHex)
+                    }
+                    guard workspace.activeAccountId == accountID else { return }
                     if let open = workspace.groupDetailsSnapshot?.groupIdHex, changes.removedGroupIds.contains(open) {
                         workspace.closeGroupDetails()
                     }
@@ -289,13 +293,15 @@
             chatListModel.rememberedDirectPeer = { [weak workspace] groupIdHex in
                 workspace?.rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
             }
-            chatListModel.cachedRoster = { [weak workspace] groupIdHex in
-                workspace?.groupMemberDetailsCache[groupIdHex]
+            chatListModel.picturesRead = { [weak workspace, weak chatListModel] in
+                guard let workspace, let chatListModel else { return }
+                workspace.redrawChats(account: account, pictures: chatListModel.avatarBytesByReference)
             }
-            await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] snapshot in
+            await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] reading in
                 guard let workspace, let chatListModel else { return }
                 await workspace.applyPresentedChatListSnapshot(
-                    snapshot, account: account, avatarBytesByReference: chatListModel.avatarBytesByReference)
+                    reading.snapshot, account: reading.account, askedAt: reading.askedAt,
+                    avatarBytesByReference: chatListModel.avatarBytesByReference)
             }
             await synchronizeConversationProjection()
         }
@@ -384,6 +390,16 @@
             guard let chat = workspace.activeChats.first(where: { $0.id == DebugFixtures.groupIdHex }) else { return }
             workspace.selectChat(chat)
             await synchronizeConversationProjection()
+        }
+
+        /// Sends a text to the open chat, and has it fail as a real one does.
+        func failMessage(_ text: String, with error: MarmotKitError = .NoUsableRelay) async {
+            guard let account = workspace.activeAccount, let chat = workspace.selectedChat else { return }
+            runtime.sendTextError = error
+            await workspace.outgoingMessages.send(
+                PendingOutgoingMessage(text: text), to: chat.id, from: account, client: runtime
+            ).value
+            runtime.sendTextError = nil
         }
 
         /// The open chat, once the app shows it.

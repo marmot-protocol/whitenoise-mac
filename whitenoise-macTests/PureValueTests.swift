@@ -2073,7 +2073,7 @@ struct PureValueTests {
 
         let ownGroupMessage = chat(groupName: "Planning", plaintext: "On my way", sender: selfIdHex)
         #expect(ownGroupMessage.preview == String(format: L10n.string("You: %@"), "On my way"))
-        // Nothing to relabel: "You" is not a name a nickname can override.
+        // "You" is not a name to set apart from the message.
         #expect(ownGroupMessage.previewAttribution == nil)
 
         let ownDirectMessage = ChatItem(
@@ -2088,11 +2088,11 @@ struct PureValueTests {
         let ownAttachment = chat(groupName: "Planning", plaintext: "", sender: selfIdHex)
         #expect(ownAttachment.preview == String(format: L10n.string("You: %@"), L10n.string("Attachment")))
 
-        // Someone else's message keeps its own name, and stays relabelable.
+        // Someone else's message keeps its own name.
         let peerMessage = chat(groupName: "Planning", plaintext: "On my way", sender: aliceIdHex)
         #expect(peerMessage.preview == "\(bidiIsolated("Alice")): On my way")
         #expect(peerMessage.previewAttribution?.senderAccountIdHex == aliceIdHex)
-        #expect(peerMessage.previewAttribution?.publishedSenderName == "Alice")
+        #expect(peerMessage.previewAttribution?.senderName == bidiIsolated("Alice"))
         #expect(peerMessage.previewAttribution?.body == "On my way")
 
         // With no account resolved yet, no message can be claimed as your own.
@@ -2111,8 +2111,6 @@ struct PureValueTests {
 
         let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", nicknames: nicknames)
         #expect(nicknamed.preview == "\(bidiIsolated("Mum")): Hi")
-        // The published name is recorded so clearing the nickname restores it.
-        #expect(nicknamed.previewAttribution?.publishedSenderName == "Alice")
 
         // A member who published no name has nothing to prefix with — until they are nicknamed.
         let anonymous = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: nil, plaintext: "Hi")
@@ -2164,6 +2162,12 @@ struct PureValueTests {
             madeBobAdmin.preview
                 == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Alice"), bidiIsolated("Bob"))
         )
+
+        // MDK names the author on the message too, which does when the event leaves them unnamed.
+        var unnamedAuthor = adminAdded(subject: selfIdHex)
+        unnamedAuthor.actorDisplayName = nil
+        let namedOnTheMessage = ChatItem(row: systemRow(unnamedAuthor), activeAccountIdHex: selfIdHex)
+        #expect(namedOnTheMessage.preview == madeYouAdmin.preview)
 
         // The viewer's nickname for the author outranks the name MDK carries on the event, as it
         // does for any other last sender.
@@ -2219,118 +2223,22 @@ struct PureValueTests {
         #expect(unstructured.preview == "Admin added")
     }
 
-    /// A nickname change rewords a group-system preview in place, for the actor and the subject
-    /// alike, the way it renames a sender prefix: the rows `WorkspaceState` keeps (which the
-    /// direct-chat chooser draws) must not keep the old name until the row's next delta.
-    @Test func chatRowSystemEventPreviewRelabelsItsActorAndSubject() async throws {
-        let selfIdHex = String(repeating: "5", count: 64)
-        let bobIdHex = hex("b0b")
-        var row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "x")
-        row.lastMessage?.kind = 1210
-        var event = groupSystemEvent(
-            systemType: "admin_added",
-            text: "Admin added",
-            actorAccountIdHex: aliceIdHex,
-            subjectAccountIdHex: bobIdHex
-        )
-        event.actorDisplayName = "Alice"
-        event.subjectDisplayName = "Bob"
-        row.lastMessage?.groupSystem = event
-        let chat = ChatItem(row: row, activeAccountIdHex: selfIdHex)
-        let template = L10n.string("%@ made %@ an admin")
-        #expect(chat.preview == String(format: template, bidiIsolated("Alice"), bidiIsolated("Bob")))
-
-        let subjectRenamed = chat.relabelingPreviewSender(accountIdHex: bobIdHex, nickname: "Bobby")
-        #expect(subjectRenamed.preview == String(format: template, bidiIsolated("Alice"), bidiIsolated("Bobby")))
-        #expect(subjectRenamed.title == chat.title)
-
-        // The other person keeps the label already applied.
-        let bothRenamed = subjectRenamed.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: "Mum")
-        #expect(bothRenamed.preview == String(format: template, bidiIsolated("Mum"), bidiIsolated("Bobby")))
-
-        // Clearing hands each name back to the published one.
-        let cleared =
-            bothRenamed
-            .relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: nil)
-            .relabelingPreviewSender(accountIdHex: bobIdHex, nickname: nil)
-        #expect(cleared == chat)
-
-        // Someone the event does not name leaves the row untouched.
-        #expect(chat.relabelingPreviewSender(accountIdHex: hex("c4a1"), nickname: "Carol") == chat)
-        // So does your own account, which reads as "you" whatever is on file for it.
-        var ownEvent = event
-        ownEvent.subjectAccountIdHex = selfIdHex
-        row.lastMessage?.groupSystem = ownEvent
-        let madeYouAdmin = ChatItem(row: row, activeAccountIdHex: selfIdHex)
-        #expect(madeYouAdmin.relabelingPreviewSender(accountIdHex: selfIdHex, nickname: "Me") == madeYouAdmin)
-    }
-
-    /// Relabeling recomposes the line from the parts it was built from, so a rename lands without
-    /// re-running chat-list enrichment — and touches nothing else on the row.
-    @Test func chatRowPreviewRelabelsOnlyItsOwnLastSender() async throws {
-        let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "Hi")
-        let chat = ChatItem(row: row, activeAccountIdHex: "self")
-
-        let renamed = chat.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: "Mum")
-        #expect(renamed.preview == "\(bidiIsolated("Mum")): Hi")
-        #expect(renamed.previewAttribution == chat.previewAttribution)
-        #expect(renamed.title == chat.title)
-        #expect(renamed.unreadCount == chat.unreadCount)
-
-        // Clearing hands the line back to the published name, exactly as `applyingNickname` does.
-        #expect(renamed.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: nil) == chat)
-
-        // Another contact's rename must leave the row untouched, so the chat-list generation and
-        // the memoized sidebar filter never churn for it.
-        #expect(chat.relabelingPreviewSender(accountIdHex: String(repeating: "b", count: 64), nickname: "Dad") == chat)
-        #expect(chat.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: "Alice") == chat)
-
-        // A row with no attributed sender has nothing to recompose.
-        let own = ChatItem(
-            row: chatRow(groupName: "Planning", sender: "self", senderDisplayName: "You", plaintext: "Hi"),
-            activeAccountIdHex: "self"
-        )
-        #expect(own.relabelingPreviewSender(accountIdHex: "self", nickname: "Me") == own)
-    }
-
     /// The chat row draws the attributed sender in Bold and the message in its ordinary weight, so
     /// it needs the composed line handed back in two pieces.
-    ///
-    /// The split is anchored on the tail — everything before `body`'s separator is the name —
-    /// because the name on display may be a nickname that never appears in `previewAttribution`.
-    /// Rebuilding the prefix from `publishedSenderName` instead would set the *published* name in
-    /// Bold while the rest of the line showed the private one.
     @Test func chatRowSplitsAnAttributedPreviewIntoItsSenderAndBody() async throws {
-        let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "On my way")
+        let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "note: hi")
         let chat = ChatItem(row: row, activeAccountIdHex: "self")
 
         let parts = try #require(chat.previewAttributionParts)
         #expect(parts.senderName == bidiIsolated("Alice"))
-        #expect(parts.body == "On my way")
+        #expect(parts.body == "note: hi")
         // The two pieces put back together are the line the row would otherwise have drawn whole.
-        #expect(parts.senderName + ChatItem.previewAttributionSeparator + parts.body == chat.preview)
+        #expect("\(parts.senderName): \(parts.body)" == chat.preview)
 
         // A nickname is what the row shows, so it is what the Bold run has to be.
-        let nicknamed = chat.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: "Mum")
+        let nicknames = ContactNicknames(ownerAccountIdHex: "self", byContactIdHex: [aliceIdHex: "Mum"])
+        let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", nicknames: nicknames)
         #expect(nicknamed.previewAttributionParts?.senderName == bidiIsolated("Mum"))
-
-        // A name carrying the separator itself still splits at the seam, because the body is
-        // matched rather than the prefix.
-        let colonNamed = ChatItem(
-            row: chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice: PM", plaintext: "Hi"),
-            activeAccountIdHex: "self"
-        )
-        #expect(colonNamed.previewAttributionParts?.senderName == bidiIsolated("Alice: PM"))
-        #expect(colonNamed.previewAttributionParts?.body == "Hi")
-
-        // A body that repeats the separator is not a seam either.
-        let colonBody = ChatItem(
-            row: chatRow(
-                groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "note: read"),
-            activeAccountIdHex: "self"
-        )
-        #expect(colonBody.previewAttributionParts?.senderName == bidiIsolated("Alice"))
-        #expect(colonBody.previewAttributionParts?.body == "note: read")
 
         // Your own line has no attribution — "You" is not a name to scan a group for — and an
         // unattributed line has nothing to set apart, so both stay one plain run.
@@ -2586,8 +2494,8 @@ struct PureValueTests {
     @MainActor
     @Test func workspaceChatSnapshotsDeduplicateDuplicateChatIds() async throws {
         // Regression for whitenoise-mac#309: full-list chat snapshots must not leave duplicate
-        // ChatItem.id values in the observed arrays that feed SwiftUI ForEach and later
-        // incremental upsert/remove paths. The snapshot boundary resolves duplicates last-wins.
+        // ChatItem.id values in the observed arrays that feed SwiftUI ForEach. The snapshot
+        // boundary resolves duplicates last-wins.
         func chat(id: String, title: String) -> ChatItem {
             ChatItem(
                 id: id,
@@ -2611,16 +2519,11 @@ struct PureValueTests {
         )
 
         #expect(state.chatsByAccount[accountId]?.map(\.title) == ["second"])
-        #expect(state.chatLookupByAccount[accountId]?["dup"]?.title == "second")
-        #expect(state.chatIndexByAccount[accountId]?["dup"] == 0)
+        #expect(state.chatItem(accountId: accountId, chatId: "dup")?.title == "second")
 
-        state.setChats(duplicates, forAccountId: accountId)
-        #expect(state.chatsByAccount[accountId]?.map(\.title) == ["second"])
-        #expect(state.chatLookupByAccount[accountId]?["dup"]?.title == "second")
-        #expect(state.chatIndexByAccount[accountId]?["dup"] == 0)
-
-        state.upsertChat(chat(id: "dup", title: "third"), forAccountId: accountId)
+        state.setChats(duplicates + [chat(id: "dup", title: "third")], forAccountId: accountId)
         #expect(state.chatsByAccount[accountId]?.map(\.title) == ["third"])
+        #expect(state.chatItem(accountId: accountId, chatId: "dup")?.title == "third")
     }
 
     @MainActor
@@ -5894,88 +5797,6 @@ struct PureValueTests {
         #expect(gate.attemptForTesting("alice") == 0)
         // One deferred run still counts, so a peer who stays unnameable keeps escalating.
         #expect(gate.failedRunsForTesting("alice") == 1)
-    }
-
-    // MARK: - ChatItem peer presentation
-
-    @Test func replacingPeerPresentationCarriesEveryFieldItDoesNotOwn() {
-        // This copy used to re-invoke the memberwise initializer and list the carried fields by
-        // hand, which silently dropped `previewAttachmentKind` the moment that field was added:
-        // every direct row whose peer resolved late lost its media glyph. Mutating a copy makes
-        // the carry total by construction.
-        let original = ChatItem(
-            id: "group-1",
-            title: "npub1abc…",
-            subtitle: "subtitle",
-            preview: "Photo",
-            previewAttachmentKind: .photo,
-            updatedAt: Date(timeIntervalSince1970: 1_000),
-            avatarSeed: hex("a"),
-            pictureURL: "https://example.com/old.png",
-            unreadCount: 3,
-            manuallyMarkedUnread: true,
-            unreadMentionCount: 2,
-            isDirect: true,
-            hasAuthoritativeConversationKind: true,
-            muted: true,
-            mutedUntilMs: 12_345,
-            leaveRequestPending: true,
-            pendingConfirmation: true,
-            selfMembership: .left
-        )
-
-        let updated = original.replacingPeerPresentation(
-            with: ChatPeerProfile(
-                accountIdHex: hex("a"),
-                publishedName: "Alice Cooper",
-                nickname: "Ali",
-                pictureURL: "https://example.com/new.png"
-            )
-        )
-
-        #expect(updated.title == "Ali")
-        #expect(updated.publishedTitle == "Alice Cooper")
-        #expect(updated.pictureURL == "https://example.com/new.png")
-        // Derived alongside `pictureURL`, never left pointing at the previous avatar.
-        #expect(updated.sanitizedPictureURL == URL(string: "https://example.com/new.png"))
-        // Everything else is row state a profile refresh has no business inventing.
-        #expect(updated.previewAttachmentKind == .photo)
-        #expect(updated.preview == "Photo")
-        #expect(updated.subtitle == "subtitle")
-        #expect(updated.unreadCount == 3)
-        #expect(updated.manuallyMarkedUnread)
-        #expect(updated.unreadMentionCount == 2)
-        #expect(updated.muted)
-        #expect(updated.mutedUntilMs == 12_345)
-        #expect(updated.leaveRequestPending)
-        #expect(updated.pendingConfirmation)
-        #expect(updated.selfMembership == .left)
-        #expect(updated.updatedAt == original.updatedAt)
-    }
-
-    @Test func replacingPeerPresentationKeepsTheExistingAvatarWhenNoneResolved() {
-        // A peer whose name resolved but whose picture did not must not be blanked back to no
-        // avatar; `nil` here means "nothing new", not "clear it".
-        let original = ChatItem(
-            id: "group-1",
-            title: "npub1abc…",
-            subtitle: "",
-            preview: "",
-            updatedAt: nil,
-            avatarSeed: hex("a"),
-            pictureURL: "https://example.com/old.png",
-            unreadCount: 0,
-            isDirect: true
-        )
-
-        let updated = original.replacingPeerPresentation(
-            with: ChatPeerProfile(accountIdHex: hex("a"), publishedName: "Alice Cooper", pictureURL: nil)
-        )
-
-        #expect(updated.title == "Alice Cooper")
-        #expect(updated.publishedTitle == nil)
-        #expect(updated.pictureURL == "https://example.com/old.png")
-        #expect(updated.sanitizedPictureURL == original.sanitizedPictureURL)
     }
 }
 

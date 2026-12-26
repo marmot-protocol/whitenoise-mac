@@ -16,7 +16,7 @@
         static let brokenChat: [DebugScreen] = [
             DebugScreen(
                 "message not delivered", "All a failed message says, whatever went wrong.",
-                DebugScenario(act: { failMessage(in: $0) })),
+                DebugScenario(act: { await $0.failMessage("See you at seven?") })),
             failure(
                 "needs to be rejoined", .GroupUnrecoverableRepairRequired(groupIdHex: DebugFixtures.groupIdHex),
                 note: "After Retry, a reaction or an edit failed."),
@@ -33,19 +33,12 @@
             upgraded("couldn’t dismiss", "Dismiss was pressed and failed.", .notReceived, dismissFails: true),
         ]
 
-        private static func failMessage(in app: DebugApp) {
-            guard let chat = app.workspace.selectedComposerDraftKey else { return }
-            app.workspace.pendingOutgoingTextMessagesByConversation[chat] = [
-                PendingOutgoingTextMessage(text: "See you at seven?", state: .failed)
-            ]
-        }
-
         private static func failure(_ title: String, _ error: MarmotKitError, note: String) -> DebugScreen {
             DebugScreen(
                 title, note,
                 DebugScenario(act: { app in
                     let conversation = await app.openConversation()
-                    failMessage(in: app)
+                    await app.failMessage("See you at seven?", with: error)
                     conversation?.actionFailure = UserFacingError.message(for: error)
                 }))
         }

@@ -379,9 +379,12 @@ struct whitenoise_macApp: App {
             // A bulk action from the chat-list selection ran against MDK directly; bring the
             // legacy chat state along, as each single-row action does after its own mutation.
             chatsDidChange: { [weak workspace] changes in
-                guard let workspace, let accountID = activatingAccountID,
-                    workspace.activeAccountId == accountID
-                else { return }
+                guard let workspace, let accountID = activatingAccountID else { return }
+                // A switch to another account ends a bulk delete, but not what it has deleted.
+                for groupIdHex in changes.deletedGroupIds {
+                    workspace.purgeHiddenMessages(accountId: accountID, groupIdHex: groupIdHex)
+                }
+                guard workspace.activeAccountId == accountID else { return }
                 let removed = changes.removedGroupIds
                 if let open = workspace.groupDetailsSnapshot?.groupIdHex, removed.contains(open) {
                     workspace.closeGroupDetails()
@@ -440,14 +443,16 @@ struct whitenoise_macApp: App {
         chatListModel.rememberedDirectPeer = { [weak workspace] groupIdHex in
             workspace?.rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
         }
-        chatListModel.cachedRoster = { [weak workspace] groupIdHex in
-            workspace?.groupMemberDetailsCache[groupIdHex]
+        chatListModel.picturesRead = { [weak workspace, weak chatListModel] in
+            guard let workspace, let chatListModel else { return }
+            workspace.redrawChats(account: account, pictures: chatListModel.avatarBytesByReference)
         }
-        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] snapshot in
+        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] reading in
             guard let workspace, let chatListModel else { return }
             await workspace.applyPresentedChatListSnapshot(
-                snapshot,
-                account: account,
+                reading.snapshot,
+                account: reading.account,
+                askedAt: reading.askedAt,
                 avatarBytesByReference: chatListModel.avatarBytesByReference
             )
         }

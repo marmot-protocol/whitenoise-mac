@@ -148,9 +148,8 @@ struct ChatMenuActions {
             }
 
             let marker = snapshot.latestReadableActivityMarker(inAuthoritativeGroup: chat.isAuthoritativeGroup)
-            var updatedRow: ChatListRowFfi?
             if let marker {
-                updatedRow = try await workspace.commitReadMarker(
+                try await workspace.commitReadMarker(
                     marker,
                     groupIdHex: chat.id,
                     account: activeAccount,
@@ -160,21 +159,13 @@ struct ChatMenuActions {
             }
 
             if chat.manuallyMarkedUnread {
-                let row = try await FFIExecutor.run {
+                _ = try await FFIExecutor.run {
                     try client.setChatManuallyUnread(
                         accountRef: activeAccount.accountRef,
                         groupIdHex: chat.id,
                         manuallyUnread: false
                     )
                 }
-                guard workspace.activeAccountId == accountId else { return }
-                updatedRow = row ?? updatedRow
-            }
-
-            if let updatedRow {
-                await workspace.applyChatRow(updatedRow, account: activeAccount, shouldEnrich: false)
-            } else {
-                await workspace.reloadChats(forceFreshSnapshot: true)
             }
         } catch {
             guard workspace.activeAccountId == accountId else { return }

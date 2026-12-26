@@ -65,15 +65,11 @@ extension WorkspaceState {
             return
         }
         do {
-            async let details = client.groupDetails(
+            let group = try await client.groupConversationSnapshot(
                 accountRef: activeAccount.accountRef,
                 groupIdHex: chat.id
             )
-            async let management = client.groupManagementState(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: chat.id
-            )
-            let (resolvedDetails, resolvedManagement) = try await (details, management)
+            let (resolvedDetails, resolvedManagement) = (group.details, group.managementState)
             guard
                 activeAccountId == accountId,
                 conversationMetadataEpoch == epoch,
@@ -91,8 +87,7 @@ extension WorkspaceState {
             conversationMetadataByChat[chat.id] = ConversationMetadata(
                 memberCount: resolvedDetails.members.count,
                 disappearingMessageSecs: resolvedDetails.group.disappearingMessageSecs,
-                isSelfAdmin: resolvedManagement.isSelfAdmin,
-                reinitSuccessorGroupIdHex: resolvedDetails.group.successorGroupIdHex
+                isSelfAdmin: resolvedManagement.isSelfAdmin
             )
         } catch {
             // A read the group's next change cancelled says nothing about what is shown.
@@ -1190,9 +1185,6 @@ extension WorkspaceState {
     }
 
     private func finishGroupImageUpdate(_ context: GroupImageUpdateContext) async {
-        groupImagePayloadCache = groupImagePayloadCache.filter {
-            !$0.key.hasPrefix("\(context.accountId)|\(context.groupIdHex)|")
-        }
         guard activeAccountId == context.accountId else { return }
         await reloadChats(forceFreshSnapshot: true)
         if groupImageUpdateStillTargetsSelection(context) {
@@ -1381,6 +1373,7 @@ extension WorkspaceState {
                 accountRef: accountRef,
                 groupIdHex: groupIdHex
             )
+            purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
             guard activeAccountId == accountId else { return }
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()
@@ -1415,7 +1408,7 @@ extension WorkspaceState {
         }
 
         // Last-request-wins guard (issue #135): this method is reachable concurrently for the same
-        // group, and the FFI pair below is completion-ordered, not request-ordered. Capture the
+        // group, and its FFI reads are completion-ordered, not request-ordered. Capture the
         // generation on entry; only the still-current load may apply its snapshot, clear the shared
         // spinner, or report errors. A superseded load (a newer load started, or `closeGroupDetails`
         // ran) leaves the spinner to its owner so it cannot drop it early or repopulate closed UI.
@@ -1428,21 +1421,13 @@ extension WorkspaceState {
         }
 
         do {
-            let details = try await client.groupDetails(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            )
-            let managementState = try await client.groupManagementState(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            )
-            let mlsState = try? await client.groupMlsState(
+            let group = try await client.groupConversationSnapshot(
                 accountRef: activeAccount.accountRef,
                 groupIdHex: groupIdHex
             )
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             guard selectedChat?.id == groupIdHex else { return }
-            applyGroupDetails(details, managementState: managementState, mlsState: mlsState)
+            applyGroupDetails(group.details, managementState: group.managementState)
         } catch {
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             lastError = UserFacingError.message(for: error)
@@ -1547,21 +1532,13 @@ extension WorkspaceState {
         applyGroupDetails(result.details, managementState: result.managementState)
     }
 
-    func applyGroupDetails(
-        _ details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi,
-        mlsState: AppGroupMlsStateFfi? = nil
-    ) {
+    func applyGroupDetails(_ details: GroupDetailsFfi, managementState: GroupManagementStateFfi) {
         storeGroupMembers(
             details.members,
             welcomerAccountIdHex: details.group.welcomerAccountIdHex,
             for: details.group.groupIdHex
         )
-        let resolvedMlsState =
-            mlsState
-            ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex ? groupDetailsSnapshot?.mlsState : nil)
-        groupDetailsSnapshot = groupDetailsSnapshot(
-            from: details, managementState: managementState, mlsState: resolvedMlsState)
+        groupDetailsSnapshot = groupDetailsSnapshot(from: details, managementState: managementState)
     }
 
     func beginGroupDetailsLoad() -> UInt64 {
@@ -1604,8 +1581,8 @@ extension WorkspaceState {
         groupMemberDetailsCache[groupIdHex] = members
         groupWelcomerCache[groupIdHex] =
             welcomerAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
-        // Every roster the app learns about flows through here, including the one chat-list
-        // enrichment fetches for a freshly received invite. The welcoming account is always
+        // Every roster the app learns about flows through here, including the one the invite
+        // prompt fetches for a freshly received invite. The welcoming account is always
         // a member of the group it invited us to, so this covers the inviter too — the
         // explicit `welcomerAccountIdHex` request in `groupDetailsSnapshot` only has to
         // cover the details screen.
@@ -1613,20 +1590,16 @@ extension WorkspaceState {
     }
 
     func invalidateGroupMembers(for groupIdHex: String) {
-        // A roster change can bring a new sender into a conversation that had none, so let the
-        // peer recovery scan run again for it.
-        unrecoverableDirectPeerGroupIds.remove(groupIdHex)
         groupMemberDetailsCache[groupIdHex] = nil
         groupWelcomerCache[groupIdHex] = nil
         mentionRosterCache[groupIdHex] = nil
         mentionNamesCache[groupIdHex] = nil
         groupMemberDetailsLookups[groupIdHex]?.task.cancel()
         groupMemberDetailsLookups[groupIdHex] = nil
-        readStateMetadataEnrichmentAttempts.remove(groupIdHex)
     }
 
     func clearGroupMemberCache() {
-        unrecoverableDirectPeerGroupIds.removeAll()
+        resetDepartedPeerSearches()
         groupMemberDetailsCache.removeAll()
         groupWelcomerCache.removeAll()
         mentionRosterCache.removeAll()
@@ -1635,7 +1608,6 @@ extension WorkspaceState {
             lookup.task.cancel()
         }
         groupMemberDetailsLookups.removeAll()
-        readStateMetadataEnrichmentAttempts.removeAll()
     }
 
     func cachedGroupMembers(
@@ -1716,9 +1688,8 @@ extension WorkspaceState {
     }
 
     /// Fetches the roster — and with it the inviter — for a chat whose invite prompt is on
-    /// screen. The chat list enriches every row it projects, so this normally finds the cache
-    /// already warm; it exists because the invite prompt replaces the composer, which is what
-    /// otherwise pulls a roster in (`ensureMentionRosterLoaded`).
+    /// screen. The prompt replaces the composer, which is what otherwise pulls a roster in
+    /// (`ensureMentionRosterLoaded`).
     func ensureGroupInviterLoaded(forGroupIdHex groupIdHex: String) {
         guard groupMemberDetailsCache[groupIdHex] == nil,
             let client, let activeAccount

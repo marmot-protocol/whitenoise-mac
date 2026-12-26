@@ -1,87 +1,69 @@
 import Foundation
 import MarmotKit
 
-nonisolated extension Dictionary {
-    /// The conversation a waiting message is in now. A send looks it up by the message's id, because
-    /// a chat that is replaced (ReInit) hands its messages to its successor while they go out.
-    func key<Message: Identifiable>(holding id: Message.ID) -> Key? where Value == [Message] {
-        first { $0.value.contains { $0.id == id } }?.key
-    }
-}
-
-/// Where a sent-but-not-yet-published media message has got to.
+/// A message the user has already sent that has no row from MarmotKit in the transcript yet.
 ///
-/// Both in-flight cases render identically — one spinner over the whole bubble, never a badge per
-/// attachment — because the user pressed Send once and is waiting for one thing to happen. They
-/// stay distinct so a retry knows whether it has to re-upload or only re-publish.
-nonisolated enum PendingOutgoingMediaMessageState: Hashable, Sendable {
-    case uploading
-    case publishing
-    case failed
-
-    var isInFlight: Bool {
-        self != .failed
+/// Send empties the composer at once, so from then on this is the message: the transcript draws it while
+/// its photos and files upload, while it waits for the message before it, and after it failed.
+nonisolated struct PendingOutgoingMessage: Identifiable, Hashable, Sendable {
+    enum State: Hashable, Sendable {
+        /// Waits for the message sent before it; MarmotKit does not know it yet.
+        case queued
+        /// Uploading, or handed to MarmotKit.
+        case sending
+        /// MarmotKit has it. It stays until its row is there, or until its chat is left.
+        case admitted
+        /// Not sent, and this is the only copy. MarmotKit can refuse a client token for good
+        /// (`.refusedNewMembers`); the message then needs a new one to be sent again.
+        case failed(reason: String?, needsNewToken: Bool)
     }
-}
 
-/// A media message the user has already sent, still on its way to the relay.
-///
-/// Send does not wait for Blossom: pressing it empties the composer and parks the attachments
-/// here, where the bubble renders them from the plaintext we are still holding while the uploads
-/// finish. This is the row the transcript shows in the gap between "sent" and "published".
-nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable {
     let id: UUID
-    /// Stable idempotency and reconciliation identity for the draft submission.
-    /// Retries reuse this value unless MDK terminally refused the token with `.refusedNewMembers`.
-    var clientToken: String
+    /// What MarmotKit knows the message by, over all attempts. Sending it again under the same token
+    /// cannot send it twice, and the row that carries the token is the one that replaces it.
+    private(set) var clientToken: String
+    /// Exactly what MarmotKit gets, with mentions written as keys. The caption when there are
+    /// attachments, and then possibly empty.
+    let text: String
     let attachments: [PendingMediaAttachment]
-    let caption: String
-    /// The message this answers, carried so a retry re-sends it as the same reply. Sent as the
-    /// upload's `e`/`q` message tags (`MessageReplyTags`).
+    /// The message this one answers, so that a retry answers it too.
     let replyContext: MessageReplyContext?
     let createdAt: Date
-    var state: PendingOutgoingMediaMessageState
-    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
-    /// Retry starts a fresh submission instead of resending a permanently refused token.
-    var needsFreshClientTokenOnRetry: Bool
-    /// Why the last attempt failed, said on the failed row.
-    private(set) var failureReason: String?
+    var state: State
 
     init(
         id: UUID = UUID(),
         clientToken: String? = nil,
-        attachments: [PendingMediaAttachment],
-        caption: String,
+        text: String,
+        attachments: [PendingMediaAttachment] = [],
         replyContext: MessageReplyContext? = nil,
         createdAt: Date = Date(),
-        state: PendingOutgoingMediaMessageState = .uploading,
-        needsFreshClientTokenOnRetry: Bool = false
+        state: State = .queued
     ) {
         self.id = id
         self.clientToken = clientToken ?? id.uuidString.lowercased()
+        self.text = text
         self.attachments = attachments
-        self.caption = caption
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
-        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 
-    /// Transitions this failed submission back to `.uploading`, minting a fresh client token only
-    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    /// Leaves the failure behind, for another attempt.
     mutating func prepareRetry() {
-        if needsFreshClientTokenOnRetry {
+        if case .failed(_, needsNewToken: true) = state {
             clientToken = UUID().uuidString.lowercased()
-            needsFreshClientTokenOnRetry = false
         }
-        failureReason = nil
-        state = .uploading
+        state = .sending
     }
 
-    mutating func markFailed(reason: String?, needsFreshClientTokenOnRetry: Bool) {
-        state = .failed
-        failureReason = reason
-        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    var isFailed: Bool {
+        if case .failed = state { true } else { false }
+    }
+
+    /// Why the last attempt failed, said on the failed row.
+    var failureReason: String? {
+        if case .failed(let reason, _) = state { reason } else { nil }
     }
 
     /// Attachments that render as grid tiles, matching `MessageItem.visualMediaAttachments` so a
@@ -104,126 +86,6 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
     var inlineLoadingAudioAttachment: PendingMediaAttachment? {
         guard attachments.count == 1, let only = attachments.first, only.kind == .audio else { return nil }
         return only
-    }
-}
-
-/// Where a sent-but-not-yet-published text message has got to.
-///
-/// Text has no upload leg, so this looks thinner than the media states — but it carries a wait
-/// media does not: `.queued`. Sends in one conversation publish in the order Send was pressed,
-/// which means a message can be waiting on the one ahead of it without having reached the core at
-/// all. While it is there, nothing else on screen represents it: the composer emptied on the Send
-/// press and the core has no row to project yet.
-nonisolated enum PendingOutgoingTextMessageState: Hashable, Sendable {
-    /// Waiting for the send ahead of it in this conversation. This row is the only thing carrying
-    /// the message — a relay that takes the predecessor thirty seconds to give up on used to be
-    /// thirty seconds with the message nowhere at all.
-    case queued
-    /// Handed to the core and still awaiting durable local admission.
-    case publishing
-    /// Durably admitted locally by MDK and waiting for the authoritative projection to return the
-    /// row carrying this client token. Renders like `.publishing`, but can retire immediately if
-    /// the user leaves the conversation before the projection arrives.
-    case admitted
-    /// The publish failed and the core retracted its local projection, leaving this row the only
-    /// copy of what the user wrote. It keeps the text and owns the retry.
-    case failed
-
-    var isInFlight: Bool {
-        self != .failed
-    }
-}
-
-/// A text message the user has already sent, still on its way to the relay.
-///
-/// The counterpart of `PendingOutgoingMediaMessage`, and here for the same reason: Send empties the
-/// composer without waiting, so something has to hold the message in the meantime. Media always
-/// needed it for the uploads; text needs it for the two windows where the core cannot speak for the
-/// message — before the send reaches it, and after a failed publish rolls its projection back.
-nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable {
-    let id: UUID
-    /// Stable idempotency and reconciliation identity owned by the durable-send contract.
-    /// Retries reuse this exact value unless MDK terminally refused the token with
-    /// `.refusedNewMembers`; only a projected row carrying it retires the placeholder.
-    var clientToken: String
-    /// Exactly the bytes handed to the core: mentions already canonicalized, ends already trimmed.
-    let text: String
-    /// Carried so a retry re-sends the message as the reply it was, rather than as a loose message
-    /// under the one it was answering.
-    let replyContext: MessageReplyContext?
-    let createdAt: Date
-    var state: PendingOutgoingTextMessageState
-    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
-    /// Retry starts a fresh submission instead of resending a permanently refused token.
-    var needsFreshClientTokenOnRetry: Bool
-    /// Why the last attempt failed, said on the failed row.
-    private(set) var failureReason: String?
-
-    init(
-        id: UUID = UUID(),
-        clientToken: String? = nil,
-        text: String,
-        replyContext: MessageReplyContext? = nil,
-        createdAt: Date = Date(),
-        state: PendingOutgoingTextMessageState = .queued,
-        needsFreshClientTokenOnRetry: Bool = false
-    ) {
-        self.id = id
-        self.clientToken = clientToken ?? id.uuidString.lowercased()
-        self.text = text
-        self.replyContext = replyContext
-        self.createdAt = createdAt
-        self.state = state
-        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
-    }
-
-    /// Transitions this failed submission back to `.publishing`, minting a fresh client token only
-    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
-    mutating func prepareRetry() {
-        if needsFreshClientTokenOnRetry {
-            clientToken = UUID().uuidString.lowercased()
-            needsFreshClientTokenOnRetry = false
-        }
-        failureReason = nil
-        state = .publishing
-    }
-
-    mutating func markFailed(reason: String?, needsFreshClientTokenOnRetry: Bool) {
-        state = .failed
-        failureReason = reason
-        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
-    }
-}
-
-/// One row in the transcript's pending tail, whichever kind of send produced it.
-///
-/// The two pending lists are separate — they wait on entirely different things — but they share one
-/// stretch of transcript, so they cannot each render their own `ForEach`: that orders every text
-/// row before every media row, and a photo sent before a sentence would appear after it.
-nonisolated enum PendingOutgoingMessageRow: Identifiable, Hashable, Sendable {
-    case text(PendingOutgoingTextMessage)
-    case media(PendingOutgoingMediaMessage)
-
-    var id: UUID {
-        switch self {
-        case .text(let message): message.id
-        case .media(let message): message.id
-        }
-    }
-
-    var createdAt: Date {
-        switch self {
-        case .text(let message): message.createdAt
-        case .media(let message): message.createdAt
-        }
-    }
-
-    /// Whether the send did not go out: the row says "Not delivered" where its time would be.
-    var isFailed: Bool {
-        switch self {
-        case .text(let message): message.state == .failed
-        case .media(let message): message.state == .failed
-        }
     }
 }
 

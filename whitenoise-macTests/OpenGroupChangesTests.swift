@@ -110,6 +110,35 @@ struct OpenGroupChangesTests {
         }
     }
 
+    /// What Chat Info offers, and the encryption it names, go with the members it lists, also when the
+    /// group changes while it loads. That change then brings a load of its own.
+    @Test func chatInfoShowsOneMomentOfTheGroup() async throws {
+        var first = Self.team
+        first.mlsState.epoch = 3
+        var changed = groupDetailsFixture(selfAccountIdHex: desktopAccount().accountIdHex, selfIsAdmin: false)
+        changed.mlsState.epoch = 4
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroupDetails(first)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.selectedChat)
+        let readsBefore = runtime.groupDetailsCallCounts[chat.id] ?? 0
+        runtime.groupDetailsGateEnabled = true
+        let load = Task { await state.loadGroupDetails(groupIdHex: chat.id) }
+        await runtime.groupDetailsGate.waitUntilReached()
+
+        runtime.installGroupDetails(changed)
+        runtime.releaseGroupDetailsGate()
+        await load.value
+
+        let shown = try #require(state.groupDetailsSnapshot)
+        let isListedAsAdmin = shown.members.first { $0.isSelf }?.isAdmin
+        #expect(isListedAsAdmin == true)
+        #expect(shown.isSelfAdmin)
+        #expect(shown.mlsState?.epoch == 3)
+        #expect(runtime.groupDetailsCallCounts[chat.id] == readsBefore + 1)
+    }
+
     /// A direct chat's header names no member count, but it does show the timer (M-152).
     @Test func aDirectChatsTimerIsRead() async throws {
         let account = desktopAccount()

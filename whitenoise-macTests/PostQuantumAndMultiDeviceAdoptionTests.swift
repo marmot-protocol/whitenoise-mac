@@ -105,7 +105,6 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
 
         let model = ConversationViewModel(account: account, groupIdHex: groupId, runtime: runtime)
         await model.refreshReinitSuccessorStatus()
-        #expect(model.reinitSuccessorGroupIdHex == successorId)
         #expect(model.reinitSuccessorStatus == .notReceived)
 
         await model.dismissReinitSuccessorNotice()
@@ -114,139 +113,391 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(model.dismissReinitNoticeFailure == nil)
     }
 
-    @Test func workspaceFollowsStitchedReinitSuccessorAndRespectsUserNavigation() async throws {
-        let accountId = String(repeating: "a", count: 64)
-        let oldGroupId = String(repeating: "1", count: 64)
-        let successorId = String(repeating: "2", count: 64)
-        let otherGroupId = String(repeating: "3", count: 64)
-        let account = Self.makeAccountSummary(label: "Alice", accountIdHex: accountId)
-        let successorGroup = Self.makeGroup(
-            groupIdHex: successorId,
-            name: "Upgraded Chat",
-            adminId: accountId
-        )
-        let otherGroup = Self.makeGroup(
-            groupIdHex: otherGroupId,
-            name: "Other Chat",
-            adminId: accountId
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.groups = [successorGroup, otherGroup]
-        // Per MDK's ReInit contract, looking up the predecessor id after stitch returns the
-        // successor's record whose `groupIdHex` differs from the requested id.
-        runtime.groupDetailsById[oldGroupId] = GroupDetailsFfi(group: successorGroup, members: [])
-        runtime.groupDetailsById[successorId] = GroupDetailsFfi(group: successorGroup, members: [])
+    enum OldChat: CaseIterable { case open, listed, replacedBeforeLaunch }
 
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        await workspace.bootstrap()
-        guard let activeAccount = workspace.activeAccount else {
-            Issue.record("expected active account")
-            return
+    /// MDK replaces a chat to upgrade its encryption, and the new one has the old messages in it.
+    /// Those deleted from this Mac have to stay deleted there, however little of the old chat this
+    /// launch has seen.
+    @Test(arguments: OldChat.allCases)
+    func messagesDeletedFromThisMacStayDeletedInTheNewChat(oldChat: OldChat) async throws {
+        let records = HiddenMessageRecords(["old": ["deleted"]])
+        let runtime = Self.runtimeWithTwoChats()
+        if oldChat == .replacedBeforeLaunch { Self.replaceOldChat(in: runtime) }
+        let state = try await Self.launch(
+            runtime, showing: oldChat == .listed ? "other" : oldChat == .open ? "old" : "new", records: records)
+
+        if oldChat != .replacedBeforeLaunch {
+            Self.replaceOldChat(in: runtime)
+            await state.reloadChats(forceFreshSnapshot: true)
         }
 
-        // Migrate in-memory draft before predecessor teardown
-        let oldKey = WorkspaceState.ComposerDraftKey(accountId: activeAccount.id, chatId: oldGroupId)
-        let newKey = WorkspaceState.ComposerDraftKey(accountId: activeAccount.id, chatId: successorId)
-        workspace.draftTextByConversation[oldKey] = "unsent draft"
-        workspace.migrateHostLocalStateForReinitSuccessor(
-            from: oldGroupId,
-            to: successorId,
-            accountId: activeAccount.id
-        )
-        #expect(workspace.draftTextByConversation[newKey] == "unsent draft")
-        #expect(workspace.draftTextByConversation[oldKey] == nil)
+        #expect(records.byChat == ["new": ["deleted"]])
+        let messages = ["deleted", "kept"].map {
+            MessageItem(id: $0, senderName: "Bob", body: $0, sentAt: .now, isOutgoing: false)
+        }
+        let shown = state.filterHiddenMessages(messages, groupIdHex: "new").map(\.id)
+        #expect(shown == ["kept"])
+    }
 
-        // Follows when selection still matches the fallback chosen at removal time
-        workspace.selection = .chat(otherGroupId)
-        await workspace.resolveAndFollowReinitSuccessorIfMoved(
-            from: oldGroupId,
-            expectedSelection: .chat(otherGroupId),
-            account: activeAccount,
-            client: runtime
-        )
-        #expect(workspace.selection == .chat(successorId))
+    /// A chat also leaves the list while MDK sets it aside for repair, and comes back from there.
+    @Test func aChatThatLeavesTheListForAWhileKeepsItsDeletedMessages() async throws {
+        let records = HiddenMessageRecords(["old": ["deleted"]])
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old", records: records)
 
-        // Does NOT yank the user if they already navigated elsewhere while groupDetails awaited
-        workspace.selection = .chat(otherGroupId)
-        await workspace.resolveAndFollowReinitSuccessorIfMoved(
-            from: oldGroupId,
-            expectedSelection: nil,
-            account: activeAccount,
-            client: runtime
-        )
-        #expect(workspace.selection == .chat(otherGroupId))
+        runtime.groups.removeAll { $0.groupIdHex == "old" }
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        #expect(records.byChat == ["old": ["deleted"]])
+        // MDK may also fail to say where a chat went, so it is asked again with every list.
+        Self.replaceOldChat(in: runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+        #expect(records.byChat == ["new": ["deleted"]])
+    }
+
+    /// The record of an old chat goes only once the one of the new chat is on disk.
+    @Test func aRecordThatCannotBeWrittenIsMovedAtTheNextLaunch() async throws {
+        let records = HiddenMessageRecords(["old": ["deleted"]])
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old", records: records)
+
+        records.refusesWrites = true
+        Self.replaceOldChat(in: runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        #expect(records.byChat == ["old": ["deleted"]])
+        let hidden = state.hiddenMessageIds(accountId: Self.alice.label, groupIdHex: "new")
+        #expect(hidden == ["deleted"])
+        records.refusesWrites = false
+        _ = try await Self.launch(runtime, showing: "new", records: records)
+        #expect(records.byChat == ["new": ["deleted"]])
+    }
+
+    @Test func deletingAChatForgetsWhatWasDeletedInIt() async throws {
+        let records = HiddenMessageRecords(["old": ["deleted"]])
+        let state = try await Self.launch(Self.runtimeWithTwoChats(), showing: "old", records: records)
+
+        await state.deleteGroupLocally(groupIdHex: "old")
+
+        #expect(records.byChat.isEmpty)
+        let hidden = state.hiddenMessageIds(accountId: Self.alice.label, groupIdHex: "old")
+        #expect(hidden.isEmpty)
+    }
+
+    @Test func aChatThatIsOpenStaysOpenWhenItIsReplaced() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old")
+
+        Self.replaceOldChat(in: runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        let openChat = state.selection
+        #expect(openChat == .chat("new"))
+    }
+
+    /// A read that fails says nothing about the chat, so it stays open until MDK can say where it went.
+    /// The list itself is MDK's all along.
+    @Test func anOpenChatStaysOpenUntilItsSuccessorIsKnown() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old")
+        Self.replaceOldChat(in: runtime)
+
+        await Self.reloadWithoutFindingOldChat(state, runtime)
+        var openChat = state.selection
+        #expect(openChat == .chat("old"))
+        let listed = Set(state.activeChats.map(\.id))
+        #expect(listed == ["other", "new"])
+
+        await state.reloadChats(forceFreshSnapshot: true)
+        openChat = state.selection
+        #expect(openChat == .chat("new"))
+    }
+
+    /// The chat that could not be found at first may turn out to be gone. If it is open, another one is
+    /// shown then; if it is not, what was waiting in it goes.
+    @Test(arguments: [true, false])
+    func aChatThatTurnsOutToBeGoneIsCleanedUp(isOpen: Bool) async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: isOpen ? "old" : "other")
+        if !isOpen {
+            await Self.failToSend("Not sent", in: "old", state, runtime)
+        }
+        runtime.groups.removeAll { $0.groupIdHex == "old" }
+
+        await Self.reloadWithoutFindingOldChat(state, runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        let openChat = state.selection
+        #expect(openChat == .chat("other"))
+        let waiting = state.outgoingMessages.byChat
+        #expect(waiting.isEmpty)
+    }
+
+    /// A chat can be open before the list has it, from a notification for instance. A list read
+    /// before the chat was there does not close it.
+    @Test func aNewChatStaysOpenWhenAnOlderListArrives() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "other")
+        let olderList = try await runtime.presentedChatList(accountRef: Self.alice.label, includeArchived: true)
+        runtime.groups.append(Self.makeGroup(groupIdHex: "late", name: "late", adminId: Self.alice.accountIdHex))
+        state.selection = .chat("late")
+
+        await state.applyPresentedChatListSnapshot(olderList, account: AccountItem(summary: Self.alice))
+
+        let openChat = state.selection
+        #expect(openChat == .chat("late"))
+    }
+
+    /// Without its row an open chat has no composer, and so nothing to stop a recording with.
+    @Test func aRecordingEndsWhenTheOpenChatLosesItsRow() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old")
+        state.isRecordingVoiceMessage = true
+        Self.replaceOldChat(in: runtime)
+
+        await Self.reloadWithoutFindingOldChat(state, runtime)
+
+        let isRecording = state.isRecordingVoiceMessage
+        #expect(!isRecording)
+    }
+
+    /// A notification can be older than the replacement.
+    @Test func aNotificationForAReplacedChatOpensTheNewOne() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "other")
+        Self.replaceOldChat(in: runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+        let openChat = state.selection
+        #expect(openChat == .chat("other"))
+
+        state.handleNotificationResponse([
+            "groupIdHex": "old", "accountIdHex": Self.alice.accountIdHex, "accountRef": Self.alice.label,
+        ])
+
+        #expect(await waitFor { state.selection == .chat("new") })
+    }
+
+    /// Reopen Last Chat finds a chat that was replaced after this account last showed it.
+    @Test func theChatToReopenIsFoundUnderItsNewId() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        Self.replaceOldChat(in: runtime)
+        let lastChats = InMemoryChatRestorationStore(
+            isEnabled: true, targetsByAccount: [Self.alice.accountIdHex: "old"])
+        let state = WorkspaceState(chatRestorationStore: lastChats, clientFactory: { runtime })
+
+        await state.bootstrap()
+
+        let openChat = state.selection
+        #expect(openChat == .chat("new"))
+    }
+
+    /// What was not sent goes with its chat although another one is open, and so does what was typed
+    /// in it a moment before, too late to be in the draft MDK moves. A read that fails says nothing
+    /// about the chat, so both wait until MDK can say where it went.
+    @Test(arguments: [false, true])
+    func whatWasNotSentInAChatInTheBackgroundIsKeptInTheNewOne(firstReadFails: Bool) async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "other")
+        let oldKey = Self.draftKey("old")
+        await Self.failToSend("Not sent", in: "old", state, runtime)
+        state.draftTextByConversation[oldKey] = "Typed just now"
+        state.composerDraftDidChange(for: oldKey)
+
+        Self.replaceOldChat(in: runtime)
+        if firstReadFails { await Self.reloadWithoutFindingOldChat(state, runtime) }
+        await state.reloadChats(forceFreshSnapshot: true)
+        await state.flushComposerDraftPersistence()
+
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")]?.map(\.text)
+        #expect(waiting == ["Not sent"])
+        #expect(
+            runtime.storedMessageDraft(accountRef: Self.alice.label, groupIdHex: "new")?.content == "Typed just now")
+        let openChat = state.selection
+        #expect(openChat == .chat("other"))
+    }
+
+    /// To MDK both ids name one draft. A save that is still on its way when the chat is replaced must
+    /// not bring back what has been sent from the new chat since.
+    @Test func aMessageSentFromTheNewChatDoesNotComeBackAsADraft() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old")
+        runtime.messageDraftReadGateEnabled = true
+        state.draftText = "Hello"
+        #expect(await waitFor { runtime.didReachMessageDraftReadGate })
+        let earlierSave = state.composerDraftPersistenceTasks[Self.draftKey("old")]
+        Self.replaceOldChat(in: runtime)
+        await state.reloadChats(forceFreshSnapshot: true)
+
+        let sending = Task { @MainActor in await state.sendDraft() }
+        // Sending clears the draft. That has to wait for the earlier save, so this runs out.
+        _ = await waitFor(attempts: 20) { !runtime.syncCallThreadRecord("clearMessageDraftIfRevision").isEmpty }
+        runtime.releaseMessageDraftReadGate()
+        await earlierSave?.value
+        await sending.value
+
+        #expect(runtime.publishedTexts.map(\.text) == ["Hello"])
+        #expect(runtime.storedMessageDraft(accountRef: Self.alice.label, groupIdHex: "new") == nil)
+    }
+
+    /// The new chat is in the list, and can be used, while MDK cannot say yet that it took the place of
+    /// the old one. The draft it was opened with, and that was sent from it, does not come back then.
+    @Test func aDraftSentFromTheNewChatDoesNotComeBackOnceTheOldOneIsFound() async throws {
+        let runtime = Self.runtimeWithTwoChats()
+        let state = try await Self.launch(runtime, showing: "old")
+        state.draftText = "Hello"
+        Self.replaceOldChat(in: runtime)
+        await Self.reloadWithoutFindingOldChat(state, runtime)
+        await state.flushComposerDraftPersistence()
+
+        let newChat = state.activeChats.first { $0.id == "new" }
+        state.selectChat(try #require(newChat))
+        await state.restoreComposerDraftIfNeeded(accountId: Self.alice.label, groupIdHex: "new")
+        await state.sendDraft()
+        await state.reloadChats(forceFreshSnapshot: true)
+        await state.flushComposerDraftPersistence()
+
+        #expect(runtime.publishedTexts.map(\.text) == ["Hello"])
+        let composer = state.draftText
+        #expect(composer.isEmpty)
+        #expect(runtime.storedMessageDraft(accountRef: Self.alice.label, groupIdHex: "new") == nil)
     }
 
     /// A chat that is replaced takes the messages still going out of it along. They have to finish
-    /// in the new chat: each text shows there how it ended, and the one waiting its turn still goes
-    /// out.
+    /// in the new chat: each text shows there how it ended, and the ones waiting their turn still go
+    /// out, in the order they were sent.
     @Test(arguments: [true, false])
     func textsGoingOutOfAReplacedChatFinishInTheNewOne(areRefused: Bool) async throws {
         let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: areRefused)
-        let oldKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "old")
-        let newKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "new")
 
         for text in ["First", "Second"] {
-            state.beginPendingOutgoingTextSend(
-                PendingOutgoingTextMessage(text: text), for: oldKey, account: account, client: runtime)
+            state.outgoingMessages.send(
+                PendingOutgoingMessage(text: text), to: "old", from: account, client: runtime)
         }
-        let sending = state.outgoingTextSendTasks[oldKey]
         await runtime.messageActionGate.waitUntilReached()
-        await state.applyChatRows([Self.chatRow("new")], account: account)
+        await state.reloadChats(forceFreshSnapshot: true)
+        let sending = state.outgoingMessages.send(
+            PendingOutgoingMessage(text: "Third"), to: "new", from: account, client: runtime)
         runtime.releaseMessageActionGate()
-        await sending?.value
+        await sending.value
 
-        #expect(runtime.publishedTexts.map(\.text) == ["First", "Second"])
-        #expect(runtime.publishedTexts.map(\.groupIdHex) == ["old", "new"])
-        let waiting = state.pendingOutgoingTextMessagesByConversation[newKey]?.map(\.state)
-        #expect(waiting == (areRefused ? [.failed, .failed] : [.admitted, .admitted]))
+        #expect(runtime.publishedTexts.map(\.text) == ["First", "Second", "Third"])
+        #expect(runtime.publishedTexts.map(\.groupIdHex) == ["old", "new", "new"])
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")] ?? []
+        #expect(waiting.map(\.text) == ["First", "Second", "Third"])
+        #expect(waiting.allSatisfy { areRefused ? $0.isFailed : $0.state == .admitted })
     }
 
     /// The same for an attachment whose upload outlasts the chat it was sent from.
     @Test(arguments: [true, false])
     func aPhotoGoingOutOfAReplacedChatFinishesInTheNewOne(isRefused: Bool) async throws {
         let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: isRefused)
-        let oldKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "old")
-        let newKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: "new")
-        let photo = PendingOutgoingMediaMessage(
-            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)],
-            caption: "")
+        let photo = PendingOutgoingMessage(
+            text: "",
+            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)])
 
-        state.beginPendingOutgoingMediaSend(photo, for: oldKey, account: account, client: runtime)
-        let sending = state.pendingOutgoingMediaSendTasks[photo.id]
+        let sending = state.outgoingMessages.send(photo, to: "old", from: account, client: runtime)
         await runtime.messageActionGate.waitUntilReached()
-        await state.applyChatRows([Self.chatRow("new")], account: account)
+        await state.reloadChats(forceFreshSnapshot: true)
         runtime.releaseMessageActionGate()
-        await sending?.value
+        await sending.value
 
-        let waiting = state.pendingOutgoingMediaMessagesByConversation[newKey]?.map(\.state)
-        #expect(waiting == (isRefused ? [.failed] : [.publishing]))
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")] ?? []
+        #expect(waiting.map(\.id) == [photo.id])
+        #expect(waiting.allSatisfy { isRefused ? $0.isFailed : $0.state == .admitted })
     }
 
-    /// An open chat "old" that MDK has replaced with "new", which the next chat list says. The first
-    /// message sent out of it is held in the core until the test lets it go.
+    /// Leaves a text in a chat that could not be sent.
+    private static func failToSend(
+        _ text: String, in chatId: String, _ state: WorkspaceState, _ runtime: FakeMarmotRuntime
+    ) async {
+        runtime.sendTextError = MarmotKitError.NoUsableRelay
+        await state.outgoingMessages.send(
+            PendingOutgoingMessage(text: text), to: chatId, from: AccountItem(summary: alice), client: runtime
+        ).value
+        runtime.sendTextError = nil
+    }
+
+    /// An open chat that MDK has replaced, which the next chat list says. The first message sent out
+    /// of it is held in the core until the test lets it go.
     private static func openChatAboutToBeReplaced(
         refusingSends: Bool
     ) async throws -> (state: WorkspaceState, account: AccountItem, runtime: FakeMarmotRuntime) {
-        let account = AccountItem.samples[0]
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let state = WorkspaceState(accounts: [account], chatsByAccount: [:], clientFactory: { runtime })
-        state.client = runtime
-        state.activeAccountId = account.id
-        await state.applyChatRows([chatRow("old")], account: account)
-        state.selectChat(try #require(state.chatsByAccount[account.id]?.first))
-        state.conversationMetadataByChat["old"] = ConversationMetadata(
-            memberCount: 2, disappearingMessageSecs: 0, isSelfAdmin: false, reinitSuccessorGroupIdHex: "new")
+        let runtime = runtimeWithTwoChats()
+        let state = try await launch(runtime, showing: "old")
+        replaceOldChat(in: runtime)
         if refusingSends {
             runtime.sendTextError = MarmotKitError.NoUsableRelay
             runtime.sendMediaAttachmentsError = MarmotKitError.NoUsableRelay
         }
         runtime.messageActionGateEnabled = true
-        return (state, account, runtime)
+        return (state, AccountItem(summary: alice), runtime)
     }
 
-    private static func chatRow(_ groupIdHex: String) -> ChatListRowFfi {
-        chatListRow(groupIdHex: groupIdHex, title: "Team", preview: "hi", sender: "alice", timelineAt: 1)
+    private static let alice = makeAccountSummary(label: "Alice", accountIdHex: String(repeating: "a", count: 64))
+
+    private static func draftKey(_ chatId: String) -> WorkspaceState.ComposerDraftKey {
+        WorkspaceState.ComposerDraftKey(accountId: alice.label, chatId: chatId)
+    }
+
+    private static func runtimeWithTwoChats() -> FakeMarmotRuntime {
+        let runtime = FakeMarmotRuntime(accounts: [alice])
+        runtime.groups = ["other", "old"].map { makeGroup(groupIdHex: $0, name: $0, adminId: alice.accountIdHex) }
+        // The more recent chat, which the app falls back to when the one to show is gone.
+        runtime.installMessages(
+            [
+                appMessage(
+                    id: "latest", groupIdHex: "other", sender: alice.accountIdHex, plaintext: "Hi", kind: 9,
+                    recordedAt: 1_700_000_000)
+            ],
+            groupIdHex: "other"
+        )
+        return runtime
+    }
+
+    /// From here on MDK lists "new" in place of "old", and answers for the old id with the new chat.
+    private static func replaceOldChat(in runtime: FakeMarmotRuntime) {
+        runtime.groups = ["other", "new"].map { makeGroup(groupIdHex: $0, name: $0, adminId: alice.accountIdHex) }
+        runtime.reinitSuccessorIds = ["old": "new"]
+    }
+
+    /// A list that arrives while MDK cannot say where the old chat went.
+    private static func reloadWithoutFindingOldChat(_ state: WorkspaceState, _ runtime: FakeMarmotRuntime) async {
+        runtime.presentedChatListRowError = FakeMarmotRuntimeError.unused
+        await state.reloadChats(forceFreshSnapshot: true)
+        runtime.presentedChatListRowError = nil
+    }
+
+    private static func launch(
+        _ runtime: FakeMarmotRuntime, showing chatId: String, records: HiddenMessageRecords = .init([:])
+    ) async throws -> WorkspaceState {
+        let state = WorkspaceState(hiddenMessageStore: records, clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = state.activeChats.first { $0.id == chatId }
+        state.selectChat(try #require(chat))
+        return state
+    }
+
+    /// Alice's records of the messages deleted from this Mac, on a disk that can refuse a write.
+    private final class HiddenMessageRecords: HiddenMessageStoring {
+        private(set) var byChat: [String: Set<String>]
+        var refusesWrites = false
+
+        init(_ byChat: [String: Set<String>]) {
+            self.byChat = byChat
+        }
+
+        func loadAll() -> [HiddenMessageScope: Set<String>] {
+            Dictionary(
+                uniqueKeysWithValues: byChat.map { (HiddenMessageScope(accountId: "Alice", groupIdHex: $0), $1) })
+        }
+
+        func write(_ messageIds: Set<String>, for scope: HiddenMessageScope) throws {
+            if refusesWrites { throw CocoaError(.fileWriteOutOfSpace) }
+            byChat[scope.groupIdHex] = messageIds
+        }
+
+        func remove(for scope: HiddenMessageScope) { byChat[scope.groupIdHex] = nil }
+        func removeAll() { byChat = [:] }
     }
 
     @Test func groupDisbandingAndExternalSignerUnansweredErrorsAreRetryable() {

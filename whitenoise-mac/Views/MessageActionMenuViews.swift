@@ -281,8 +281,8 @@ struct MessageRowAction: Identifiable {
         }
     }
 
-    /// The same two recovery actions for a media message that never reached the core: the bubble
-    /// the transcript renders while a send is on its way out, once that send has failed.
+    /// The same two recovery actions for a message that never reached the core: the bubble the
+    /// transcript renders while a send is on its way out, once that send has failed.
     ///
     /// Deliberately the same type the committed rows build, so both open `MessageOverflowMenu` and
     /// a failed row's actions live in one place whichever half of the send it is stranded in. The
@@ -290,24 +290,24 @@ struct MessageRowAction: Identifiable {
     /// neither action would do anything.
     @MainActor
     static func all(
-        for message: PendingOutgoingMediaMessage,
+        for message: PendingOutgoingMessage,
         workspace: WorkspaceState,
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
-        guard message.state == .failed else { return [] }
+        guard message.isFailed else { return [] }
         var actions = [
             MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
-                workspace.retryPendingOutgoingMediaMessage(message.id)
+                workspace.retryOutgoingMessage(message.id)
             }
         ]
-        // A caption is the words of a send that never got out, as a staged text's are.
-        let caption = resolvedMentions(in: message.caption, workspace: workspace)
-        if !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // The words are all the user has of a send that never got out; let them take them.
+        let text = resolvedMentions(in: message.text, workspace: workspace)
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             actions.append(
                 MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
                     dismiss()
-                    workspace.copyText(caption)
+                    workspace.copyText(text)
                 })
         }
         actions.append(
@@ -316,7 +316,7 @@ struct MessageRowAction: Identifiable {
             // skips the deletion confirmation the committed rows go through, for the same reason.
             MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
-                workspace.discardPendingOutgoingMediaMessage(message.id)
+                workspace.outgoingMessages.remove { $1.id == message.id }
             })
         return actions
     }
@@ -328,33 +328,6 @@ struct MessageRowAction: Identifiable {
         guard let groupIdHex = workspace.selectedChat?.id else { return text }
         return MentionDisplayResolver.resolve(
             in: text, mentionNames: workspace.cachedMentionNames(groupIdHex: groupIdHex))
-    }
-
-    /// The same two recovery actions again, for a text message that never got out. Text reaches this
-    /// state two ways media cannot: queued behind a send that is still timing out, or rolled back by
-    /// the core after its own publish failed.
-    @MainActor
-    static func all(
-        for message: PendingOutgoingTextMessage,
-        workspace: WorkspaceState,
-        dismiss: @escaping () -> Void = {}
-    ) -> [MessageRowAction] {
-        guard message.state == .failed else { return [] }
-        return [
-            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
-                dismiss()
-                workspace.retryPendingOutgoingTextMessage(message.id)
-            },
-            // The words are all the user has of a send that never got out; let them take them.
-            MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
-                dismiss()
-                workspace.copyText(resolvedMentions(in: message.text, workspace: workspace))
-            },
-            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
-                dismiss()
-                workspace.discardPendingOutgoingTextMessage(message.id)
-            },
-        ]
     }
 }
 
@@ -415,7 +388,7 @@ nonisolated enum MessageRowActionGrouping {
 /// The items behind a ⋯ control, for a native `Menu`: `MessageRowAction`s in their menu groups,
 /// with the symbol only on the actions that carry one (M-30).
 ///
-/// Shared with the staged-send bubbles (`PendingOutgoingOverflowControl`), which build their
+/// Shared with the staged-send bubble (`PendingOutgoingMessageBubble`), which builds its
 /// actions from a message the core has never seen: a failed row is a failed row, and the two menus
 /// must not drift into different shapes.
 struct MessageOverflowMenu: View {

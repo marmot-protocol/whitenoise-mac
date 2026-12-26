@@ -1761,9 +1761,8 @@ struct ChatRowContent: View {
         return prefix + SearchMatchHighlightStyle.sidebarText(searchResult.snippet.trimmedToWords())
     }
 
-    /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
-    /// `publishedSenderName`, because a user's private contact nickname may have been patched into
-    /// the preview. A line of your own ("You: …") carries no attribution and stays one plain run.
+    /// The sender's name in Bold and their message. A line of your own ("You: …") carries no attribution and stays one
+    /// plain run.
     private static func attributedPreview(for chat: ChatItem) -> Text {
         let glyph: Text =
             chat.previewAttachmentKind.map { kind in

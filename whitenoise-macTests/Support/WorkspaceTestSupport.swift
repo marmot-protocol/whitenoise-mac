@@ -5,7 +5,7 @@
 //  Helpers the split suites reach for through `Self.` — settling detached send and upload
 //  tasks, waiting on real async work, and building image bytes. They were `private static`
 //  members of the one big suite; a protocol extension keeps every call site exactly as it
-//  was written (`Self.settleOutgoingTextSends(state)`) while letting each suite conform.
+//  was written (`Self.settleOutgoingSends(state)`) while letting each suite conform.
 //
 //  Not free functions: several of these names are also file-private helpers in other test
 //  files, and a module-scope twin of one of those is a redeclaration error.
@@ -36,47 +36,17 @@ enum ImageFixtureError: Error {
 protocol WorkspaceTestSupport {}
 
 extension WorkspaceTestSupport {
-    /// Send never waits for media: it hands the message to a detached upload-then-publish task and
-    /// returns. Anything asserting on the runtime, the transcript, or the disk cache therefore has
-    /// to let that task finish. A failed message stays parked as a `.failed` bubble, which counts
-    /// as settled.
+    /// Send never waits: it hands the message over and returns. Anything asserting on the runtime, the
+    /// transcript, or the disk cache therefore has to let the sends finish. A failed message stays in
+    /// its chat, which counts as finished.
     ///
-    /// Awaits the tasks themselves rather than yield-polling: the publish path does real async work
-    /// (a disk-cache store, and the Keychain read behind it) that no number of cooperative yields
-    /// will advance. `rounds` bounds a retry chain so a bug cannot hang the suite.
+    /// Awaits the tasks themselves rather than yield-polling: a send does real async work (a
+    /// disk-cache store, and the Keychain read behind it) that no number of cooperative yields will
+    /// advance.
     @MainActor
-    static func settlePendingOutgoingMediaSends(_ state: WorkspaceState, rounds: Int = 20) async {
-        for _ in 0..<rounds {
-            let inFlight = state.pendingOutgoingMediaMessagesByConversation.values
-                .flatMap { $0 }
-                .filter(\.state.isInFlight)
-            guard !inFlight.isEmpty else { return }
-            for message in inFlight {
-                await state.pendingOutgoingMediaSendTasks[message.id]?.value
-            }
-        }
-    }
-
-    /// Text sends hand off the same way media ones do — Send empties the composer, returns, and
-    /// leaves a detached task to publish — so anything asserting on the runtime, `lastError` or the
-    /// transcript has to let that task finish. Awaiting the tasks beats yield-polling for the same
-    /// reason it does above: the publish path does real async work no cooperative hop can advance.
-    ///
-    /// One entry per conversation, each chained behind its predecessor, so awaiting the snapshot
-    /// drains every text send made from that composer.
-    @MainActor
-    static func settleOutgoingTextSends(_ state: WorkspaceState) async {
-        for task in state.outgoingTextSendTasks.values {
-            await task.value
-        }
-    }
-
-    /// Retries do not join the conversation's send chain — the messages in it are the ones sent
-    /// *since* the failure — so they are awaited through their own handles.
-    @MainActor
-    static func settlePendingOutgoingTextSends(_ state: WorkspaceState) async {
-        for task in state.pendingOutgoingTextSendTasks.values {
-            await task.value
+    static func settleOutgoingSends(_ state: WorkspaceState) async {
+        for attempt in state.outgoingMessages.attempts.values {
+            await attempt.value
         }
     }
 
@@ -161,6 +131,21 @@ extension WorkspaceTestSupport {
 }
 
 extension WorkspaceState {
+    /// Applies the chat list MDK would make of these rows, given what the test's fake runtime has installed.
+    @MainActor
+    func applyChatRows(_ rows: [ChatListRowFfi], account: AccountItem) async {
+        let runtime = client as? FakeMarmotRuntime ?? FakeMarmotRuntime(accounts: [])
+        await applyPresentedChatListSnapshot(
+            runtime.makePresentedChatListSnapshot(rows: rows, includeArchived: true), account: account)
+    }
+
+    /// Puts `chat` among the account's chats, in place of the one with its id.
+    @MainActor
+    func setChat(_ chat: ChatItem, forAccountId accountId: String) {
+        let others = (chatsByAccount[accountId] ?? []).filter { $0.id != chat.id }
+        setChats(sortedActiveChatItems(others + [chat], forAccountId: accountId), forAccountId: accountId)
+    }
+
     /// Settles every queued relay profile refresh, including a drain already in flight, by
     /// awaiting the drain task the workspace keeps — never by starting a second drain, which would
     /// race the live one: that pass may already have popped the ids under test and still be

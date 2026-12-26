@@ -181,6 +181,7 @@
         func selectedMessageDraft(accountRef: String, groupIdHex: String) throws -> SelectedMessageDraftFfi {
             recordSyncCall("selectedMessageDraft")
             if let error = selectedMessageDraftError { throw error }
+            let groupIdHex = reinitSuccessorIds[groupIdHex] ?? groupIdHex
             let selected = recordedStateLock.withLock { () -> SelectedMessageDraftFfi in
                 if let selected = _selectedDrafts[groupIdHex] { return selected }
                 let selected = SelectedMessageDraftFfi(
@@ -355,7 +356,9 @@
         /// The group a current revision selects. A revision a later write replaced is stale, as in
         /// MDK, so the caller has to reload. Call under `recordedStateLock`.
         private func currentDraftGroupLocked(for revision: MessageDraftRevisionFfi) throws -> String {
-            if let groupIdHex = _selectedDrafts.first(where: { $0.value.revision === revision })?.key {
+            if let groupIdHex = _selectedDrafts.first(where: { $0.value.revision === revision })?.key,
+                reinitSuccessorIds[groupIdHex] == nil
+            {
                 return groupIdHex
             }
             throw MarmotKitError.MessageDraftRevisionConflict
@@ -613,6 +616,7 @@
         }
         func localSendStatus(accountRef: String, groupIdHex: String, clientToken: String) throws -> LocalSendStatusFfi?
         {
+            recordSyncCall("localSendStatus")
             if let localSendStatusError { throw localSendStatusError }
             return localSendStatuses[clientToken] ?? localSendStatusFallback
         }

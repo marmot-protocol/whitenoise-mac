@@ -25,8 +25,8 @@ struct PersonNameTests: WorkspaceTestSupport {
         #expect(PublishedName.resolve(known) == "Directory")
     }
 
-    /// Their picture arrives while the nickname is on, and still no name. All that refresh has to call
-    /// them is the nickname, which must not become what the chat goes back to without it.
+    /// Their picture arrives while the nickname is on, and still no name. The nickname must not become
+    /// what the chat goes back to without it.
     @Test func aNicknameTakenOffLeavesTheChatAsItWasThoughAPictureArrivedMeanwhile() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -44,9 +44,7 @@ struct PersonNameTests: WorkspaceTestSupport {
         state.setContactNickname("Mum", forContactAccountIdHex: alice)
 
         runtime.installProfile(accountIdHex: alice, profile: publish(picture: "https://example.com/alice.png"))
-        state.peerProfileFFICache = [:]
-        state.schedulePeerProfileReprojection(ids: [alice])
-        await state.runPeerProfileReprojectionForTesting()
+        await state.reloadChats(forceFreshSnapshot: true)
         let named = state.activeChats.first
         #expect(named?.title == "Mum")
         #expect(named?.pictureURL == "https://example.com/alice.png")
@@ -398,45 +396,24 @@ struct ContactNicknameValueTests {
         #expect(try store.loadAll() == ["owner-a": ["alice": "Mum"]])
     }
 
-    @Test func applyingNicknameRetitlesAndRemembersThePublishedTitle() {
-        let row = chatItem(title: "Alice", isDirect: true)
-
-        let renamed = row.applyingNickname("Mum")
-        #expect(renamed.title == "Mum")
-        #expect(renamed.publishedTitle == "Alice")
-
-        let renamedAgain = renamed.applyingNickname("Mother")
-        #expect(renamedAgain.title == "Mother")
-        #expect(renamedAgain.publishedTitle == "Alice")
-
-        let cleared = renamedAgain.applyingNickname(nil)
-        #expect(cleared.title == "Alice")
-        #expect(cleared.publishedTitle == nil)
-        #expect(cleared == row)
-    }
-
-    @Test func applyingANicknameEqualToThePublishedTitleRecordsNoOverride() {
-        let renamed = chatItem(title: "Alice", isDirect: true).applyingNickname("Alice")
-
-        #expect(renamed.title == "Alice")
-        #expect(renamed.publishedTitle == nil)
-    }
-
     /// A stand-in is no name, so a nickname that happens to read the same still names the chat, and
     /// the questions about it may quote it.
     @Test func aNicknameThatReadsLikeTheStandInStillNamesTheChat() {
-        let nameless = ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: nil, pictureURL: nil)
-        let unnamed = ChatItem(row: directChatRow(title: ""), activeAccountIdHex: "self", directPeer: nameless)
+        func chat(nickname: String?) -> ChatItem {
+            let peer = ChatPeerProfile(
+                accountIdHex: aliceAccountIdHex, publishedName: nil, nickname: nickname, pictureURL: nil)
+            return ChatItem(row: directChatRow(title: ""), activeAccountIdHex: "self", directPeer: peer)
+        }
+        let unnamed = chat(nickname: nil)
         #expect(unnamed.name == nil)
 
-        let named = unnamed.applyingNickname(unnamed.title)
+        let named = chat(nickname: unnamed.title)
+        #expect(named.title == unnamed.title)
         #expect(named.name == unnamed.title)
-        #expect(named.applyingNickname(nil) == unnamed)
     }
 
     /// Someone who published no name, or one the sanitizer strips to nothing, must still leave the
-    /// row a baseline title. `applyingNickname(nil)` restores `publishedTitle ?? title`, so without
-    /// one, clearing the nickname promotes the nickname itself to the contact's published name.
+    /// row a baseline title. Without one, the nickname passes for the contact's published name.
     @Test(arguments: [bidiOnlyPublishedName, nil])
     func directChatKeepsABaselineWithoutAPublishedName(_ published: String?) {
         let peer = ChatPeerProfile(
@@ -451,13 +428,10 @@ struct ContactNicknameValueTests {
         let unprojected = ChatItem(row: directChatRow(title: ""), activeAccountIdHex: "self", directPeer: peer)
         #expect(unprojected.title == "Mum")
         #expect(unprojected.publishedTitle == shortened)
-        #expect(unprojected.applyingNickname(nil).title == shortened)
-        #expect(unprojected.applyingNickname(nil).name == nil)
 
         // The row's own projected title keeps precedence over that fallback.
         let projected = ChatItem(row: directChatRow(title: "Alice"), activeAccountIdHex: "self", directPeer: peer)
         #expect(projected.publishedTitle == "Alice")
-        #expect(projected.applyingNickname(nil).title == "Alice")
     }
 
     @Test func directChatRecordsNoBaselineWhenNoPublishedNameIsOverridden() {
@@ -592,14 +566,12 @@ struct ContactNicknameValueTests {
     private func chatItem(
         id: String = "chat",
         title: String,
-        publishedTitle: String? = nil,
         isDirect: Bool = false,
         avatarSeed: String? = nil
     ) -> ChatItem {
         ChatItem(
             id: id,
             title: title,
-            publishedTitle: publishedTitle,
             subtitle: isDirect ? "Direct message" : "Group message",
             preview: "Hello",
             updatedAt: Date(timeIntervalSince1970: 1_700_000_000),

@@ -22,7 +22,7 @@ struct GroupInfoEditTests {
     /// Records what the inspector's hooks would have been asked to do.
     private final class HookLog {
         var savingChanges: [Bool] = []
-        var groupChanges: [Bool] = []
+        var groupChanges = 0
         var otherCommitInFlight = false
     }
 
@@ -46,7 +46,7 @@ struct GroupInfoEditTests {
             hooks: GroupInfoEditHooks(
                 isOtherGroupCommitInFlight: { log.otherCommitInFlight },
                 savingDidChange: { log.savingChanges.append($0) },
-                groupDidChange: { log.groupChanges.append($0) }
+                groupDidChange: { log.groupChanges += 1 }
             )
         )
         return (runtime, model, log, groupIdHex)
@@ -82,8 +82,8 @@ struct GroupInfoEditTests {
         #expect(model.name == "Design Guild")
         #expect(
             model.error == String(format: L10n.string("Group image saved. %@"), "Relay refused the change."))
-        // The picture is read back even though the save failed as a whole.
-        #expect(log.groupChanges == [true])
+        // The group is read back even though the save failed as a whole.
+        #expect(log.groupChanges == 1)
         #expect(log.savingChanges == [true, false])
         #expect(!model.isSaving)
 
@@ -98,7 +98,7 @@ struct GroupInfoEditTests {
                     groupIdHex: groupIdHex, name: "Design Guild", description: "Original room"))
         #expect(model.error == nil)
         #expect(!model.hasChanges)
-        #expect(log.groupChanges == [true, false])
+        #expect(log.groupChanges == 2)
     }
 
     @Test func nameSavesWhenTheImageFailsAndTheRetrySendsOnlyTheImage() async throws {
@@ -117,8 +117,7 @@ struct GroupInfoEditTests {
         #expect(
             model.error
                 == String(format: L10n.string("Name and description saved. %@"), "Relay refused the change."))
-        // Only the profile committed, so cached pictures are left alone.
-        #expect(log.groupChanges == [false])
+        #expect(log.groupChanges == 1)
 
         runtime.groupImageChangeError = nil
         #expect(await model.save())
@@ -140,7 +139,7 @@ struct GroupInfoEditTests {
         #expect(model.error == "Relay refused the change.\nRelay refused the change.")
         #expect(model.imageChanged)
         #expect(model.profileChanged)
-        #expect(log.groupChanges.isEmpty)
+        #expect(log.groupChanges == 0)
     }
 
     // MARK: - Advisories
@@ -182,7 +181,7 @@ struct GroupInfoEditTests {
         #expect(model.error == GroupChangeAdvisory.commitUndelivered.declinedMessage)
         #expect(model.imageChanged)
         #expect(model.profileChanged)
-        #expect(log.groupChanges.isEmpty)
+        #expect(log.groupChanges == 0)
     }
 
     /// An account or chat switch dismisses the sheet under a running save. An advisory the save
@@ -205,7 +204,7 @@ struct GroupInfoEditTests {
         #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
         // Stopped as if the user chose Wait: the name is not tried behind the missing prompt.
         #expect(runtime.updateGroupProfileCallCount == 0)
-        #expect(log.groupChanges.isEmpty)
+        #expect(log.groupChanges == 0)
     }
 
     /// MDK raises an advisory before it tries the relay, so a refused commit behind a catching-up
@@ -242,7 +241,7 @@ struct GroupInfoEditTests {
                 == UpdatedGroupAvatar(groupIdHex: groupIdHex, url: nil, dim: nil, thumbhash: nil))
         #expect(runtime.updateGroupProfileCallCount == 0)
         #expect(!model.published.hasImage)
-        #expect(log.groupChanges == [true])
+        #expect(log.groupChanges == 1)
     }
 
     @Test func aNewPictureAlsoClearsALegacyURL() async throws {
@@ -277,7 +276,7 @@ struct GroupInfoEditTests {
         #expect(model.imageEdit == .replaced(image))
         #expect(model.imageChanged)
         #expect(model.canSave)
-        #expect(log.groupChanges == [true])
+        #expect(log.groupChanges == 1)
 
         runtime.updateGroupAvatarUrlError = nil
         #expect(await model.save())
@@ -286,7 +285,7 @@ struct GroupInfoEditTests {
         #expect(runtime.updateGroupAvatarUrlCallCount == 2)
         #expect(!model.published.hasLegacyURLAvatar)
         #expect(!model.hasChanges)
-        #expect(log.groupChanges == [true, true])
+        #expect(log.groupChanges == 2)
     }
 
     @Test func aPicturePublishedBeforeItsLegacyClearFailedReadsAsSaved() async throws {
@@ -318,7 +317,7 @@ struct GroupInfoEditTests {
             model.error
                 == String(
                     format: L10n.string("Group image, name and description saved. %@"), "Relay refused the change."))
-        #expect(log.groupChanges == [true])
+        #expect(log.groupChanges == 1)
     }
 
     @Test func choosingAnotherPictureAfterAHalfSaveUploadsTheNewOne() async throws {

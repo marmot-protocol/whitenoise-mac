@@ -339,6 +339,9 @@ struct GroupDetailsSheet: View {
                         localDeleteModel: canModerate ? safetyModel : nil,
                         localDeleteIdentity: "\(accountId ?? ""):\(groupIdHex)",
                         onLocalGroupForgotten: {
+                            if let accountId {
+                                workspace.purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
+                            }
                             // Close only the pane the reset was confirmed from: same account, this
                             // group's info still open, and no profile opened over it meanwhile.
                             guard workspace.activeAccountId == accountId,
@@ -508,12 +511,7 @@ extension GroupInfoEditHooks {
             savingDidChange: { saving in
                 workspace.isSavingGroupProfile = saving
             },
-            groupDidChange: { imageChanged in
-                if imageChanged {
-                    workspace.groupImagePayloadCache = workspace.groupImagePayloadCache.filter {
-                        !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
-                    }
-                }
+            groupDidChange: {
                 guard workspace.activeAccountId == accountId else { return }
                 await workspace.reloadChats(forceFreshSnapshot: true)
                 guard workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex else { return }

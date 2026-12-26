@@ -440,8 +440,10 @@
             return makePresentedChatListSnapshot(includeArchived: includeArchived, for: accountRef)
         }
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {
-            makePresentedChatListSnapshot(includeArchived: true, for: accountRef).rows
-                .first { $0.row.groupIdHex == groupIdHex }
+            if let presentedChatListRowError { throw presentedChatListRowError }
+            let currentId = reinitSuccessorIds[groupIdHex] ?? groupIdHex
+            return makePresentedChatListSnapshot(includeArchived: true, for: accountRef).rows
+                .first { $0.row.groupIdHex == currentId }
         }
         private func ownsChats(_ accountRef: String) -> Bool {
             chatsOwnerAccountRef == nil || chatsOwnerAccountRef == accountRef
@@ -461,7 +463,8 @@
                 includeArchived: includeArchived
             )
         }
-        private func makePresentedChatListSnapshot(
+        /// The list MDK would make of these rows, given the installed groups and profiles.
+        func makePresentedChatListSnapshot(
             rows sourceRows: [ChatListRowFfi],
             includeArchived: Bool
         ) -> PresentedChatListSnapshotFfi {

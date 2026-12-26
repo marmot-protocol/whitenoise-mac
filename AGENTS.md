@@ -433,6 +433,12 @@ build.
   with an explicit `.removed`; a file still copying in is left unnamed. A file-backed attachment
   is restored from `openMessageDraftAttachmentHandoff` through a mapped clone, never read whole.
   Clearing the draft (an empty composer, or Send) releases its files and discards a copy in flight.
+- MDK upgrades a chat's encryption by replacing its group (a ReInit): the old id leaves the chat list,
+  and every call given it answers for the successor. MDK moves what it stores itself (drafts, pins,
+  mutes, read position). What the app keeps under a group id moves in
+  `migrateHostLocalStateForReinitSuccessor`, so add new per-chat state there. A chat missing from the
+  list without a successor may be in quarantine and come back: delete what is stored for a chat only
+  where the app deletes the chat, never because it left the list.
 - Received content is untrusted: the sender picks an attachment's bytes, declared type and file
   name, and MDK checks none against another. Decode peer bytes only through
   `MediaContentSniffer` (`Core/Media/MediaContentSniffer.swift`): images must sniff and ImageIO-detect
@@ -612,7 +618,7 @@ and never write a rule's target as though it were already true:
 The rules, in the order they are most often broken:
 
 - **`WorkspaceState` is frozen.** Never add a stored property to it, never add a feature method to
-  it, and never add a 32nd `WorkspaceState+*.swift` file — 32 files total is a ceiling, not a
+  it, and never add another `WorkspaceState+*.swift` file — its 30 files are a ceiling, not a
   running total. New feature state goes on a `@MainActor @Observable final class <Feature>ViewModel`
   in its own file under `Features/` (see `ConversationViewModel`, `ChatListViewModel`,
   `DeviceLinkingViewModel`, `RelaySettingsViewModel`, `ManageStorageViewModel`).

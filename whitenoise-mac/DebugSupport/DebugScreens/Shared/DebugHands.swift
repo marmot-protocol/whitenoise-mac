@@ -174,7 +174,7 @@
 
         /// The last message, or the last one still to be sent. A footer or a loading row can follow it.
         var lastChatCell: TranscriptHostingCell? {
-            let pending = workspace.selectedPendingOutgoingMessageRows.last.map { TranscriptRow.pending($0).id }
+            let pending = workspace.selectedOutgoingMessages.last.map { TranscriptRow.pending($0).id }
             guard let id = pending ?? workspace.transcript.messages.last?.id, let table = transcript,
                 let rows = Range(table.rows(in: table.visibleRect))
             else { return nil }

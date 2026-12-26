@@ -70,7 +70,7 @@
                     _ = await app.workspace.sendDraft()
                     guard hovering else { return }
                     await app.wait {
-                        app.workspace.selectedPendingOutgoingMessageRows.last != nil && app.lastChatCell != nil
+                        app.workspace.selectedOutgoingMessages.last != nil && app.lastChatCell != nil
                     }
                     try? await Task.sleep(for: .milliseconds(300))
                     app.hoverLastBubble()
@@ -78,14 +78,10 @@
             return DebugScreen(title, note, scenario).shows { app in
                 if !failed && !app.runtime.didReachMessageActionGate { return false }
                 if hovering, app.messageControl(named: "Remove") == nil { return false }
-                if media.isEmpty {
-                    guard let item = app.workspace.selectedPendingOutgoingTextMessages.first else { return false }
-                    return (item.state == .failed) == failed
-                }
-                guard let item = app.workspace.selectedPendingOutgoingMediaMessages.first,
-                    (item.replyContext != nil) == replying
+                guard let item = app.workspace.selectedOutgoingMessages.first,
+                    item.attachments.count == media.count, (item.replyContext != nil) == replying
                 else { return false }
-                return (item.state == .failed) == failed
+                return item.isFailed == failed
             }
         }
 
