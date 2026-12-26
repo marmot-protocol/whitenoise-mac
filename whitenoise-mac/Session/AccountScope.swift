@@ -159,7 +159,7 @@ final class AccountScope {
         let localAccountId = account.accountIdHex
         let localDisplayName = account.displayName
         self.globalMessageSearch = SidebarGlobalSearchViewModel(
-            searchRunner: { [blockedUsers] query, cursor, checkCancellation in
+            filteredSearchRunner: { [blockedUsers] request, cursor, checkCancellation in
                 let scopes = globalMessageSearchScopes()
                 let nicknames = globalMessageSearchNicknames()
                 // The engine drops senders blocked when the page is read; `isBlockedSender` below
@@ -174,7 +174,8 @@ final class AccountScope {
                         nicknames: nicknames,
                         scopes: scopes,
                         blockedSenders: blockedSenders,
-                        query: query,
+                        query: request.query,
+                        filters: request.filters,
                         cursor: cursor,
                         checkCancellation: {
                             try checkCancellation()
@@ -185,6 +186,40 @@ final class AccountScope {
             },
             isBlockedSender: { [blockedUsers] sender in
                 blockedUsers.hidesMessageText(from: sender, selfAccountID: localAccountId)
+            },
+            validateResult: { [blockedUsers] result, checkCancellation in
+                let scopes = globalMessageSearchScopes()
+                let blockedSenders = blockedUsers.blockedAccountIDs
+                return try await FFIExecutor.runCancellable { ffiCheckCancellation in
+                    try GlobalMessageSearchEngine.isResultAdmissible(
+                        result,
+                        client: runtime,
+                        accountRef: accountRef,
+                        scopes: scopes,
+                        blockedSenders: blockedSenders,
+                        checkCancellation: {
+                            try checkCancellation()
+                            try ffiCheckCancellation()
+                        }
+                    )
+                }
+            },
+            groupSenderLoader: { groupIdHex in
+                let details = try await runtime.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+                let nicknames = globalMessageSearchNicknames()
+                // Return all members unfiltered here; `SidebarMessageSearchFilterOptions.senderOptions`
+                // applies block-list visibility (including unknown block-list state) reactively on
+                // render so members are never permanently dropped before the block list loads or
+                // after someone is unblocked.
+                return details.members.compactMap { member in
+                    member.messageSearchSenderOption(
+                        localAccountIdHex: localAccountId,
+                        localDisplayName: localDisplayName,
+                        nicknames: nicknames,
+                        isBlocked: false,
+                        fallbackDisplayName: { runtime.displayName(accountIdHex: $0) }
+                    )
+                }
             }
         )
         self.attentionModel = AccountAttentionViewModel(runtime: runtime)

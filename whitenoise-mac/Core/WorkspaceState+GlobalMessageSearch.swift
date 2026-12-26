@@ -18,6 +18,8 @@ struct GlobalMessageSearchResult: Identifiable, Equatable, Sendable {
     let snippet: GlobalMessageSearchSnippet
     /// Who wrote the match, so the sidebar can say "You:" by account rather than by display name.
     var senderId: String = ""
+    /// Disappearing-message deadline (Unix seconds) when set, so stale rows cannot reopen once expired.
+    var retentionExpiresAt: UInt64? = nil
 
     var id: String { "\(groupId):\(messageId)" }
 }

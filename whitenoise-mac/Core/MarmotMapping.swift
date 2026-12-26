@@ -33,6 +33,40 @@ extension GroupMemberDetailsFfi {
     nonisolated func nickname(from nicknames: ContactNicknames) -> String? {
         isSelf ? nil : nicknames.nickname(forContactAccountIdHex: memberIdHex)
     }
+
+    /// Projects a group member FFI record into a message-search sender filter option, applying
+    /// canonical id normalization, self detection, private nicknames, and blocked-sender exclusion.
+    nonisolated func messageSearchSenderOption(
+        localAccountIdHex: String?,
+        localDisplayName: String,
+        nicknames: ContactNicknames,
+        isBlocked: Bool = false,
+        fallbackDisplayName: (String) -> String? = { _ in nil }
+    ) -> MessageSearchSenderOption? {
+        let id = memberIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !id.isEmpty else { return nil }
+        let selfHex = localAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isOwnMember = isSelf || (selfHex.map { !$0.isEmpty && id == $0 } ?? false)
+        if !isOwnMember, isBlocked { return nil }
+        let resolvedName: String
+        if isOwnMember {
+            resolvedName = PeerDisplayText.sanitize(localDisplayName) ?? Self.abbreviatedMemberId(id)
+        } else if let nickname = nickname(from: nicknames) {
+            resolvedName = nickname
+        } else if let displayName = PeerDisplayText.sanitize(displayName) {
+            resolvedName = displayName
+        } else if let fallback = PeerDisplayText.sanitize(fallbackDisplayName(id)) {
+            resolvedName = fallback
+        } else {
+            resolvedName = Self.abbreviatedMemberId(id)
+        }
+        return MessageSearchSenderOption(accountIdHex: id, displayName: resolvedName, isSelf: isOwnMember)
+    }
+
+    private nonisolated static func abbreviatedMemberId(_ value: String) -> String {
+        guard value.count > 12 else { return value }
+        return "\(value.prefix(8))…\(value.suffix(4))"
+    }
 }
 
 extension ConversationWindowSnapshotFfi {
