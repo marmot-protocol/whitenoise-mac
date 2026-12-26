@@ -47,9 +47,16 @@ Two files put the pieces together, as `whitenoise_macApp.swift` does. When that 
 - `Shared/DebugApp.swift`: the workspace, the session, and what keeps them up to date.
 - `Shared/DebugScreensApp.swift`: the windows and the menus.
 
-`DebugScreensTests` opens every state in the main window, and in Settings where it shows there. It fails when
-the app doesn't get to the state, or shows it somewhere else. It doesn't look at the wording or the layout,
-and it doesn't cover `DebugScreensApp.swift`.
+The `DebugScreens…Tests` open every state in the main window, and in Settings where it shows there. They fail
+when the app doesn't get to the state, or shows it somewhere else. They don't look at the wording or the
+layout, and they don't cover `DebugScreensApp.swift`.
+
+To look at many states at once, `DebugScreensPictures` draws them to files:
+
+```sh
+TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIONS="Whole Chats" \
+    just test-only DebugScreensPictures
+```
 
 ## Only made-up data
 
@@ -61,13 +68,19 @@ macOS keeps the place of its windows under names of their own.
 
 ## Folders
 
-- `Shared/`: the windows, the made-up app and chats, and the list of parts.
-- `Onboarding/`, `Recovery/`, `Linking/`: one folder per part, with that part's states and data.
+- `Shared/`: the windows, the made-up app, and the list of parts. `Shared/Chats/` has the made-up people,
+  their chats and messages, and the pictures, sounds and files in them, all drawn or written in code.
+- One folder per part, such as `Onboarding/` or `Composer/`, with that part's states and data.
 
 A state is a `DebugScenario`: where the app opens, what is made up behind it, and what is pressed once
-it is on screen. To add a part, make a folder with a `DebugPart` and add it to `DebugParts.all` in
+it is on screen. `DebugScenario.chat(…)` opens the app on a chat with the messages you give it, and
+`shows(in:when:)` says where the state shows and how a test can tell that the app is in it. What a view
+keeps to itself, such as a popover, is opened by pressing its button (`app.press("Emoji")`). To add a part, make a folder with a `DebugPart` and add it to `DebugParts.all` in
 `Shared/DebugParts.swift`. To remove one, delete its folder and its entry there. Parts don't use each
 other's code.
+
+Some things aren't states here, because the window is the app itself: right-click a message for its menu,
+hover over it for its buttons, or drag a file in.
 
 ## Names
 

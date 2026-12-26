@@ -519,7 +519,7 @@
                     avatarURL.map {
                         .remoteImage(url: $0, cacheKey: "avatar-cache-\(row.groupIdHex)")
                     } ?? .placeholder(stableSeed: row.groupIdHex, source: source)
-                return PresentedChatRowFfi(
+                var presented = PresentedChatRowFfi(
                     draftVersion: nil,
                     preview: preview,
                     actions: ChatListRowActionsFfi(
@@ -545,6 +545,8 @@
                     ),
                     avatarAsset: avatarAssets.first { $0.target == row.groupIdHex }
                 )
+                presentedChatRowChanges[row.groupIdHex]?(&presented)
+                return presented
             }
             return PresentedChatListSnapshotFfi(
                 rows: rows,
@@ -558,7 +560,11 @@
             let rows =
                 groups
                 .filter { includeArchived || !$0.archived }
-                .map { chatListRow(for: $0) }
+                .map { group in
+                    var row = chatListRow(for: group)
+                    chatListRowChanges[group.groupIdHex]?(&row)
+                    return row
+                }
             let pinned =
                 rows
                 .compactMap { row in row.pinnedPosition.map { (position: $0, row: row) } }

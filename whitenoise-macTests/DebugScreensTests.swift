@@ -10,21 +10,7 @@ import Testing
 /// in Settings. A change to the app's launch or window wiring that Debug Screens hasn't followed shows
 /// up here.
 @Suite(.serialized) @MainActor struct DebugScreensTests {
-    /// Where a state shows.
-    private enum Place {
-        /// The window is the onboarding card.
-        case card
-        /// The card, with an alert on it.
-        case cardWithAlert
-        /// The app's main window, with nothing over it.
-        case window
-        /// A sheet or an alert over the main window.
-        case sheet
-        /// The Settings window.
-        case settings
-    }
-
-    private static func place(of screen: DebugScreen, in section: String) -> Place {
+    private static func place(of screen: DebugScreen, in section: String) -> DebugPlace {
         switch screen.name {
         case "Welcome: adding another profile", "Setup: loading", "Setup: couldn’t be read",
             "Group Changes: chat may be out of date",
@@ -259,36 +245,8 @@ import Testing
 
     private func open(_ screen: DebugScreen, in section: String) async {
         let place = Self.place(of: screen, in: section)
-        let app = DebugApp(screen.scenario)
-        await app.open()
-        let window = HostedDebugApp(app)
-        defer { window.close() }
-        guard await window.settle(until: { window.hasSettled }) else {
-            Issue.record("\(screen.name) never appeared")
-            return
-        }
-        if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
-        app.begin()
-        var isInPlace = false
-        var isReached = false
-        // Both at once, and for a while: a state the app only passes through isn't one to look at.
-        var steadyLooks = 0
-        let stays = await window.settle {
-            let isCard = window.main.frame.size == HostedDebugApp.cardSize
-            let showsSheet = window.main.attachedSheet != nil
-            isInPlace =
-                switch place {
-                case .card: isCard && !showsSheet
-                case .cardWithAlert: isCard && showsSheet
-                case .window: !isCard && !showsSheet
-                case .sheet: !isCard && showsSheet
-                case .settings: !isCard && !showsSheet && app.settings.isPresented && window.settingsHasAppeared
-                }
-            isReached = Self.isReached(screen, in: section, by: app)
-            steadyLooks = isInPlace && isReached ? steadyLooks + 1 : 0
-            return steadyLooks >= 10
-        }
-        #expect(stays, "\(screen.name): shown as \(place): \(isInPlace), app in that state: \(isReached)")
+        await HostedDebugApp.open(
+            screen, checking: DebugCheck(place: place) { Self.isReached(screen, in: section, by: $0) })
     }
 
     /// Whether the app itself is in the state, which the right window alone doesn't tell.
@@ -543,92 +501,5 @@ import Testing
         default:
             return isUpToDate
         }
-    }
-}
-
-/// A debug app's two windows, offscreen.
-@MainActor
-private final class HostedDebugApp {
-    static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
-
-    let app: DebugApp
-    let main: NSWindow
-    private(set) var settings: NSWindow?
-    private(set) var settingsHasAppeared = false
-    private var hasAppeared = false
-    private var lastFrame = NSRect.null
-    private var steadyLooks = 0
-
-    init(_ app: DebugApp) {
-        self.app = app
-        main = Self.makeWindow(size: NSSize(width: 1_180, height: 780))
-        app.window = main
-        show(DebugAppContent(app: app), in: main) { [weak self] in self?.hasAppeared = true }
-    }
-
-    /// The app is on screen and its window has stopped changing. It takes the card's size, or gets the
-    /// chats' back, over a few layout passes. For `settle(until:)`, which looks again and again.
-    var hasSettled: Bool {
-        steadyLooks = hasAppeared && main.frame == lastFrame ? steadyLooks + 1 : 0
-        lastFrame = main.frame
-        return steadyLooks >= 6
-    }
-
-    func openSettings(at page: SettingsPage) {
-        // Instead of the test host's own Settings window.
-        app.settings.installPresentationActions(showSettings: { [weak self] in self?.showSettings() }, showMain: {})
-        app.settings.open(at: page)
-    }
-
-    private func showSettings() {
-        guard settings == nil else { return }
-        let window = Self.makeWindow(size: MessagesLayout.settingsWindowSize)
-        settings = window
-        show(
-            SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session), in: window
-        ) { [weak self] in self?.settingsHasAppeared = true }
-    }
-
-    func close() {
-        app.finish()
-        for window in [settings, main].compactMap(\.self) {
-            if let sheet = window.attachedSheet { window.endSheet(sheet) }
-            window.close()
-        }
-    }
-
-    /// Looks for at least fifteen seconds, and longer while the other suites keep the main actor busy: what
-    /// is waited for needs its turns there as well.
-    func settle(until predicate: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            main.contentView?.layoutSubtreeIfNeeded()
-            settings?.contentView?.layoutSubtreeIfNeeded()
-            if predicate() { return true }
-            try? await Task.sleep(for: .milliseconds(30))
-        }
-        return predicate()
-    }
-
-    private static func makeWindow(size: NSSize) -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        // See `HostedViewWindow`: an animated offscreen window never finishes.
-        window.animationBehavior = .none
-        return window
-    }
-
-    private func show(_ view: some View, in window: NSWindow, onAppear: @escaping () -> Void) {
-        // The app names its main and Settings windows as they are put on screen, which happens before this
-        // returns. Other tests rely on theirs.
-        let identities = (ConversationWindowIdentity.window, SettingsWindowIdentity.window)
-        defer { (ConversationWindowIdentity.window, SettingsWindowIdentity.window) = identities }
-        let host = NSHostingView(
-            rootView: view.onAppear(perform: onAppear).transaction { $0.disablesAnimations = true })
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderFrontRegardless()
-        host.layoutSubtreeIfNeeded()
     }
 }

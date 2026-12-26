@@ -23,6 +23,8 @@
         let addProfile = AddProfileSheetModel()
         /// The window it shows in, for what is found by scrolling.
         @ObservationIgnored weak var window: NSWindow?
+        /// Its Settings window, when it is open.
+        @ObservationIgnored weak var settingsWindow: NSWindow?
         /// Leaves the next profile signed in to waiting for its setup to load.
         @ObservationIgnored var holdsNextProfile = false
         @ObservationIgnored private let conversationProjection = ConversationProjectionCoordinator()
@@ -247,6 +249,12 @@
             }
         }
 
+        /// Whose chats they are: the profile the app opens on.
+        var owner: AccountSummaryFfi { scenario.profiles?.first ?? DebugFixtures.account }
+
+        /// Adds a chat, or puts it in place of the usual one with its number. For `prepare`.
+        func add(_ chat: DebugChat) { DebugChats.add(chat, on: runtime, for: owner) }
+
         /// Changes the open chat's own record. For `prepare`: the app reads it once it opens.
         func changeOpenChat(_ change: (inout AppGroupRecordFfi) -> Void) {
             guard var details = runtime.groupDetailsById[DebugFixtures.groupIdHex] else { return }
@@ -275,6 +283,14 @@
             return session.accountScope?.selectedConversationModel
         }
 
+        /// Whether the chat with number 0 is open and all its messages are read.
+        var hasLoadedChat: Bool {
+            let chat = session.accountScope?.selectedConversationModel
+            let messages = runtime.conversationWindowInitialSnapshots[DebugFixtures.groupIdHex]?.messages.count
+            return workspace.selectedChat?.id == DebugFixtures.groupIdHex && messages != nil
+                && chat?.snapshot?.messages.count == messages
+        }
+
         /// Opens Chat Info for the open chat, as clicking its name does, and scrolls down it for a state
         /// that shows at its end.
         func openChatInfo(scrollingToEnd: Bool = false) async {
@@ -285,7 +301,7 @@
             // The pane slides in, then fills up.
             var height: CGFloat = 0
             var steadyLooks = 0
-            for _ in 0..<40 where steadyLooks < 5 {
+            for _ in 0..<100 where steadyLooks < 12 {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard !Task.isCancelled else { return }
                 guard let list = chatInfoList else { continue }

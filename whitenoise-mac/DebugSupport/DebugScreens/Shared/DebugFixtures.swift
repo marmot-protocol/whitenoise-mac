@@ -66,6 +66,12 @@
                     nextExpiry: nil))
             // Answered, so the diagnostics question never covers a screen.
             runtime.usageSettings.decision = .declined
+            for scene in DebugPictures.Scene.allCases {
+                runtime.profileImageBytesByURL[scene.profilePictureURL] = DebugPictures.jpeg(
+                    scene, width: 192, height: 192)
+            }
+            // What someone who has changed nothing has: media downloads by itself.
+            runtime.attachmentPolicy.automatic = true
             // As every released MarmotKit is.
             runtime.deviceGroupsEnabled = true
             runtime.keepsPublishedProfiles = true

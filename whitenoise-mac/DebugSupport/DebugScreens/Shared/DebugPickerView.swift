@@ -40,18 +40,19 @@
         }
     }
 
-    /// Parts as headings, sections that open and close, and their states.
+    /// Parts, their sections and their states, each opening and closing.
     private struct DebugStateList: View {
         let controller: DebugScreensController
-        @State private var openSections: Set<String> = []
+        /// Parts and sections, by title.
+        @State private var open: Set<String> = []
 
         var body: some View {
             ScrollViewReader { scroll in
                 List(selection: Binding(get: { controller.selection }, set: { controller.select($0) })) {
                     ForEach(controller.shownParts, id: \.title) { part in
-                        Section {
+                        DisclosureGroup(isExpanded: isOpen(part.title)) {
                             ForEach(part.sections, id: \.title) { section in
-                                DisclosureGroup(isExpanded: isOpen(section)) {
+                                DisclosureGroup(isExpanded: isOpen(section.title)) {
                                     ForEach(section.screens) { screen in
                                         Text(verbatim: screen.title)
                                             .tag(screen.id)
@@ -61,18 +62,21 @@
                                         .badge(section.screens.count)
                                 }
                             }
-                        } header: {
+                        } label: {
                             Text(verbatim: part.title)
+                                .font(.headline)
+                                .badge(part.sections.reduce(0) { $0 + $1.screens.count })
                         }
                     }
                 }
                 .listStyle(.sidebar)
                 .task(id: controller.selection) {
                     guard let selection = controller.selection else { return }
-                    let section = DebugParts.all.flatMap(\.sections).first {
-                        $0.screens.contains { $0.id == selection }
+                    for part in DebugParts.all {
+                        guard let section = part.sections.first(where: { $0.screens.contains { $0.id == selection } })
+                        else { continue }
+                        open.formUnion([part.title, section.title])
                     }
-                    if let section { openSections.insert(section.title) }
                     // A section that just opened has its rows a moment later.
                     try? await Task.sleep(for: .milliseconds(50))
                     if !Task.isCancelled { scroll.scrollTo(selection) }
@@ -80,14 +84,14 @@
             }
         }
 
-        private func isOpen(_ section: DebugSection) -> Binding<Bool> {
+        private func isOpen(_ title: String) -> Binding<Bool> {
             Binding {
-                !controller.search.isEmpty || openSections.contains(section.title)
+                !controller.search.isEmpty || open.contains(title)
             } set: { isOpen in
                 if isOpen {
-                    openSections.insert(section.title)
+                    open.insert(title)
                 } else {
-                    openSections.remove(section.title)
+                    open.remove(title)
                 }
             }
         }

@@ -145,6 +145,10 @@
         var attachmentControlResult = true
         var attachmentBytesByReference: [String: Data] = [:]
         var attachmentAssetReadHook: (@Sendable (String) async -> Void)?
+        /// Changes a chat's row before it is handed over, by group: unread, muted, left and so on.
+        var chatListRowChanges: [String: (inout ChatListRowFfi) -> Void] = [:]
+        /// The same for how the row is presented, such as a draft in place of the last message.
+        var presentedChatRowChanges: [String: (inout PresentedChatRowFfi) -> Void] = [:]
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
         var requestedAvatarTargetBatches: [[String]] = []
