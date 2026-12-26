@@ -156,7 +156,7 @@ struct ForwardingTests {
         #expect(runtime.sentTextClientTokens.isEmpty)
         #expect(!state.isForwardPickerPresented)
         #expect(state.forwardingMessageIds.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
         #expect(state.lastError == nil)
         #expect(model.phase == .choosing)
     }
@@ -441,10 +441,9 @@ struct ForwardingTests {
         await model.waitUntilIdle()
 
         let key = WorkspaceState.ComposerDraftKey(accountId: try #require(state.activeAccountId), chatId: target.id)
-        let waitingPhotos = (state.pendingOutgoingMediaMessagesByConversation[key] ?? []).filter { $0.state == .failed }
-        let waitingTexts = (state.pendingOutgoingTextMessagesByConversation[key] ?? []).filter { $0.state == .failed }
-        #expect(waitingPhotos.count == (photoIsRefused ? 1 : 0))
-        #expect(waitingTexts.map(\.text) == (photoIsRefused ? [] : ["See you there"]))
+        let waiting = (state.outgoingMessages.byChat[key] ?? []).filter(\.isFailed)
+        #expect(waiting.map(\.attachments.count) == [photoIsRefused ? 1 : 0])
+        #expect(waiting.map(\.text) == [photoIsRefused ? "" : "See you there"])
         #expect(model.chatWithUnsentMessages == target)
         let sheetIsOpen = state.isForwardPickerPresented
         #expect(sheetIsOpen)
@@ -472,8 +471,8 @@ struct ForwardingTests {
         model.forward(to: target)
         await runtime.messageActionGate.waitUntilReached()
         #expect(runtime.sentTextClientTokens.count == 1)
-        let photosBesideTheText = state.pendingOutgoingMediaMessagesByConversation
-        #expect(photosBesideTheText.isEmpty)
+        let onTheirWay = state.outgoingMessages.byChat.values.joined().map(\.attachments.count)
+        #expect(onTheirWay == [0])
 
         runtime.releaseMessageActionGate()
         await model.waitUntilIdle()
@@ -500,7 +499,7 @@ struct ForwardingTests {
         await model.waitUntilIdle()
 
         #expect(runtime.tokenizedMediaSubmissions.isEmpty)
-        let parkedPhotos = state.pendingOutgoingMediaMessagesByConversation
+        let parkedPhotos = state.outgoingMessages.byChat
         #expect(parkedPhotos.isEmpty)
     }
 

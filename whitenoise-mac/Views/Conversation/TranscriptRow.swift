@@ -31,7 +31,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         isBodyExpanded: Bool = false
     )
     case loadingNewer
-    case pending(PendingOutgoingMessageRow, cluster: MessageClusterPosition = .standalone)
+    case pending(PendingOutgoingMessage, cluster: MessageClusterPosition = .standalone)
     case footer(height: CGFloat = 28)
 
     /// Loading indicators and the foot do not travel with the messages, so they never anchor the
@@ -113,7 +113,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     static func rows(
         displayItems: [TimelineMessageDisplayItem],
         paging: TimelinePagingState,
-        pendingOutgoingRows: [PendingOutgoingMessageRow],
+        pendingOutgoingRows: [PendingOutgoingMessage],
         unreadDividerMessageId: String?,
         searchMatchMessageId: String? = nil,
         searchHighlight: MessageSearchHighlight? = nil,

@@ -30,8 +30,7 @@ struct QuitConfirmation {
     }
 
     private var holdsOnlyCopyOfAMessage: Bool {
-        workspace.pendingOutgoingTextMessagesByConversation.values.joined().contains { $0.state != .admitted }
-            || workspace.pendingOutgoingMediaMessagesByConversation.values.joined().contains { $0.state != .publishing }
+        workspace.outgoingMessages.byChat.values.joined().contains { $0.state != .admitted }
     }
 
     private static func showAlert() -> Bool {

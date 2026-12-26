@@ -181,8 +181,7 @@ final class WorkspaceState {
                         accountId: activeAccountId,
                         chatId: previousChatId
                     )
-                    retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
-                    retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+                    outgoingMessages.leave(previousDraftKey)
                 }
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
@@ -536,32 +535,10 @@ final class WorkspaceState {
     /// In-flight draft file-copy tasks (`ComposerDraftStore.stageFile`) for large attachments
     /// (`> maxInlineAttachmentBytes`), so removing, sending, or dropping the draft cancels the copy.
     @ObservationIgnored var pendingMediaUploadTasks: [PendingMediaAttachment.ID: Task<Void, Never>] = [:]
-    /// Media messages the user has already sent whose blobs are still going up, keyed by the
-    /// composer they left. Rendered as loading bubbles at the foot of the transcript until the
-    /// publish lands and the real timeline row replaces them.
-    var pendingOutgoingMediaMessagesByConversation: [ComposerDraftKey: [PendingOutgoingMediaMessage]] = [:]
-    /// The publish task per outgoing message. Each one waits on its predecessor in the same
-    /// conversation, so two messages sent back to back publish in the order they were pressed even
-    /// when the second one's uploads finish first.
-    @ObservationIgnored var pendingOutgoingMediaSendTasks: [PendingOutgoingMediaMessage.ID: Task<Void, Never>] = [:]
-    /// The publish task for the last text message handed off from each conversation's composer.
-    /// One entry per composer is enough: it is what the *next* send in that conversation chains
-    /// behind, and what teardown drops.
-    @ObservationIgnored var outgoingTextSendTasks: [ComposerDraftKey: Task<Void, Never>] = [:]
-    /// Text messages the user has already sent that the core cannot yet speak for, keyed by the
-    /// composer they left.
-    ///
-    /// Text used to go without this on the grounds that the local projection puts the real row on
-    /// screen as soon as the message is stored. It does — but only once the send has *reached* the
-    /// core, and a send chained behind a predecessor that is timing out against an unreachable
-    /// relay has not. That message was in neither the composer nor the transcript for the length of
-    /// the failure, and the restore that should have returned it found the composer occupied by the
-    /// predecessor's own restored draft and dropped it.
-    var pendingOutgoingTextMessagesByConversation: [ComposerDraftKey: [PendingOutgoingTextMessage]] = [:]
-    /// The retry task per pending text message. The first attempt runs inside the conversation's
-    /// `outgoingTextSendTasks` chain, so only retries — which deliberately do not re-queue behind
-    /// anything — need a handle of their own.
-    @ObservationIgnored var pendingOutgoingTextSendTasks: [PendingOutgoingTextMessage.ID: Task<Void, Never>] = [:]
+    /// Messages already sent that have no row from MarmotKit yet, of every profile.
+    @ObservationIgnored private(set) lazy var outgoingMessages = OutgoingMessages(mediaCache: mediaDiskCache) {
+        [weak self] in self?.selectedComposerDraftKey == $0
+    }
     /// Bumped once per send the local user commits from the selected conversation's composer —
     /// text, media or a recording. The transcript scrolls to the live edge off this rather than off
     /// the message that follows it, because neither of the newest-message rules covers a send made
@@ -1205,49 +1182,10 @@ final class WorkspaceState {
             && !isSending
     }
 
-    /// Media messages whose durable client token has not appeared in the authoritative projection,
-    /// oldest first — the loading bubbles the transcript appends after its real rows.
-    var selectedPendingOutgoingMediaMessages: [PendingOutgoingMediaMessage] {
-        guard let selectedComposerDraftKey else { return [] }
-        return pendingOutgoingMediaMessagesByConversation[selectedComposerDraftKey] ?? []
-    }
-
-    /// Text messages whose durable client token has not appeared in the authoritative projection,
-    /// oldest first. Projection application removes an exact token match; bodies are deliberately
-    /// irrelevant because consecutive messages may contain identical text.
-    var selectedPendingOutgoingTextMessages: [PendingOutgoingTextMessage] {
-        guard let selectedComposerDraftKey else { return [] }
-        return pendingOutgoingTextMessagesByConversation[selectedComposerDraftKey] ?? []
-    }
-
-    /// Both kinds of pending own row in one list, in the order the user sent them — the tail the
+    /// The open chat's messages that have no row from MarmotKit yet, oldest first: the tail the
     /// transcript appends after its real rows.
-    ///
-    /// Merged rather than concatenated: each source list is already in send order, so walking them
-    /// together by `createdAt` interleaves a photo and a sentence the way they were actually sent,
-    /// and keeps equal timestamps in list order instead of leaving it to an unstable sort.
-    var selectedPendingOutgoingMessageRows: [PendingOutgoingMessageRow] {
-        let text = selectedPendingOutgoingTextMessages
-        let media = selectedPendingOutgoingMediaMessages
-        if text.isEmpty { return media.map(PendingOutgoingMessageRow.media) }
-        if media.isEmpty { return text.map(PendingOutgoingMessageRow.text) }
-
-        var rows: [PendingOutgoingMessageRow] = []
-        rows.reserveCapacity(text.count + media.count)
-        var textIndex = text.startIndex
-        var mediaIndex = media.startIndex
-        while textIndex < text.endIndex, mediaIndex < media.endIndex {
-            if media[mediaIndex].createdAt < text[textIndex].createdAt {
-                rows.append(.media(media[mediaIndex]))
-                mediaIndex += 1
-            } else {
-                rows.append(.text(text[textIndex]))
-                textIndex += 1
-            }
-        }
-        rows.append(contentsOf: text[textIndex...].map(PendingOutgoingMessageRow.text))
-        rows.append(contentsOf: media[mediaIndex...].map(PendingOutgoingMessageRow.media))
-        return rows
+    var selectedOutgoingMessages: [PendingOutgoingMessage] {
+        selectedComposerDraftKey.flatMap { outgoingMessages.byChat[$0] } ?? []
     }
 
     var showsMessengerChrome: Bool {

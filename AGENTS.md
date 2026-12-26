@@ -618,7 +618,7 @@ and never write a rule's target as though it were already true:
 The rules, in the order they are most often broken:
 
 - **`WorkspaceState` is frozen.** Never add a stored property to it, never add a feature method to
-  it, and never add a 32nd `WorkspaceState+*.swift` file — 32 files total is a ceiling, not a
+  it, and never add another `WorkspaceState+*.swift` file — its 30 files are a ceiling, not a
   running total. New feature state goes on a `@MainActor @Observable final class <Feature>ViewModel`
   in its own file under `Features/` (see `ConversationViewModel`, `ChatListViewModel`,
   `DeviceLinkingViewModel`, `RelaySettingsViewModel`, `ManageStorageViewModel`).

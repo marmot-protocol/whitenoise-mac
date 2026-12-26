@@ -328,20 +328,9 @@ extension MessageForwardDependencies {
                 // marked signed out a moment before it stops being the active one.
                 guard let workspace, let active = workspace.activeAccount, active.id == account.id, !active.signedOut
                 else { return false }
-                let draftKey = WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: chat.id)
-                guard message.attachments.isEmpty else {
-                    let pending = PendingOutgoingMediaMessage(
-                        attachments: message.attachments, caption: message.text)
-                    workspace.beginPendingOutgoingMediaSend(pending, for: draftKey, account: account, client: client)
-                    await workspace.pendingOutgoingMediaSendTasks[pending.id]?.value
-                    let left = workspace.pendingOutgoingMediaMessagesByConversation.values.joined()
-                    return !left.contains { $0.id == pending.id && $0.state == .failed }
-                }
-                let pending = PendingOutgoingTextMessage(text: message.text)
-                workspace.beginPendingOutgoingTextSend(pending, for: draftKey, account: account, client: client)
-                await workspace.outgoingTextSendTasks[draftKey]?.value
-                let left = workspace.pendingOutgoingTextMessagesByConversation.values.joined()
-                return !left.contains { $0.id == pending.id && $0.state == .failed }
+                let pending = PendingOutgoingMessage(text: message.text, attachments: message.attachments)
+                await workspace.outgoingMessages.send(pending, to: chat.id, from: account, client: client).value
+                return workspace.outgoingMessages.message(pending.id)?.isFailed != true
             },
             finish: { [weak workspace] in
                 workspace?.cancelForwarding()
