@@ -169,6 +169,9 @@
                     "delete for everyone", "The sender wants to remove two messages.",
                     club, indices: [2, 5], delete: true),
                 selection(
+                    "deleting for everyone", "The two messages are being removed from the group.",
+                    club, indices: [2, 5], delete: true, confirm: true),
+                selection(
                     "delete sent and unsent", "Only one of the two messages reached the group.",
                     [DebugMessage(.me, "I’ll be late.", 10), DebugMessage(.me, "Start without me.", 8).failed],
                     indices: [0, 1], delete: true),
@@ -180,22 +183,26 @@
 
         private static func selection(
             _ title: String, _ note: String, _ messages: [DebugMessage],
-            indices: [Int], delete: Bool = false
+            indices: [Int], delete: Bool = false, confirm: Bool = false
         ) -> DebugScreen {
             DebugScreen(
                 title, note,
                 .chat(messages) {
                     $0.isMine = false
                     $0.admins = [.carol]
-                }.then { app in
+                }.preparing { if confirm { $0.hold($0.runtime.messageActionGate) } }.then { app in
                     guard await app.lastMessage() != nil else { return }
                     let rows = app.workspace.transcript.messages
                     for index in indices where rows.indices.contains(index) {
                         app.workspace.toggleMessageSelection(rows[index])
                     }
                     if delete { await app.press("conversation.selection.delete") }
+                    if confirm { await app.press("Delete for Everyone") }
                 }
-            ).shows(in: delete ? .sheet : .window) { $0.workspace.selectedTimelineMessageIds.count == indices.count }
+            ).shows(in: delete && !confirm ? .sheet : .window) {
+                $0.workspace.selectedTimelineMessageIds.count == indices.count
+                    && $0.runtime.messageActionGate.didReach == confirm
+            }
         }
 
         static let forwarding = DebugSection(

@@ -26,6 +26,17 @@
 
         // MARK: - Setup
 
+        private static let recoveryFailed = DebugScreen(
+            "recovery failed", "Recovery stopped when the connection failed.",
+            unreadableSetup(refusal: .TransportClosed).then { app in
+                await app.press("Recover Sign-In Setup?")
+                await app.onboarding?.recover(acknowledgeLatestOnlyEvidence: true)
+            }
+        ).shows(in: .card) { app in
+            guard let error = app.onboarding?.error else { return false }
+            return app.showsText(error)
+        }
+
         private static let setup: [DebugScreen] = [
             DebugScreen(
                 "needs recovery", "The saved setup can’t be read. Recovering signs out and goes back to Welcome.",
@@ -35,16 +46,10 @@
                 unreadableSetup(isExternalSigner: true)),
             recoveryAction(recovering: false),
             recoveryAction(recovering: true),
-            DebugScreen(
-                "recovery failed", "Recovery stopped when the connection failed.",
-                unreadableSetup(refusal: .TransportClosed).then { app in
-                    await app.press("Recover Sign-In Setup?")
-                    await app.onboarding?.recover(acknowledgeLatestOnlyEvidence: true)
-                }
-            ).shows(in: .card) { app in
-                guard let error = app.onboarding?.error else { return false }
-                return app.showsText(error)
-            },
+            recoveryFailed,
+            DebugOnboarding.again(
+                "recovering again", "Recovery was started again and the earlier error is still there.",
+                on: recoveryFailed, pressing: "Recover Sign-In Setup"),
         ]
 
         private static func recoveryAction(recovering: Bool) -> DebugScreen {
@@ -105,11 +110,22 @@
                 DebugScreen(
                     "two at once", "Each is dismissed on its own.",
                     history(missing: [.deliveryLoss, .incrementalHistory])),
-                DebugScreen(
-                    "couldn’t dismiss", "Dismiss was pressed and failed.",
-                    history(missing: [.deliveryLoss], dismissFails: true)),
+                couldntDismiss,
+                couldntDismiss.askingAgain(
+                    "dismissing again", "Dismiss was pressed again and the earlier error is still there.",
+                    failed: { $0.session.accountScope?.historyNotices.error != nil },
+                    asking: { app in
+                        app.hold(app.runtime.dismissHistoryGate)
+                        await app.session.accountScope?.historyNotices.dismiss(["debug-0"])
+                    }, isAsking: { $0.runtime.dismissHistoryGate.didReach }),
             ]
         }()
+
+        private static var couldntDismiss: DebugScreen {
+            DebugScreen(
+                "couldn’t dismiss", "Dismiss was pressed and failed.",
+                history(missing: [.deliveryLoss], dismissFails: true))
+        }
 
         private static func history(
             missing causes: [HistoryNoticeCauseFfi], dismissFails: Bool = false
@@ -159,6 +175,15 @@
             rejoin(
                 "rejoining, no connection", "The connection failed while accepting the invitation.",
                 error: .TransportClosed),
+            rejoin(
+                "rejoining, no connection", "The connection failed while accepting the invitation.",
+                error: .TransportClosed
+            ).askingAgain(
+                "rejoining again", "Accept was pressed again after the connection failed.",
+                asking: { app in
+                    app.hold(app.runtime.chatInfoActionGate)
+                    await app.press("Accept")
+                }, isAsking: { $0.runtime.chatInfoActionGate.didReach }),
             chat("everything at once", "Every line the section can show.") {
                 $0.automaticRecoveryFailed = true
                 $0.pendingReinvites = 1

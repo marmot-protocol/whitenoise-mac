@@ -85,6 +85,18 @@
                 })
         }
 
+        private static func refreshingAgain(_ title: String, _ note: String, after scene: PackageScene) -> DebugScreen {
+            packagePage(title, note, scene).askingAgain(
+                title, note,
+                asking: { app in
+                    let gate = app.holdRead()
+                    app.runtime.relayListsError = nil
+                    app.runtime.beforeInventoryRead = nil
+                    app.runtime.beforeRelayRead = { gate.passIfArmed() }
+                    await model(app)?.keyPackageSettings.refresh()
+                }, isAsking: { model($0)?.keyPackageSettings.isRefreshing == true })
+        }
+
         enum RecoveryScene { case limited, loading, retry, error }
         static func quarantine(_ title: String, _ note: String, _ scene: RecoveryScene) -> DebugScreen {
             page(
@@ -184,6 +196,12 @@
                 packagePage("refreshing", "The relays are being checked.", .refresh),
                 packagePage("couldn’t load", "The keys on this Mac could not be read.", .failed),
                 packagePage("couldn’t refresh", "The last relay check failed.", .refreshError),
+                refreshingAgain(
+                    "refreshing again", "Refresh was pressed again and the earlier error is still there.",
+                    after: .refreshError),
+                refreshingAgain(
+                    "trying to load again", "Refresh was pressed after the keys on this Mac could not be read.",
+                    after: .failed),
             ])
 
         static let recovery = DebugSection(
@@ -193,6 +211,12 @@
                 quarantine("loading", "The groups are still loading.", .loading),
                 quarantine("retrying", "One group is being recovered.", .retry),
                 quarantine("couldn’t refresh", "The earlier list remains after a failed refresh.", .error),
+                quarantine("couldn’t refresh", "The earlier list remains after a failed refresh.", .error).askingAgain(
+                    "loading again", "Retry Loading was pressed and the earlier error is still there.",
+                    asking: { app in
+                        app.hold(app.runtime.recoveryListGate)
+                        await app.press("Retry Loading")
+                    }, isAsking: { model($0)?.quarantinedGroups.isLoading == true }),
             ])
 
         static let blocked = DebugSection(
@@ -205,6 +229,12 @@
                 blockedPage("unblocking", "One person is being unblocked.", .changing),
                 blockedPage("couldn’t load", "The block list could not be read.", .error),
                 blockedPage("couldn’t unblock", "A person could not be unblocked.", .failed),
+                blockedPage("couldn’t unblock", "A person could not be unblocked.", .failed).askingAgain(
+                    "unblocking again", "Unblock was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        app.hold(app.runtime.chatInfoActionGate)
+                        await app.press("Unblock")
+                    }, isAsking: { model($0)?.blockedUsersModel?.mutatingUserIDs.isEmpty == false }),
             ])
     }
 #endif

@@ -60,6 +60,7 @@
             recordSyncCall("setAuditLogRetention")
             setAuditLogRetentionCalls.append(retention)
             if let auditLogRetentionError { throw auditLogRetentionError }
+            auditLogRetentionGate.passIfArmed()
             storedAuditLogRetention = AuditLogRetentionFfi(
                 maxAgeDays: min(max(retention.maxAgeDays, 1), 30),
                 maxBytesPerAccount: max(retention.maxBytesPerAccount, 16 << 20)

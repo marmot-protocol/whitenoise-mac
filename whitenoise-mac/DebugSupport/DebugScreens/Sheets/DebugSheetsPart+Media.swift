@@ -251,6 +251,15 @@
             library(title, note, state, account: true)
         }
 
+        private static func loadMoreAgain(_ app: DebugApp) async {
+            let gate = app.holdAction()
+            app.runtime.attachmentHistoryPageError = nil
+            app.runtime.accountAttachmentHistoryPageError = nil
+            app.runtime.attachmentHistoryPageHook = { await gate.passIfArmed() }
+            app.runtime.accountAttachmentHistoryPageHook = { await gate.passIfArmed() }
+            await app.press("Load More")
+        }
+
         static let sharedMedia = DebugSection(
             "Shared Media Library",
             [
@@ -273,6 +282,11 @@
                 shared("saving a file", "A copy of the reading list is being saved.", .saving),
                 shared("couldn’t load", "The first page couldn’t be read.", .failed),
                 shared("couldn’t load more", "The earlier page remains visible after an error.", .banner),
+                shared(
+                    "couldn’t load more", "The earlier page remains visible after an error.", .banner
+                ).askingAgain(
+                    "loading more again", "Load More was pressed again and the earlier error is still there.",
+                    asking: loadMoreAgain, isAsking: { $0.heldChatActions.last?.didReach == true }),
                 shared("couldn’t save", "The reading list couldn’t be saved.", .alert),
             ])
 
@@ -302,6 +316,11 @@
                 account("loading more", "Older pictures are loading below the first row.", .paging),
                 account("couldn’t load", "The library couldn’t be read.", .failed),
                 account("couldn’t load more", "The latest pictures stay visible after an error.", .banner),
+                account(
+                    "couldn’t load more", "The latest pictures stay visible after an error.", .banner
+                ).askingAgain(
+                    "loading more again", "Load More was pressed again and the earlier error is still there.",
+                    asking: loadMoreAgain, isAsking: { $0.heldChatActions.last?.didReach == true }),
             ])
 
     }

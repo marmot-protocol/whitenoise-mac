@@ -383,7 +383,11 @@ struct MessageBubble: View {
             if let initialRemoval { reactionPendingRemoval = .init(pick: .remove(initialRemoval), completeRead: nil) }
             if let initialReport { reportModel = initialReport }
             if let initialBlockTarget { blockTarget = initialBlockTarget }
-            if initialRowHover != nil { inlineActionPresentation.isHoveringRow = true }
+            if initialRowHover == MessageInlineActionPresentation.initiallyHeld {
+                inlineActionPresentation.setPresented(true, .reactionBar, for: message.id)
+            } else if initialRowHover != nil {
+                inlineActionPresentation.isHoveringRow = true
+            }
             hoverSelectionCoordinator.register(
                 messageID: message.id, isSelectable: $isSelectable, isMenuTarget: $isMenuTarget,
                 resetHover: { [$inlineActionPresentation] in

@@ -149,6 +149,17 @@
             }
         }
 
+        private static var failedCheck: DebugScreen {
+            deviceScreen(
+                "check failed", "The last sign-in is still listed after Check Now failed.",
+                report: { $0.signIns = [DebugFixtures.signIn()] },
+                act: {
+                    await $0.app.waitForDeviceRow()
+                    $0.state.nextActionError = MarmotKitError.TransportClosed
+                    await $0.linking.checkSignIns()
+                }, check: { $0.linking.signInsReadError != nil && !$0.linking.signIns.isEmpty })
+        }
+
         static var signInChecks: [DebugScreen] {
             [
                 deviceScreen(
@@ -176,14 +187,13 @@
                         $0.hold()
                         await $0.linking.checkSignIns()
                     }, check: { $0.linking.isBusy(.checkSignIns) }),
-                deviceScreen(
-                    "check failed", "The last sign-in is still listed after Check Now failed.",
-                    report: { $0.signIns = [DebugFixtures.signIn()] },
-                    act: {
-                        await $0.app.waitForDeviceRow()
-                        $0.state.nextActionError = MarmotKitError.TransportClosed
-                        await $0.linking.checkSignIns()
-                    }, check: { $0.linking.signInsReadError != nil && !$0.linking.signIns.isEmpty }),
+                failedCheck,
+                failedCheck.askingAgain(
+                    "checking again", "Check Now was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        app.hold(app.runtime.deviceLinking.deviceActionGate)
+                        await app.session.accountScope?.deviceLinking.checkSignIns()
+                    }, isAsking: { $0.session.accountScope?.deviceLinking.isBusy(.checkSignIns) == true }),
             ]
         }
 

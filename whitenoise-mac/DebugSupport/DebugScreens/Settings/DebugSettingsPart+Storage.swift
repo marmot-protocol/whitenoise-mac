@@ -261,7 +261,21 @@
                 downloads("changing a limit", "The new storage limit is being saved.", .picking),
                 downloads("saving limits", "The page reopened during a change.", .saving),
                 downloads("couldn’t save", "New limits could not be saved.", .failed),
+                downloads("couldn’t save", "New limits could not be saved.", .failed).askingAgain(
+                    "changing a limit again", "Another limit was chosen and the earlier error is still there.",
+                    asking: { app in
+                        let gate = app.holdAction()
+                        app.runtime.beforeStorageSave = { await gate.passIfArmed() }
+                        app.settings.requestedStorageLimitMiB = 1024
+                    }, isAsking: { model($0)?.storage.isSaving == true }),
                 downloads("couldn’t load", "The limits could not be read.", .readError),
+                downloads("couldn’t load", "The limits could not be read.", .readError).askingAgain(
+                    "loading again", "Try Again was pressed and the earlier error is still there.",
+                    asking: { app in
+                        app.runtime.attachmentDownloadPolicyError = nil
+                        app.hold(app.runtime.settingsReadGate)
+                        await app.press("Try Again")
+                    }, isAsking: { model($0)?.storage.isLoading == true }),
             ])
 
         static let usage = DebugSection(

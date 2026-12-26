@@ -92,22 +92,6 @@
                         })
                 ).shows { $0.shows("emojiSets.link") && $0.runtime.syncEmojiSetsGate.didReach },
                 DebugScreen(
-                    "installing from the list", "A set is still installing when you return to the list.",
-                    browseSets(
-                        sets().preparing {
-                            $0.runtime.installEmojiSetGate.isEnabled = true
-                        }
-                    ) { app in
-                        guard let set = app.runtime.emojiSetStore.first,
-                            let library = app.session.accountScope?.selectedConversationModel?.emojiSets
-                        else { return }
-                        _ = try? await library.install(set)
-                    }
-                ).shows {
-                    $0.runtime.installEmojiSetGate.didReach && $0.shows("emojiSets.link")
-                        && $0.shows("Pocket Faces, 6 emoji, Installing")
-                },
-                DebugScreen(
                     "opening an address", "You’ve pasted the address of a set to look up.",
                     browseSets(
                         sets().preparing {

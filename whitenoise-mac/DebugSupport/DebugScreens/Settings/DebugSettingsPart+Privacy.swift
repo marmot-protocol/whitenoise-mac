@@ -133,6 +133,16 @@
                 })
         }
 
+        /// Presses Done, which misses while the sheet is still arriving or settling.
+        private static func finish(_ app: DebugApp, until isDone: () -> Bool) async {
+            for _ in 0..<10 where !Task.isCancelled && !isDone() {
+                await app.press("Done")
+                for _ in 0..<10 where !Task.isCancelled && !isDone() {
+                    try? await Task.sleep(for: .milliseconds(75))
+                }
+            }
+        }
+
         enum ConsentScene { case choices, again, details, saving, toggle, done }
         static func prompt(_ title: String, _ note: String, _ scene: ConsentScene) -> DebugScreen {
             DebugScreen(
@@ -158,7 +168,7 @@
                         switch scene {
                         case .details: await app.press("What’s shared")
                         case .saving, .toggle: await data.setEnabled(true)
-                        case .done: await app.press("Done")
+                        case .done: await finish(app) { data.error != nil }
                         default: break
                         }
                     })
@@ -244,6 +254,15 @@
                 privacyPage("reading retention", "The retention period is being checked again.", .retention),
                 privacyPage("couldn’t read retention", "The retention period could not be read.", .retentionError),
                 privacyPage("couldn’t save retention", "A new retention period could not be saved.", .retentionSave),
+                privacyPage(
+                    "couldn’t save retention", "A new retention period could not be saved.", .retentionSave
+                ).askingAgain(
+                    "saving retention again", "Another period was chosen and the earlier error is still there.",
+                    asking: { app in
+                        app.runtime.auditLogRetentionError = nil
+                        app.hold(app.runtime.auditLogRetentionGate)
+                        _ = model(app)?.diagnostics.retention.setMaxAgeDays(3)
+                    }, isAsking: { model($0)?.diagnostics.retention.isBusy == true }),
             ])
 
         static let help = DebugSection(
@@ -255,6 +274,13 @@
                 prompt("saving", "The sharing choice is being saved.", .saving),
                 prompt("couldn’t change", "The switch could not be changed.", .toggle),
                 prompt("couldn’t finish", "The choice could not be saved after pressing Done.", .done),
+                prompt("couldn’t finish", "The choice could not be saved after pressing Done.", .done).askingAgain(
+                    "finishing again", "Done was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        let gate = app.holdRead()
+                        app.runtime.beforeConsentSave = { gate.passIfArmed() }
+                        await finish(app) { gate.didReach }
+                    }, isAsking: { model($0)?.diagnostics.isSavingUsage == true }),
             ])
 
         static let developer = DebugSection(
@@ -270,6 +296,14 @@
                 developerPage("exporting one log", "The chosen log is being prepared.", .row),
                 developerPage("exporting latest", "The newest log is being prepared.", .latest),
                 developerPage("couldn’t load", "The file list could not be read.", .error),
+                developerPage("couldn’t load", "The file list could not be read.", .error).askingAgain(
+                    "loading again", "Refresh was pressed and the earlier error is still there.",
+                    asking: { app in
+                        app.runtime.auditFilesError = nil
+                        app.hold(app.runtime.auditLogFilesGate)
+                        app.runtime.auditLogFilesGateEnabled = true
+                        await model(app)?.diagnostics.loadAuditLogs()
+                    }, isAsking: { model($0)?.diagnostics.isLoadingAuditLogs == true }),
                 developerPage("couldn’t export", "The chosen log disappeared before export.", .exportError),
             ])
     }

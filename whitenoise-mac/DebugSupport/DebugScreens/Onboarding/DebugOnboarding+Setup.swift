@@ -212,6 +212,17 @@
 
         // MARK: - Your profile
 
+        private static var couldntSaveProfile: DebugScreen {
+            setup(
+                "couldn’t save", "The new name couldn’t be published.",
+                DebugSetup.addProfile, refusal: .Publish(details: ""),
+                act: { app in
+                    await app.replaceField(prompt: "Enter your name", with: "Alice")
+                    _ = await app.onboarding?.saveProfile(displayName: "Alice", about: "", avatar: nil)
+                }
+            ).shows(in: .card, when: showsSetupError)
+        }
+
         static var profileStep: [DebugScreen] {
             [
                 setup(
@@ -242,14 +253,10 @@
                 setup(
                     "signer unavailable", "The remote signer has to answer first.",
                     signer(.profile)),
-                setup(
-                    "couldn’t save", "The new name couldn’t be published.",
-                    DebugSetup.addProfile, refusal: .Publish(details: ""),
-                    act: { app in
-                        await app.replaceField(prompt: "Enter your name", with: "Alice")
-                        _ = await app.onboarding?.saveProfile(displayName: "Alice", about: "", avatar: nil)
-                    }
-                ).shows(in: .card, when: showsSetupError),
+                couldntSaveProfile,
+                again(
+                    "saving again", "Save was pressed again and the earlier error is still there.",
+                    on: couldntSaveProfile, pressing: "Save"),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.profile, .needsInput, issues: [.missing])),
@@ -263,6 +270,14 @@
         }
 
         // MARK: - Relays and message inbox
+
+        private static func buttonFailed(_ step: OnboardingStepFfi) -> DebugScreen {
+            setup(
+                "button failed", "The recommended relays couldn’t be saved.",
+                step == .inboxRelays ? DebugSetup.inboxDefaults : DebugSetup.relayDefaults,
+                refusal: .TransportClosed, act: { await $0.onboarding?.useRecommendedRelays(step: step) }
+            ).shows(in: .card, when: showsSetupError)
+        }
 
         /// The two relay steps share one screen, with different words.
         static func relayStep(_ step: OnboardingStepFfi) -> [DebugScreen] {
@@ -309,10 +324,11 @@
                         step, .waitingForSigner, issues: [.signerUnavailable], actions: [.reconnectSigner]),
                     proposal: DebugSetup.relayProposal(step)),
                 setup("signer unavailable", "The remote signer has to answer first.", signer(step)),
-                setup(
-                    "button failed", "The recommended relays couldn’t be saved.", defaults,
-                    refusal: .TransportClosed, act: { await $0.onboarding?.useRecommendedRelays(step: step) }
-                ).shows(in: .card, when: showsSetupError),
+                buttonFailed(step),
+                again(
+                    "trying the button again",
+                    "Use Default Relays was pressed again and the earlier error is still there.",
+                    on: buttonFailed(step), pressing: "Use Default Relays"),
                 setup(
                     "every problem", "All the problems a relay list can have, at once.",
                     DebugSetup.step(step, .needsInput, issues: everyIssue, endpoint: endpoint, actions: edits)),
@@ -332,6 +348,13 @@
 
         private static let failedSecureMessaging = DebugSetup.step(
             .keyPackage, .retryableFailure, issues: [.publicationFailed], actions: [.retry])
+
+        private static var stillCouldntPrepare: DebugScreen {
+            setup(
+                "Try Again failed", "The second attempt to prepare secure messaging failed.", failedSecureMessaging,
+                refusal: .TransportClosed, act: { await $0.onboarding?.retry(.keyPackage) }
+            ).shows(in: .card, when: showsSetupError)
+        }
 
         static var secureMessaging: [DebugScreen] {
             [
@@ -354,10 +377,10 @@
                 setup(
                     "signer declined", "The request was turned down in the signer.",
                     signer(.keyPackage, .signerRejected)),
-                setup(
-                    "Try Again failed", "The second attempt to prepare secure messaging failed.", failedSecureMessaging,
-                    refusal: .TransportClosed, act: { await $0.onboarding?.retry(.keyPackage) }
-                ).shows(in: .card, when: showsSetupError),
+                stillCouldntPrepare,
+                again(
+                    "preparing after an error", "Try Again was pressed once more and the earlier error is still there.",
+                    on: stillCouldntPrepare, pressing: "Try Again"),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.keyPackage, .needsInput)),

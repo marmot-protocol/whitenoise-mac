@@ -60,7 +60,20 @@
         static var endedForThisMac: [DebugScreen] {
             ends.map { title, reason in
                 newDevice("stopped, \(title)", "The link ended.", .ended(reason: reason))
-            }
+            } + [
+                newDevice("stopped", "The link ended.", .ended(reason: ends[0].1)).askingAgain(
+                    "starting again", "Try Again was pressed after the link ended.", in: .sheet,
+                    failed: { app in
+                        guard case .ended = app.session.accountScope?.deviceLinking.snapshot.newDevice else {
+                            return false
+                        }
+                        return app.shows("Try Again")
+                    },
+                    asking: { app in
+                        app.hold(app.runtime.deviceLinking.deviceActionGate)
+                        await app.press("Try Again")
+                    }, isAsking: { $0.session.accountScope?.deviceLinking.isBusy(.startLink) == true })
+            ]
         }
 
         private static func offer(
@@ -193,6 +206,19 @@
 
         // MARK: - Security warnings
 
+        private static var couldntReport: DebugScreen {
+            DebugScreen(
+                "couldn’t report", "The refusal didn’t go through. Retry works.",
+                scenario(
+                    report: { reportRequest($0) },
+                    act: {
+                        $0.linking.showPrompt(DebugFixtures.promptId)
+                        $0.state.nextActionError = MarmotKitError.TransportClosed
+                        await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
+                    }
+                ))
+        }
+
         static var warnings: [DebugScreen] {
             [
                 DebugScreen(
@@ -205,16 +231,15 @@
                             await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
                         }
                     )),
-                DebugScreen(
-                    "couldn’t report", "The refusal didn’t go through. Retry works.",
-                    scenario(
-                        report: { reportRequest($0) },
-                        act: {
-                            $0.linking.showPrompt(DebugFixtures.promptId)
-                            $0.state.nextActionError = MarmotKitError.TransportClosed
-                            await $0.linking.reportUnrecognizedLinkRequest(promptId: DebugFixtures.promptId)
-                        }
-                    )),
+                couldntReport,
+                couldntReport.askingAgain(
+                    "reporting again", "Try Again was pressed after the refusal didn’t go through.", in: .sheet,
+                    failed: { $0.session.accountScope?.deviceLinking.compromiseSheetState?.canRetry == true },
+                    asking: { app in
+                        app.hold(app.runtime.deviceLinking.declineGate)
+                        await app.press("Try Again")
+                    },
+                    isAsking: { $0.session.accountScope?.deviceLinking.isBusy(.handleRepeatedLinkRequests) == true }),
                 DebugScreen(
                     "someone keeps asking", "“I didn’t start this” was pressed. The requests had already run out.",
                     scenario(

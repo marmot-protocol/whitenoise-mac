@@ -137,6 +137,7 @@
                 hover(
                     "reacting to a lone emoji", "Without a bubble, the space around it is marked.", .quick,
                     on: DebugMessage(.dan, "🎉", 10)),
+                hover("pressing and holding", "Holding a message brings up the reactions above it.", .hold),
                 hover("all emoji", "The reader can choose any reaction.", .full),
                 hover("selecting", "The pointer is over the next message to select.", .selecting),
                 hover("poll choice", "The reader is considering Thursday.", .poll),
@@ -144,7 +145,7 @@
                 save("saved", "The photo was saved.", .saved),
                 save("failed", "The photo couldn’t be saved.", .failed),
             ])
-        private enum Hover { case own, received, undelivered, unsent, quick, full, selecting, poll }
+        private enum Hover { case own, received, undelivered, unsent, quick, hold, full, selecting, poll }
         private static func hover(_ title: String, _ note: String, _ state: Hover, on message: DebugMessage? = nil)
             -> DebugScreen
         {
@@ -163,7 +164,9 @@
                         app.workspace.beginMessageSelection(first)
                     }
                     try? await Task.sleep(for: .milliseconds(300))
-                    app.hoverLastBubble(state == .poll ? "Thursday" : "")
+                    app.hoverLastBubble(
+                        state == .poll
+                            ? "Thursday" : state == .hold ? MessageInlineActionPresentation.initiallyHeld : "")
                     if state == .quick || state == .full { await app.pressInMessage("React") }
                     if state == .full { await app.press("More Emoji") }
                 }
@@ -175,6 +178,7 @@
                         && app.messageControl(named: "React") == nil
                 }
                 if state == .poll { return app.messageControl(named: "Thursday") != nil }
+                if state == .hold { return app.shows("More Emoji") && app.messageControl(named: "React") == nil }
                 if state == .quick { return app.shows("More Emoji") }
                 if state == .full { return app.shows("Smileys & People") || app.shows("Custom Emoji") }
                 return app.messageControl(named: "React") != nil

@@ -85,6 +85,19 @@
                 showing: skip ? "Discard and Skip" : "Discard", in: .cardWithAlert)
         }
 
+        /// The button pressed once more after it failed. The earlier error stays until this one is answered.
+        static func again(
+            _ title: String, _ note: String, on base: DebugScreen, pressing button: String
+        ) -> DebugScreen {
+            base.askingAgain(
+                title, note,
+                asking: { app in
+                    DebugSetupScript(holdStep: true).install(on: app.runtime)
+                    await app.wait { app.canPress(button) }
+                    await app.press(button)
+                }, isAsking: { $0.onboarding?.isBusy == true && $0.runtime.onboardingRunGate.didReach })
+        }
+
         /// A button that was pressed, with what it asked for still going on.
         private static func held(
             _ title: String, _ note: String, on base: DebugScenario, pressing buttons: [String],
@@ -151,6 +164,11 @@
                 held(
                     "searching", "The relay that was entered is being searched.",
                     on: typingRelay("wss://garden.example.org", search: true), pressing: ["Search Relay"]),
+                failedSearch,
+                again(
+                    "searching again", "Search Relay was pressed again and the earlier error is still there.",
+                    on: failedSearch,
+                    pressing: "Search Relay"),
                 held(
                     "reviewing changes", "Review Changes was pressed and the new list is being checked.",
                     on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
@@ -168,6 +186,18 @@
             ]
         }
 
+        private static var failedSearch: DebugScreen {
+            let typed = typingRelay("wss://garden.example.org", search: true, refusal: .TransportClosed)
+            return DebugScreen(
+                "search failed", "The relay that was entered couldn’t be searched.",
+                typed.then { app in
+                    await typed.act(app)
+                    await app.wait { app.canPress("Search Relay") }
+                    await app.press("Search Relay")
+                }
+            ).shows(in: .card) { $0.onboarding?.error != nil && $0.showsText("Couldn’t Find Your Relay Settings") }
+        }
+
         private static func unconfirmedRelays(hold: Bool = false) -> DebugScenario {
             scenario(
                 setup: .init(
@@ -177,12 +207,14 @@
                 script: DebugSetupScript(holdStep: hold))
         }
 
-        private static func typingRelay(_ address: String, search: Bool = false) -> DebugScenario {
+        private static func typingRelay(
+            _ address: String, search: Bool = false, refusal: MarmotKitError? = nil
+        ) -> DebugScenario {
             scenario(
                 setup: .init(
                     snapshot: DebugSetup.snapshot(at: DebugSetup.relayDefaults),
                     reviewing: .relays, relayMode: search ? .searching : .editing),
-                script: DebugSetupScript(holdStep: true),
+                script: DebugSetupScript(refusal: refusal, holdStep: refusal == nil),
                 act: { app in
                     await app.replaceField(prompt: "wss://relay.example.com", with: address)
                     await app.wait { app.showsText(address) }

@@ -168,6 +168,13 @@
                     "more reports", "There are more reports on the next page.", bottom: true, prepare: reports(true),
                     check: { hasReports($0) }),
             ])
+        private static let retryBlocking = info(
+            "retry blocking", "The change couldn’t be confirmed.", direct(), bottom: true,
+            act: { app in
+                await blockError(app)
+                await app.scrollChatInfo(by: 160)
+            }, check: { $0.session.accountScope?.blockedUsers.uncertainIntent != nil })
+
         static let blocking = DebugSection(
             "Chat Info Blocking",
             [
@@ -202,12 +209,13 @@
                     prepare: {
                         $0.runtime.subscribeBlockedUsersHandler = { _ in throw MarmotKitError.TransportClosed }
                     }, check: { blockList($0) { !$0.isLoaded && $0.error != nil } }),
-                info(
-                    "retry blocking", "The change couldn’t be confirmed.", direct(), bottom: true,
-                    act: { app in
-                        await blockError(app)
-                        await app.scrollChatInfo(by: 160)
-                    }, check: { $0.session.accountScope?.blockedUsers.uncertainIntent != nil }),
+                retryBlocking,
+                retryBlocking.askingAgain(
+                    "retrying the block", "Retry was pressed and the earlier error is still there.",
+                    asking: { app in
+                        holdAction(app)
+                        await app.pressDetailsButton(containing: "Retry")
+                    }, isAsking: { waiting($0) }),
                 info(
                     "report submitted", "Your report was sent.", direct(), prepare: { reporting($0) },
                     act: { app in
