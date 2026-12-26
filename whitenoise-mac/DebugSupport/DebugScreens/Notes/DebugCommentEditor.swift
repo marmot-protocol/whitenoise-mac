@@ -254,8 +254,13 @@
 
         override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
             switch menuItem.action {
-            case #selector(undoTyping(_:)): return textUndo.canUndo
-            case #selector(redoTyping(_:)): return textUndo.canRedo || draftRedo != nil
+            case #selector(undoTyping(_:)):
+                menuItem.title = textUndo.undoMenuItemTitle
+                return textUndo.canUndo
+            case #selector(redoTyping(_:)):
+                let history = draftRedo ?? textUndo
+                menuItem.title = history.redoMenuItemTitle
+                return history.canRedo
             default: return super.validateMenuItem(menuItem)
             }
         }

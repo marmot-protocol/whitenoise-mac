@@ -476,7 +476,7 @@
                     update(draft)
                     refresh()
                     board.picker?.makeKeyAndOrderFront(nil)
-                    registerDiscard(draft.id)
+                    registerDiscard(draft.id, title: "Add Comment")
                 } catch {
                     guard !request.picture.isCancelled else { return }
                     cancelTool()
@@ -554,12 +554,12 @@
             board.browser.focusList()
         }
 
-        private func registerDiscard(_ id: UUID) {
+        private func registerDiscard(_ id: UUID, title: String) {
             guard let manager = board.picker?.undoManager else { return }
             manager.registerUndo(withTarget: draftActions) { [weak self] _ in
                 if self?.draft?.id == id { self?.discard() }
             }
-            manager.setActionName("Add Comment")
+            manager.setActionName(title)
         }
 
         func discard() {
@@ -586,7 +586,7 @@
                 cancelTool()
                 draftActions = actions
                 selected = saved.mark == nil ? nil : saved.id
-                registerDiscard(saved.id)
+                registerDiscard(saved.id, title: "Delete Comment")
                 refresh()
             } catch { board.issue = error.localizedDescription }
         }

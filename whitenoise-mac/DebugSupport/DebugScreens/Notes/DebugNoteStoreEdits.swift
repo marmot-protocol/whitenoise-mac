@@ -64,9 +64,12 @@
                             }
                         }
                     }
+                    // Repeating a deletion should depend on the other targets only
+                    // when restoring this comment actually changed the row.
+                    let changedStatus = before != notes.rows(names)
                     note.revision = UUID()
                     notes.comments.insert(note, at: min(index, notes.comments.count))
-                    let undo = DebugNoteUndo(before: before, after: notes.rows(names))
+                    let undo = changedStatus ? DebugNoteUndo(before: before, after: notes.rows(names)) : nil
                     return .remove(note, undo)
                 }
             }
