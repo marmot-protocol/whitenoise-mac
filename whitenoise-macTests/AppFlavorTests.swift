@@ -27,7 +27,9 @@ struct AppFlavorTests {
         #expect(NSApplication.shared.activationPolicy() == .accessory)
         let screens = NSScreen.screens.map(\.frame)
         let visible = NSApplication.shared.windows.filter { window in
-            window.isVisible && screens.contains { $0.intersects(window.frame) }
+            // Ordered sheets can overlap a display. They must neither draw nor intercept the pointer.
+            window.isVisible && (window.alphaValue > 0 || !window.ignoresMouseEvents)
+                && screens.contains { $0.intersects(window.frame) }
         }.map { "\(type(of: $0)) at \($0.frame)" }
         #expect(visible.isEmpty)
     }

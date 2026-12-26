@@ -795,7 +795,7 @@ struct TranscriptFooterHarnessView: View {
 @MainActor
 final class TranscriptFooterHarness {
     let model = TranscriptFooterHarnessModel()
-    let window: NSWindow
+    let window: OffscreenTestWindow
     let host: NSHostingView<TranscriptFooterHarnessView>
 
     init() {
@@ -803,7 +803,7 @@ final class TranscriptFooterHarness {
         host.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
         window = OffscreenTestWindow(size: host.frame.size, styleMask: [.titled])
         window.contentView = host
-        window.orderBack(nil)
+        window.orderTranscriptWindow()
         settle()
     }
 
@@ -1005,7 +1005,7 @@ struct HarnessRowContent: View {
 @MainActor
 final class TranscriptTableHarness {
     let model: TranscriptTableHarnessModel
-    let window: NSWindow
+    let window: OffscreenTestWindow
     let host: NSHostingView<TranscriptTableHarnessView>
 
     /// `height` 0 mounts the table in a window that has not been given a size yet.
@@ -1015,7 +1015,7 @@ final class TranscriptTableHarness {
         host.frame = NSRect(x: 0, y: 0, width: 520, height: height)
         window = OffscreenTestWindow(size: host.frame.size, styleMask: [.titled])
         window.contentView = host
-        window.orderBack(nil)
+        window.orderTranscriptWindow()
         settle()
     }
 
