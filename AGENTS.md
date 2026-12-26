@@ -319,11 +319,12 @@ you add it.
 ## Test coverage
 
 `just coverage` is an optional local diagnostic (not part of `just precommit` or CI) that reports
-Swift line coverage for the app target from the `TestResults.xcresult` bundle `just test` leaves
-behind. Only first-party source under `whitenoise-mac/` counts; the MarmotKit bindings and the
-test bundle are separate targets and are filtered out. A file whose header carries
-`// coverage:ignore-file` is excluded entirely — reach for that only when a file genuinely cannot
-be exercised from a test.
+Swift line coverage for the app target from the `TestResults.xcresult` bundle `just test-coverage`
+leaves behind (`just test` runs with `-enableCodeCoverage NO`, matching CI, so `just test-only` and
+`just test` share the same compiled build without invalidating DerivedData). Only first-party source
+under `whitenoise-mac/` counts; the MarmotKit bindings and the test bundle are separate targets and
+are filtered out. A file whose header carries `// coverage:ignore-file` is excluded entirely — reach
+for that only when a file genuinely cannot be exercised from a test.
 
 Two things the number will not tell you. Files xccov never reports are *not* counted as 0%: they
 are compiled into no instrumented target, which is a target membership problem rather than a
