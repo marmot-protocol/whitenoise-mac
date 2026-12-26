@@ -166,6 +166,17 @@ locales *ARGS:
 sanity:
     scripts/ci/macos-sanity-checks.sh
 
+# Build the Debug app and unit-test bundle once (use before `just test-retest` or `just test-fast`)
+build-tests:
+    xcodebuild build-for-testing \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
+        {{LOCAL_SIGNING}}
+
 # Fails loudly if all filters together match 0 tests (functions need trailing '()').
 # Example: just test-only TimelineTests TranscriptTableViewTests
 #          just test-only 'TimelineTests/someTestName()'
@@ -197,6 +208,43 @@ test-only +TARGETS:
         echo "error: filter matched 0 tests — check suite/function names (functions need trailing '()')." >&2
         exit 1
     fi
+
+# Re-run targeted unit tests without rebuilding (~4s vs ~35s for `just test-only`).
+# Run `just build-tests` once after editing Swift code, then call `just test-retest` across suites.
+[positional-arguments]
+test-retest +TARGETS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=()
+    for target in "$@"; do
+        if [[ "$target" == whitenoise-macTests/* ]]; then
+            args+=("-only-testing:$target")
+        else
+            args+=("-only-testing:whitenoise-macTests/$target")
+        fi
+    done
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    xcodebuild test-without-building \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
+        {{LOCAL_SIGNING}} \
+        "${args[@]}" 2>&1 | tee "$log"
+    if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
+        echo "error: filter matched 0 tests — check suite/function names (functions need trailing '()')." >&2
+        exit 1
+    fi
+
+# Direct Swift Testing runner (~1s per suite, works even in headless SSH sessions without
+# testmanagerd). Pass `--build` to rebuild first; uses Swift Testing `--filter` regexes.
+# Note: HostedViewWindow / AppKit UI suites still require a graphical session (`just test-retest`).
+[positional-arguments]
+test-fast +ARGS:
+    scripts/test-fast.sh "$@"
 
 # CI step: Unit tests (PR test plan, full suite; matches CI's -enableCodeCoverage NO)
 test:
