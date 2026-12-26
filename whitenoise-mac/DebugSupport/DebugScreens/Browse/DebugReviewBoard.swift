@@ -17,8 +17,7 @@
         }
 
         func browserRows(current: DebugNoteVersion, included: Set<String>) -> [String: DebugBrowserStatus] {
-            var open = [String: Int]()
-            var commented = Set<String>()
+            var threads: [String: [UUID: DebugNoteTargetStatus]] = [:]
             var missing = [String: Set<String>]()
             func qualify(_ version: DebugNoteVersion?, name: String) {
                 guard let version else { return }
@@ -32,12 +31,8 @@
 
             for note in comments {
                 for (name, target) in note.targets {
-                    commented.insert(name)
-                    switch target.status {
-                    case .open: open[name, default: 0] += 1
-                    case .ready: qualify(target.version, name: name)
-                    case .closed: break
-                    }
+                    threads[name, default: [:]][note.id] = target.status
+                    if target.status == .ready { qualify(target.version, name: name) }
                 }
             }
             var result = [String: DebugBrowserStatus]()
@@ -56,7 +51,7 @@
                     }
                 }
                 result[name] = DebugBrowserStatus(
-                    status: state.status?.rawValue ?? "", open: open[name, default: 0], hasComments: commented.contains(name),
+                    status: state.status?.rawValue ?? "", threads: threads[name, default: [:]],
                     light: state.seen.contains("light"), dark: state.seen.contains("dark"), detail: detail)
             }
             return result

@@ -365,7 +365,8 @@
             let id = NSUserInterfaceItemIdentifier("state")
             let cell = makeView(withIdentifier: id, owner: self) as? DebugStateCell ?? DebugStateCell()
             cell.identifier = id
-            cell.configure(node, status: node.name.flatMap { browser?.rows[$0] })
+            cell.configure(
+                node, status: node.name.flatMap { browser?.rows[$0] }, counts: browser?.commentCounts(for: node) ?? [:])
             return cell
         }
     }

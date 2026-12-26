@@ -4,8 +4,9 @@
 
     struct DebugBrowserStatus: Equatable {
         var status = ""
-        var open = 0
-        var hasComments = false
+        var threads: [UUID: DebugNoteTargetStatus] = [:]
+        var open: Int { threads.values.count { $0 == .open } }
+        var hasComments: Bool { !threads.isEmpty }
         var light = false
         var dark = false
         var detail: String?
@@ -79,8 +80,8 @@
                 switch self {
                 case .all: true
                 case .open: row.open > 0
-                case .any: row.hasComments || row.open > 0
-                case .none: !row.hasComments && row.open == 0
+                case .any: row.hasComments
+                case .none: !row.hasComments
                 }
             }
         }
@@ -151,6 +152,19 @@
 
         var filtering: Bool {
             !selectedAreas.isEmpty || !reviews.isEmpty || comments != .all || changedOnly || !search.isEmpty
+        }
+
+        /// A shared comment counts once per heading, at its least resolved visible target.
+        func commentCounts(for node: DebugBrowserNode) -> [DebugNoteTargetStatus: Int] {
+            var threads: [UUID: DebugNoteTargetStatus] = [:]
+            for name in node.shown {
+                guard let row = rows[name] else { continue }
+                for (id, status) in row.threads {
+                    if threads[id] == .open || (threads[id] == .ready && status == .closed) { continue }
+                    threads[id] = status
+                }
+            }
+            return threads.values.reduce(into: [:]) { $0[$1, default: 0] += 1 }
         }
 
         func focusList() {

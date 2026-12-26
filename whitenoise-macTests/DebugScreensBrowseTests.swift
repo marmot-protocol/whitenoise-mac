@@ -402,12 +402,28 @@ struct DebugScreensBrowseTests {
         #expect(browser.selected == ["Sign In: key", "Sign In: visible", "Sign In: empty"])
     }
 
+    @Test func sharedCommentsCountOncePerVisibleGroupAndScreen() throws {
+        let browser = browser()
+        let shared = UUID()
+        browser.rows = [
+            "Sign In: key": DebugBrowserStatus(threads: [shared: .ready, UUID(): .closed]),
+            "Sign In: visible": DebugBrowserStatus(threads: [shared: .open]),
+        ]
+        let group = try #require(browser.groups.first)
+        let screen = try #require(group.children.first)
+        #expect(browser.commentCounts(for: group) == [.open: 1, .closed: 1])
+        #expect(browser.commentCounts(for: screen) == [.open: 1, .closed: 1])
+        browser.search = "entry-preview"
+        let filtered = try #require(browser.groups.first)
+        #expect(browser.commentCounts(for: filtered) == [.ready: 1, .closed: 1])
+    }
+
     @Test func areaStatusAndCommentFiltersCombineWithoutLosingHiddenChoices() {
         let browser = browser()
         browser.rows = [
-            "Sign In: key": DebugBrowserStatus(open: 2, hasComments: true),
-            "Setup: first": DebugBrowserStatus(status: "settled", hasComments: true),
-            "New Screen: first": DebugBrowserStatus(status: "ready", hasComments: true),
+            "Sign In: key": DebugBrowserStatus(threads: [UUID(): .open, UUID(): .open]),
+            "Setup: first": DebugBrowserStatus(status: "settled", threads: [UUID(): .closed]),
+            "New Screen: first": DebugBrowserStatus(status: "ready", threads: [UUID(): .ready]),
         ]
         browser.comments = .open
         #expect(browser.ordered == ["Sign In: key"])

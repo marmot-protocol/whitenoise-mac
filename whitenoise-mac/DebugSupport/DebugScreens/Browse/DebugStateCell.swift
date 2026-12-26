@@ -1,6 +1,50 @@
 // coverage:ignore-file
 #if DEBUG
     import AppKit
+    import SwiftUI
+
+    struct DebugCommentBadge: View {
+        let number: Int
+        let status: DebugNoteTargetStatus
+
+        private var fill: Color {
+            switch status {
+            case .open: .red
+            case .ready: .yellow
+            case .closed: .green
+            }
+        }
+
+        var body: some View {
+            Text(verbatim: String(number))
+                .font(.caption.bold().monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 20, minHeight: 20)
+                .background {
+                    Capsule().fill(fill).brightness(status == .ready ? -0.32 : -0.18)
+                }
+                .fixedSize()
+        }
+    }
+
+    private struct DebugCommentCounts: View {
+        let counts: [DebugNoteTargetStatus: Int]
+
+        var body: some View {
+            HStack(spacing: 4) {
+                ForEach([DebugNoteTargetStatus.open, .ready, .closed], id: \.self) { status in
+                    if let number = counts[status] {
+                        DebugCommentBadge(number: number, status: status)
+                    }
+                }
+            }
+        }
+    }
+
+    #Preview("Comment badges") {
+        DebugCommentCounts(counts: [.open: 1, .ready: 12, .closed: 123]).padding()
+    }
 
     /// Reused by the outline. Only visible rows create views, even when every group matches.
     final class DebugStateCell: NSView {
@@ -9,7 +53,7 @@
         private let sun = NSImageView()
         private let moon = NSImageView()
         private let symbol = NSImageView()
-        private let count = NSTextField(labelWithString: "")
+        private let count = NSHostingView(rootView: DebugCommentCounts(counts: [:]))
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -26,9 +70,7 @@
             detail.font = .monospacedDigitSystemFont(ofSize: caption.pointSize, weight: .regular)
             detail.textColor = .secondaryLabelColor
             detail.lineBreakMode = .byTruncatingTail
-            count.font = .monospacedDigitSystemFont(
-                ofSize: NSFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .semibold)
-            count.textColor = DebugMarkCanvas.ink
+            count.setContentCompressionResistancePriority(.required, for: .horizontal)
             for image in [sun, moon, symbol] {
                 image.contentTintColor = .secondaryLabelColor
                 image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: caption.pointSize, weight: .regular)
@@ -45,7 +87,9 @@
 
         required init?(coder: NSCoder) { nil }
 
-        func configure(_ node: DebugBrowserNode, status: DebugBrowserStatus?) {
+        func configure(
+            _ node: DebugBrowserNode, status: DebugBrowserStatus?, counts: [DebugNoteTargetStatus: Int]
+        ) {
             title.stringValue = node.title
             title.font = .preferredFont(forTextStyle: .body)
             title.textColor = .labelColor
@@ -59,23 +103,24 @@
             detail.isHidden = detail.stringValue.isEmpty
             sun.isHidden = !value.light
             moon.isHidden = !value.dark
-            count.stringValue = String(value.open)
-            count.isHidden = value.open == 0
+            count.isHidden = counts.isEmpty
+            if !counts.isEmpty { count.rootView = DebugCommentCounts(counts: counts) }
             var hints = [node.name ?? title.stringValue]
             if let detail = value.detail { hints.append(detail) }
             if value.light { hints.append("Seen in Light") }
             if value.dark { hints.append("Seen in Dark") }
             symbol.image = nil
-            if value.open > 0 {
-                hints.append(value.open == 1 ? "1 open comment" : "\(value.open) open comments")
-            } else if value.settled {
+            if let open = counts[.open] { hints.append(open == 1 ? "1 open comment" : "\(open) open comments") }
+            if let ready = counts[.ready] { hints.append("Ready to check: \(ready)") }
+            if let closed = counts[.closed] { hints.append("Settled comments: \(closed)") }
+            if value.settled {
                 symbol.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Settled")
                 hints.append("Settled")
             } else if value.ready {
                 symbol.image = NSImage(
                     systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "Ready to check")
                 hints.append("Ready to check")
-            } else if value.review == .needsWork {
+            } else if value.open == 0, value.review == .needsWork {
                 symbol.image = NSImage(
                     systemSymbolName: "smallcircle.filled.circle", accessibilityDescription: "Needs work")
                 hints.append("Needs work")

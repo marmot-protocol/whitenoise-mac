@@ -87,9 +87,8 @@
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     if comment.mark != nil {
-                        Text(verbatim: String(comment.number))
-                            .font(.callout.bold().monospacedDigit()).foregroundStyle(
-                                Color(nsColor: DebugMarkCanvas.ink))
+                        DebugCommentBadge(number: comment.number, status: comment.targets[name]?.status ?? .open)
+                            .help(Text(verbatim: "Mark \(comment.number)"))
                     }
                     Image(systemName: comment.theme == "light" ? "sun.max" : "moon")
                     Text(verbatim: DebugBuild.title(comment.version.branch))
@@ -138,17 +137,8 @@
                 if comment.mark != nil, comment.window.hasSuffix("/Panel snapshot") {
                     Text(verbatim: "Mark shown on the saved picture only").font(.caption).foregroundStyle(.secondary)
                 }
-                if let store = board.store {
+                if let store = board.store, !comment.images.isEmpty {
                     AgentFlowLayout(spacing: 12) {
-                        Button {
-                            DebugPictureViewer.open(
-                                comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
-                                original: true, session: session
-                            )
-                        } label: {
-                            Text(verbatim: "View Picture")
-                        }
-                        .help(Text(verbatim: "\(comment.captured) · \(comment.windowTitle)"))
                         ForEach(comment.images.indices, id: \.self) { index in
                             let url = store.url(for: comment.images[index])
                             Button {
@@ -158,7 +148,7 @@
                             }
                         }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .tint(.primary)
                 }
@@ -175,27 +165,43 @@
                     .padding(.leading, 12)
                 }
                 HStack {
-                    Text(comment.date, format: .dateTime.month().day().hour().minute())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(comment.date, format: .dateTime.month().day().hour().minute())
+                        switch comment.targets[name]?.status {
+                        case .ready:
+                            if let fix = comment.targets[name]?.version {
+                                Text(verbatim: "Ready in \(DebugBuild.title(fix.branch))").lineLimit(1).truncationMode(
+                                    .middle)
+                            } else {
+                                Text(verbatim: "Ready to check")
+                            }
+                        case .closed:
+                            if let version = comment.targets[name]?.version {
+                                Text(verbatim: "Settled in " + DebugBuild.title(version.branch))
+                                    .lineLimit(1).truncationMode(.middle)
+                            } else {
+                                Text(verbatim: "Settled")
+                            }
+                        default: EmptyView()
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    switch comment.targets[name]?.status {
-                    case .ready:
-                        if let fix = comment.targets[name]?.version {
-                            Text(verbatim: "Ready in \(DebugBuild.title(fix.branch))").lineLimit(1).truncationMode(
-                                .middle)
-                        } else {
-                            Text(verbatim: "Ready to check")
+                    if let store = board.store {
+                        Button {
+                            DebugPictureViewer.open(
+                                comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
+                                original: true, session: session
+                            )
+                        } label: {
+                            Text(verbatim: "View Picture")
                         }
-                    case .closed:
-                        if let version = comment.targets[name]?.version {
-                            Text(verbatim: "Settled in " + DebugBuild.title(version.branch))
-                                .lineLimit(1).truncationMode(.middle)
-                        } else {
-                            Text(verbatim: "Settled")
-                        }
-                    default: Text(verbatim: "Open")
+                        .help(Text(verbatim: "\(comment.captured) · \(comment.windowTitle)"))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
                     }
                 }
-                .font(.caption).foregroundStyle(.secondary)
             }
         }
 

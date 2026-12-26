@@ -17,7 +17,7 @@ work in the list too. In Onboarding, **Copy Test Value** has a key and a signer 
 Start in All Areas or check one or more areas. Each area shows matching state counts
 by status. Pick one or more statuses in All Statuses. White means Unreviewed, red
 Needs Work (including open comments and missing fixes), yellow Ready to Check and
-green Settled. With Open Comments follows the pink counts across branches and themes.
+green Settled. With Open Comments follows the red badges across branches and themes.
 With Any Comments includes ready and closed threads. Without Comments excludes all
 three. Search narrows the current filters. Clear Filters resets them together. States stay in order, with empty, loading and error cases
 after the usual ones. The browser uses title cues and explicit exceptions, preserving
@@ -27,8 +27,10 @@ of Other Screens.
 Shift-click a range or Command-click individual states. Right-click to set a status,
 including on whole groups and screens. Under a filter, choose Shown or All.
 ⌘Z undoes a status change. Settled rows fold at the end of the group. Clear removes
-the status and keeps the comments. The pink count includes open comments across
-branches and themes. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
+the status and keeps the comments. Red, amber and green badges count open, ready and settled comments across
+branches and themes. Each heading counts a shared comment once across visible states,
+with open taking priority over ready, then settled. A numbered mark on a card
+identifies the annotation in the picture. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
 show which appearances you have seen.
 
 Open **Sign In: wrong key** to try a mark. Pick Rectangle and drag over the input,
