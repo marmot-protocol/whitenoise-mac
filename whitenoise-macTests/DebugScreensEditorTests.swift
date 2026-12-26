@@ -5,6 +5,36 @@ import Testing
 
 @MainActor
 struct DebugScreensEditorTests {
+    @Test func undoFromTheEditMenuKeepsTheDraftWhileTyping() throws {
+        let picker = NSPanel(
+            contentRect: NSRect(x: -10000, y: -10000, width: 340, height: 120),
+            styleMask: [.titled, .utilityWindow], backing: .buffered, defer: false)
+        picker.isReleasedWhenClosed = false
+        defer { picker.close() }
+        let editor = DebugCommentTextView()
+        editor.isRichText = false
+        editor.allowsUndo = true
+        picker.contentView = editor
+        try #require(picker.makeFirstResponder(editor))
+        let windowHistory = try #require(picker.undoManager)
+        windowHistory.registerUndo(withTarget: picker) { _ in Issue.record("Undo removed the draft") }
+        editor.string = "Keep"
+        editor.insertText(" typing", replacementRange: NSRange(location: 4, length: 0))
+        #expect(editor.string == "Keep typing")
+        func perform(_ action: String) throws {
+            let selector = NSSelectorFromString(action)
+            let command = NSMenuItem(title: "", action: selector, keyEquivalent: "")
+            let responder = try #require(picker.firstResponder)
+            try #require(responder.tryToPerform(selector, with: command))
+        }
+        try perform("undo:")
+        #expect(editor.string == "Keep")
+        try perform("undo:")
+        #expect(windowHistory.canUndo)
+        try perform("redo:")
+        #expect(editor.string == "Keep typing")
+    }
+
     @Test func pastedPicturesStayInOrderAndNeverReplaceSelectedText() throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }

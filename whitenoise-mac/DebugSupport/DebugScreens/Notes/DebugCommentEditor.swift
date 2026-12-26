@@ -234,6 +234,24 @@
 
         override var undoManager: UndoManager? { textUndo }
 
+        // AppKit otherwise delivers these Edit menu actions to the window, whose
+        // next undo can remove the entire draft. Keep them here even at the end of typing history.
+        @objc(undo:) private func undoTyping(_ sender: Any?) {
+            if textUndo.canUndo { textUndo.undo() }
+        }
+
+        @objc(redo:) private func redoTyping(_ sender: Any?) {
+            if textUndo.canRedo { textUndo.redo() }
+        }
+
+        override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+            switch menuItem.action {
+            case #selector(undoTyping(_:)): return textUndo.canUndo
+            case #selector(redoTyping(_:)): return textUndo.canRedo
+            default: return super.validateMenuItem(menuItem)
+            }
+        }
+
         @objc private func reportText(_ notification: Notification? = nil) {
             change?(string, hasMarkedText())
         }
