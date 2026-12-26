@@ -36,28 +36,32 @@
         var body: some View {
             let branch = board.thisBranchOnly ? board.version?.branch : nil
             let history = board.notes.history(for: name, theme: theme, branch: branch)
-            LazyVStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(verbatim: "Comments").font(.headline)
-                    Spacer()
-                    Picker(selection: $board.thisBranchOnly) {
-                        Text(verbatim: "All Branches").tag(false)
-                        Text(verbatim: "This Branch").tag(true)
-                    } label: {
-                        Text(verbatim: "Comments")
+            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    if history.hidden > 0 {
+                        Text(verbatim: "\(history.hidden) hidden by theme or branch")
+                            .foregroundStyle(.secondary)
+                    } else if history.shown.isEmpty {
+                        Text(verbatim: "No comments yet").foregroundStyle(.secondary)
                     }
-                    .labelsHidden().fixedSize().controlSize(.small)
-                    .disabled(board.version == nil)
-                }
-                if history.hidden > 0 {
-                    Text(verbatim: "\(history.hidden) hidden by theme or branch")
-                        .foregroundStyle(.secondary)
-                } else if history.shown.isEmpty {
-                    Text(verbatim: "No comments yet").foregroundStyle(.secondary)
-                }
-                ForEach(history.shown) { comment in
-                    Divider()
-                    DebugCommentRow(board: board, name: name, comment: comment, session: session)
+                    ForEach(history.shown) { comment in
+                        DebugCommentRow(board: board, name: name, comment: comment, session: session)
+                    }
+                } header: {
+                    HStack {
+                        Text(verbatim: "Comments").font(.headline)
+                        Spacer()
+                        Picker(selection: $board.thisBranchOnly) {
+                            Text(verbatim: "All Branches").tag(false)
+                            Text(verbatim: "This Branch").tag(true)
+                        } label: {
+                            Text(verbatim: "Comments")
+                        }
+                        .labelsHidden().fixedSize().controlSize(.small)
+                        .disabled(board.version == nil)
+                    }
+                    .padding(.vertical, 8)
+                    .background(.background)
                 }
             }
             .font(.callout)
@@ -71,8 +75,17 @@
         var session: DebugAnnotationSession?
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+            GroupBox {
+                cardContent()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+
+        private func cardContent() -> some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
                     if comment.mark != nil {
                         Text(verbatim: String(comment.number))
                             .font(.callout.bold().monospacedDigit()).foregroundStyle(
@@ -92,21 +105,22 @@
                             Text(verbatim: "Show In")
                         }
                         .pickerStyle(.inline)
-                    } label: {
-                        Text(
-                            verbatim: comment.scope == "both"
-                                ? "Both Themes" : comment.scope == "light" ? "Light Only" : "Dark Only")
-                    }
-                    .fixedSize().controlSize(.small)
-                    if let session {
-                        Button {
-                            session.delete(comment)
-                        } label: {
-                            Image(systemName: "trash")
+                        if let session {
+                            Divider()
+                            Button(role: .destructive) {
+                                session.delete(comment)
+                            } label: {
+                                Text(verbatim: comment.mark == nil ? "Delete Comment" : "Delete Mark and Comment")
+                            }
+                            .help(Text(verbatim: comment.deleteHelp))
                         }
-                        .buttonStyle(.borderless)
-                        .help(Text(verbatim: comment.deleteHelp))
+                    } label: {
+                        Image(systemName: "ellipsis")
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(Text(verbatim: "Comment Options"))
                 }
                 .foregroundStyle(.secondary)
                 if comment.names.count > 1 {
@@ -125,28 +139,28 @@
                     Text(verbatim: "Mark shown on the saved picture only").font(.caption).foregroundStyle(.secondary)
                 }
                 if let store = board.store {
-                    ScrollView(.horizontal) {
-                        HStack {
+                    AgentFlowLayout(spacing: 12) {
+                        Button {
+                            DebugPictureViewer.open(
+                                comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
+                                original: true, session: session
+                            )
+                        } label: {
+                            Text(verbatim: "View Picture")
+                        }
+                        .help(Text(verbatim: "\(comment.captured) · \(comment.windowTitle)"))
+                        ForEach(comment.images.indices, id: \.self) { index in
+                            let url = store.url(for: comment.images[index])
                             Button {
-                                DebugPictureViewer.open(
-                                    comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
-                                    original: true, session: session
-                                )
+                                DebugPictureViewer.open(comment, image: NSImage(contentsOf: url), original: false)
                             } label: {
-                                Text(verbatim: "View Picture")
-                            }
-                            .help(Text(verbatim: "\(comment.captured) · \(comment.windowTitle)"))
-                            ForEach(comment.images.indices, id: \.self) { index in
-                                let url = store.url(for: comment.images[index])
-                                Button {
-                                    DebugPictureViewer.open(comment, image: NSImage(contentsOf: url), original: false)
-                                } label: {
-                                    Text(verbatim: "Image \(index + 1)")
-                                }
+                                Text(verbatim: "Image \(index + 1)")
                             }
                         }
-                        .controlSize(.small).padding(.vertical, 2)
                     }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .tint(.primary)
                 }
                 ForEach(comment.replies.indices, id: \.self) { index in
                     let reply = comment.replies[index]
@@ -183,7 +197,6 @@
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
 
         private var scope: Binding<String> {
