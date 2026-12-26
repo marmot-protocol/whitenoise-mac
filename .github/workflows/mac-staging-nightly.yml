@@ -2,7 +2,8 @@ name: Mac Staging Nightly
 
 on:
   schedule:
-    # Nightly at 03:17 UTC (04:17 CET). Skips automatically if develop HEAD already has a staging/* tag.
+    # Nightly at 03:17 UTC (04:17 CET). Skips automatically if develop HEAD already has a staging/* tag,
+    # or if develop's newest finished Full CI run did not pass.
     - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
@@ -26,6 +27,7 @@ jobs:
     environment: apple-staging-signing
     timeout-minutes: 65
     permissions:
+      actions: read # Full CI's result
       contents: write
 
     steps:
@@ -39,13 +41,24 @@ jobs:
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          should_build=true
           if [ "$EVENT_NAME" = "schedule" ] && [ -n "$(git tag --points-at HEAD 'staging/*')" ]; then
             echo "HEAD already has a staging/* tag; skipping scheduled nightly build."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            should_build=false
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            # A cancelled run says nothing about the code, and the list also holds pull requests from
+            # forks whose branch is called `develop`.
+            latest_ci="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac-ci.yml --branch develop \
+              --status completed --limit 100 --json conclusion,event,url \
+              --jq 'map(select(.event != "pull_request" and .conclusion != "cancelled"))[0] | "\(.conclusion) \(.url)"')"
+            if [ "${latest_ci%% *}" != "success" ]; then
+              echo "::warning title=No staging build::The newest finished Full CI run on develop did not pass: ${latest_ci}"
+              should_build=false
+            fi
           fi
+          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
 
       - name: Verify MarmotKit release channel
         if: steps.check.outputs.should_build == 'true'

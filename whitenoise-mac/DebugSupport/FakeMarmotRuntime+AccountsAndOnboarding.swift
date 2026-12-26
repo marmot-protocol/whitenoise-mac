@@ -397,14 +397,14 @@
             -> [AccountKeyPackageInventoryEntryFfi]
         {
             refreshAccountKeyPackagesCallCount += 1
-            lastPackageFetchBootstrapRelays = bootstrapRelays
+            lastKeyPackageRefreshBootstrapRelays = bootstrapRelays
             return try localAccountKeyPackages(accountRef: accountRef)
         }
         func accountKeyPackageRelayEvents(accountRef: String, bootstrapRelays: [String]) async throws
             -> [AccountKeyPackageRelayEventFfi]
         {
             accountKeyPackageRelayEventsCallCount += 1
-            lastPackageFetchBootstrapRelays = bootstrapRelays
+            lastKeyPackageRelayEventsBootstrapRelays = bootstrapRelays
             return keyPackages.map { record in
                 AccountKeyPackageRelayEventFfi(
                     accountIdHex: record.accountIdHex,

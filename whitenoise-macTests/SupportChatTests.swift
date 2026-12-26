@@ -47,7 +47,6 @@ struct SupportChatTests {
             pictureURL: nil,
             unreadCount: 0,
             isDirect: false,
-            hasAuthoritativeConversationKind: true,
             isAuthoritativeGroup: true
         )
     }
@@ -72,7 +71,7 @@ struct SupportChatTests {
         #expect(runtime.startDirectConversationPeers.isEmpty)
         #expect(runtime.createdGroupMemberRefs.isEmpty)
 
-        state.upsertArchivedChat(Self.directChat("archived-support"), forAccountId: accountId)
+        state.setArchivedChats([Self.directChat("archived-support")], forAccountId: accountId)
         let chatId = try #require(model.supportChatId(from: source))
         #expect(chatId == "archived-support")
         model.open(chatId, from: source)
@@ -116,11 +115,11 @@ struct SupportChatTests {
     @Test func visitingSupportLeavesTheChatDraftAndRecordingAloneUntilOpenChat() async throws {
         let (state, runtime, accountId) = try await Self.workspace()
         let project = Self.groupChat("project")
-        state.upsertChat(project, forAccountId: accountId)
+        state.setChat(project, forAccountId: accountId)
         state.selectChat(project)
         state.draftText = "Unsent message"
         state.isRecordingVoiceMessage = true
-        state.upsertChat(Self.directChat("support-dm"), forAccountId: accountId)
+        state.setChat(Self.directChat("support-dm"), forAccountId: accountId)
         var mainWindowOpened = false
         let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
@@ -260,11 +259,32 @@ struct SupportChatTests {
         conversation.stop()
 
         let account = try #require(state.activeAccount)
-        state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
+        state.setChats(state.activeChats.filter { $0.id != "created-group" }, forAccountId: account.id)
         #expect(model.supportChatId(from: source) == nil)
 
         // An explicitly classified group must never become Support even if its ID was cached.
-        state.upsertChat(Self.groupChat("created-group"), forAccountId: account.id)
+        state.setChat(Self.groupChat("created-group"), forAccountId: account.id)
+        #expect(model.supportChatId(from: source) == nil)
+    }
+
+    /// Until its row names the support account, the page knows the new chat by its id alone. That must not
+    /// bring back one that is being left or has ended, which Start Chat then replaces.
+    @Test(arguments: [(isBeingLeft: true, lifecycle: GroupLifecycle.active), (isBeingLeft: false, lifecycle: .ended)])
+    func aNewChatThatCannotGoOnIsNotTheSupportChat(isBeingLeft: Bool, lifecycle: GroupLifecycle) async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+        await model.start(from: source)
+        #expect(model.supportChatId(from: source) == "created-group")
+
+        state.setChat(
+            ChatItem(
+                id: "created-group", title: "Unnamed group", subtitle: "", preview: "", updatedAt: .now,
+                avatarSeed: "created-group", pictureURL: nil, unreadCount: 0, isDirect: true,
+                leaveRequestPending: isBeingLeft, lifecycle: lifecycle),
+            forAccountId: accountId)
+
         #expect(model.supportChatId(from: source) == nil)
     }
 

@@ -140,8 +140,8 @@ final class SuspendingMicrophoneAccessGate: @unchecked Sendable {
         }
     }
 
-    func waitUntilRequested(timeout: DispatchTime = .now() + 2) async -> Bool {
-        await waitForSemaphore(requested, timeout: timeout) == .success
+    func waitUntilRequested() async -> Bool {
+        await waitForSemaphore(requested) == .success
     }
 
     func grantAccess() {
@@ -162,9 +162,11 @@ final class SuspendingMicrophoneAccessGate: @unchecked Sendable {
     }
 }
 
+/// Waits without holding the caller's thread. The usual limit is for what should happen, and leaves a busy
+/// machine time for it. To see that something does not happen, pass a short one.
 func waitForSemaphore(
     _ semaphore: DispatchSemaphore,
-    timeout: DispatchTime
+    timeout: DispatchTime = .now() + 10
 ) async -> DispatchTimeoutResult {
     await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {

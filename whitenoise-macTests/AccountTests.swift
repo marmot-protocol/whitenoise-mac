@@ -2782,7 +2782,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         state.startExportSelectedGroupTranscript()
         let exportTask = try #require(state.groupTranscriptExportTask)
-        #expect(await waitForSemaphore(exportEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(exportEntered) == .success)
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
         state.prepareForActiveAccountSwitch(to: backupAccount)
@@ -3192,7 +3192,6 @@ struct AccountTests: WorkspaceTestSupport {
         state.chatListFilter = .archived
         state.searchText = "invoice"
         let transcriptBefore = state.transcript
-        let reloadGenerationBefore = state.reloadChatsGeneration
 
         state.selectAccount(active)
 
@@ -3201,9 +3200,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.transcript === transcriptBefore)
         #expect(state.chatListFilter == .archived)
         #expect(state.searchText == "invoice")
-        // The teardown cancels any in-flight chat-list reload and starts a new one; the generation
-        // counter is the synchronous witness that neither happened.
-        #expect(state.reloadChatsGeneration == reloadGenerationBefore)
     }
 
     @MainActor
@@ -3245,14 +3241,12 @@ struct AccountTests: WorkspaceTestSupport {
         let active = try #require(state.activeAccount)
         let openChat = try #require(state.selection)
         let transcriptBefore = state.transcript
-        let reloadGenerationBefore = state.reloadChatsGeneration
 
         state.selectAccountFromSettings(active)
 
         #expect(state.selection == openChat)
         #expect(state.activeAccountId == active.id)
         #expect(state.transcript === transcriptBefore)
-        #expect(state.reloadChatsGeneration == reloadGenerationBefore)
     }
 
     @MainActor
@@ -3274,14 +3268,11 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.transcript.isLoaded)
         let chatListReadsBefore = runtime.chatListSubscriptionCount
 
-        let reloadGenerationBefore = state.reloadChatsGeneration
-
         state.selectAccount(active)
 
         // A same-account tap must not restart the bounded compatibility read. The app shell's
         // AccountScope owns the only live prepared-list subscription.
         #expect(runtime.chatListSubscriptionCount == chatListReadsBefore)
-        #expect(state.reloadChatsGeneration == reloadGenerationBefore)
         #expect(state.selection == .chat("group"))
         #expect(state.transcript.isLoaded)
     }

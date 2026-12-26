@@ -154,7 +154,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let groupChat = try #require(state.activeChats.first)
-        #expect(runtime.downloadGroupImageCallCount == 0)
         state.showGroupImagePicker(for: groupChat)
         await state.clearGroupImage()
 
@@ -327,18 +326,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.selectChat(groupChat)
         state.showGroupImagePicker(for: groupChat)
-        let accountItem = try #require(state.activeAccount)
-        let snapshot = try await runtime.presentedChatList(
-            accountRef: accountItem.accountRef,
-            includeArchived: true
-        )
-        await state.applyPresentedChatListSnapshot(
-            PresentedChatListSnapshotFfi(
-                rows: snapshot.rows.filter { $0.row.groupIdHex != groupChat.id },
-                presentationVersion: snapshot.presentationVersion
-            ),
-            account: accountItem
-        )
+        runtime.installGroups([directGroup()])
+        await state.reloadChats(forceFreshSnapshot: true)
         let didReselectNextChat =
             state.selection == .chat("direct-group") && state.selectedChat?.id == "direct-group"
 
@@ -520,11 +509,10 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(model.uncertainIntent?.blocked == true)
     }
 
-    /// A member's profile slides in over a direct chat's info and clears the profile's list when
-    /// it closes. The chat info's own list must survive that round trip instead of falling back
-    /// to "No groups in common".
+    /// Back closes a member's profile first and the shared media library beneath it next, and leaves
+    /// Chat Info open.
     @MainActor
-    @Test func directChatGroupsInCommonSurviveClosingAMemberProfile() async throws {
+    @Test func backStepsOutOfAMemberProfileThenTheMediaLibrary() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -552,10 +540,6 @@ struct GroupsTests: WorkspaceTestSupport {
         let directChat = try #require(state.activeChats.first { $0.id == "direct-group" })
         state.selectChat(directChat)
         await state.showGroupDetails(for: directChat)
-        let model = GroupsInCommonViewModel()
-        await model.load(contactIdHex: aliceIdHex, excludingGroupIdHex: directChat.id, from: .workspace(state))
-        #expect(model.groups.map(\.id) == ["group"])
-
         let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
         await state.showContactDetails(for: alice)
         var showingMedia = true
@@ -573,9 +557,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!showingMedia)
         #expect(currentPage() == nil)
         #expect(state.isGroupDetailsPresented)
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(model.groups.map(\.id) == ["group"])
-        #expect(!model.isLoading)
 
         state.closeGroupDetails()
         await state.showContactDetails(for: alice)
@@ -583,9 +564,9 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(currentPage() == nil)
     }
 
-    /// The roster on screen names a direct chat's other member even when the row has not
-    /// resolved its peer yet, and outranks whatever the row carries. The fake's enrichment always
-    /// resolves the peer, so this is pinned here rather than through `WorkspaceState`.
+    /// The roster on screen names a direct chat's other member even when the row names nobody,
+    /// and outranks whatever the row carries. The fake always presents the peer, so this is pinned
+    /// here rather than through `WorkspaceState`.
     @Test func directPeerComesFromTheRosterBeforeTheRowsAvatarSeed() {
         func member(_ id: String, isSelf: Bool) -> GroupMemberItem {
             GroupMemberItem(
@@ -621,63 +602,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
     }
 
-    /// A conversation whose roster cannot be read is reported, and a finished lookup is not
-    /// redone (and blanked back to a spinner) when the same chat info is shown again.
-    @MainActor
-    @Test func groupsInCommonModelReportsUnreadableRostersAndKeepsAFinishedList() async {
-        func chat(_ id: String, minutesAgo: Double) -> ChatItem {
-            ChatItem(
-                id: id,
-                title: id,
-                subtitle: "",
-                preview: "",
-                updatedAt: Date(timeIntervalSince1970: 1_700_000_000 - minutesAgo * 60),
-                avatarSeed: id,
-                pictureURL: nil,
-                unreadCount: 0
-            )
-        }
-        var rosterReads = 0
-        let rosters: [String: [String]?] = [
-            "older": ["ALICE"],
-            "newer": ["alice", "me"],
-            "unreadable": nil,
-            "without-alice": ["me"],
-        ]
-        let source = GroupsInCommonSource(
-            conversations: {
-                [
-                    chat("older", minutesAgo: 30), chat("newer", minutesAgo: 1),
-                    chat("unreadable", minutesAgo: 5), chat("without-alice", minutesAgo: 2),
-                    chat("open", minutesAgo: 0),
-                ]
-            },
-            memberIds: { groupIdHex in
-                rosterReads += 1
-                return rosters[groupIdHex] ?? ["alice"]
-            }
-        )
-        let model = GroupsInCommonViewModel()
-
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "open", from: source)
-        #expect(model.groups.map(\.id) == ["newer", "older"])
-        #expect(model.hadFailures)
-        #expect(rosterReads == 4)
-
-        // An incomplete answer is retried.
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "open", from: source)
-        #expect(rosterReads == 8)
-
-        // A complete one is kept as it is.
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "unreadable", from: source)
-        #expect(model.groups.map(\.id) == ["open", "newer", "older"])
-        #expect(!model.hadFailures)
-        #expect(rosterReads == 12)
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "unreadable", from: source)
-        #expect(model.groups.map(\.id) == ["open", "newer", "older"])
-        #expect(rosterReads == 12)
-    }
-
     @MainActor
     @Test func groupMemberContactDetailsResolveProfileAndReturnToGroupInfo() async throws {
         let account = desktopAccount()
@@ -710,16 +634,12 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
         #expect(state.contactDetailsTarget?.title == "Alice Cooper")
         #expect(state.contactDetailsTarget?.pictureURL == "https://example.com/alice.png")
-        // "group" is the group whose details are open, so the only shared conversation is
-        // filtered out and the section reads empty.
-        #expect(state.commonGroupsForContact.isEmpty)
         #expect(!state.isLoadingContactDetails)
         #expect(state.isGroupDetailsPresented)
 
         state.closeContactDetails()
         #expect(state.contactDetailsTarget == nil)
         #expect(state.isGroupDetailsPresented)
-        #expect(state.commonGroupsForContact.isEmpty)
     }
 
     /// A member's profile opened from group info offers Make Admin, and after the promotion the
@@ -795,7 +715,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func groupMemberContactDetailsListNeitherTheOpenGroupNorADirectChat() async throws {
+    @Test func groupsInCommonAreNeitherTheOpenGroupNorADirectChat() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -820,63 +740,15 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let groupChat = try #require(state.activeChats.first { $0.id == "group" })
-        state.selectChat(groupChat)
-        await state.showGroupDetails(for: groupChat)
-        let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
-
-        await state.showContactDetails(for: alice)
+        let model = GroupsInCommonViewModel()
+        await model.load(contactIdHex: aliceIdHex, excludingGroupIdHex: "group", from: .workspace(state))
 
         // The open group is dropped, and the direct chat with Alice is not a group in common
         // (M-52), so nothing is listed and the lookup is complete.
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(!state.commonGroupsLoadHadFailures)
-        #expect(!state.isLoadingCommonGroups)
-    }
-
-    @MainActor
-    @Test func messageSenderContactDetailsExcludeTheHostingGroup() async throws {
-        let account = desktopAccount()
-        let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            alongside: [messageGroup()],
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceIdHex,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installGroupDetailsRecord(
-            groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-
-        let message = MessageItem(
-            id: "m1",
-            groupIdHex: "group",
-            senderAccountIdHex: aliceIdHex,
-            senderName: "Alice",
-            body: "Hello",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            timelineAt: 1_700_000_000,
-            isOutgoing: false
-        )
-        await state.showContactDetails(for: message)
-
-        // Tapping a sender inside "group" opens their card from that group, so it is not
-        // reported back as a group in common; the direct chat with them is not a group either.
-        #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(!state.commonGroupsLoadHadFailures)
+        #expect(state.activeChats.count == 2)
+        #expect(model.groups.isEmpty)
+        #expect(!model.hadFailures)
+        #expect(!model.isLoading)
     }
 
     @MainActor
@@ -1162,20 +1034,9 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         state.setContactNickname("Mum", forContactAccountIdHex: strangerIdHex)
 
-        let invite = ChatItem(
-            id: "invite-group",
-            title: "Weekend",
-            subtitle: "Invite",
-            preview: "",
-            updatedAt: nil,
-            avatarSeed: "invite-group",
-            pictureURL: nil,
-            unreadCount: 0,
-            isDirect: false
-        )
         let inviter = WorkspaceState.PendingInviteInviterIdentity(
             accountIdHex: strangerIdHex, npub: "", pictureURL: nil, sanitizedPictureURL: nil)
-        await state.showContactDetails(for: inviter, named: "Mum", invitedTo: invite)
+        await state.showContactDetails(for: inviter, named: "Mum")
 
         let opened = try #require(state.contactDetailsTarget)
         #expect(opened.title == "Mum")
@@ -1974,9 +1835,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Wait for bootstrap's background enrichment to finish before advancing past the cache
-        // TTL, so Bob's picture always comes from the fill pass's gated `userProfile` lookup.
-        await state.chatListEnrichmentTask?.value
+        // Wait for the profiles requested at bootstrap before advancing past the cache TTL, so
+        // Bob's picture always comes from the fill pass's gated `userProfile` lookup.
+        await state.settlePeerProfileRefreshQueue()
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true
         let refresh = Task { await state.refreshComposeContacts() }
@@ -2066,7 +1927,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.groupDetailsSnapshot?.name == "Test Group")
 
         // Hold a reload in-flight at the gate, then close group details before it completes.
-        // Opening first avoids the chat-list enrichment task racing to consume the test gate.
         runtime.groupDetailsGateEnabled = true
         async let inflight: Void = state.reloadSelectedGroupDetails()
         while !(state.isLoadingGroupDetails && runtime.didReachGroupDetailsGate) {
@@ -2413,7 +2273,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(inviter.sanitizedPictureURL == URL(string: "https://example.com/alice.png"))
 
         let name = try #require(state.inviterDisplayName(forGroupIdHex: groupChat.id))
-        await state.showContactDetails(for: inviter, named: name, invitedTo: groupChat)
+        await state.showContactDetails(for: inviter, named: name)
 
         let target = try #require(state.contactDetailsTarget)
         #expect(target.accountIdHex == aliceIdHex)
@@ -2799,7 +2659,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
-        case closed, open, closesWhileReading, closesDuringChatReload
+        case closed, open, adminsChangeWhileReading, closesWhileReading, closesDuringChatReload
     }
 
     @MainActor
@@ -2825,7 +2685,6 @@ struct GroupsTests: WorkspaceTestSupport {
         defer {
             runtime.releaseGroupDetailsGate()
             runtime.presentedChatListGate.release()
-            runtime.releaseGroupManagementStateGate()
         }
         var olderLoad: Task<Void, Never>?
         if overlapsChatReload {
@@ -2833,8 +2692,8 @@ struct GroupsTests: WorkspaceTestSupport {
             olderLoad = Task { await state.loadGroupDetails(groupIdHex: group.id) }
             try #require(await waitFor { runtime.didReachGroupDetailsGate })
             runtime.presentedChatListGate.isEnabled = true
-        } else if inspector == .closesWhileReading {
-            runtime.groupManagementStateGateEnabled = true
+        } else if inspector == .closesWhileReading || inspector == .adminsChangeWhileReading {
+            runtime.groupDetailsGateEnabled = true
         }
 
         let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
@@ -2844,15 +2703,27 @@ struct GroupsTests: WorkspaceTestSupport {
             await olderLoad.value
             if inspector == .closesDuringChatReload { state.closeGroupDetails() }
             runtime.presentedChatListGate.release()
-        } else if inspector == .closesWhileReading {
-            try #require(await waitFor { runtime.didReachGroupManagementStateGate })
-            state.closeGroupDetails()
-            runtime.releaseGroupManagementStateGate()
+        } else if runtime.groupDetailsGateEnabled {
+            try #require(await waitFor { runtime.didReachGroupDetailsGate })
+            if inspector == .closesWhileReading {
+                state.closeGroupDetails()
+            } else {
+                var changed = try #require(runtime.groupDetailsById[group.id])
+                for index in changed.members.indices where changed.members[index].isSelf {
+                    changed.members[index].isAdmin = false
+                }
+                runtime.installGroupDetails(changed)
+            }
+            runtime.releaseGroupDetailsGate()
         }
         #expect(await invite.value)
         #expect(model.inviteError == nil)
-        if inspector == .open {
-            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+        if inspector == .open || inspector == .adminsChangeWhileReading {
+            let shown = try #require(state.groupDetailsSnapshot)
+            #expect(shown.members.contains { $0.id == person.accountIdHex })
+            // What Chat Info offers goes with the members it lists.
+            let isListedAsAdmin = shown.members.first { $0.isSelf }?.isAdmin
+            #expect(isListedAsAdmin == shown.isSelfAdmin)
         } else {
             #expect(state.groupDetailsSnapshot == nil)
             #expect(!state.isGroupDetailsPresented)
@@ -3642,15 +3513,12 @@ struct GroupsTests: WorkspaceTestSupport {
 
         runtime.groupMutationGateEnabled = true
         async let firstDemote: Void = state.selfDemoteSelectedGroupAdmin()
-        for _ in 0..<100 {
-            if state.mutatingGroupMemberId == account.accountIdHex && runtime.didReachGroupMutationGate {
-                break
-            }
-            await Task.yield()
-        }
-
-        #expect(state.mutatingGroupMemberId == account.accountIdHex)
-        #expect(runtime.didReachGroupMutationGate)
+        // Leaving this test waits for the first call, so let it go on a failure too.
+        defer { runtime.releaseGroupMutationGate() }
+        try #require(
+            await waitFor {
+                state.mutatingGroupMemberId == account.accountIdHex && runtime.didReachGroupMutationGate
+            })
 
         await state.selfDemoteSelectedGroupAdmin()
         #expect(runtime.selfDemoteAdminDetailedCallCount == 1)
@@ -5427,6 +5295,7 @@ struct GroupsTests: WorkspaceTestSupport {
                 ]
             )
         )
+        runtime.installGroupDetailsRecord(GroupDetailsFfi(group: messageGroup(), members: []))
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5446,13 +5315,13 @@ struct GroupsTests: WorkspaceTestSupport {
         // The fake serves every account the same groups, so the backup account's own initial pick
         // could land on "direct-group" too. A chat already open under it rules that out: only the
         // stale reuse could replace it.
-        state.selection = .chat("backup-chat")
+        state.selection = .chat("group")
         runtime.releaseGroupMutationGate()
         try await reused
 
         #expect(runtime.setGroupArchivedCallCount == 1)
         #expect(state.activeAccountId == "Backup Account")
-        #expect(state.selection == .chat("backup-chat"))
+        #expect(state.selection == .chat("group"))
     }
 
     /// An unavailable recipient on the separate direct-chat path creates nothing, makes no
@@ -5622,8 +5491,7 @@ struct GroupsTests: WorkspaceTestSupport {
         )
     }
 
-    /// A direct chat row whose peer is already resolved, the way the chat list leaves it after
-    /// enrichment.
+    /// A direct chat row that names its peer, the way the chat list leaves it.
     private static func directChat(_ id: String, peer: String, updatedAt: Date) -> ChatItem {
         ChatItem(
             id: id,

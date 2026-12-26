@@ -341,12 +341,19 @@ struct AccountMediaLibraryWindowView: View {
     let workspace: WorkspaceState
     let session: SessionState
     let coordinator: MediaLibraryWindowCoordinator
+    var appLock: (any AppLockPresenting)? = nil
     @Environment(\.locale) private var locale
     @State private var viewerHost = SharedMediaViewerHost()
 
+    private var isAppLocked: Bool {
+        appLock?.isLocked == true
+    }
+
     var body: some View {
-        Group {
-            if workspace.showsMessengerChrome,
+        ZStack {
+            Color.clear
+            if !isAppLocked,
+                workspace.showsMessengerChrome,
                 let scope = session.accountScope,
                 workspace.activeAccountId == scope.account.id
             {
@@ -382,16 +389,29 @@ struct AccountMediaLibraryWindowView: View {
                 // fullscreen viewer captions (mirroring `ContentView` and `SettingsWindowView`).
                 .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
                 .environment(\.lockdownAvatarReveals, scope.lockdownAvatarReveals)
-            } else {
+                .navigationTitle(L10n.string("Media & Files", locale: locale))
+            } else if !isAppLocked {
                 ContentUnavailableView(
                     L10n.string("Media & Files", locale: locale),
                     systemImage: "photo.on.rectangle"
                 )
+                .navigationTitle(L10n.string("Media & Files", locale: locale))
+            }
+
+            if let appLock, appLock.isLocked {
+                AppLockScreenView(controller: appLock, compact: true)
+                    .navigationTitle(L10n.string("Locked", locale: locale))
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
             }
         }
         .frame(minWidth: 520, minHeight: 420)
         .preferredColorScheme(workspace.preferredColorScheme)
         .background { MediaLibraryWindowRegistration(coordinator: coordinator) }
+        .onChange(of: isAppLocked) { _, locked in
+            if locked {
+                viewerHost.dismiss()
+            }
+        }
         .onChange(of: workspace.activeAccountId) { _, _ in
             viewerHost.dismiss()
         }
@@ -409,7 +429,7 @@ struct AccountMediaLibraryWindowView: View {
                 session.accountScope?.selectedConversationModel?.dictation,
                 whenFocused: focusedWindow
             )
-            if coordinator.isFocusedWindow(focusedWindow), let scope = session.accountScope {
+            if !isAppLocked, coordinator.isFocusedWindow(focusedWindow), let scope = session.accountScope {
                 Task { await scope.attachmentLibrary.handleAccountHistoryInvalidation() }
             }
         }

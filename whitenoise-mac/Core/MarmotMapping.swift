@@ -187,9 +187,42 @@ nonisolated extension RememberedDirectPeer {
         }
         self.init(accountIdHex: peerId, displayName: displayName ?? fallbackName, pictureURL: pictureURL)
     }
+
+    /// This person under the name and picture their profile has. What it lacks stays as recorded.
+    func updated(from profile: WorkspaceState.ResolvedPeerFFI?) -> RememberedDirectPeer {
+        RememberedDirectPeer(
+            accountIdHex: accountIdHex,
+            displayName: PublishedName.resolve(profile) ?? displayName,
+            pictureURL: profile?.profilePicture?.nilIfBlank ?? pictureURL
+        )
+    }
 }
 
 extension PresentedChatRowFfi {
+    /// Whether this was a chat of two, and this account or the other person has left it.
+    ///
+    /// MDK titles a chat `.unnamedGroup` when it has neither a name nor a person to name it after, and says how many
+    /// are in it. It names the other person of a chat of two for as long as both are in it. So with two, this account
+    /// has left; with one, the other person has. MDK calls the latter a `.group`, like a real unnamed group.
+    nonisolated var hasLostItsPeer: Bool {
+        guard case .unnamedGroup(let memberCount?) = presentation.title else { return false }
+        return memberCount <= 2
+    }
+
+    /// MDK gives a named two-member conversation without a group image the peer's picture, but the app
+    /// treats a named conversation as a group: `ChatItem.init(row:…)` drops its peer, so the header and
+    /// chat info draw the group's placeholder. Its row drops the peer's picture too, URL and retained
+    /// bytes alike, so the chat list draws the same avatar as the open chat.
+    nonisolated var hasOnlyPeersPictureForNamedChat: Bool {
+        PeerDisplayText.sanitize(row.groupName) != nil && presentation.avatarSource == .peerProfile
+    }
+
+    /// The picture this chat draws, if `bytesByReference` holds it.
+    nonisolated func picture(from bytesByReference: [String: AvatarBytesFfi]) -> DownloadedMediaPayload? {
+        guard !hasOnlyPeersPictureForNamedChat else { return nil }
+        return AvatarAssetReads.drawablePayload(avatarAsset?.reference.flatMap { bytesByReference[$0] })
+    }
+
     /// Whether the line this row previews carries a canonical `@npub1…` mention, so it needs the
     /// group's mention names to read as a person rather than as bech32.
     ///
@@ -259,7 +292,6 @@ extension ChatItem {
         activeAccountIdHex: String?,
         directPeer: ChatPeerProfile? = nil,
         groupAvatarURL: String? = nil,
-        groupImagePayload: DownloadedMediaPayload? = nil,
         selectedAvatarPayload: DownloadedMediaPayload? = nil,
         mentionNames: MarkdownMentionNames = [:],
         nicknames: ContactNicknames = .none
@@ -325,23 +357,20 @@ extension ChatItem {
             preview: preview?.text ?? "",
             previewAttachmentKind: preview?.attachmentKind,
             previewAttribution: preview?.attribution,
-            previewSystemEvent: preview?.systemEvent,
             updatedAt: updatedAt,
             lastMessageAt: lastMessageAt,
             avatarSeed: peer?.accountIdHex ?? row.groupIdHex,
             directPeerAccountIdHex: peer?.accountIdHex,
             pictureURL: peer?.pictureURL ?? groupAvatarURL,
-            // MDK's own retained bytes for the avatar it selected apply to direct chats as well:
-            // for a DM they are the peer's picture. Only the legacy encrypted-group payload is
-            // group-only.
-            groupImagePayload: selectedAvatarPayload ?? (isDirect ? nil : groupImagePayload),
+            // MDK's own retained bytes for the avatar it selected. For a direct chat they are the
+            // peer's picture.
+            groupImagePayload: selectedAvatarPayload,
             groupImageHashHex: isDirect ? nil : row.avatar?.imageHashHex.nilIfBlank,
             unreadCount: Int(clamping: row.unreadCount),
             hasUnread: row.hasUnread,
             manuallyMarkedUnread: row.manuallyMarkedUnread,
             unreadMentionCount: Int(clamping: row.unreadMentionCount),
             isDirect: isDirect,
-            hasAuthoritativeConversationKind: row.conversationKind != .unknown,
             isAuthoritativeGroup: row.conversationKind == .group,
             muted: row.muted,
             mutedUntilMs: row.mutedUntilMs,
@@ -380,7 +409,6 @@ extension ChatItem {
         let text: String
         var attachmentKind: ChatPreviewAttachmentKind?
         var attribution: ChatPreviewAttribution?
-        var systemEvent: ChatPreviewSystemEvent?
     }
 
     /// The viewer's private label for `accountIdHex` in a chat-list preview, or nil where none
@@ -403,40 +431,33 @@ extension ChatItem {
         return PeerDisplayText.sanitize(nicknames.nickname(forContactAccountIdHex: accountIdHex))
     }
 
-    /// The names a chat-list preview has for a group-system event's actor and subject. The row
-    /// carries no roster, so these are MDK's names on the event itself, with your nickname for
-    /// either person taking precedence as it does in the timeline — "Alice made Bobby an admin"
-    /// in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
-    private static func systemPreviewEvent(
+    /// A group-system event as the timeline words it. The row carries no roster, so its actor and its subject go by MDK's
+    /// names on the event itself, with your nickname for either person taking precedence as it does in the timeline —
+    /// "Alice made Bobby an admin" in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
+    private static func systemPreviewText(
         for preview: ChatListMessagePreviewFfi,
         activeAccountIdHex: String?,
         nicknames: ContactNicknames
-    ) -> ChatPreviewSystemEvent? {
+    ) -> String? {
         guard let event = preview.groupSystem else { return nil }
-        var publishedNames: [String: String] = [:]
-        var appliedNicknames: [String: String] = [:]
+        var profiles: [String: ChatPeerProfile] = [:]
         func record(_ accountIdHex: String?, publishedName: String?) {
             guard let accountIdHex = accountIdHex?.nilIfBlank else { return }
             // Compared as `previewNickname` compares ids, so the two cannot disagree on who is who.
             let isSender =
                 ContactNicknames.normalizedHex(accountIdHex) == ContactNicknames.normalizedHex(preview.sender)
-            publishedNames[accountIdHex] =
-                PeerDisplayText.sanitize(publishedName)
-                ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil)
-            appliedNicknames[accountIdHex] = previewNickname(
-                for: accountIdHex,
-                activeAccountIdHex: activeAccountIdHex,
-                nicknames: nicknames
+            profiles[accountIdHex] = ChatPeerProfile(
+                accountIdHex: accountIdHex,
+                publishedName: PeerDisplayText.sanitize(publishedName)
+                    ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil),
+                nickname: previewNickname(
+                    for: accountIdHex, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames),
+                pictureURL: nil
             )
         }
         record(event.actorAccountIdHex, publishedName: event.actorDisplayName)
         record(event.subjectAccountIdHex, publishedName: event.subjectDisplayName)
-        return ChatPreviewSystemEvent(
-            event: event,
-            activeAccountIdHex: activeAccountIdHex,
-            publishedNames: publishedNames,
-            nicknames: appliedNicknames
-        )
+        return MessageItem.systemText(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: profiles)
     }
 
     private static func previewProjection(
@@ -462,11 +483,10 @@ extension ChatItem {
             presentation.isChatBubble ? RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext) : nil
         // A group-system row reads exactly as the timeline draws it: localized from MDK's structured
         // event, never from the event's English `text`.
-        let systemEvent =
+        let systemEventText =
             presentation == .groupSystem
-            ? systemPreviewEvent(for: preview, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
+            ? systemPreviewText(for: preview, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
             : nil
-        let systemEventText = systemEvent?.text
         let text =
             giphyLabel
             ?? systemEventText
@@ -518,13 +538,7 @@ extension ChatItem {
                 : nil
         }
         guard presentation.isChatBubble else {
-            return PreviewProjection(
-                text: body,
-                attachmentKind: attachmentKind,
-                // Kept only when the line is the event's own wording, which is what a nickname
-                // change rewords in place.
-                systemEvent: systemEventText != nil && body == systemEventText ? systemEvent : nil
-            )
+            return PreviewProjection(text: body, attachmentKind: attachmentKind)
         }
 
         // Your own last word is attributed to you, the way the other clients do it, so a row you
@@ -539,25 +553,15 @@ extension ChatItem {
 
         // A private nickname outranks the published name here exactly as it does in the row title —
         // the last sender is the same person under the same label.
-        let publishedSenderName = PeerDisplayText.sanitize(preview.senderDisplayName)
-        let senderNickname = previewNickname(
-            for: preview.sender,
-            activeAccountIdHex: activeAccountIdHex,
-            nicknames: nicknames
+        let senderName =
+            previewNickname(for: preview.sender, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
+            ?? PeerDisplayText.sanitize(preview.senderDisplayName)
+        let attribution = ChatPreviewAttribution(
+            senderAccountIdHex: preview.sender,
+            senderName: senderName.map(PeerDisplayText.templateFragment),
+            body: body
         )
-        return PreviewProjection(
-            text: attributedPreviewText(body: body, senderName: senderNickname ?? publishedSenderName),
-            attachmentKind: attachmentKind,
-            // Only a sender the row can name is relabelable; an unidentified one still gets
-            // whatever name came with the preview, it just cannot be renamed in place.
-            attribution: preview.sender.nilIfBlank.map { sender in
-                ChatPreviewAttribution(
-                    senderAccountIdHex: sender,
-                    publishedSenderName: publishedSenderName,
-                    body: body
-                )
-            }
-        )
+        return PreviewProjection(text: attribution.line, attachmentKind: attachmentKind, attribution: attribution)
     }
 
     private static func attachmentPreview(kind: ChatListAttachmentKindFfi?, count: UInt32) -> String {
@@ -1493,37 +1497,5 @@ nonisolated extension MessageReaction {
                 reactionMessageIdHex: reaction.reactionMessageIdHex
             )
         }
-    }
-}
-
-nonisolated extension ChatPreviewSystemEvent {
-    /// The line as the timeline words this event, under the names currently applied.
-    var text: String? {
-        var profiles: [String: ChatPeerProfile] = [:]
-        for accountIdHex in [event.actorAccountIdHex, event.subjectAccountIdHex].compactMap({ $0?.nilIfBlank }) {
-            profiles[accountIdHex] = ChatPeerProfile(
-                accountIdHex: accountIdHex,
-                publishedName: publishedNames[accountIdHex],
-                nickname: nicknames[accountIdHex],
-                pictureURL: nil
-            )
-        }
-        return MessageItem.systemText(event, activeAccountIdHex: activeAccountIdHex, senderProfiles: profiles)
-    }
-
-    /// A copy applying `nickname` to `contactAccountIdHex` (normalized), or nil when the event does
-    /// not name that account or already reads that way. Your own account never takes a label: it
-    /// reads as "you" whatever is on file for it.
-    func relabeling(contactAccountIdHex: String, nickname: String?) -> ChatPreviewSystemEvent? {
-        if let active = activeAccountIdHex.flatMap(ContactNicknames.normalizedHex), active == contactAccountIdHex {
-            return nil
-        }
-        let label = PeerDisplayText.sanitize(nickname)
-        var copy = self
-        for accountIdHex in [event.actorAccountIdHex, event.subjectAccountIdHex].compactMap({ $0?.nilIfBlank })
-        where ContactNicknames.normalizedHex(accountIdHex) == contactAccountIdHex {
-            copy.nicknames[accountIdHex] = label
-        }
-        return copy == self ? nil : copy
     }
 }

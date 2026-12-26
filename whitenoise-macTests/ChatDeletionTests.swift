@@ -64,7 +64,7 @@ struct ChatDeletionTests: CachedMediaTestSupport {
             PendingMediaAttachment(fileName: "photo.png", mediaType: "image/png", data: Data("photo".utf8), dim: nil),
             for: draftKey)
         await workspace.sendDraft()
-        let send = try #require(workspace.pendingOutgoingMediaSendTasks.values.first)
+        let send = try #require(workspace.outgoingMessages.attempts.values.first)
         #expect(await waitFor { runtime.uploadMediaCallCount == 1 })
 
         await ChatDeletion.cleanUp(after: "group", accountId: account.id, in: workspace)
@@ -94,8 +94,7 @@ struct ChatDeletionTests: CachedMediaTestSupport {
                 for: draftKey)
         }
         await workspace.sendDraft()
-        let tasks = Array(workspace.outgoingTextSendTasks.values) + workspace.pendingOutgoingMediaSendTasks.values
-        let send = try #require(tasks.first)
+        let send = try #require(workspace.outgoingMessages.attempts.values.first)
         await runtime.messageActionGate.waitUntilReached()
 
         await ChatDeletion.cleanUp(after: "group", accountId: account.id, in: workspace)

@@ -20,9 +20,8 @@ nonisolated struct GroupInfoEditHooks: Sendable {
     /// changes until it is done.
     var savingDidChange: @MainActor (Bool) -> Void = { _ in }
     /// Something reached the group. Runs once per save, after the last commit and before the save
-    /// reports back, failed saves included when an earlier part went through. `imageChanged` says
-    /// whether the picture was among the commits, so cached group images can be dropped.
-    var groupDidChange: @MainActor (_ imageChanged: Bool) async -> Void = { _ in }
+    /// reports back, failed saves included when an earlier part went through.
+    var groupDidChange: @MainActor () async -> Void = {}
 }
 
 /// The drafts behind `GroupInfoEditSheet` and the save that publishes them.
@@ -229,7 +228,7 @@ final class GroupInfoEditViewModel: Identifiable {
         }
 
         if imageCommitted || profileCommitted {
-            await hooks.groupDidChange(imageCommitted)
+            await hooks.groupDidChange()
         }
 
         let failures = [imageFailure, profileFailure].compactMap(\.self)

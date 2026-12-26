@@ -30,8 +30,7 @@ extension WorkspaceState {
     func clearAllComposerDrafts() {
         discardAllComposerDraftPersistenceState()
         cancelAllPendingMediaUploads()
-        cancelAllPendingOutgoingMediaSends()
-        cancelAllOutgoingTextSends()
+        outgoingMessages.remove { _, _ in true }
         draftTextByConversation.removeAll()
         composerMentionSelectionsByConversation.removeAll()
         replyDraftContextByConversation.removeAll()
@@ -112,8 +111,7 @@ extension WorkspaceState {
             let key = ComposerDraftKey(accountId: accountId, chatId: chatId)
             discardComposerDraftPersistenceState(for: key)
             cancelPendingMediaUploads(for: key)
-            cancelPendingOutgoingMediaSends(for: key)
-            cancelOutgoingTextSends(for: key)
+            outgoingMessages.remove { chat, _ in chat == key }
             draftTextByConversation[key] = nil
             composerMentionSelectionsByConversation[key] = nil
             replyDraftContextByConversation[key] = nil
@@ -125,8 +123,7 @@ extension WorkspaceState {
     func clearComposerDrafts(forAccountId accountId: String) {
         discardComposerDraftPersistenceState(forAccountId: accountId)
         cancelPendingMediaUploads(forAccountId: accountId)
-        cancelPendingOutgoingMediaSends(forAccountId: accountId)
-        cancelOutgoingTextSends(forAccountId: accountId)
+        outgoingMessages.remove { chat, _ in chat.accountId == accountId }
         for key in draftTextByConversation.keys.filter({ $0.accountId == accountId }) {
             draftTextByConversation[key] = nil
         }
@@ -296,7 +293,7 @@ extension WorkspaceState {
         attachment: MessageMediaAttachment
     ) {
         guard case .idle = store.state,
-            !pendingOutgoingMediaMessagesByConversation.isEmpty,
+            !outgoingMessages.byChat.isEmpty,
             let accountId = activeAccountId,
             !message.groupIdHex.isEmpty,
             isMediaDisplayAllowed(forAccountId: accountId, groupIdHex: message.groupIdHex),
@@ -333,7 +330,7 @@ extension WorkspaceState {
         groupIdHex: String
     ) -> PendingMediaAttachment? {
         let draftKey = ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
-        return pendingOutgoingMediaMessagesByConversation[draftKey]?
+        return outgoingMessages.byChat[draftKey]?
             .lazy
             .flatMap(\.attachments)
             .first { $0.plaintextSHA256 == digest }
@@ -959,8 +956,8 @@ extension WorkspaceState {
                 // or removes it if the user took it out of the composer meanwhile (also when that
                 // cancelled this copy too late to stop it). A draft cleared or sent while it copied
                 // discards the copy, so a conflict is retried only while the draft still holds the
-                // attachment (set aside by an edit counts), and reported if it happens again.
-                for attempt in 1...2 {
+                // attachment (set aside by an edit counts), and reported after as many as a save's.
+                for attempt in 1...ComposerDraftStore.maxSaveAttempts {
                     do {
                         try await ComposerDraftStore.stageFile(
                             attachment,
@@ -976,7 +973,11 @@ extension WorkspaceState {
                                 $0.id == attachment.id
                             })
                         else { return }
-                        if case MarmotKitError.MessageDraftRevisionConflict = error, attempt == 1 { continue }
+                        if case MarmotKitError.MessageDraftRevisionConflict = error,
+                            attempt < ComposerDraftStore.maxSaveAttempts
+                        {
+                            continue
+                        }
                         self.setBackgroundStatus(
                             String(
                                 format: L10n.string("A draft could not be saved: %@"),

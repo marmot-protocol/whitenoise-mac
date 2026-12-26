@@ -244,7 +244,6 @@ struct ConversationMetadata: Hashable {
     let memberCount: Int
     let disappearingMessageSecs: UInt64
     let isSelfAdmin: Bool
-    var reinitSuccessorGroupIdHex: String? = nil
 
     /// The member count. The disappearing-message timer is drawn beside it by the header
     /// (`DisappearingMessageHeaderSubtitle`) rather than replacing it.

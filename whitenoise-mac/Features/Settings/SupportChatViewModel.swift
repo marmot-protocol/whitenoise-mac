@@ -147,7 +147,7 @@ final class SupportChatViewModel {
         guard let startedChatId,
             let row = conversations.active.first(where: { $0.id == startedChatId })
                 ?? conversations.archived.first(where: { $0.id == startedChatId }),
-            !row.isAuthoritativeGroup, row.selfMembership == .member, row.directPeerAccountIdHex == nil
+            DirectChatChoices.canGoOn(row), row.directPeerAccountIdHex == nil
         else { return nil }
         return row.id
     }

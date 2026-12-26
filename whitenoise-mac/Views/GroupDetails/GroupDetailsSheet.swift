@@ -21,13 +21,10 @@ struct GroupDetailsSheet: View {
     /// The shell's End Group and bulk-leave flags, mirrored for Edit Group Info's hooks so its Save
     /// follows a run that starts or ends while the sheet is open.
     @State private var commitEnvironment = GroupCommitEnvironment()
-    /// A direct chat's groups in common. Kept apart from the contact profile's list, which a
-    /// member's profile sliding in over this pane clears again when it closes.
+    /// A direct chat's groups in common.
     @State private var groupsInCommon = GroupsInCommonViewModel()
     /// A direct chat's Add to Group sheet, while it is open.
     @State private var addToGroupModel: AddToGroupViewModel?
-    /// A returning profile reads the current memberships while the existing rows stay visible.
-    @State private var refreshingGroupsInCommon: GroupsInCommonViewModel?
     /// The developer section's Copy Member List, reset with the editors.
     @State private var memberListModel = GroupMemberListViewModel()
     let chat: ChatItem
@@ -39,6 +36,8 @@ struct GroupDetailsSheet: View {
     /// The account's live block list: the add-members sheet's blocked marks, and a direct chat's
     /// Block User row.
     let blockedUsersModel: BlockedUsersViewModel
+    /// The Shared Media library covers this pane, which stays mounted beneath it.
+    let isSharedMediaLibraryPresented: Bool
     /// Pushes the Shared Media library over Chat Info, inside the inspector.
     let onOpenSharedMediaLibrary: () -> Void
     /// Opens the media viewer over the whole window.
@@ -226,7 +225,10 @@ struct GroupDetailsSheet: View {
                     }
 
                     if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot) {
-                        let lookup = refreshingGroupsInCommon ?? groupsInCommon
+                        // By a page pushed over this pane or by a sheet.
+                        let isCovered =
+                            isSharedMediaLibraryPresented || workspace.contactDetailsTarget != nil
+                            || addToGroupModel != nil
                         GroupsInCommonSection(
                             groups: groupsInCommon.groups,
                             isLoading: groupsInCommon.isLoading,
@@ -240,21 +242,11 @@ struct GroupDetailsSheet: View {
                                 }
                             }
                         )
-                        // Keyed on the model too, so the fresh one a returning profile leaves
-                        // behind (below) reads the chat list again.
-                        .task(
-                            id: GroupsInCommonLoadKey(
-                                peer: peerAccountIdHex, model: ObjectIdentifier(lookup))
-                        ) {
-                            await lookup.load(
-                                contactIdHex: peerAccountIdHex,
-                                excludingGroupIdHex: chat.id,
-                                from: .workspace(workspace)
-                            )
-                            if !Task.isCancelled, refreshingGroupsInCommon === lookup {
-                                groupsInCommon = lookup
-                                refreshingGroupsInCommon = nil
-                            }
+                        .task(id: GroupsInCommonLoadKey(contactIdHex: peerAccountIdHex, isCovered: isCovered)) {
+                            guard !isCovered else { return }
+                            await groupsInCommon.load(
+                                contactIdHex: peerAccountIdHex, excludingGroupIdHex: chat.id,
+                                from: .workspace(workspace))
                         }
                     }
 
@@ -346,6 +338,9 @@ struct GroupDetailsSheet: View {
                         localDeleteModel: canModerate ? safetyModel : nil,
                         localDeleteIdentity: "\(accountId ?? ""):\(groupIdHex)",
                         onLocalGroupForgotten: {
+                            if let accountId {
+                                workspace.purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
+                            }
                             // Close only the pane the reset was confirmed from: same account, this
                             // group's info still open, and no profile opened over it meanwhile.
                             guard workspace.activeAccountId == accountId,
@@ -372,13 +367,8 @@ struct GroupDetailsSheet: View {
                 // Rows scrolling up under the conversation's toolbar controls fade out beneath
                 // them instead of running into the glass.
                 .inspectorTopScrollEdgeEffect()
-                .task(
-                    id: AccountDevicesLoadKey(
-                        chatId: snapshot.groupIdHex,
-                        epoch: conversationModel.snapshot?.header.epoch,
-                        memberCount: conversationModel.snapshot?.header.memberCount
-                    )
-                ) {
+                // Also when MDK turns linked devices on by itself, which is a change to the group.
+                .task(id: GroupVersion(chatId: snapshot.groupIdHex, header: conversationModel.snapshot?.header)) {
                     await accountDevicesModel.load()
                 }
             } else if workspace.isLoadingGroupDetails {
@@ -412,15 +402,6 @@ struct GroupDetailsSheet: View {
         .onChange(of: workspace.activeAccountId) { _, _ in
             invalidateEditors()
         }
-        // A member's profile is pushed over this pane, which stays mounted beneath it. Coming
-        // back starts the groups in common afresh, as the pane rebuilt on return used to, so a
-        // group left or archived meanwhile is not still offered.
-        .onChange(of: workspace.contactDetailsTarget == nil) { wasClosed, isClosed in
-            guard isClosed, !wasClosed, workspace.isGroupDetailsPresented,
-                let snapshot = workspace.groupDetailsSnapshot, directPeerAccountIdHex(in: snapshot) != nil
-            else { return }
-            refreshingGroupsInCommon = GroupsInCommonViewModel()
-        }
         .onChange(of: endingGroupIds, initial: true) { _, ids in
             commitEnvironment.endingGroupIds = ids
         }
@@ -440,13 +421,8 @@ struct GroupDetailsSheet: View {
             .environment(\.isBulkLeavingChats, isBulkLeavingChats)
         }
         .sheet(item: $addToGroupModel) { model in
-            AddToGroupSheet(
-                model: model,
-                isGroupCommitInFlight: isGroupCommitInFlight,
-                // A fresh model reads the groups in common again, now with the new group.
-                onAdded: { refreshingGroupsInCommon = GroupsInCommonViewModel() }
-            )
-            .environment(\.locale, workspace.preferredLocale)
+            AddToGroupSheet(model: model, isGroupCommitInFlight: isGroupCommitInFlight)
+                .environment(\.locale, workspace.preferredLocale)
         }
         .sheet(item: $infoEditModel) { model in
             GroupInfoEditSheet(
@@ -501,12 +477,6 @@ extension View {
     }
 }
 
-/// What a direct chat's groups-in-common load answers for: the peer, and the model it fills.
-private struct GroupsInCommonLoadKey: Equatable {
-    let peer: String
-    let model: ObjectIdentifier
-}
-
 // MARK: - Edit Group Info hooks
 
 /// The two group-commit sources that reach group info through the environment, held where a
@@ -539,12 +509,7 @@ extension GroupInfoEditHooks {
             savingDidChange: { saving in
                 workspace.isSavingGroupProfile = saving
             },
-            groupDidChange: { imageChanged in
-                if imageChanged {
-                    workspace.groupImagePayloadCache = workspace.groupImagePayloadCache.filter {
-                        !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
-                    }
-                }
+            groupDidChange: {
                 guard workspace.activeAccountId == accountId else { return }
                 await workspace.reloadChats(forceFreshSnapshot: true)
                 guard workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex else { return }

@@ -810,6 +810,45 @@ struct NotificationPreviewModeTests: WorkspaceTestSupport {
         #expect(!body.contains(mentioned))
     }
 
+    /// Nothing tells the app when somebody joins a group whose chat is not open, so a banner that
+    /// mentions them cannot rely on what was read about the group earlier.
+    @MainActor
+    @Test func fullPreviewNamesSomeoneWhoJoinedAfterTheRosterWasRead() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
+        let joined = GroupMemberDetailsFfi(
+            memberIdHex: String(repeating: "c", count: 64), account: nil, local: false, isAdmin: false, isSelf: false,
+            npub: LocalNotificationContentTests.alice, displayName: "Carol")
+        var details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(details)
+        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
+        let state = WorkspaceState(
+            localNotificationCenter: notificationCenter,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await state.bootstrap()
+        state.notificationPreviewMode = .full
+        await state.loadGroupDetails(groupIdHex: details.group.groupIdHex)
+
+        details.members.append(joined)
+        runtime.installGroupDetails(details)
+        await state.handleNotificationUpdate(
+            notificationUpdate(
+                account: account,
+                notificationKey: "joined-mention",
+                groupIdHex: details.group.groupIdHex,
+                senderName: "Bob",
+                previewText: "ping @\(joined.npub)",
+                isDm: false,
+                groupName: details.group.name
+            ))
+
+        let body = try #require(notificationCenter.postedRequests.first?.body)
+        #expect(body.contains("@Carol"))
+    }
+
     @MainActor
     @Test func hiddenPreviewModeRevealsNeitherSenderNorContents() async throws {
         // Issue #30: hidden mode must reveal nothing about who or what — generic
@@ -1026,33 +1065,6 @@ struct MarmotKit0104IntegrationTests {
     }
 
     @MainActor
-    @Test func resolvedMetadataMergeKeepsTheAttachmentGlyphWithItsPreview() async throws {
-        let mediaRow = chatListRow(
-            groupIdHex: "group",
-            title: "Planning",
-            preview: "",
-            sender: "alice",
-            timelineAt: 1_700_000_000,
-            attachmentKind: .photo,
-            attachmentCount: 1
-        )
-        let textRow = chatListRow(
-            groupIdHex: "group",
-            title: "Planning",
-            preview: "Ready when you are",
-            sender: "alice",
-            timelineAt: 1_600_000_000
-        )
-        let media = ChatItem(row: mediaRow, activeAccountIdHex: "self")
-        let text = ChatItem(row: textRow, activeAccountIdHex: "self")
-
-        // The merge takes `preview` from the incoming row, so the glyph has to travel with it in
-        // both directions — otherwise a text preview keeps a stale photo glyph.
-        #expect(ChatListOrdering.preservingResolvedMetadata(in: media, from: text).previewAttachmentKind == .photo)
-        #expect(ChatListOrdering.preservingResolvedMetadata(in: text, from: media).previewAttachmentKind == nil)
-    }
-
-    @MainActor
     @Test func chatRowProjectsDurableInteractionFields() async throws {
         let row = ChatListRowFfi(
             groupIdHex: "direct-group",
@@ -1105,7 +1117,6 @@ struct MarmotKit0104IntegrationTests {
         #expect(chat.updatedAt == Date(timeIntervalSince1970: 1_700_000_000))
         #expect(chat.preview == "\(isolated("Alice")): 2 photos")
         #expect(chat.isDirect)
-        #expect(chat.hasAuthoritativeConversationKind)
         #expect(chat.hasUnread && chat.manuallyMarkedUnread && chat.unreadCount == 0)
         #expect(chat.muted && chat.leaveRequestPending)
         #expect(chat.latestMessageDelivery == .failed)

@@ -102,8 +102,8 @@ extension WorkspaceState {
     /// chat-list previews to render "@npub…" mention tokens back as "@Display Name". Reads only
     /// the cache — never triggers a `groupDetails` lookup — so it is safe on the timeline hot path
     /// and cannot re-drive a failed/uncached group's lookup (#40). Empty until some other path
-    /// (chat-list enrichment, the mention picker, sender-name fallback) has warmed the roster, in
-    /// which case mentions keep the truncated-bech32 form.
+    /// (a chat list whose preview mentions someone, the mention picker, sender-name fallback) has
+    /// warmed the roster, in which case mentions keep the truncated-bech32 form.
     ///
     /// The memo is stamped with the nickname set it was built from, so a nickname write costs one
     /// stamp comparison here rather than an eager sweep over every group's projection.

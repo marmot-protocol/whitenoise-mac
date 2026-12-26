@@ -294,11 +294,14 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.append(notification)
     }
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {
         removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
         let matching = Set(
             MacLocalNotificationCenter.notificationIdentifiers(
                 matchingAccountIdHexes: accountIdHexes,
+                groupIdHexes: groupIdHexes,
                 in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
                 includingIdentifiers: includingIdentifiers
             )
@@ -372,7 +375,9 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {}
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
 
@@ -530,29 +535,6 @@ func chatListOrderingTestItem(
         pendingConfirmation: pendingConfirmation,
         selfMembership: selfMembership
     )
-}
-
-func performanceChatItems(count: Int) -> [ChatItem] {
-    (0..<count).map { index in
-        let id = "perf-chat-\(index)"
-        let preview = index.isMultiple(of: 100) ? "launch planning \(index)" : "ordinary preview \(index)"
-        let updatedAt = Date(timeIntervalSince1970: Double(2_000_000_000 - index))
-        let unreadCount = index % 5
-        let unreadMentionCount = index % 2
-        return ChatItem(
-            id: id,
-            title: "Performance Chat \(index)",
-            subtitle: "npub\(index)",
-            preview: preview,
-            updatedAt: updatedAt,
-            avatarSeed: id,
-            pictureURL: nil,
-            unreadCount: unreadCount,
-            unreadMentionCount: unreadMentionCount,
-            isDirect: index.isMultiple(of: 3),
-            pendingConfirmation: false
-        )
-    }
 }
 
 @MainActor

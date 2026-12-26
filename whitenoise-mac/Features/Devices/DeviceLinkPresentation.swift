@@ -1,9 +1,9 @@
 import Foundation
 import MarmotKit
 
-/// Wording for device linking: link states, why a link ended, device status and MDK's
-/// `device group refused: <reason>` refusals. Kept apart from the views so it can be tested and so
-/// every state the bindings can produce has copy.
+/// Wording for device linking: link states, why a link ended, device status and the codes of
+/// MDK's refusals. Kept apart from the views so it can be tested and so every state the bindings
+/// can produce has copy.
 nonisolated enum DeviceLinkPresentation {
     static let maxLabelBytes = 64
 
@@ -501,13 +501,11 @@ nonisolated enum DeviceLinkPresentation {
 
     // MARK: Errors
 
-    static let refusalPrefix = "device group refused: "
-
     static func errorMessage(for error: Error) -> String {
-        guard case MarmotKitError.Runtime(let details) = error, details.hasPrefix(refusalPrefix) else {
+        guard case MarmotKitError.Refused(let code) = error else {
             return UserFacingError.message(for: error)
         }
-        return refusalMessage(String(details.dropFirst(refusalPrefix.count)))
+        return refusalMessage(code)
     }
 
     static func refusalMessage(_ reason: String) -> String {

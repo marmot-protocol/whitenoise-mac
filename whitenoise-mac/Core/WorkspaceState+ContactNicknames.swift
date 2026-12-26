@@ -137,15 +137,15 @@ extension WorkspaceState {
 
     /// Apply a nickname change to everything already materialized, so a user gesture lands
     /// immediately instead of waiting for the next projection. No FFI: every input is either the
-    /// in-memory nickname map or a view model already in hand. The open chat's rows are made again
-    /// instead (`ConversationViewModel.presentAgain`): a name can be anywhere in them.
+    /// in-memory nickname map or a view model already in hand. The chats and the open chat's rows
+    /// (`ConversationViewModel.presentAgain`) are made again instead: a name can be anywhere in them.
     func applyContactNicknameChange(forContactAccountIdHex contactAccountIdHex: String) {
-        guard let accountId = activeAccountId,
+        guard let activeAccount,
             let contact = ContactNicknames.normalizedHex(contactAccountIdHex)
         else { return }
         let nickname = activeContactNicknames.nickname(forContactAccountIdHex: contact)
 
-        relabelChatRows(forAccountId: accountId, contactAccountIdHex: contact, nickname: nickname)
+        redrawChats(account: activeAccount)
         relabelComposeContacts(accountIdHex: contact, nickname: nickname)
         relabelContactDetailsTarget(accountIdHex: contact, nickname: nickname)
         if let relabeled = groupDetailsSnapshot?.relabelingMember(contact, nickname: nickname) {
@@ -190,50 +190,6 @@ extension WorkspaceState {
             contactNicknameLogger.error(
                 "Failed to persist contact-nickname state: \(error.localizedDescription, privacy: .public)"
             )
-        }
-    }
-
-    /// Retitle the direct chats whose peer is this contact, and re-attribute any row whose
-    /// last-message preview names them.
-    ///
-    /// Both in one pass over each list: a rename touches the title of the DM with that person and
-    /// the "Name: message" line of every chat they last spoke in, and splitting them would walk the
-    /// chat list twice and bump its generation twice. The title match is on
-    /// `directPeerAccountIdHex`, which is nil for a group, so it never catches one; the preview
-    /// match is on the last sender, or on the actor or subject of a group-system line ("Alice
-    /// made Bob an admin"), which can be any row. A mention in the preview's own text keeps the old
-    /// name until the row's next update.
-    private func relabelChatRows(forAccountId accountId: String, contactAccountIdHex: String, nickname: String?) {
-        // Returns nil when nothing moved, so an unrelated contact's nickname never churns the
-        // chat-list generation (and with it the memoized sidebar filter).
-        let relabeled: ([ChatItem]) -> [ChatItem]? = { chats in
-            var next = chats
-            var didChange = false
-            for index in next.indices {
-                var candidate = next[index]
-                if let peer = candidate.directPeerAccountIdHex,
-                    ContactNicknames.normalizedHex(peer) == contactAccountIdHex
-                {
-                    candidate = candidate.applyingNickname(nickname)
-                }
-                candidate = candidate.relabelingPreviewSender(
-                    accountIdHex: contactAccountIdHex,
-                    nickname: nickname
-                )
-                guard candidate != next[index] else { continue }
-                next[index] = candidate
-                didChange = true
-            }
-            return didChange ? next : nil
-        }
-
-        // Route through the setters so the chat-list generation bumps and the memoized sidebar
-        // filter recomputes against the new titles.
-        if let chats = relabeled(chatsByAccount[accountId] ?? []) {
-            setChats(chats, forAccountId: accountId)
-        }
-        if let archived = relabeled(archivedChatsByAccount[accountId] ?? []) {
-            setArchivedChats(archived, forAccountId: accountId)
         }
     }
 

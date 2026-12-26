@@ -305,7 +305,7 @@ struct ConversationObservationIsolationTests {
             pendingConfirmation: secondChat.pendingConfirmation,
             selfMembership: secondChat.selfMembership
         )
-        workspace.upsertChat(bumpedSecond, forAccountId: account.id)
+        workspace.setChat(bumpedSecond, forAccountId: account.id)
         await Self.flushLayout(in: host)
         #expect(counter.count == 1)
         #expect(runnerCalls == 0)
@@ -329,26 +329,26 @@ struct ConversationObservationIsolationTests {
             pendingConfirmation: secondChat.pendingConfirmation,
             selfMembership: secondChat.selfMembership
         )
-        workspace.upsertChat(reorderedSecond, forAccountId: account.id)
+        workspace.setChat(reorderedSecond, forAccountId: account.id)
         await Self.flushLayout(in: host)
         #expect(runnerCalls == 1)
         #expect(counter.count == 1)
 
         // Removing an active chat invalidates and re-runs active search without invalidating the parent.
-        workspace.removeChatFromList(chatId: secondChat.id, forAccountId: account.id)
+        workspace.setChats(workspace.activeChats.filter { $0.id != secondChat.id }, forAccountId: account.id)
         #expect(await host.settle { !search.isSearching && runnerCalls == 2 })
         #expect(counter.count == 1)
 
         // Dismiss, restore the chat while inactive, reopen search, and remove it again: must re-run.
         search.dismiss()
         #expect(await host.settle { !search.isActive })
-        workspace.upsertChat(secondChat, forAccountId: account.id)
+        workspace.setChat(secondChat, forAccountId: account.id)
         await Self.flushLayout(in: host)
 
         search.activate(initialQuery: "release")
         #expect(await host.settle { !search.isSearching && runnerCalls == 3 })
 
-        workspace.removeChatFromList(chatId: secondChat.id, forAccountId: account.id)
+        workspace.setChats(workspace.activeChats.filter { $0.id != secondChat.id }, forAccountId: account.id)
         #expect(await host.settle { !search.isSearching && runnerCalls == 4 })
         #expect(counter.count == 1)
     }
@@ -365,12 +365,25 @@ struct ConversationObservationIsolationTests {
         var renamed = open
         renamed.title = "Renamed"
 
-        #expect(!Self.changes(workspace.selectedChat) { workspace.upsertChat(other, forAccountId: accountId) })
+        #expect(!Self.changes(workspace.selectedChat) { workspace.setChat(other, forAccountId: accountId) })
         #expect(!Self.changes(workspace.selectedChat) { workspace.setChats(chats, forAccountId: accountId) })
-        #expect(Self.changes(workspace.selectedChat) { workspace.upsertChat(renamed, forAccountId: accountId) })
+        #expect(Self.changes(workspace.selectedChat) { workspace.setChat(renamed, forAccountId: accountId) })
         #expect(workspace.selectedChat?.title == "Renamed")
         #expect(Self.changes(workspace.selectedChat) { workspace.removeChats(forAccountId: accountId) })
         #expect(workspace.selectedChat == nil)
+        #expect(Self.changes(workspace.selectedChat) { workspace.setArchivedChats([renamed], forAccountId: accountId) })
+        #expect(workspace.selectedChat == renamed)
+    }
+
+    /// Every name that arrives draws all chats again, mostly with nothing to change.
+    @MainActor
+    @Test func chatsDrawnAgainWithoutAChangeTellNobody() throws {
+        let workspace = WorkspaceState.preview()
+        let accountId = try #require(workspace.activeAccountId)
+        let chats = workspace.activeChats
+
+        #expect(!Self.changes(workspace.activeChats) { workspace.setChats(chats, forAccountId: accountId) })
+        #expect(Self.changes(workspace.activeChats) { workspace.setChats([], forAccountId: accountId) })
     }
 
     /// Archiving changes nothing about the chat itself, so the menu has to follow the archive.
@@ -427,7 +440,7 @@ struct ConversationObservationIsolationTests {
 
         var updated = chat
         updated.title = "Renamed"
-        workspace.upsertChat(updated, forAccountId: account.id)
+        workspace.setChat(updated, forAccountId: account.id)
         #expect(workspace.selectedChat == updated)
         await Self.flushLayout(in: host)
 

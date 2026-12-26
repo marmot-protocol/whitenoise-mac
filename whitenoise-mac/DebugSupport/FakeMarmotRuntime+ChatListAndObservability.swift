@@ -74,16 +74,12 @@
             return storedAuditLogSettings
         }
         func setAuditLogSource(source: AuditLogSourceFfi) throws -> AuditLogSourceFfi {
-            auditLogSourceSetCallCount += 1
             recordSyncCall("setAuditLogSource")
-            auditLogSource = source
             return source
         }
         func setAuditOtlpConfigV5(config: AuditOtlpConfigV5Ffi) throws -> AuditOtlpConfigV5Ffi {
-            auditOtlpConfigV5SetCallCount += 1
             recordSyncCall("setAuditOtlpConfigV5")
             if let setAuditOtlpConfigV5Error { throw setAuditOtlpConfigV5Error }
-            auditOtlpConfigV5 = config
             // The core confirms what it stored but never echoes the token back.
             var stored = config
             stored.authorizationBearerToken = nil
@@ -161,8 +157,6 @@
             if let productAnalyticsRuntimeConfigError {
                 throw productAnalyticsRuntimeConfigError
             }
-            productAnalyticsRuntimeConfig = config
-            productAnalyticsRuntimeConfigSetCallCount += 1
         }
         func setProductAnalyticsActivity(activity: ProductAnalyticsActivityFfi) async throws {
             productAnalyticsActivity = activity
@@ -440,7 +434,9 @@
             return makePresentedChatListSnapshot(includeArchived: includeArchived)
         }
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {
-            makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == groupIdHex }
+            if let presentedChatListRowError { throw presentedChatListRowError }
+            let currentId = reinitSuccessorIds[groupIdHex] ?? groupIdHex
+            return makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == currentId }
         }
         private func makePresentedChatListSnapshot(includeArchived: Bool) -> PresentedChatListSnapshotFfi {
             if let presentedChatListSnapshot {
@@ -455,7 +451,8 @@
                 includeArchived: includeArchived
             )
         }
-        private func makePresentedChatListSnapshot(
+        /// The list MDK would make of these rows, given the installed groups and profiles.
+        func makePresentedChatListSnapshot(
             rows sourceRows: [ChatListRowFfi],
             includeArchived: Bool
         ) -> PresentedChatListSnapshotFfi {
@@ -704,8 +701,8 @@
                         deleted: message.deleted
                     )
                 },
-                unreadCount: 0,
-                hasUnread: false,
+                unreadCount: unreadGroupIds.contains(group.groupIdHex) ? 1 : 0,
+                hasUnread: unreadGroupIds.contains(group.groupIdHex),
                 unreadMentionCount: 0,
                 unreadMention: false,
                 firstUnreadMessageIdHex: nil,

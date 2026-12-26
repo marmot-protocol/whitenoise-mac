@@ -23,6 +23,7 @@ final class MediaLibraryWindowCoordinator {
     @ObservationIgnored private var showMainWindow: (() -> Void)?
     @ObservationIgnored private var dismissMainMediaViewer: (() -> Void)?
     @ObservationIgnored private var cancelActiveDictation: (() -> Void)?
+    @ObservationIgnored private var isAppLocked: (() -> Bool)?
     @ObservationIgnored private var windowCloseObserver: AnyCancellable?
 
     init(workspace: WorkspaceState, notificationCenter: NotificationCenter = .default) {
@@ -44,6 +45,10 @@ final class MediaLibraryWindowCoordinator {
 
     func installMainViewerDismisser(_ dismiss: @escaping () -> Void) {
         dismissMainMediaViewer = dismiss
+    }
+
+    func installAppLockGuard(_ isLocked: @escaping () -> Bool) {
+        isAppLocked = isLocked
     }
 
     /// Cancels active chat dictation when Media & Files (or a sheet attached to it) becomes key,
@@ -72,7 +77,9 @@ final class MediaLibraryWindowCoordinator {
     }
 
     func open(show: (() -> Void)? = nil) {
-        guard let workspace, workspace.showsMessengerChrome, let account = workspace.activeAccount else {
+        guard isAppLocked?() != true,
+            let workspace, workspace.showsMessengerChrome, let account = workspace.activeAccount
+        else {
             return
         }
         cancelActiveDictation?()
@@ -107,6 +114,7 @@ final class MediaLibraryWindowCoordinator {
     /// expanding frozen `WorkspaceState`.
     @discardableResult
     func openAttachmentSource(groupIdHex: String, messageIdHex: String) -> GlobalMessageNavigationTarget? {
+        guard isAppLocked?() != true else { return nil }
         guard let workspace,
             let account = workspace.activeAccount,
             let chat = workspace.activeChats.first(where: { $0.id == groupIdHex })

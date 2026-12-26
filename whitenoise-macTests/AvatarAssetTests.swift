@@ -29,9 +29,7 @@ struct AvatarAssetTests {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { !model.presentedRows.isEmpty })
 
         let chat = model.chats(view: .chats, nicknames: .none).first
         #expect(chat?.isDirect == true)
@@ -139,11 +137,12 @@ struct AvatarAssetTests {
     @Test func namedTwoMemberGroupDrawsTheSameAvatarInTheChatListAndTheConversation() {
         let selfHex = String(repeating: "f", count: 64)
         let peerHex = String(repeating: "a", count: 64)
-        let (row, presented) = Self.namedPair(
+        var (row, presented) = Self.namedPair(
             groupHex: String(repeating: "3", count: 64), peerHex: peerHex,
             avatar: .remoteImage(url: "https://example.com/alice.png", cacheKey: "alice-cache-key"),
             avatarSource: .peerProfile
         )
+        presented.avatarAsset = Self.asset(target: row.groupIdHex, reference: "alice-ref", byteCount: 1)
 
         let listed = ChatItem(
             presented: presented,
@@ -159,6 +158,7 @@ struct AvatarAssetTests {
 
         #expect(listed.pictureURL == nil)
         #expect(listed.groupImagePayload == nil)
+        #expect(presented.picture(from: ["alice-ref": Self.bytes(reference: "alice-ref", data: Data([1]))]) == nil)
         #expect(opened.pictureURL == nil)
         #expect(opened.groupImagePayload == nil)
     }
@@ -224,10 +224,20 @@ struct AvatarAssetTests {
         #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([1])])
         #expect(runtime.readAvatarReferenceBatches.isEmpty)
 
+        // A new picture is read after the list. The old one stays until then.
         presented.avatarAsset = Self.asset(target: "group", reference: "new-team-ref", byteCount: 1)
         runtime.presentedChatListSnapshot = snapshot()
         await workspace.reloadChats(forceFreshSnapshot: true)
+        #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([1])])
 
+        workspace.redrawChats(
+            account: active, pictures: ["new-team-ref": Self.bytes(reference: "new-team-ref", data: Data([2]))])
+        #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([2])])
+        // Drawn again for another reason, such as a new name, the chat keeps it.
+        workspace.redrawChats(account: active)
+        #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([2])])
+        // One that could not be read is not drawn, as in the sidebar.
+        workspace.redrawChats(account: active, pictures: [:])
         #expect(workspace.activeChats.map(\.groupImagePayload) == [nil])
     }
 

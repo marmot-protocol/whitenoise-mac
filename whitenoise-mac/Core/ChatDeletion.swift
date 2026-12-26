@@ -27,8 +27,7 @@ enum ChatDeletion {
     static func cleanUp(after groupIdHex: String, accountId: String, in workspace: WorkspaceState) async {
         let sends = WorkspaceState.ComposerDraftKey(accountId: accountId, chatId: groupIdHex)
         // First, because a photo being sent is written to the cache once MDK has it.
-        workspace.cancelOutgoingTextSends(for: sends)
-        workspace.cancelPendingOutgoingMediaSends(for: sends)
+        workspace.outgoingMessages.remove { chat, _ in chat == sends }
         workspace.cancelMediaDownloads { $0.accountId == accountId && $0.groupIdHex == groupIdHex }
         await workspace.mediaDiskCache.purgeChat(groupIdHex, accountId: accountId)
         await workspace.refreshMediaCacheFootprint()

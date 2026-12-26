@@ -29,25 +29,23 @@ final class ChatListViewModel {
     @ObservationIgnored private var activeWindowCommands: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var activePagingCommandID: UUID?
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
-    @ObservationIgnored private var latestSnapshot: PresentedChatListSnapshotFfi?
+    /// The live list that arrived last, timed then. The shell can install its observer later, and more than once.
+    @ObservationIgnored private var latestReading: ChatListReading?
     /// Bumped when Settings clears the account's avatar cache. Live chat-list subscriptions keep
     /// running across a cache wipe, so cancelling `subscriptionTask`/`windowTask` cannot fence an
     /// in-flight `AvatarAssetReads.read` started before the wipe from returning stale bytes into
     /// `avatarBytesByReference`.
     @ObservationIgnored private var avatarCacheClearEpoch: UInt64 = 0
-    @ObservationIgnored private var snapshotObserver: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
-    /// Group id → the peer a direct chat this account left was with. MDK presents such a chat
-    /// with no `peerId` and titles it `.unnamedGroup`, so `chatItems(for:nicknames:)` names it from this
-    /// instead. Defaults to nobody; the shell (`whitenoise_macApp`) installs a closure reading
+    @ObservationIgnored private var snapshotObserver: (@MainActor (ChatListReading) async -> Void)?
+    /// Called when the pictures of a list the observer already has have been read (`avatarBytesByReference`).
+    /// The shell installs a closure that hands them to the workspace.
+    @ObservationIgnored var picturesRead: @MainActor () -> Void = {}
+    /// Group id → the person a direct chat was with that they or this account have left. MDK names
+    /// nobody for such a chat, so `chatItems(for:nicknames:)` names it from this. Defaults to nobody;
+    /// the shell (`whitenoise_macApp`) installs a closure reading
     /// `WorkspaceState.rememberedDirectPeersByAccount`, an observed property — a row built through
-    /// it re-renders when the backfill or a snapshot records that chat's peer.
+    /// it re-renders when that person is recorded, or their name changes.
     @ObservationIgnored var rememberedDirectPeer: @MainActor (String) -> RememberedDirectPeer? = { _ in nil }
-    /// Group id → the roster the workspace has read for it, or nil when none is cached. An unnamed
-    /// `.group` row takes its remembered peer only when this shows nobody else left in it — a
-    /// direct chat the other person left — so a real unnamed group is never named after one
-    /// person. Installed by the shell over `WorkspaceState.groupMemberDetailsCache`, which is
-    /// observed: the row re-renders named once that roster lands.
-    @ObservationIgnored var cachedRoster: @MainActor (String) -> [GroupMemberDetailsFfi]? = { _ in nil }
 
     init(
         account: AccountItem,
@@ -90,11 +88,11 @@ final class ChatListViewModel {
     }
 
     func setSnapshotObserver(
-        _ observer: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
+        _ observer: (@MainActor (ChatListReading) async -> Void)?
     ) async {
         snapshotObserver = observer
-        if let latestSnapshot, let observer {
-            await observer(latestSnapshot)
+        if let latestReading, let observer {
+            await observer(latestReading)
         }
     }
 
@@ -213,27 +211,14 @@ final class ChatListViewModel {
         nicknames: ContactNicknames,
         mentionNames: MarkdownMentionNames = [:]
     ) -> ChatItem {
-        let departedPeer = ChatItem.departedDirectPeer(
-            of: presented,
-            remembered: rememberedDirectPeer,
-            cachedRoster: cachedRoster
-        )
-        let peerId = presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex
-        let peerNickname = peerId.flatMap {
-            nicknames.nickname(forContactAccountIdHex: $0)
-        }
-        return ChatItem(
+        ChatItem(
             presented: presented,
             activeAccountIdHex: account.accountIdHex,
-            nickname: peerNickname,
             nicknames: nicknames,
-            avatarPayload: AvatarAssetReads.drawablePayload(
-                presented.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] }),
-            isBlockedDirectPeer: peerId.map {
-                blockedUsersModel?.isBlocked(accountID: $0) == true
-            } ?? false,
+            avatarPayload: presented.picture(from: avatarBytesByReference),
+            isBlocked: { blockedUsersModel?.isBlocked(accountID: $0) == true },
             mentionNames: mentionNames,
-            departedPeer: departedPeer
+            rememberedPeer: rememberedDirectPeer
         )
     }
 
@@ -475,6 +460,12 @@ final class ChatListViewModel {
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
         guard !Task.isCancelled else { return }
+        let reading = ChatListReading(snapshot: snapshot, account: account, askedAt: .now)
+        latestReading = reading
+        let picturesFollow = !missingAvatarReferences(for: snapshot.rows).isEmpty
+        // Before its pictures: a re-read asked for while they are read is newer than this list.
+        await snapshotObserver?(reading)
+        // The window may have read some of them meanwhile.
         let missingReferences = missingAvatarReferences(for: snapshot.rows)
         let payloads: [String: AvatarBytesFfi]
         if missingReferences.isEmpty {
@@ -495,13 +486,10 @@ final class ChatListViewModel {
             }
         }
         guard !Task.isCancelled else { return }
-        latestSnapshot = snapshot
         presentedRows = snapshot.rows
         mergeAndPruneAvatarBytes(payloads)
         hasLoaded = true
         loadFailure = nil
-        if let snapshotObserver {
-            await snapshotObserver(snapshot)
-        }
+        if picturesFollow { picturesRead() }
     }
 }

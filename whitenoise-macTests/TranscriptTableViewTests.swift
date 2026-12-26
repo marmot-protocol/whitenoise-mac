@@ -211,14 +211,17 @@ struct TranscriptTableViewTests {
             let model = try #require(chat.scope.selectedConversationModel)
 
             passes[0].release()
-            _ = await chat.host.settle(until: { model.hasPresentedWindow })
+            #expect(await chat.host.settle(until: { model.hasPresentedWindow }))
+            // Time for the window to choose where to open, while there are no messages yet.
             _ = await chat.host.settle(timeout: .milliseconds(300), until: { false })
+            #expect(!chat.workspace.transcript.isLoaded)
             passes[1].release()
             await first.value
             await second.value
-            _ = await chat.host.settle(timeout: .seconds(20), until: { !model.visibleMessageIds.isEmpty })
 
-            #expect(model.visibleMessageIds.contains("message-31"))
+            #expect(
+                await chat.host.settle(
+                    timeout: .seconds(20), until: { model.visibleMessageIds.contains("message-31") }))
             #expect(!model.visibleMessageIds.contains("message-60"))
         }
     }
@@ -230,12 +233,16 @@ struct TranscriptTableViewTests {
             chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "a", timelineAt: 1),
             showing: halfReadChat()
         ) { chat in
-            _ = await chat.host.settle(until: { !chat.model.visibleMessageIds.isEmpty })
+            #expect(await chat.host.settle(until: { chat.model.visibleMessageIds.contains("message-31") }))
 
             chat.workspace.selection = nil
             chat.workspace.selection = .chat("group")
+            // The chat keeps its model. Forget what the transcript reported before it was emptied.
+            chat.model.setVisibleMessageIds([], isAtBottom: false)
 
             #expect(await chat.host.settle(until: { chat.workspace.transcript.messages.count == 60 }))
+            #expect(await chat.host.settle(until: { chat.model.visibleMessageIds.contains("message-31") }))
+            #expect(!chat.model.visibleMessageIds.contains("message-60"))
         }
     }
 

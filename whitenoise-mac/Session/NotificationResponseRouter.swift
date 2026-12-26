@@ -69,6 +69,7 @@ final class NotificationResponseRouter {
     /// because the shell replaces the account scope on every switch.
     private let onboarding: @MainActor () -> OnboardingCoordinator?
     private let onOpenSettingsPage: @MainActor (SettingsPage) -> Void
+    private let appLock: AppLockController?
     /// The latest click that could not be answered yet. One, not a queue: a later click supersedes
     /// an earlier one, as it would on screen.
     private(set) var pendingResponse: [String: String]?
@@ -82,11 +83,13 @@ final class NotificationResponseRouter {
         workspace: WorkspaceState,
         snapshotReader: (any ConversationMessageSnapshotReading)? = nil,
         onOpenSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+        appLock: AppLockController? = nil,
         onboarding: @escaping @MainActor () -> OnboardingCoordinator?
     ) {
         self.workspace = workspace
         self.actionHandler = NotificationActionHandler(workspace: workspace, snapshotReader: snapshotReader)
         self.onOpenSettingsPage = onOpenSettingsPage
+        self.appLock = appLock
         self.onboarding = onboarding
     }
 
@@ -110,12 +113,16 @@ final class NotificationResponseRouter {
             route(response.userInfo)
             completion()
         case .reply, .markRead:
+            guard appLock?.isLocked != true else {
+                completion()
+                return
+            }
             switch workspace.phase {
             case .bootstrapping:
                 pendingActions.append(PendingAction(response: response, completion: completion))
             case .ready, .onboarding:
                 Task { @MainActor [weak self] in
-                    if let self {
+                    if let self, self.appLock?.isLocked != true {
                         _ = await self.actionHandler.handle(response)
                     }
                     completion()
@@ -129,6 +136,11 @@ final class NotificationResponseRouter {
     func route(_ userInfo: [String: String]) {
         let isSecurityAlert = userInfo["settingsPage"] == "devices"
         guard userInfo["groupIdHex"] != nil || isSecurityAlert else { return }
+        if let appLock, appLock.isLocked {
+            appLock.enqueueOrRouteNotificationResponse(userInfo) { _ in }
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            return
+        }
         switch workspace.phase {
         case .ready:
             pendingResponse = nil
@@ -194,7 +206,7 @@ final class NotificationResponseRouter {
             for entry in queued {
                 if let self {
                     if case .failed = self.workspace.phase {
-                    } else {
+                    } else if self.appLock?.isLocked != true {
                         _ = await self.actionHandler.handle(entry.response)
                     }
                 }

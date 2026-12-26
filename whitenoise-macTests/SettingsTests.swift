@@ -1833,7 +1833,6 @@ struct SettingsTests: WorkspaceTestSupport {
         await state.bootstrap()
 
         #expect(runtime.auditOtlpConfigV5SetCallCount == 1)
-        #expect(runtime.auditOtlpConfigV5 == nil)
         #expect(state.backgroundStatus == nil)
         // Everything after the audit destination is still configured.
         #expect(runtime.productAnalyticsRuntimeConfigSetCallCount == 1)

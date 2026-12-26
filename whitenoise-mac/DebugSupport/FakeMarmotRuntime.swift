@@ -449,8 +449,6 @@
         var productRecordResult: ProductRecordResultFfi = .recorded
         var recordedHostTimings: [(String, UInt64, HostPerformanceOutcomeFfi)] = []
         var recordedProductEvents: [ProductEventFfi] = []
-        var productAnalyticsRuntimeConfig: ProductAnalyticsRuntimeConfigFfi?
-        var productAnalyticsRuntimeConfigSetCallCount = 0
         var productAnalyticsActivity: ProductAnalyticsActivityFfi?
         var productAnalyticsActivities: [ProductAnalyticsActivityFfi] = []
         var productAnalyticsFlushCount = 0
@@ -470,6 +468,10 @@
         let followReadGate = BlockingFfiGate()
         let followListReadGate = BlockingFfiGate()
         var groups: [AppGroupRecordFfi] = []
+        /// The successors of the chats MDK has replaced, by their old id. It answers for one with the
+        /// chat that took its place.
+        var reinitSuccessorIds: [String: String] = [:]
+        var presentedChatListRowError: Error?
         /// Groups whose SelfRemove has published but not yet been committed by a remaining member —
         /// the durable, possibly permanent `leaveRequestPending` the chat list has to render.
         var pendingLeaveGroupIds: Set<String> = []
@@ -786,7 +788,6 @@
         var groupImageChangeError: Error?
         /// Thrown by `updateGroupAvatarUrl` the same way.
         var updateGroupAvatarUrlError: Error?
-        var downloadGroupImageCallCount = 0
         var downloadedGroupImage = Data([0x89, 0x50, 0x4E, 0x47])
         /// Advisory refusals the fake core raises on group changes, by group: each stands until the
         /// test clears it, exactly as MDK's does until the group catches up or the relay accepts.
@@ -857,7 +858,9 @@
         }
         var _nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
-        var lastPackageFetchBootstrapRelays: [String] = []
+        /// The relays each of the two reads was given. The settings page starts both at once.
+        var lastKeyPackageRefreshBootstrapRelays: [String] = []
+        var lastKeyPackageRelayEventsBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
         /// How many times the profile was actually pushed at the network. A deterministic witness for
         /// "Cancel published nothing".
@@ -896,7 +899,6 @@
         /// packages on this Mac. Each has its answer by then.
         let settingsReadGate = AsyncFfiGate()
         let localKeyPackagesGate = BlockingFfiGate()
-        var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
         /// not duplicate the per-account profile fetch.
@@ -906,12 +908,17 @@
         }
         var _userProfileCallCount = 0
         var accountRelayListsCallCount = 0
-        /// Per-group call count for `groupDetails`, used to assert chat-list enrichment runs
-        /// through the incremental per-row path (issue #40 regression).
+        /// Per-group call count for `groupDetails`.
         var groupDetailsCallCounts: [String: Int] {
             recordedStateLock.withLock { _groupDetailsCallCounts }
         }
         var _groupDetailsCallCounts: [String: Int] = [:]
+        /// The groups each `groupMemberIdsPage` call asked for.
+        var groupMemberIdsPages: [[String]] {
+            recordedStateLock.withLock { _groupMemberIdsPages }
+        }
+        var _groupMemberIdsPages: [[String]] = []
+        /// Groups neither `groupDetails` nor `groupMemberIdsPage` can read.
         var groupDetailsFailureGroupIds = Set<String>()
         /// Details `groupDetails` answers for one account only, keyed by account ref then group id.
         /// Everything else in this fake is account-agnostic, so a test that needs two accounts to
@@ -1003,6 +1010,8 @@
             markTimelineMessageReadGate.didReach
         }
         var markTimelineMessageReadError: Error?
+        /// Groups whose chat rows report unread messages, also the row a read returns.
+        var unreadGroupIds: Set<String> = []
         /// Issue #134 reentrancy-test support: when armed, the first group-avatar update FFI call
         /// suspends until `releaseGroupAvatarUpdateGate()` is invoked, holding the first invocation
         /// in-flight so a test can issue an overlapping clear/set action and assert the guard dropped it.
@@ -1203,10 +1212,13 @@
         /// Thrown by `setAuditOtlpConfigV5`, standing in for the core rejecting a destination.
         var setAuditOtlpConfigV5Error: Error?
         var localNotificationsEnabledSet: Bool?
-        var auditLogSource: AuditLogSourceFfi?
-        var auditLogSourceSetCallCount = 0
-        var auditOtlpConfigV5: AuditOtlpConfigV5Ffi?
-        var auditOtlpConfigV5SetCallCount = 0
+        // Two set-ups of the observability runtime can overlap, each on its own thread, so their calls
+        // are counted from the locked record and what they set is not kept.
+        var auditLogSourceSetCallCount: Int { syncCallThreadRecord("setAuditLogSource").count }
+        var auditOtlpConfigV5SetCallCount: Int { syncCallThreadRecord("setAuditOtlpConfigV5").count }
+        var productAnalyticsRuntimeConfigSetCallCount: Int {
+            syncCallThreadRecord("setProductAnalyticsRuntimeConfig").count
+        }
         var deletedAuditLogFilePaths: [String] = []
         var didPostAuditLogTrackerUpdate = false
         var relayTelemetryRuntimeConfig: RelayTelemetryRuntimeConfigFfi?
