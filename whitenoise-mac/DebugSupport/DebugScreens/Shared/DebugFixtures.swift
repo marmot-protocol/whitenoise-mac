@@ -157,6 +157,7 @@
         func authorizationStatus() async -> LocalNotificationAuthorizationStatus { .denied }
         func requestAuthorization() async throws -> LocalNotificationAuthorizationStatus { .denied }
         func post(_ notification: LocalNotificationRequest) async throws {}
+        func removeAllNotifications() {}
         func removeNotifications(
             forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]
         ) async {}
