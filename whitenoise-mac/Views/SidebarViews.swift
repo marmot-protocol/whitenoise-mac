@@ -1569,7 +1569,7 @@ private struct ChatSidebarRowMenuItems: View {
                     .disabled(workspace.isMutatingChatPreferences(chat))
                 }
 
-                ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
+                ChatMuteMenu(actions: actions, locale: locale, isCurrent: { true })
 
                 Button {
                     Task { await actions.setArchived(!isArchived) }

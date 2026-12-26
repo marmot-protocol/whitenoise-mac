@@ -7,7 +7,11 @@ import SwiftUI
 /// Only the most-used actions carry a symbol (M-30): read state, Pin, Mute and Archive. They are
 /// plain SF Symbols, which a menu draws as templates in its own monochrome (M-11, M-22). Select,
 /// Leave and Delete are text only.
+///
+/// The conversation's `⋯` menu and the menu bar's Conversation menu use the same labels for the
+/// actions they share with the row menu (K03, #1418).
 nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable {
+    case markRead
     case markUnread
     case clearUnread
     case mute
@@ -24,6 +28,7 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
     /// `nil` for a text-only item.
     var systemImage: String? {
         switch self {
+        case .markRead: "message"
         case .markUnread: "message.badge"
         case .clearUnread: "message"
         case .mute: "bell.slash"
@@ -38,6 +43,7 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
 
     var titleKey: String {
         switch self {
+        case .markRead: "Mark as Read"
         case .markUnread: "Mark as Unread"
         case .clearUnread: "Clear Unread Reminder"
         case .mute: "Mute"
@@ -55,13 +61,22 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
 }
 
 /// A menu item's label: the action's title, beside its template symbol when it has one.
+///
+/// `locale` is for menus built outside the window's view hierarchy (the menu bar), whose
+/// environment locale is the system's, not the app's.
+///
+/// The label asks for its symbol explicitly: a menu in the window's toolbar draws a `Label` as its
+/// title only, so the conversation's `⋯` menu showed no symbol without it (#1418).
 struct ChatRowMenuLabel: View {
-    @Environment(\.locale) private var locale
+    @Environment(\.locale) private var environmentLocale
     let action: ChatRowMenuAction
+    var locale: Locale? = nil
 
     var body: some View {
+        let locale = locale ?? environmentLocale
         if let systemImage = action.systemImage {
             Label(L10n.string(action.titleKey, locale: locale), systemImage: systemImage)
+                .labelStyle(.titleAndIcon)
         } else {
             Text(L10n.string(action.titleKey, locale: locale))
         }
@@ -186,7 +201,6 @@ struct ChatMenuActions {
 struct ChatMuteMenu: View {
     let actions: ChatMenuActions
     let locale: Locale
-    var showsRowIcon = false
     let isCurrent: () -> Bool
 
     var body: some View {
@@ -198,7 +212,7 @@ struct ChatMuteMenu: View {
                         await actions.workspace.clearChatMuted(actions.chat)
                     }
                 } label: {
-                    label(.unmute)
+                    ChatRowMenuLabel(action: .unmute, locale: locale)
                 }
             } else {
                 Menu {
@@ -214,20 +228,11 @@ struct ChatMuteMenu: View {
                         }
                     }
                 } label: {
-                    label(.mute)
+                    ChatRowMenuLabel(action: .mute, locale: locale)
                 }
             }
         }
         .disabled(!actions.canChangePreferences)
-    }
-
-    @ViewBuilder
-    private func label(_ action: ChatRowMenuAction) -> some View {
-        if showsRowIcon {
-            ChatRowMenuLabel(action: action)
-        } else {
-            Text(L10n.string(action.titleKey, locale: locale))
-        }
     }
 }
 
