@@ -441,6 +441,10 @@
         let followReadGate = BlockingFfiGate()
         let followListReadGate = BlockingFfiGate()
         var groups: [AppGroupRecordFfi] = []
+        /// The successors of the chats MDK has replaced, by their old id. It answers for one with the
+        /// chat that took its place.
+        var reinitSuccessorIds: [String: String] = [:]
+        var presentedChatListRowError: Error?
         /// Groups whose SelfRemove has published but not yet been committed by a remaining member —
         /// the durable, possibly permanent `leaveRequestPending` the chat list has to render.
         var pendingLeaveGroupIds: Set<String> = []

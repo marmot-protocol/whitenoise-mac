@@ -52,18 +52,22 @@ extension WorkspaceState {
         }
     }
 
-    private func persistHiddenMessages(for scope: HiddenMessageScope) {
-        guard let hiddenMessageStore else { return }
+    /// Returns false when the chat's record could not be stored.
+    @discardableResult
+    private func persistHiddenMessages(for scope: HiddenMessageScope) -> Bool {
+        guard let hiddenMessageStore else { return true }
         do {
             if let ids = hiddenMessageIdsByChat[scope], !ids.isEmpty {
                 try hiddenMessageStore.write(ids, for: scope)
             } else {
                 try hiddenMessageStore.remove(for: scope)
             }
+            return true
         } catch {
             hiddenMessageLogger.error(
                 "Failed to persist hidden-message state: \(error.localizedDescription, privacy: .public)"
             )
+            return false
         }
     }
 
@@ -104,7 +108,20 @@ extension WorkspaceState {
         return messages.filter { !hidden.contains($0.id) }
     }
 
-    /// Forget the hidden set for a chat once it is removed, mirroring the per-chat caches.
+    /// Messages deleted from this device stay deleted in the chat that replaced theirs, which shows
+    /// the old messages too. The old record goes only once the new one is known to be stored.
+    func moveHiddenMessages(accountId: String, from groupIdHex: String, to successorGroupIdHex: String) {
+        let messageIds = hiddenMessageIds(accountId: accountId, groupIdHex: groupIdHex)
+        guard !messageIds.isEmpty else { return }
+        hideMessageLocally(accountId: accountId, groupIdHex: successorGroupIdHex, messageIds: messageIds)
+        // Written once more to be sure: that write, or the one of an earlier attempt, may have failed.
+        guard persistHiddenMessages(for: hiddenMessagesScope(accountId: accountId, groupIdHex: successorGroupIdHex))
+        else { return }
+        purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
+    }
+
+    /// Forget the hidden set of a chat the user deleted. Not of one that only left the chat list: it
+    /// may be in quarantine, and its deleted messages would be back with it.
     func purgeHiddenMessages(accountId: String, groupIdHex: String) {
         let scope = hiddenMessagesScope(accountId: accountId, groupIdHex: groupIdHex)
         hiddenMessageIdsByChat[scope] = nil

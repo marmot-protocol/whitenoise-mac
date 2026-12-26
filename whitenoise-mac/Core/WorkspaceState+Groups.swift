@@ -91,8 +91,7 @@ extension WorkspaceState {
             conversationMetadataByChat[chat.id] = ConversationMetadata(
                 memberCount: resolvedDetails.members.count,
                 disappearingMessageSecs: resolvedDetails.group.disappearingMessageSecs,
-                isSelfAdmin: resolvedManagement.isSelfAdmin,
-                reinitSuccessorGroupIdHex: resolvedDetails.group.successorGroupIdHex
+                isSelfAdmin: resolvedManagement.isSelfAdmin
             )
         } catch {
             // A read the group's next change cancelled says nothing about what is shown.
@@ -1381,6 +1380,7 @@ extension WorkspaceState {
                 accountRef: accountRef,
                 groupIdHex: groupIdHex
             )
+            purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
             guard activeAccountId == accountId else { return }
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()

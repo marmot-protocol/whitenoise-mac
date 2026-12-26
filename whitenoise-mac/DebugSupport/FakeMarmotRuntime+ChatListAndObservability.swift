@@ -434,7 +434,9 @@
             return makePresentedChatListSnapshot(includeArchived: includeArchived)
         }
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {
-            makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == groupIdHex }
+            if let presentedChatListRowError { throw presentedChatListRowError }
+            let currentId = reinitSuccessorIds[groupIdHex] ?? groupIdHex
+            return makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == currentId }
         }
         private func makePresentedChatListSnapshot(includeArchived: Bool) -> PresentedChatListSnapshotFfi {
             if let presentedChatListSnapshot {

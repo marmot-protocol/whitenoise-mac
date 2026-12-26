@@ -977,6 +977,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [first, second])
+        runtime.installGroup(messageGroup())
         let gate = AsyncFfiGate()
         gate.isEnabled = true
         runtime.onRemoveAccountMidFlight = { _ in await gate.passIfArmed() }
@@ -994,9 +995,9 @@ struct ShellCommandTests: WorkspaceTestSupport {
         let removal = Task { await workspace.removeAccount(firstAccount) }
         await gate.waitUntilReached()
 
-        workspace.switchActiveAccount(secondAccount, finalSelection: .chat("second-chat"))
+        workspace.switchActiveAccount(secondAccount, finalSelection: .chat("group"))
         #expect(workspace.activeAccountId == secondAccount.id)
-        #expect(workspace.selection == .chat("second-chat"))
+        #expect(workspace.selection == .chat("group"))
         let recordingURL = try armInProgressVoiceRecording(on: workspace)
         defer { workspace.cancelVoiceRecording() }
         #expect(workspace.isRecordingVoiceMessage)
@@ -1005,7 +1006,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         _ = await removal.value
 
         #expect(workspace.activeAccountId == secondAccount.id)
-        #expect(workspace.selection == .chat("second-chat"))
+        #expect(workspace.selection == .chat("group"))
         #expect(workspace.isRecordingVoiceMessage)
         #expect(FileManager.default.fileExists(atPath: recordingURL.path))
         #expect(settingsOpens == 0)
