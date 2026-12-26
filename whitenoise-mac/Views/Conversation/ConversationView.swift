@@ -936,10 +936,7 @@ struct ConversationView: View {
         .sheet(isPresented: $isPollComposerPresented) {
             PollComposerSheet(
                 onSend: { submission in
-                    // An open reply goes out on the poll, and is spent by it as a text send would be.
-                    let reply = workspace.replyDraftContext?.targetMessageId
-                    try await model.createPoll(submission, replyingTo: reply)
-                    if let reply, workspace.replyDraftContext?.targetMessageId == reply { workspace.cancelReply() }
+                    try await ComposerPickerSend(workspace: workspace, conversation: model).poll(submission)
                     isPollComposerPresented = false
                     // Not a `sendDraft()`, so the send signal never moves; scroll to it here.
                     Task { await jumpToNewest() }

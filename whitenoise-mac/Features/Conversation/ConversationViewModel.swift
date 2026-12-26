@@ -603,13 +603,25 @@ final class ConversationViewModel {
         }
     }
 
-    func sendText(_ text: String) async throws {
-        _ = try await runtime.sendTextWithClientToken(
-            accountRef: account.accountRef,
-            groupIdHex: groupIdHex,
-            text: text,
-            clientToken: UUID().uuidString.lowercased()
-        )
+    /// Sends a text of its own, as a reply to `replyingTo` when one is open.
+    func sendText(_ text: String, replyingTo targetMessageId: String? = nil) async throws {
+        let clientToken = UUID().uuidString.lowercased()
+        if let targetMessageId {
+            _ = try await runtime.replyToMessageWithClientToken(
+                accountRef: account.accountRef,
+                groupIdHex: groupIdHex,
+                targetMessageId: targetMessageId,
+                text: text,
+                clientToken: clientToken
+            )
+        } else {
+            _ = try await runtime.sendTextWithClientToken(
+                accountRef: account.accountRef,
+                groupIdHex: groupIdHex,
+                text: text,
+                clientToken: clientToken
+            )
+        }
     }
 
     /// Sends a new poll, as a reply to `replyingTo` when one is open. MDK 0.13 accepts polls in
