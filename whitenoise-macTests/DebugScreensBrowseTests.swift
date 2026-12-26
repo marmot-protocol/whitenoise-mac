@@ -52,6 +52,9 @@ struct DebugScreensBrowseTests {
         let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
         #expect(browser.ordered.sorted() == names.sorted())
         for (loading, error) in [
+            ("Older Sidebar Results: loading more", "Older Sidebar Results: try again"),
+            ("Photos in Chat: loading", "Photos in Chat: damaged picture"),
+            ("Shared Media Viewer: saving", "Shared Media Viewer: damaged picture"),
             ("GIF Search: searching", "GIF Search: too many words"),
             ("Translating Messages: translating", "Translating Messages: unsupported language"),
         ] {
@@ -309,6 +312,34 @@ struct DebugScreensBrowseTests {
         #expect(browser.active == "Sign In: wrong key")
     }
 
+    @Test func clearingSearchRevealsEveryTargetOfASelectionAcrossScreens() throws {
+        let browser = DebugBrowser()
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 300))
+        outline.configure()
+        outline.update(browser)
+        browser.search = "empty"
+        outline.update(browser)
+        let names = ["Sign In: empty", "Remote Signer: empty"]
+        for name in names {
+            try #require(browser.ordered.contains(name))
+            browser.click(name, visible: browser.ordered, shift: false, command: true)
+            outline.update(browser)
+        }
+        browser.search = ""
+        outline.update(browser)
+        #expect(browser.active == names.last)
+        #expect(browser.selected == Set(names))
+        #expect(outline.selectedRowIndexes.count == 2)
+        let leaf = try #require(outline.item(atRow: outline.selectedRow) as? DebugBrowserNode)
+        var targets = Set<String>()
+        browser.onStatus = { names, _, _ in targets = Set(names) }
+        let menu = try #require(outline.statusMenu(for: leaf))
+        let index = menu.indexOfItem(withTitle: "Needs Work")
+        try #require(index >= 0)
+        menu.performActionForItem(at: index)
+        #expect(targets == browser.selected)
+    }
+
     @Test func clearingSearchRevealsTheLastChosenRowWithoutOpeningItAgain() {
         let browser = browser()
         let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
@@ -448,6 +479,28 @@ struct DebugScreensBrowseTests {
         let previousRow = outline.row(forItem: last)
         try #require(previousRow >= 0)
         #expect(outline.visibleRect.intersects(outline.rect(ofRow: previousRow)))
+    }
+
+    @Test func recoveringNotesClearsOnlyTheReadError() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let build = DebugBuild(
+            id: "test", branch: "develop", inputs: [:], builtAt: 0, app: "",
+            areas: [], screens: [], shared: false)
+        let board = DebugReviewBoard(root: root, build: build)
+        board.refresh()
+        let file = root.appending(path: "notes.json")
+        for laterIssue in [nil, "The window moved."] {
+            try Data(#"{"schema":2}"#.utf8).write(to: file, options: .atomic)
+            board.refresh()
+            #expect(!board.readable)
+            #expect(board.issue != nil)
+            if let laterIssue { board.issue = laterIssue }
+            try JSONEncoder().encode(DebugNotes()).write(to: file, options: .atomic)
+            board.refresh()
+            #expect(board.readable)
+            #expect(board.issue == laterIssue)
+        }
     }
 
     @Test func progressSurvivesARelaunchButNeverLeaksAcrossBuilds() throws {

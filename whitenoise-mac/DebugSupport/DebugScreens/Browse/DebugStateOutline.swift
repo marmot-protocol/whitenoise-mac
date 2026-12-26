@@ -62,7 +62,17 @@
             if reset || filtering || content.first !== groups.first {
                 let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin
-                if filtering { filteredExpansion.removeAll() }
+                if filtering {
+                    filteredExpansion.removeAll()
+                    // A search can select rows in several previously folded screens.
+                    // Keep every target of the shared comment visible in the status menu too.
+                    for group in content where !browser.selected.isDisjoint(with: group.shown) {
+                        setExpansion(group.id, to: true)
+                        for child in group.children where !browser.selected.isDisjoint(with: child.shown) {
+                            setExpansion(child.id, to: true)
+                        }
+                    }
+                }
                 let open = browser.filtering ? filteredExpansion : expansion
                 groups = content
                 area = browser.area

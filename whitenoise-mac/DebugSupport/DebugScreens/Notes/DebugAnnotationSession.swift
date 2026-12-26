@@ -41,6 +41,7 @@
         @ObservationIgnored private var pending: Pending?
         @ObservationIgnored private var snapshot: NSPanel?
         @ObservationIgnored private var transient: DebugWindowPicture?
+        @ObservationIgnored private weak var focusedPanel: NSWindow?
         @ObservationIgnored private var lastTransient = Date.distantPast
         @ObservationIgnored private var caching: Task<Void, Never>?
         @ObservationIgnored private var cachedFrames: [Int: CGRect] = [:]
@@ -196,6 +197,7 @@
             if let input { NSEvent.removeMonitor(input) }
             input = nil
             root = nil
+            focusedPanel = nil
             state = nil
         }
 
@@ -401,7 +403,12 @@
             let excluded = overlays.excluded
             let layers = DebugWindowPicture.layers(of: window, excluding: excluded)
             guard layers.allSatisfy({ $0.alphaValue >= 0.99 }) else { return }
-            guard needsFocus(window, app: app) || layers.dropFirst().contains(where: { $0.sheetParent == nil }) else {
+            // The filter unregisters before its window animates closed. Don't mistake
+            // that same child for a new panel, even if the pointer moved during closing.
+            let focused = needsFocus(window, app: app)
+            let child = layers.dropFirst().first { $0.sheetParent == nil }
+            if focused || child == nil { focusedPanel = child }
+            guard focused || (child != nil && child !== focusedPanel) else {
                 if Date().timeIntervalSince(lastTransient) >= 1 {
                     transient = nil
                     cachedFrames = [:]
@@ -419,12 +426,12 @@
                     guard !Task.isCancelled else { return }
                     let current = DebugWindowPicture.layers(of: window, excluding: excluded)
                     guard current == layers, current.allSatisfy({ $0.alphaValue >= 0.99 }),
-                        needsFocus(window, app: app) || current.dropFirst().contains(where: { $0.sheetParent == nil })
+                        needsFocus(window, app: app) == focused
                     else { break }
                     let picture = try? await DebugWindowPicture.capture(window, excluding: excluded)
                     guard !Task.isCancelled else { return }
                     if let picture, picture.windows == frames,
-                        needsFocus(window, app: app) || current.dropFirst().contains(where: { $0.sheetParent == nil })
+                        needsFocus(window, app: app) == focused
                     {
                         transient = picture
                         cachedFrames = picture.windows

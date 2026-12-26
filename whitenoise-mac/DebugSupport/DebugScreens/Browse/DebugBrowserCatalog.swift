@@ -134,6 +134,10 @@
             "deleting", "downloading", "updating", "erasing", "syncing", "uploading", "publishing",
             "retrying", "connecting", "creating", "joining", "recovering", "working", "preparing",
             "fetching", "translating", "transcribing", "installing", "pending", "reconnecting",
+            "reporting", "dismissing", "switching", "stopping", "muting", "archiving", "confirming",
+            "copying", "revealing", "measuring", "compacting", "unblocking", "blocking", "approving",
+            "accepting", "declining", "renaming", "answering", "resetting", "unlocking", "upgrading",
+            "looking", "finding", "rejoining", "running", "handing", "turning", "emptying", "starting",
         ]
 
         private static func rank(_ state: DebugScreen, in section: String) -> Int {
@@ -154,7 +158,20 @@
                 "Setup Relays: reviewing again", "Setup Profile: signer connected again",
                 "Setup Secure Messaging: signer connected again":
                 return Kind.loading.rawValue
+            case "New Chat Search: own key", "Add Members: blocked person", "Add Members: already a member",
+                "Chat Info Blocking: retry blocking", "Report Message: group received it",
+                "Chat List Window: some people left out", "Translation Preferences: unlisted language",
+                "Forwarding Messages: some skipped", "Forwarding Messages: all skipped":
+                return Kind.error.rawValue
+            case "Private Key Backup: with a password":
+                return Kind.empty.rawValue
+            case "Devices Settings: linking this Mac":
+                return Kind.loading.rawValue
             case "Welcome: adding another profile", "Setup Relays: searching another relay",
+                "Chat List Rows: leaving a busy group", "Chat List Rows: long and missing names",
+                "First Chats on This Mac: starting a chat", "Chats After Linking: adding chats turned off",
+                "Remote Signer Settings: disconnected here", "Remote Signer Settings: disconnected",
+                "Chats on Linked Devices: turning on automatically",
                 "Setup Message Inbox: searching another relay":
                 return Kind.normal.rawValue
             default: break
@@ -167,19 +184,40 @@
                 default: break
                 }
             }
+            // Labels that describe the outcome without naming the failure or operation.
+            switch state.title {
+            case "try again", "search again", "message that never left", "partly sent", "partly saved",
+                "partly uploaded", "nowhere to upload", "stopped early", "old picture remains", "not verified",
+                "unsafe address", "unknown address", "unknown link", "unknown person", "nobody available",
+                "short password", "different passwords", "reset half done", "key refresh late",
+                "nothing could be synced", "too far behind to send", "a device needs replacing",
+                "members need updates", "too many requests", "too many devices", "device list stuck",
+                "this Mac was unlinked", "signed out, devices not told", "signed out, everything went wrong":
+                return Kind.error.rawValue
+            case "before searching", "before checking", "before typing", "none", "none found", "none left",
+                "nobody eligible", "waiting for a name":
+                return Kind.empty.rawValue
+            case "reading retention", "reading limits", "drawing the code", "changing a limit", "moving files",
+                "another change", "getting ready", "opening", "opening chat", "opening a link", "opening an address",
+                "linking", "getting the code", "text on its way", "asking other devices", "request sent",
+                "reset has to wait", "leaving", "changing a limit again", "ending", "disconnecting":
+                return Kind.loading.rawValue
+            default: break
+            }
             let title = state.title.lowercased()
             let words = title.split { !$0.isLetter }.map(String.init)
             if [
                 "error", "failed", "failure", "couldn’t", "can’t", "offline", "unavailable", "invalid", "wrong",
                 "timed out", "expired", "denied", "not found", "didn’t", "too long", "too large",
-                "unsupported", "too many words", "refused", "not responding", "no retry available",
-                "not delivered", "missing", "device removed", "no longer", "timeout", "out of space",
+                "damaged", "unsupported", "too many words", "refused", "not responding", "no retry available",
+                "unreadable", "needs an update", "need an update", "needs update", "too old", "stopped,",
+                "dropped,", "undone,", "no connection", "invitation out of date", "not delivered", "missing",
+                "device removed", "no longer", "timeout", "out of space",
                 "unreachable", "interrupted", "rejected", "disconnected", "couldn't", "can't", "didn't",
             ]
             .contains(where: title.contains) {
                 return Kind.error.rawValue
             }
-            if title == "before searching" || title == "before checking" { return Kind.empty.rawValue }
             if words.contains(where: busy.contains) || title.contains("signing ") || title.contains("in progress") {
                 return Kind.loading.rawValue
             }
