@@ -30,34 +30,33 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-# Matches `just test` and the "Unit tests" CI step, both of which write here.
-XCRESULT="TestResults.xcresult"
-MIN_COVERAGE=""
-WARNINGS_FILE=""
-OUTPUT_FILE=""
+exec python3 -B - "$ROOT_DIR" "$@" <<'PYEOF'
+from __future__ import annotations
 
-# Defined once and reused by the jq path filter, the relativizer and the
-# not-instrumented sweep, so the three can never disagree about what is
-# first-party.
-SOURCE_ROOTS=(whitenoise-mac)
-IGNORE_MARKER="// coverage:ignore-file"
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
 
-# A long list of uninstrumented or uncovered files is a finding in itself, not
-# something to page through in a CI log; past this many the tail is summarised.
-MAX_LISTED=20
+SOURCE_ROOTS = ("whitenoise-mac",)
+IGNORE_MARKER = "// coverage:ignore-file"
+MAX_LISTED = 20
 
-fail() {
-  echo "error: $*" >&2
-  exit 1
-}
 
-warn() {
-  echo "warning: $*" >&2
-}
+def fail(msg: str) -> None:
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(1)
 
-usage() {
-  cat <<'EOF'
-usage: coverage.sh [options] [result-bundle]
+
+def warn(msg: str) -> None:
+    print(f"warning: {msg}", file=sys.stderr)
+
+
+def usage() -> None:
+    print(
+        """usage: coverage.sh [options] [result-bundle]
 
 Print Swift line coverage for first-party source in an .xcresult bundle.
 Defaults to ./TestResults.xcresult, the bundle `just test` produces.
@@ -66,169 +65,175 @@ options:
   --min PERCENT         exit 1 when coverage is below PERCENT
   --output FILE         write the bare percentage to FILE as well as stdout
   --warnings-file FILE  write the list of 0%-covered files to FILE
-  -h, --help            show this message
-EOF
-}
+  -h, --help            show this message"""
+    )
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --min)
-      [[ $# -ge 2 ]] || fail "--min needs a percentage"
-      MIN_COVERAGE="$2"
-      shift 2
-      ;;
-    --output)
-      [[ $# -ge 2 ]] || fail "--output needs a path"
-      OUTPUT_FILE="$2"
-      shift 2
-      ;;
-    --warnings-file)
-      [[ $# -ge 2 ]] || fail "--warnings-file needs a path"
-      WARNINGS_FILE="$2"
-      shift 2
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    -*)
-      fail "unknown option: $1"
-      ;;
-    *)
-      XCRESULT="$1"
-      shift
-      ;;
-  esac
-done
 
-command -v jq >/dev/null 2>&1 || fail "jq not found; install it with 'brew install jq'"
-command -v xcrun >/dev/null 2>&1 || fail "xcrun not found; this script needs Xcode's command line tools"
-[[ -e "$XCRESULT" ]] || fail "$XCRESULT not found; run 'just test' first"
+def has_ignore_marker(path: pathlib.Path) -> bool:
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as f:
+            for _ in range(20):
+                line = f.readline()
+                if not line:
+                    break
+                if IGNORE_MARKER in line:
+                    return True
+    except OSError:
+        return False
+    return False
 
-if ! REPORT_JSON="$(xcrun xccov view --report --json "$XCRESULT" 2>/dev/null)"; then
-  fail "no coverage data in $XCRESULT; was it produced with -enableCodeCoverage YES?"
-fi
 
-# xccov reports absolute paths from the machine that ran the tests. Turning one
-# back into a repo-relative path by regex is a trap here: the checkout on a
-# GitHub runner is itself named `whitenoise-mac`, so a leftmost match on
-# `/whitenoise-mac/` in `/Users/runner/work/whitenoise-mac/whitenoise-mac/...`
-# picks the wrapper directory and every path it yields is wrong. Strip the
-# known root instead, and only fall back to a rightmost match -- checked
-# against the working tree -- for a bundle produced in some other checkout.
-relativize() {
-  local abs="$1" rel root
-  rel="${abs#"$ROOT_DIR"/}"
-  if [[ "$rel" != "$abs" ]]; then
-    printf '%s\n' "$rel"
+def relativize(abs_path: str, root_prefix: str) -> str | None:
+    if abs_path.startswith(root_prefix):
+        return abs_path[len(root_prefix) :]
+    for root in SOURCE_ROOTS:
+        needle = f"/{root}/"
+        idx = abs_path.rfind(needle)
+        if idx != -1:
+            candidate = f"{root}/{abs_path[idx + len(needle):]}"
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def main(argv: list[str]) -> int:
+    root_dir = argv[0]
+    args = argv[1:]
+    root_prefix = root_dir.rstrip("/") + "/"
+
+    xcresult = "TestResults.xcresult"
+    min_coverage: float | None = None
+    warnings_file: str | None = None
+    output_file: str | None = None
+
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--min":
+            if i + 1 >= len(args):
+                fail("--min needs a percentage")
+            try:
+                min_coverage = float(args[i + 1])
+            except ValueError:
+                fail(f"--min needs a numeric percentage, got: {args[i + 1]}")
+            i += 2
+        elif arg == "--output":
+            if i + 1 >= len(args):
+                fail("--output needs a path")
+            output_file = args[i + 1]
+            i += 2
+        elif arg == "--warnings-file":
+            if i + 1 >= len(args):
+                fail("--warnings-file needs a path")
+            warnings_file = args[i + 1]
+            i += 2
+        elif arg in ("-h", "--help"):
+            usage()
+            return 0
+        elif arg.startswith("-"):
+            fail(f"unknown option: {arg}")
+        else:
+            xcresult = arg
+            i += 1
+
+    if shutil.which("xcrun") is None:
+        fail("xcrun not found; this script needs Xcode's command line tools")
+    if not os.path.exists(xcresult):
+        fail(f"{xcresult} not found; run 'just test' first")
+
+    proc = subprocess.run(
+        ["xcrun", "xccov", "view", "--report", "--json", xcresult],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        fail(f"no coverage data in {xcresult}; was it produced with -enableCodeCoverage YES?")
+
+    report = json.loads(proc.stdout)
+
+    reported: set[str] = set()
+    uncovered: list[str] = []
+    covered = 0
+    executable = 0
+    unrelocatable = 0
+
+    root_markers = tuple(f"/{r}/" for r in SOURCE_ROOTS)
+
+    for target in report.get("targets") or []:
+        name = (target.get("name") or "").lower()
+        if "test" in name:
+            continue
+        for entry in target.get("files") or []:
+            abs_path = entry.get("path") or ""
+            if not any(m in abs_path for m in root_markers) or ".xcassets/" in abs_path:
+                continue
+            rel = relativize(abs_path, root_prefix)
+            if rel is None:
+                unrelocatable += 1
+                continue
+            if has_ignore_marker(pathlib.Path(rel)):
+                continue
+
+            cov = int(entry.get("coveredLines") or 0)
+            exe = int(entry.get("executableLines") or 0)
+            reported.add(rel)
+            covered += cov
+            executable += exe
+            if cov == 0 and exe > 0:
+                uncovered.append(rel)
+
+    if unrelocatable > 0:
+        warn(f"{unrelocatable} covered file(s) in {xcresult} do not resolve to this checkout and were skipped")
+
+    if executable <= 0:
+        fail(f"no first-party coverage found in {xcresult} under: {' '.join(SOURCE_ROOTS)}")
+
+    uninstrumented: list[str] = []
+    for root in SOURCE_ROOTS:
+        for dirpath, _, filenames in os.walk(root):
+            if ".xcassets" in dirpath:
+                continue
+            for fname in filenames:
+                if not fname.endswith(".swift"):
+                    continue
+                rel = os.path.join(dirpath, fname)
+                if rel in reported or has_ignore_marker(pathlib.Path(rel)):
+                    continue
+                uninstrumented.append(rel)
+    uninstrumented.sort()
+
+    if uninstrumented:
+        warn("first-party file(s) not instrumented -- not counted in the total:")
+        for rel in uninstrumented[:MAX_LISTED]:
+            warn(f"   {rel}")
+        if len(uninstrumented) > MAX_LISTED:
+            warn(f"   ... and {len(uninstrumented) - MAX_LISTED} more")
+
+    coverage_value = covered / executable * 100.0
+    coverage_str = f"{coverage_value:.2f}"
+
+    if uncovered:
+        warn(f"{len(uncovered)} instrumented file(s) with 0% coverage")
+
+    if warnings_file:
+        out_p = pathlib.Path(warnings_file)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text("".join(f"{p}\n" for p in sorted(uncovered)), encoding="utf-8")
+
+    if output_file:
+        out_p = pathlib.Path(output_file)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(f"{coverage_str}\n", encoding="utf-8")
+
+    print(coverage_str)
+
+    if min_coverage is not None and coverage_value < min_coverage:
+        print(f"error: coverage {coverage_str}% is below the required {min_coverage:g}%", file=sys.stderr)
+        return 1
     return 0
-  fi
-  for root in "${SOURCE_ROOTS[@]}"; do
-    rel="${abs##*/"$root"/}"
-    if [[ "$rel" != "$abs" && -f "$root/$rel" ]]; then
-      printf '%s/%s\n' "$root" "$rel"
-      return 0
-    fi
-  done
-  return 1
-}
 
-ROOTS_ALT="$(IFS='|'; printf '%s' "${SOURCE_ROOTS[*]}")"
 
-# path<TAB>coveredLines<TAB>executableLines, first-party targets only. The test
-# bundle is excluded by name as well as by path: the PR test plan already scopes
-# coverage to the app target, but nothing in the bundle records that it did.
-# shellcheck disable=SC2016  # $roots is a jq variable, bound with --arg below.
-JQ_PROG='
-  .targets[]
-  | select((.name // "") | ascii_downcase | contains("test") | not)
-  | .files[]
-  | select(.path | test("/(" + $roots + ")/"))
-  | select((.path | test("\\.xcassets/")) | not)
-  | [ .path, (.coveredLines // 0), (.executableLines // 0) ]
-  | @tsv
-'
-
-reported_file="$(mktemp)"
-uncovered_file="$(mktemp)"
-trap 'rm -f "$reported_file" "$uncovered_file"' EXIT
-
-covered=0
-executable=0
-unrelocatable=0
-
-while IFS=$'\t' read -r abs cov exe; do
-  [[ -n "$abs" ]] || continue
-
-  if ! rel="$(relativize "$abs")"; then
-    unrelocatable=$((unrelocatable + 1))
-    continue
-  fi
-
-  # The marker only ever sits in a header comment; reading the whole file to
-  # find it would mean opening every source file in the project.
-  if head -n 20 "$rel" 2>/dev/null | grep -qF "$IGNORE_MARKER"; then
-    continue
-  fi
-
-  printf '%s\n' "$rel" >> "$reported_file"
-  covered=$((covered + cov))
-  executable=$((executable + exe))
-
-  if [[ "$cov" -eq 0 && "$exe" -gt 0 ]]; then
-    printf '%s\n' "$rel" >> "$uncovered_file"
-  fi
-done < <(printf '%s' "$REPORT_JSON" | jq -r --arg roots "$ROOTS_ALT" "$JQ_PROG")
-
-if [[ "$unrelocatable" -gt 0 ]]; then
-  warn "$unrelocatable covered file(s) in $XCRESULT do not resolve to this checkout and were skipped"
-fi
-
-[[ "$executable" -gt 0 ]] || fail "no first-party coverage found in $XCRESULT under: ${SOURCE_ROOTS[*]}"
-
-# Warn-only sweep for first-party source xccov never mentioned. Counting these
-# as 0% would let a target-membership mistake read as a testing regression, and
-# the two want different fixes.
-uninstrumented=0
-while IFS= read -r swift; do
-  case "$swift" in *.xcassets/*) continue ;; esac
-  head -n 20 "$swift" 2>/dev/null | grep -qF "$IGNORE_MARKER" && continue
-  grep -qxF "$swift" "$reported_file" && continue
-  uninstrumented=$((uninstrumented + 1))
-  if [[ "$uninstrumented" -eq 1 ]]; then
-    warn "first-party file(s) not instrumented -- not counted in the total:"
-  fi
-  if [[ "$uninstrumented" -le "$MAX_LISTED" ]]; then
-    warn "   $swift"
-  fi
-done < <(find "${SOURCE_ROOTS[@]}" -name '*.swift' -type f 2>/dev/null | sort)
-
-if [[ "$uninstrumented" -gt "$MAX_LISTED" ]]; then
-  warn "   ... and $((uninstrumented - MAX_LISTED)) more"
-fi
-
-COVERAGE="$(awk -v c="$covered" -v e="$executable" 'BEGIN { printf "%.2f", c / e * 100 }')"
-
-if [[ -s "$uncovered_file" ]]; then
-  count="$(wc -l < "$uncovered_file" | tr -d ' ')"
-  warn "$count instrumented file(s) with 0% coverage"
-fi
-
-if [[ -n "$WARNINGS_FILE" ]]; then
-  mkdir -p "$(dirname "$WARNINGS_FILE")"
-  sort "$uncovered_file" > "$WARNINGS_FILE"
-fi
-
-if [[ -n "$OUTPUT_FILE" ]]; then
-  mkdir -p "$(dirname "$OUTPUT_FILE")"
-  printf '%s\n' "$COVERAGE" > "$OUTPUT_FILE"
-fi
-
-echo "$COVERAGE"
-
-if [[ -n "$MIN_COVERAGE" ]]; then
-  if ! awk -v got="$COVERAGE" -v min="$MIN_COVERAGE" 'BEGIN { exit !(got >= min) }'; then
-    echo "error: coverage ${COVERAGE}% is below the required ${MIN_COVERAGE}%" >&2
-    exit 1
-  fi
-fi
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+PYEOF
