@@ -160,6 +160,10 @@
         func removeNotifications(
             forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]
         ) async {}
+        // Current app also scopes removal to individual chats. Neither version sends notifications here.
+        func removeNotifications(
+            forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+        ) async {}
         func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
         func setResponseHandler(
             _ handler: @escaping @MainActor (LocalNotificationResponse, @escaping @MainActor () -> Void) -> Void
