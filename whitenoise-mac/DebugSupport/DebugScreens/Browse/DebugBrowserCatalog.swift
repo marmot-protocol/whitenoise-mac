@@ -139,9 +139,33 @@
         private static func rank(_ state: DebugScreen, in section: String) -> Int {
             if section.hasSuffix(" Flow") { return Kind.normal.rawValue }
             switch state.name {
-            case "Sign In: this Mac was removed": return Kind.error.rawValue
-            case "Sign In: signing in": return Kind.loading.rawValue
+            case "Launch: Keychain locked", "Launch: no storage left",
+                "Sign In: this Mac was removed", "Remote Signer: this Mac was removed",
+                "Remote Signer: private key, not a link", "Remote Signer: link refused",
+                "Create Profile: created, but not finished", "Setup: relays need fixing",
+                "Setup: message inbox needs fixing", "Setup: secure messaging needs fixing",
+                "Setup Profile: unreadable photo", "Setup Profile: service too slow",
+                "Setup Relays: save anyway", "Setup Secure Messaging: signer declined":
+                return Kind.error.rawValue
+            case "Launch: starting", "Sign In: signing in", "Setup: step skipped",
+                "Setup: opening chats", "Setup: closing sign-in", "Setup Profile: skipping",
+                "Setup Profile: discarding changes", "Setup Relays: discarding changes",
+                "Setup Relays: using the default relays", "Setup Relays: reviewing changes",
+                "Setup Relays: reviewing again", "Setup Profile: signer connected again",
+                "Setup Secure Messaging: signer connected again":
+                return Kind.loading.rawValue
+            case "Welcome: adding another profile", "Setup Relays: searching another relay",
+                "Setup Message Inbox: searching another relay":
+                return Kind.normal.rawValue
             default: break
+            }
+            if section.hasPrefix("Setup ") {
+                switch state.title {
+                case "list needs attention", "only Try Again", "review with a warning", "every problem",
+                    "nothing to press":
+                    return Kind.error.rawValue
+                default: break
+                }
             }
             let title = state.title.lowercased()
             let words = title.split { !$0.isLetter }.map(String.init)

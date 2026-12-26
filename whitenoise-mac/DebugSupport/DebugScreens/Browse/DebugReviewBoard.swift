@@ -11,7 +11,7 @@
             return Set(
                 sources.flatMap { source in
                     source.inputs.compactMap { branch, commit in
-                        ["develop", "debug-view-comments", "@fixtures"].contains(branch) ? nil : commit
+                        ["debug-view-comments", "@fixtures"].contains(branch) ? nil : commit
                     }
                 })
         }
@@ -20,12 +20,12 @@
             var open = [String: Int]()
             var missing = [String: Set<String>]()
             func qualify(_ version: DebugNoteVersion?, name: String) {
-                guard let version, version.branch != "develop" else { return }
+                guard let version else { return }
                 for (branch, commit) in version.inputs
-                where branch != "develop" && branch != "debug-view-comments" && branch != "@fixtures"
+                where branch != "debug-view-comments" && branch != "@fixtures"
                     && current.inputs[branch] != commit && !included.contains(commit)
                 {
-                    missing[name, default: []].insert(branch)
+                    missing[name, default: []].insert(DebugBuild.title(branch))
                 }
             }
 
@@ -44,7 +44,7 @@
                 if state.status == .settled || state.status == .ready {
                     qualify(state.version, name: name)
                     if let branches = missing[name] {
-                        let prefix = state.status == .ready ? "Ready in " : "Settled in "
+                        let prefix = state.status == .ready ? "Missing fix from " : "Settled in "
                         detail = prefix + branches.sorted().joined(separator: ", ")
                     }
                 }
@@ -63,6 +63,7 @@
         let version: DebugNoteVersion?
         private(set) var notes = DebugNotes()
         var issue: String?
+        var thisBranchOnly = false
         @ObservationIgnored weak var picker: NSWindow?
         private var included = Set<String>()
 
@@ -82,7 +83,8 @@
                 guard updated != notes || evidence != included else { return }
                 included = evidence
                 notes = updated
-                browser.orphanNames = Array(Set(notes.comments.flatMap(\.names))).sorted()
+                let flagged = notes.states.compactMap { $0.value.status == nil ? nil : $0.key }
+                browser.orphanNames = Set(notes.comments.flatMap(\.names)).union(flagged).sorted()
                 browser.rows = notes.browserRows(current: version, included: evidence)
             } catch { issue = error.localizedDescription }
         }
@@ -104,7 +106,6 @@
             guard !names.isEmpty, status != nil || value == "clear" else { return }
             let snapshot = notes
             picker.makeKeyAndOrderFront(nil)
-            picker.makeFirstResponder(nil)
             do {
                 if hidden {
                     let alert = NSAlert()
@@ -114,9 +115,21 @@
                     alert.addButton(withTitle: "Cancel")
                     guard alert.runModal() == .alertFirstButtonReturn else { return }
                 }
+                let elsewhere = names.filter { browser.rows[$0]?.detail != nil }
+                let recheck = names.count == 1 && !elsewhere.isEmpty
+                if status == .settled, recheck || elsewhere.contains(where: { snapshot.states[$0]?.status == .ready }) {
+                    let alert = NSAlert()
+                    alert.messageText = "Settle in this version?"
+                    alert.informativeText =
+                        "This build doesn’t include all the changes. Only settle work you’ve checked here."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Settle Anyway")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return }
+                }
                 let change: DebugNoteUndo
                 do {
-                    change = try store.setStatus(status, names: names, version: version, expected: snapshot)
+                    change = try store.setStatus(
+                        status, names: names, version: version, expected: snapshot, recheck: recheck)
                 } catch DebugNoteError.confirm(let count) {
                     let alert = NSAlert()
                     alert.messageText = names.count == 1 ? "Settle this state?" : "Settle \(names.count) states?"
@@ -127,7 +140,7 @@
                     alert.addButton(withTitle: "Cancel")
                     guard alert.runModal() == .alertFirstButtonReturn else { return }
                     change = try store.setStatus(
-                        status, names: names, version: version, expected: snapshot, confirmed: true)
+                        status, names: names, version: version, expected: snapshot, confirmed: true, recheck: recheck)
                 }
                 register(change)
             } catch { issue = error.localizedDescription }

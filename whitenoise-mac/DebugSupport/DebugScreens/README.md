@@ -27,9 +27,16 @@ the status and keeps the comments. The pink count includes open comments across
 branches and themes. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
 show which appearances you have seen.
 
+Choose All Branches or This Branch above the comments. The sun or moon by a comment
+shows the theme it was written in. Choose Both Themes, Light Only or Dark Only to
+change where it appears. A shared comment stays one thread across the selection.
+
 Saved notes for names missing from the current build stay under Not in This Version.
 A fix on another branch counts as ready here only if this build includes it. A state
 settled elsewhere stays in place until you open a build that includes that work.
+If a rebase rewrote the commit, check that state again in the new build. Choosing
+Settled for that single state lets you confirm the new version. A group action
+keeps the original version for states already settled.
 
 ## It is a second copy of the app
 

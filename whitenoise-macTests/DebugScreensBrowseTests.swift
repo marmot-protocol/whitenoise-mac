@@ -210,12 +210,17 @@ struct DebugScreensBrowseTests {
         }
         let notes = try store.load()
         #expect(notes.fixCommits == ["first", "second"])
-        #expect(notes.browserRows(current: copy, included: [])[name]?.detail == "Ready in layout")
+        #expect(notes.browserRows(current: copy, included: [])[name]?.detail == "Missing fix from layout")
         #expect(notes.browserRows(current: base, included: ["first", "second"])[name]?.ready == true)
         _ = try store.setStatus(.settled, names: [name], version: layout, expected: notes)
         let settled = try store.load()
         #expect(settled.browserRows(current: base, included: [])[name]?.detail == "Settled in layout")
         #expect(settled.browserRows(current: base, included: ["first"])[name]?.settled == true)
+        let fromCurrent = DebugNotes(states: [name: DebugNoteState(status: .settled, version: base)])
+        let older = DebugNoteVersion(branch: "copy", inputs: ["develop": "old", "copy": "second"])
+        #expect(fromCurrent.fixCommits == ["base"])
+        #expect(fromCurrent.browserRows(current: older, included: [])[name]?.settled == false)
+        #expect(fromCurrent.browserRows(current: older, included: ["base"])[name]?.settled == true)
     }
 
     @Test func aSingleUndoRestoresTheWholeSelectionAndKeepsThemeVisits() throws {
@@ -240,5 +245,97 @@ struct DebugScreensBrowseTests {
         #expect(board.browser.rows[names[0]]?.dark == true)
         manager.redo()
         #expect(names.allSatisfy { board.browser.rows[$0]?.settled == true })
+    }
+
+    @Test func realOnboardingFailuresFollowTheBusyStates() throws {
+        let order = DebugBrowser(parts: [DebugOnboarding.part]).ordered
+        for (busy, failures) in [
+            ("Launch: starting", ["Launch: Keychain locked", "Launch: no storage left"]),
+            (
+                "Remote Signer: finishing sign-in",
+                [
+                    "Remote Signer: link refused", "Remote Signer: this Mac was removed",
+                    "Remote Signer: private key, not a link",
+                ]
+            ),
+            ("Create Profile: finishing setup", ["Create Profile: created, but not finished"]),
+            ("Setup: opening chats", ["Setup: relays need fixing", "Setup: secure messaging needs fixing"]),
+            ("Setup Profile: saving", ["Setup Profile: unreadable photo", "Setup Profile: service too slow"]),
+            ("Setup Secure Messaging: preparing", ["Setup Secure Messaging: signer declined"]),
+        ] {
+            let position = try #require(order.firstIndex(of: busy))
+            for name in failures {
+                let failure = try #require(order.firstIndex(of: name))
+                #expect(position < failure, "\(name) belongs after \(busy)")
+            }
+        }
+    }
+
+    @Test func nextAndPreviousSkipFoldedWorkAcrossScreens() {
+        let browser = browser()
+        browser.rows["Sign In: key"] = DebugBrowserStatus(status: "settled")
+        browser.reveal("Sign In: wrong key")
+        browser.move(1)
+        #expect(browser.active == "Setup: first")
+        browser.move(-1)
+        #expect(browser.active == "Sign In: wrong key")
+    }
+
+    @Test func clearingSearchRevealsTheLastChosenRowWithoutOpeningItAgain() {
+        let browser = browser()
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
+        outline.configure()
+        browser.search = "entry-preview"
+        outline.update(browser)
+        var previews: [String] = []
+        browser.onSelect = { previews.append($0) }
+        browser.click("Sign In: key", visible: browser.ordered, shift: false, command: false)
+        outline.update(browser)
+        browser.search = "temporarily no matches"
+        outline.update(browser)
+        #expect(outline.selectedRow == -1)
+        browser.search = ""
+        outline.update(browser)
+        #expect(previews == ["Sign In: key"])
+        #expect(outline.selectedRow >= 0)
+        if outline.selectedRow >= 0 {
+            #expect((outline.item(atRow: outline.selectedRow) as? DebugBrowserNode)?.name == "Sign In: key")
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func settlingAnEntireViewportKeepsTheNextGroupInView(filtered: Bool) throws {
+        let states = (0..<40).map { DebugScreen("row \($0)", "", DebugScenario()) }
+        let sections = ["Welcome", "Sign In", "Setup"].map { DebugSection($0, states) }
+        let browser = DebugBrowser(parts: [DebugPart(title: "Sample", sections: sections)])
+        if filtered { browser.filter = .left }
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
+        let outline = DebugStateOutline(frame: scroll.contentView.bounds)
+        outline.configure()
+        scroll.documentView = outline
+        for section in ["Welcome", "Setup", "Sign In"] {
+            browser.reveal("\(section): row 20")
+            outline.update(browser)
+        }
+        let middle = try #require(browser.groups.first { $0.title == "Profiles" })
+        let row = outline.row(forItem: middle.children[0].children[16])
+        try #require(row >= 0)
+        outline.scroll(NSPoint(x: 0, y: outline.rect(ofRow: row).minY))
+        browser.rows = Dictionary(uniqueKeysWithValues: middle.all.map { ($0, DebugBrowserStatus(status: "settled")) })
+        outline.update(browser)
+        let next = try #require(browser.groups.first { $0.title == "Profile Setup" })
+        let heading = outline.row(forItem: next)
+        try #require(heading >= 0)
+        #expect(abs(outline.rect(ofRow: heading).minY - outline.visibleRect.minY) < outline.rowHeight)
+
+        browser.reveal("Setup: row 20")
+        outline.update(browser)
+        for name in next.all { browser.rows[name] = DebugBrowserStatus(status: "settled") }
+        outline.update(browser)
+        let previous = try #require(browser.groups.first { $0.title == "Getting Started" })
+        let last = try #require(previous.children.first?.children.last)
+        let previousRow = outline.row(forItem: last)
+        try #require(previousRow >= 0)
+        #expect(outline.visibleRect.intersects(outline.rect(ofRow: previousRow)))
     }
 }

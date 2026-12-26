@@ -55,7 +55,7 @@
     nonisolated extension DebugNoteStore {
         func setStatus(
             _ status: DebugNoteStatus?, names: Set<String>, version: DebugNoteVersion, expected: DebugNotes,
-            confirmed: Bool = false
+            confirmed: Bool = false, recheck: Bool = false
         ) throws -> DebugNoteUndo {
             try transaction { notes in
                 let before = notes.rows(names)
@@ -66,7 +66,10 @@
                 }
 
                 let after: [String: DebugNoteUndo.Row] = before.mapValues { row in
-                    if row.status == status, status == .ready || status == .settled { return row }
+                    if row.status == status, status == .ready || (status == .settled && !(recheck && names.count == 1))
+                    {
+                        return row
+                    }
                     var next = row
                     next.status = status
                     next.version = status == nil ? nil : version

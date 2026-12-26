@@ -86,6 +86,7 @@
         private let catalog: DebugBrowserCatalog
         private let names: Set<String>
         private var rangeAnchor: String?
+        private var hiddenSelection: String?
         /// Keep both neighbors from the moment of selection. The next action can move the
         /// active row to Settled or hide it under a filter, without changing the preview.
         private var priorOrder: [String] = []
@@ -105,6 +106,7 @@
         func chooseArea(_ title: String) {
             guard title != area else { return }
             area = title
+            hiddenSelection = nil
             rangeAnchor = nil
             selected.removeAll()
             priorOrder = []
@@ -135,11 +137,15 @@
         }
 
         func move(_ offset: Int) {
-            let current = ordered
+            let all = ordered
+            let left = all.filter { rows[$0]?.settled != true }
+            // Starting in Settled is an explicit request to browse those rows too.
+            let browsingSettled = wasSettled && active.flatMap { rows[$0] }?.settled == true && !priorOrder.isEmpty
+            let current = browsingSettled || left.isEmpty ? all : left
             guard let first = current.first else { return }
-            var next = groups.first?.shown.first ?? first
+            let candidates = Set(current)
+            var next = groups.flatMap(\.shown).first(where: candidates.contains) ?? first
             if let active, activeWasMoved, let index = priorOrder.firstIndex(of: active) {
-                let candidates = Set(current.filter { rows[$0]?.settled != true })
                 let count = priorOrder.count
                 for step in 1...count {
                     let name = priorOrder[(index + (offset < 0 ? -step : step) + count) % count]
@@ -185,6 +191,7 @@
         }
 
         private func remember(_ name: String) {
+            hiddenSelection = nil
             active = name
             priorOrder = ordered
             wasSettled = rows[name]?.settled == true
@@ -222,7 +229,17 @@
                 filterRequest = UUID()
                 rangeAnchor = nil
             }
-            selected.formIntersection(self.groups.flatMap(\.shown))
+            let shown = Set(self.groups.flatMap(\.shown))
+            // A temporary search with no matches can hide the preview's highlight. Restore
+            // just that single selection, never a batch or a Command-deselected row.
+            if filtering, let active {
+                if selected == [active], !shown.contains(active) { hiddenSelection = active }
+                if hiddenSelection == active, shown.contains(active), selected.isEmpty {
+                    selected = [active]
+                    hiddenSelection = nil
+                }
+            }
+            selected.formIntersection(shown)
         }
 
         private func makeNode(

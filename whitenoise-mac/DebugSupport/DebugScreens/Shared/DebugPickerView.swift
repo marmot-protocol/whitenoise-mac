@@ -19,7 +19,7 @@
             VStack(spacing: 0) {
                 DebugVersionHeader(
                     versions: controller.versions, state: controller.selection,
-                    appearance: controller.appearance, locked: controller.changingVersion
+                    appearance: controller.appearance, locked: controller.changingVersion, board: controller.board
                 )
                 .padding([.horizontal, .top], 12)
                 if let issue = controller.board.issue {
@@ -40,6 +40,7 @@
                         .frame(minHeight: 235, idealHeight: 520, maxHeight: .infinity)
                     ScrollView {
                         DebugPickerDetails(controller: controller)
+                            .id(controller.selection)
                     }
                     .frame(minHeight: 135, idealHeight: 250, maxHeight: .infinity)
                 }
@@ -58,8 +59,7 @@
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                     controller.board.refresh()
-                    guard let name = controller.visibleState, controller.window?.isVisible == true,
-                        controller.window?.isMiniaturized == false, NSApp.isActive
+                    guard let name = controller.visibleForReview, NSApp.isActive
                     else {
                         last = nil
                         continue
@@ -82,6 +82,7 @@
 
     private struct DebugPickerDetails: View {
         @Bindable var controller: DebugScreensController
+        @Environment(\.colorScheme) private var scheme
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
@@ -119,6 +120,11 @@
                 } else {
                     Text(verbatim: "Choose a state to open the White Noise window again.")
                         .font(.callout).foregroundStyle(.secondary)
+                }
+                if let name = controller.selection {
+                    Divider()
+                    DebugCommentHistory(board: controller.board, name: name, theme: scheme == .dark ? "dark" : "light")
+                        .disabled(controller.changingVersion)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,0 +1,162 @@
+// coverage:ignore-file
+#if DEBUG
+    import SwiftUI
+
+    extension DebugNotes {
+        func history(for name: String, theme: String, branch: String?) -> (shown: [DebugNote], hidden: Int) {
+            var shown: [DebugNote] = []
+            var hidden = 0
+            for comment in comments where comment.targets[name] != nil {
+                if (branch == nil || comment.version.branch == branch)
+                    && (comment.scope == "both" || comment.scope == theme)
+                {
+                    shown.append(comment)
+                } else {
+                    hidden += 1
+                }
+            }
+            return (shown, hidden)
+        }
+    }
+
+    struct DebugCommentHistory: View {
+        @Bindable var board: DebugReviewBoard
+        let name: String
+        let theme: String
+
+        var body: some View {
+            let branch = board.thisBranchOnly ? board.version?.branch : nil
+            let history = board.notes.history(for: name, theme: theme, branch: branch)
+            LazyVStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(verbatim: "Comments").font(.headline)
+                    Spacer()
+                    Picker(selection: $board.thisBranchOnly) {
+                        Text(verbatim: "All Branches").tag(false)
+                        Text(verbatim: "This Branch").tag(true)
+                    } label: {
+                        Text(verbatim: "Comments")
+                    }
+                    .labelsHidden().fixedSize().controlSize(.small)
+                }
+                if history.hidden > 0 {
+                    Text(verbatim: "\(history.hidden) hidden by theme or branch")
+                        .foregroundStyle(.secondary)
+                } else if history.shown.isEmpty {
+                    Text(verbatim: "No comments yet").foregroundStyle(.secondary)
+                }
+                ForEach(history.shown) { comment in
+                    Divider()
+                    DebugCommentRow(board: board, name: name, comment: comment)
+                }
+            }
+            .font(.callout)
+        }
+    }
+
+    private struct DebugCommentRow: View {
+        let board: DebugReviewBoard
+        let name: String
+        let comment: DebugNote
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    if comment.mark != nil {
+                        Text(verbatim: String(comment.number))
+                            .font(.callout.bold().monospacedDigit()).foregroundStyle(.pink)
+                    }
+                    Image(systemName: comment.theme == "light" ? "sun.max" : "moon")
+                    Text(verbatim: DebugBuild.title(comment.version.branch))
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(Text(verbatim: comment.version.branch))
+                    Spacer(minLength: 0)
+                    Menu {
+                        Picker(selection: scope) {
+                            Text(verbatim: "Both Themes").tag("both")
+                            Text(verbatim: "Light Only").tag("light")
+                            Text(verbatim: "Dark Only").tag("dark")
+                        } label: {
+                            Text(verbatim: "Show In")
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Text(
+                            verbatim: comment.scope == "both"
+                                ? "Both Themes" : comment.scope == "light" ? "Light Only" : "Dark Only")
+                    }
+                    .fixedSize().controlSize(.small)
+                }
+                .foregroundStyle(.secondary)
+                if comment.names.count > 1 {
+                    DisclosureGroup {
+                        ForEach(comment.names, id: \.self) { target in
+                            Text(verbatim: target).textSelection(.enabled)
+                        }
+                    } label: {
+                        Text(verbatim: "\(comment.names.count) states")
+                    }
+                }
+                if !comment.text.isEmpty {
+                    Text(verbatim: comment.text).font(.body).textSelection(.enabled)
+                }
+                ForEach(comment.replies.indices, id: \.self) { index in
+                    let reply = comment.replies[index]
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(verbatim: "Reply").fontWeight(.medium)
+                            Text(reply.date, format: .dateTime.month().day().hour().minute())
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: reply.text).textSelection(.enabled)
+                    }
+                    .padding(.leading, 12)
+                }
+                HStack {
+                    Text(comment.date, format: .dateTime.month().day().hour().minute())
+                    Spacer()
+                    switch comment.targets[name]?.status {
+                    case .ready:
+                        if let fix = comment.targets[name]?.version {
+                            Text(verbatim: "Ready in \(DebugBuild.title(fix.branch))").lineLimit(1).truncationMode(
+                                .middle)
+                        } else {
+                            Text(verbatim: "Ready to check")
+                        }
+                    case .closed: Text(verbatim: "Settled")
+                    default: Text(verbatim: "Open")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+
+        private var scope: Binding<String> {
+            Binding {
+                comment.scope
+            } set: { value in
+                do {
+                    guard let store = board.store else { throw DebugNoteError.unavailable }
+                    try store.setScope(value, id: comment.id, expected: board.notes)
+                } catch { board.issue = error.localizedDescription }
+                board.refresh()
+            }
+        }
+    }
+
+    #Preview("Comments") {
+        DebugCommentHistory(board: DebugReviewBoard(root: nil, build: nil), name: "Sign In", theme: "light")
+            .padding().frame(width: 340)
+    }
+
+    #Preview("Reply") {
+        let note = DebugNote(
+            names: ["Sign In", "Welcome"], captured: "Sign In",
+            version: DebugNoteVersion(branch: "develop", inputs: [:]), window: "Main", theme: "light",
+            mark: nil, text: "Align the labels.", scope: "both",
+            replies: [DebugNoteReply(text: "Adjusted.", date: .now)])
+        return DebugCommentRow(board: DebugReviewBoard(root: nil, build: nil), name: "Welcome", comment: note)
+            .padding().frame(width: 340)
+    }
+#endif

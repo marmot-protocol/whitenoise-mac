@@ -2,11 +2,12 @@
 #if DEBUG
     import AppKit
 
-    final class DebugStateOutline: NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    final class DebugStateOutline: NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
         typealias Node = DebugBrowserNode
         private weak var browser: DebugBrowser?
         private var groups: [Node] = []
         private var area = ""
+        private var search = ""
         private var filterRequest: UUID?
         private var revealRequest: UUID?
         private var expansion: [Node.ID: Bool] = [:]
@@ -47,15 +48,17 @@
             self.browser = browser
             let content = browser.groups
             let filtering = filterRequest != browser.filterRequest
-            let reset = area != browser.area || filtering
-            let reveal = revealRequest != browser.revealRequest
-            if reset || content.first !== groups.first {
-                let anchors = reset ? [] : visibleAnchors()
+            let reset = area != browser.area || search != browser.search
+            let cleared = filtering && (!browser.filtering || (!search.isEmpty && browser.search.isEmpty))
+            let reveal = revealRequest != browser.revealRequest || cleared
+            if reset || filtering || content.first !== groups.first {
+                let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin
                 if filtering { filteredExpansion.removeAll() }
                 let open = browser.filtering ? filteredExpansion : expansion
                 groups = content
                 area = browser.area
+                search = browser.search
                 filterRequest = browser.filterRequest
                 reloadData()
                 for group in groups {
@@ -109,26 +112,44 @@
             let wasDone: Bool
         }
 
-        private func visibleAnchors() -> [Anchor] {
-            let range = rows(in: visibleRect)
+        private func scrollAnchors() -> [Anchor] {
+            let viewport = visibleRect
+            let range = rows(in: viewport)
             guard range.length > 0 else { return [] }
-            return (range.location..<NSMaxRange(range)).compactMap { index in
+            // If the whole viewport disappears, put the next surviving row at the top.
+            // At the end of the area, keep the preceding row at the bottom instead.
+            let forward = range.location..<numberOfRows
+            let backward = (0..<range.location).reversed()
+            return (Array(forward) + Array(backward)).compactMap { index in
                 guard let item = node(at: index) else { return nil }
-                var root = item
-                while let parent = parent(forItem: root) as? Node { root = parent }
+                let parent = self.parent(forItem: item) as? Node
+                var root = parent ?? item
+                while let ancestor = self.parent(forItem: root) as? Node { root = ancestor }
+                let offset: CGFloat
+                if NSLocationInRange(index, range) {
+                    offset = rect(ofRow: index).minY - viewport.minY
+                } else {
+                    guard !root.isComplete else { return nil }
+                    if case .settled = item.id { return nil }
+                    if case .settled = parent?.id { return nil }
+                    offset = index < range.location ? viewport.height - rect(ofRow: index).height : 0
+                }
                 return Anchor(
-                    id: item.id, parentID: (parent(forItem: item) as? Node)?.id,
-                    offset: rect(ofRow: index).minY - visibleRect.minY,
+                    id: item.id, parentID: parent?.id, offset: offset,
                     group: root.id, wasDone: root.isComplete)
             }
         }
 
         private func restore(_ anchors: [Anchor], fallback: NSPoint) {
+            var indices: [Node.ID: Int] = [:]
+            for index in 0..<numberOfRows {
+                if let id = node(at: index)?.id { indices[id] = index }
+            }
             for anchor in anchors {
-                guard let group = groups.first(where: { $0.id == anchor.group }),
-                    group.isComplete == anchor.wasDone,
-                    let index = (0..<numberOfRows).first(where: { node(at: $0)?.id == anchor.id }),
-                    let item = node(at: index), (parent(forItem: item) as? Node)?.id == anchor.parentID
+                guard let index = indices[anchor.id], let item = node(at: index),
+                    (parent(forItem: item) as? Node)?.id == anchor.parentID,
+                    let group = groups.first(where: { $0.id == anchor.group }),
+                    group.isComplete == anchor.wasDone
                 else { continue }
                 scroll(NSPoint(x: 0, y: rect(ofRow: index).minY - anchor.offset))
                 return
@@ -228,6 +249,7 @@
         func statusMenu(for node: Node) -> NSMenu? {
             guard isEnabled, let browser else { return nil }
             let menu = NSMenu()
+            menu.delegate = self
             if let name = node.name {
                 let names = browser.selected.contains(name) ? visibleNames.filter(browser.selected.contains) : [name]
                 addActions(to: menu, names: names, hidden: false)
@@ -272,6 +294,16 @@
         @objc private func changeStatus(_ sender: NSMenuItem) {
             guard isEnabled, let change = sender.representedObject as? Change else { return }
             browser?.onStatus(change.names, change.status, change.hidden)
+            // The confirmation can temporarily take the keys, even when cancelled.
+            restoreKeyboardFocus()
+        }
+
+        func menuDidClose(_ menu: NSMenu) {
+            restoreKeyboardFocus()
+        }
+
+        private func restoreKeyboardFocus() {
+            if let window, window.isKeyWindow, isEnabled { window.makeFirstResponder(self) }
         }
 
         func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {

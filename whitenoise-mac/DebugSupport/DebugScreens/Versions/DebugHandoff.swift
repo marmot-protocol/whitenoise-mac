@@ -10,6 +10,10 @@
         let appearance: String
         let opener: pid_t?
         let sender: pid_t
+        let search: String?
+        let filter: String?
+        let changedOnly: Bool?
+        let thisBranchOnly: Bool?
 
         private struct Receipt: Codable {
             let pid: pid_t
@@ -81,7 +85,10 @@
             } catch { fail("Couldn’t finish opening this version.") }
         }
 
-        static func open(_ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference)
+        static func open(
+            _ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference,
+            board: DebugReviewBoard?
+        )
             async throws
         {
             let url = URL(fileURLWithPath: build.app, isDirectory: true)
@@ -91,7 +98,8 @@
             let opener = DebugScreensLauncher.opener
             let request = Self(
                 token: UUID(), version: build.id, state: state, appearance: appearance.rawValue,
-                opener: opener, sender: getpid())
+                opener: opener, sender: getpid(), search: board?.browser.search, filter: board?.browser.filter.rawValue,
+                changedOnly: board?.browser.changedOnly, thisBranchOnly: board?.thisBranchOnly)
             let input = request.file(in: root, suffix: "request")
             let output = request.file(in: root, suffix: "ready")
             let failure = request.file(in: root, suffix: "failure")

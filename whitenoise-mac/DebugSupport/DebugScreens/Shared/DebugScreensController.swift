@@ -17,6 +17,15 @@
         private var handoff = DebugHandoff.incoming()
         var changingVersion: Bool { handoff != nil || versions.switching }
         private(set) var visibleState: String?
+        @ObservationIgnored private weak var presentedWindow: NSWindow?
+
+        var visibleForReview: String? {
+            guard let visibleState, let presentedWindow, presentedWindow.isVisible, !presentedWindow.isMiniaturized,
+                presentedWindow.alphaValue > 0, presentedWindow.attachedSheet == nil,
+                presentedWindow.occlusionState.contains(.visible)
+            else { return nil }
+            return visibleState
+        }
         let board: DebugReviewBoard
         var browser: DebugBrowser { board.browser }
         var theme: String {
@@ -119,10 +128,7 @@
                 return
             }
             // Moving through the list with the arrow keys: they go on moving through it.
-            let keepsPickerKey =
-                picker?.isKeyWindow == true
-                && (NSApp.currentEvent?.type == .keyDown || browser.selected.count > 1
-                    || NSApp.currentEvent?.modifierFlags.intersection([.command, .shift]).isEmpty == false)
+            let keepsPickerKey = picker?.isKeyWindow == true
             visibleState = nil
             let previous = opening
             previous?.cancel()
@@ -220,6 +226,15 @@
                     }
                 steady = window?.isVisible == true && presented && check.isReached(next) ? steady + 1 : 0
                 if steady >= 6 {
+                    let target: NSWindow?
+                    switch check.place {
+                    case .sheet, .cardWithAlert: target = window?.attachedSheet
+                    case .settings: target = next.settingsWindow
+                    case .settingsSheet: target = next.settingsWindow?.attachedSheet
+                    default: target = next.mediaLibrary.isPresented ? next.mediaLibraryWindow : window
+                    }
+                    guard let target, target.isVisible else { continue }
+                    presentedWindow = target
                     visibleState = screen.name
                     handoff?.acknowledge()
                     handoff = nil
@@ -265,6 +280,15 @@
                 handoff?.fail(message)
                 return
             }
+            defer {
+                if let handoff {
+                    browser.search = handoff.search ?? ""
+                    browser.filter = handoff.filter.flatMap(DebugBrowser.Filter.init(rawValue:)) ?? .all
+                    browser.changedOnly = browser.changed != nil && handoff.changedOnly == true
+                    board.thisBranchOnly = handoff.thisBranchOnly == true
+                    if let selection, browser.ordered.contains(selection) { browser.reveal(selection) }
+                }
+            }
             if let target = handoff?.state {
                 if known.contains(target) {
                     select(target)
@@ -277,7 +301,8 @@
                     return
                 }
             }
-            if let first = names.first { select(first) }
+            let first = browser.ordered.first { known.contains($0) && browser.rows[$0]?.settled != true }
+            if let name = first ?? names.first { select(name) }
         }
 
         func appDidAppear(_ app: DebugApp) {

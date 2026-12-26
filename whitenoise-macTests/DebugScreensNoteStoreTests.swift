@@ -223,4 +223,31 @@ nonisolated struct DebugScreensNoteStoreTests {
         #expect(throws: DebugNoteError.missing) { try store.seen("Sign In", theme: "dark") }
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
+
+    @MainActor @Test func historyKeepsSharedCommentsAndHonorsBothFilters() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let shared = try store.publish(draft(["Sign In", "Loading"]))
+        let second = try store.publish(
+            DebugNoteDraft(
+                names: ["Sign In"], captured: "Sign In", version: fix, window: "Main", theme: "dark",
+                mark: nil, picture: Data([1]), text: "Check the contrast", scope: "dark"))
+        let notes = try store.load()
+        let all = notes.history(for: "Sign In", theme: "dark", branch: nil)
+        #expect(all.shown.map(\.id) == [shared.id, second.id])
+        #expect(notes.history(for: "Loading", theme: "dark", branch: nil).shown == [shared])
+        let filtered = notes.history(for: "Sign In", theme: "light", branch: fix.branch)
+        #expect(filtered.shown.isEmpty)
+        #expect(filtered.hidden == 2)
+        #expect(notes.history(for: "Sign In", theme: "light", branch: nil).shown == [shared])
+    }
+
+    @Test func deliberateRecheckCanReplaceARewrittenCommit() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        _ = try store.setStatus(.settled, names: ["Sign In"], version: fix, expected: store.load())
+        let change = try store.setStatus(
+            .settled, names: ["Sign In"], version: source, expected: store.load(), recheck: true)
+        #expect(try store.load().states["Sign In"]?.version == source)
+        try store.undo(change)
+        #expect(try store.load().states["Sign In"]?.version == fix)
+    }
 }
