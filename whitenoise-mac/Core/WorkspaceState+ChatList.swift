@@ -195,10 +195,8 @@ extension WorkspaceState {
         }
         guard activeAccountId == account.id, !Task.isCancelled else { return }
         let reading = ChatListReading(snapshot: snapshot, account: account, askedAt: askedAt)
-        if let newestChatList, newestChatList.account.id == account.id, !reading.isNewer(than: newestChatList) {
-            return
-        }
-        newestChatList = reading
+        if let newestChatList = newestChatLists[account.id], !reading.isNewer(than: newestChatList) { return }
+        newestChatLists[account.id] = reading
         rememberDirectPeers(presentedBy: rows, accountId: account.id)
         let nicknames = contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         let item: (PresentedChatRowFfi) -> ChatItem = { presented in
@@ -300,7 +298,7 @@ extension WorkspaceState {
     /// Draws the chats of the newest list again, because a name or their pictures have arrived since. No chat comes
     /// or goes by it, and one this app has just created itself stays as it is.
     func redrawChats(account: AccountItem, pictures: [String: AvatarBytesFfi]? = nil) {
-        guard activeAccountId == account.id, let newestChatList, newestChatList.account.id == account.id else { return }
+        guard activeAccountId == account.id, let newestChatList = newestChatLists[account.id] else { return }
         let presentedRows = Dictionary(
             newestChatList.snapshot.rows.map { ($0.row.groupIdHex, $0) },
             uniquingKeysWith: { _, latest in latest }

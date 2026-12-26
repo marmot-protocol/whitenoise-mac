@@ -622,8 +622,9 @@ final class WorkspaceState {
     /// Requests for a different account cancel the stale reload, which writes nothing once cancelled.
     var reloadChatsTask: Task<Void, Never>?
     var reloadChatsTaskAccountId: String?
-    /// The chat list the chats are drawn from (`applyPresentedChatListSnapshot`). An older one does not replace it.
-    @ObservationIgnored var newestChatList: ChatListReading?
+    /// By account id, the chat list its chats are drawn from (`applyPresentedChatListSnapshot`). An older one does
+    /// not replace it.
+    @ObservationIgnored var newestChatLists: [String: ChatListReading] = [:]
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
     /// and explicit reloads (e.g. after removing the active account) — which can otherwise issue
@@ -1131,7 +1132,7 @@ final class WorkspaceState {
         chatLookupByAccount[accountId] = nil
         archivedChatsByAccount[accountId] = nil
         archivedChatLookupByAccount[accountId] = nil
-        if newestChatList?.account.id == accountId { newestChatList = nil }
+        newestChatLists[accountId] = nil
         updateSelectedChat()
     }
 
@@ -1140,7 +1141,7 @@ final class WorkspaceState {
         chatLookupByAccount = [:]
         archivedChatsByAccount = [:]
         archivedChatLookupByAccount = [:]
-        newestChatList = nil
+        newestChatLists = [:]
         updateSelectedChat()
     }
 

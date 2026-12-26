@@ -912,6 +912,25 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.activeChats.map(\.id) == ["three"])
     }
 
+    /// A profile opens with the chats it had when it was last chosen, until MarmotKit sends its list.
+    @MainActor
+    @Test func aNicknameReachesTheChatsAProfileOpensWith() async {
+        let (first, second) = (AccountItem.samples[0], AccountItem.samples[1])
+        let state = WorkspaceState(accounts: [first, second], clientFactory: { FakeMarmotRuntime(accounts: []) })
+        let alice = String(repeating: "a1", count: 32)
+        let chatWithAlice = Self.liveDirectChatRow(groupIdHex: "dm", peerIdHex: alice, name: "Alice")
+        state.activeAccountId = first.id
+        await state.applyPresentedChatListSnapshot(Self.presentedList(of: [chatWithAlice]), account: first)
+        state.activeAccountId = second.id
+        await state.applyPresentedChatListSnapshot(Self.presentedList(["three"]), account: second)
+
+        state.selectAccount(first)
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
+
+        let title = state.selectedChat?.title
+        #expect(title == "Mum")
+    }
+
     @Test func theNewerOfTwoChatListsIsTheOneWithTheHigherRevisionThenTheLaterOne() {
         let account = AccountItem(id: "me", accountRef: "me", displayName: "Me", accountIdHex: "me")
         let start = ContinuousClock.now
@@ -3192,9 +3211,10 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(chat.preview == "@Alice can you check")
     }
 
-    /// The row sets the last message apart from the name of whoever wrote it. A draft is yours.
+    /// The row sets the last message apart from the name of whoever wrote it. A draft is yours, and an invitation
+    /// shows no message.
     @MainActor
-    @Test func aDraftIsNotAttributedToWhoeverWroteLast() {
+    @Test func aDraftOrAnInvitationIsNotAttributedToWhoeverWroteLast() {
         var row = chatListRow(groupIdHex: "group-1", title: "Book club", preview: "Hi", sender: "bob", timelineAt: 10)
         row.lastMessage?.senderDisplayName = "Bob"
         let draft = ChatListDraftPreviewFfi(
@@ -3202,10 +3222,14 @@ struct ChatListTests: WorkspaceTestSupport {
         let written = ChatItem(presented: Self.presentedChatRow(row), activeAccountIdHex: "self")
         let drafted = ChatItem(
             presented: Self.presentedChatRow(row, preview: .draft(draft: draft)), activeAccountIdHex: "self")
+        let invited = ChatItem(
+            presented: Self.presentedChatRow(row, preview: .invitation), activeAccountIdHex: "self")
 
         #expect(written.previewAttributionParts?.senderName == isolated("Bob"))
         #expect(drafted.preview == "Hello")
         #expect(drafted.previewAttributionParts == nil)
+        #expect(invited.preview.isEmpty)
+        #expect(invited.previewAttributionParts == nil)
     }
 
     @MainActor
@@ -4248,14 +4272,8 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         #expect(state.activeChats.first(where: { $0.id == existing.id })?.title == existing.title)
 
-        // Missing direct and group chats get their respective placeholder subtitles.
-        state.insertCreatedChatIfNeeded(
-            groupIdHex: "new-dm",
-            title: "Dana",
-            avatarSeed: "dana-seed",
-            pictureURL: nil,
-            isDirect: true
-        )
+        // Missing direct and group chats get their respective placeholder subtitles, and stand where a list
+        // puts chats without any activity: behind the others, by name.
         state.insertCreatedChatIfNeeded(
             groupIdHex: "new-group",
             title: "Design",
@@ -4263,6 +4281,14 @@ struct ChatListTests: WorkspaceTestSupport {
             pictureURL: "https://example.com/design.png",
             isDirect: false
         )
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: "new-dm",
+            title: "Dana",
+            avatarSeed: "dana-seed",
+            pictureURL: nil,
+            isDirect: true
+        )
+        #expect(state.activeChats.suffix(2).map(\.id) == ["new-dm", "new-group"])
         let dm = try #require(state.activeChats.first(where: { $0.id == "new-dm" }))
         let group = try #require(state.activeChats.first(where: { $0.id == "new-group" }))
         #expect(dm.isDirect)

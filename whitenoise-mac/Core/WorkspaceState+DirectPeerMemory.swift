@@ -67,7 +67,7 @@ extension WorkspaceState {
     /// Take over what the profiles of `ids` say now about the people behind chats that have lost their peer. MDK
     /// keeps the names of everyone else up to date.
     func updateDepartedPeers(ids: Set<String>, account: AccountItem) {
-        guard let newestChatList, newestChatList.account.id == account.id else { return }
+        guard let newestChatList = newestChatLists[account.id] else { return }
         let updated = departedPeers(of: newestChatList.snapshot.rows, accountId: account.id).compactMapValues { peer in
             ids.contains(peer.accountIdHex)
                 ? peerProfileFFICache[peer.accountIdHex].map { peer.updated(from: $0.resolved) } : nil
