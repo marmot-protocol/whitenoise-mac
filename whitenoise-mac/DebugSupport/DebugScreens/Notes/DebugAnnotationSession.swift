@@ -158,7 +158,10 @@
                         selected = edit.item.id
                         canvas.selected = selected
                         drag = (canvas, edit, panel.frame)
-                        if !(board.picker?.firstResponder is DebugCommentTextView) { focusMark() }
+                        if board.picker?.isKeyWindow != true || !(board.picker?.firstResponder is DebugCommentTextView)
+                        {
+                            focusMark()
+                        }
                     }
                     return true
                 }
@@ -579,9 +582,7 @@
         private func restoreDraft(_ saved: DebugNoteDraft, actions: NSObject) {
             guard let store = board.store, draft == nil else { return }
             do {
-                var restored = saved
-                restored.note.revision = restored.id
-                draft = try store.saveDraft(restored)
+                draft = try store.restoreDraft(saved)
                 cancelTool()
                 draftActions = actions
                 selected = saved.mark == nil ? nil : saved.id

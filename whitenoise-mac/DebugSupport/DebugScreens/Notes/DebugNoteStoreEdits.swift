@@ -37,16 +37,18 @@
                     notes.comments.remove(at: index)
                     return .restore(note, at: index, status)
                 case .restore(var note, let index, let status):
-                    guard
-                        !notes.comments.contains(where: {
-                            $0.id == note.id
-                                || (note.mark != nil && $0.captured == note.captured && $0.number == note.number)
-                        })
-                    else { throw DebugNoteError.changed }
+                    guard !notes.comments.contains(where: { $0.id == note.id }) else { throw DebugNoteError.changed }
+                    // Another build may have reused the number while this mark was deleted.
+                    if note.mark != nil {
+                        let used = notes.comments.filter { $0.captured == note.captured }.map(\.number)
+                        if used.contains(note.number), let last = used.max() {
+                            guard last < Int.max - 1 else { throw DebugNoteError.invalid }
+                            note.number = last + 1
+                        }
+                    }
                     let names = Set(note.names)
                     let before = notes.rows(names)
-                    if let status {
-                        guard before == status.before else { throw DebugNoteError.changed }
+                    if let status, before == status.before {
                         notes.apply(status.after)
                     } else {
                         // An agent may have finished the remaining comments during deletion.

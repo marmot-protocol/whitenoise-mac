@@ -63,8 +63,18 @@
         }
 
         func saveDraft(_ draft: DebugNoteDraft) throws -> DebugNoteDraft {
+            try saveDraft(draft, restoring: false)
+        }
+
+        func restoreDraft(_ saved: DebugNoteDraft) throws -> DebugNoteDraft {
+            var draft = saved
+            draft.note.revision = draft.id
+            return try saveDraft(draft, restoring: true)
+        }
+
+        private func saveDraft(_ draft: DebugNoteDraft, restoring: Bool) throws -> DebugNoteDraft {
             try transaction { notes in
-                let previous = try stage(draft, in: notes)
+                let previous = try stage(draft, in: notes, restoring: restoring)
                 var saved = draft
                 saved.note.revision = UUID()
                 try replace(DraftRecord(note: saved.note), at: draftFile)
@@ -141,7 +151,8 @@
             return notes.comments.contains { $0.id == record.note.id } ? nil : record.note
         }
 
-        private func stage(_ draft: DebugNoteDraft, in notes: DebugNotes) throws -> DebugNote? {
+        private func stage(_ draft: DebugNoteDraft, in notes: DebugNotes, restoring: Bool = false) throws -> DebugNote?
+        {
             let prior = try pending(in: notes)
             guard draft.note.revision == (prior?.revision ?? draft.id),
                 prior == nil || prior?.id == draft.id, !notes.comments.contains(where: { $0.id == draft.id })
@@ -155,6 +166,9 @@
             for (id, data) in zip([draft.note.picture] + draft.note.images, [draft.picture] + draft.images) {
                 let file = url(for: id)
                 if old.contains(id), data.isEmpty || FileManager.default.fileExists(atPath: file.path) { continue }
+                // Undo can restore an incomplete draft. Retain each missing slot so the
+                // editor can offer the same repair and publication stays blocked.
+                if restoring && data.isEmpty { continue }
                 guard !data.isEmpty else { throw DebugNoteError.invalid }
                 if FileManager.default.fileExists(atPath: file.path) {
                     guard try Data(contentsOf: file) == data else { throw DebugNoteError.changed }

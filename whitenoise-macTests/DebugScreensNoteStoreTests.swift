@@ -19,7 +19,9 @@ nonisolated struct DebugScreensNoteStoreTests {
         defer { try? FileManager.default.removeItem(at: store.root) }
         let first = try store.publish(draft())
         let second = try store.publish(draft())
-        let restore = try store.apply(.remove(first, nil))
+        let firstUndo = try store.apply(.remove(first, nil))
+        let firstRedo = try store.apply(firstUndo)
+        let restore = try store.apply(firstRedo)
         try store.ready(id: second.id, revision: second.revision, version: fix)
         let redo = try store.apply(restore)
         let restored = try store.load()
@@ -113,7 +115,14 @@ nonisolated struct DebugScreensNoteStoreTests {
         _ = try store.publish(draft(["Sign In", "Loading"]))
         #expect(try store.publish(marked()).number == 1)
         _ = try store.publish(draft())
-        #expect(try store.publish(marked()).number == 2)
+        let second = try store.publish(marked())
+        #expect(second.number == 2)
+        let undo = try store.apply(.remove(second, nil))
+        let newer = try store.publish(marked())
+        _ = try store.apply(undo)
+        let notes = try store.load()
+        #expect(notes.comments.first { $0.id == newer.id }?.number == 2)
+        #expect(notes.comments.first { $0.id == second.id }?.number == 3)
     }
 
     @Test func manualReadyKeepsTheBranchOfPreviouslyAddressedComments() throws {
@@ -164,6 +173,10 @@ nonisolated struct DebugScreensNoteStoreTests {
         let saved = try store.saveDraft(original)
         try FileManager.default.removeItem(at: store.url(for: saved.note.images[0]))
         var recovered = try #require(try store.draft())
+        try store.discardDraft(recovered)
+        _ = try store.restoreDraft(recovered)
+        recovered = try #require(try store.draft())
+        #expect(recovered.text == original.text)
         #expect(recovered.images == [Data(), Data([3])])
         #expect(throws: DebugNoteError.missingPaste) { try store.publish(recovered) }
         recovered.removeImage(at: 0)
