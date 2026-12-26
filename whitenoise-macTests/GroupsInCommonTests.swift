@@ -134,6 +134,18 @@ struct GroupsInCommonTests {
         #expect(runtime.groupMemberIdsPages.map(\.count) == [100, 100, 5, 1, 1, 1, 1, 1])
     }
 
+    /// Nobody waits for a read whose list is gone, so it asks for nothing more.
+    @Test func aCancelledReadAsksForNoGroups() async {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let read = Task {
+            await GroupMemberIds.read(runtime: runtime, accountRef: "desktop", groupIdsHex: ["book-club"])
+        }
+        read.cancel()
+        _ = await read.value
+
+        #expect(runtime.groupMemberIdsPages.isEmpty)
+    }
+
     /// The Book Club and the Trail Crew, with Alice in the ones named.
     private static func source(
         sharing shared: Set<String>, after gate: AsyncFfiGate? = nil

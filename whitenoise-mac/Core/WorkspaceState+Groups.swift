@@ -1643,6 +1643,11 @@ extension WorkspaceState {
         account: AccountItem,
         client: any MarmotRuntime
     ) async -> [GroupMemberDetailsFfi]? {
+        // The copies and the lookups are the active account's, and another of your accounts can be in the
+        // same group: whoever still asks for an account you have left reads for itself.
+        guard activeAccountId == account.id else {
+            return try? await client.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex).members
+        }
         if let cached = groupMemberDetailsCache[groupIdHex] {
             return cached
         }
