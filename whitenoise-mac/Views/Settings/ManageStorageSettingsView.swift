@@ -25,7 +25,9 @@ struct ManageStorageSettingsView: View {
             case .largestAttachments?:
                 ManageStorageLargestAttachmentsView(model: model, nicknames: nicknames)
             case .storageChat(let groupIdHex)?:
-                ManageStorageChatView(model: model, nicknames: nicknames, groupIdHex: groupIdHex)
+                ManageStorageChatView(
+                    model: model, nicknames: nicknames, groupIdHex: groupIdHex,
+                    pendingRemoval: settings?.initialChatRemoval)
             case .relay?, nil:
                 ManageStorageOverviewView(
                     model: model,
@@ -244,7 +246,7 @@ struct ManageStorageChatView: View {
     let model: ManageStorageViewModel
     let nicknames: ContactNicknames
     let groupIdHex: String
-    @State private var pendingRemoval: ManageStoragePresentation.RemovalCutoff?
+    @State var pendingRemoval: ManageStoragePresentation.RemovalCutoff? = nil
     @State private var confirmsRemoveAll = false
 
     var body: some View {

@@ -354,7 +354,7 @@ struct RemoteSignerPermissionsReviewSection: View {
     @Environment(\.locale) private var locale
     @Environment(\.wnNoteFill) private var noteFill
     let permissions: Nip46PermissionsFfi
-    @State private var showsDetails = false
+    @State var showsDetails = false
 
     private var groups: [RemoteSignerPermissionGroup] {
         RemoteSignerPermissionGroup.groups(for: permissions)

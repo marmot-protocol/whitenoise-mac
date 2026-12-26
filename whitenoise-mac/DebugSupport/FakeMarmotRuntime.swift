@@ -1487,6 +1487,7 @@
         var beforeRelayRead: (@Sendable () throws -> Void)?
         var beforeInventoryRead: (@Sendable () throws -> Void)?
         var beforeSignerResume: (@Sendable () async -> Void)?
+        let recoveryListGate = AsyncFfiGate()
         var beforeRecoveryRetry: (@Sendable () async -> Void)?
         var beforeStorageSave: (@Sendable () async throws -> Void)?
         var beforeUsageRead: (@Sendable () async -> Void)?

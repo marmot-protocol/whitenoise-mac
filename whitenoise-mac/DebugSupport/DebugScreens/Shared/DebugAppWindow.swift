@@ -37,6 +37,7 @@
             Group {
                 if let app = controller.app, app.settings.isPresented {
                     SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
+                        .background { DebugWindowReader { [weak app] in app?.settingsWindow = $0 } }
                         .id(ObjectIdentifier(app))
                 } else {
                     Color.clear

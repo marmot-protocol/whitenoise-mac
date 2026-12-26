@@ -139,6 +139,7 @@ private struct StorageDownloadsSection: View {
 /// The three limits as pop-up menus of presets that apply as soon as one is picked, like the
 /// rest of Settings: no Save step. Each pick runs the same save the Save button used to.
 private struct StorageLimitsSection: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: StorageSettingsViewModel
     /// The latest pick MDK has not confirmed yet, shown in the menus until a save settles it.
     @State private var pendingLimits: StorageLimits?
@@ -179,6 +180,9 @@ private struct StorageLimitsSection: View {
                 )
                 .disabled(isSavingElsewhere)
                 .settingsSearchTarget(.downloadStorageLimit)
+                .onChange(of: settings?.requestedStorageLimitMiB, initial: true) { _, value in
+                    if let value { selection(\.retainedMiB).wrappedValue = value }
+                }
 
                 StorageLimitPicker(
                     title: L10n.string("Keep disk space free"),

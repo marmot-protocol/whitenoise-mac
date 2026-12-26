@@ -253,7 +253,8 @@
             if let length = chatSizePageLength, length < chatStorageUsage.count {
                 if cursor == nil {
                     return ChatStoragePageFfi(
-                        chats: Array(chatStorageUsage.prefix(length)), nextCursor: ChatStorageCursor(noPointer: .init()))
+                        chats: Array(chatStorageUsage.prefix(length)), nextCursor: ChatStorageCursor(noPointer: .init())
+                    )
                 }
                 return ChatStoragePageFfi(chats: Array(chatStorageUsage.dropFirst(length)), nextCursor: nil)
             }

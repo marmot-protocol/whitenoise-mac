@@ -259,6 +259,7 @@ struct QuickReactionsSettingsSection: View {
 /// One quick-reaction slot: the emoji as a button that opens the replacement picker, with moving
 /// it one place in its context menu (and as VoiceOver actions).
 struct QuickReactionSlot: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let emoji: String
     /// One-based, as spoken.
     let position: Int
@@ -275,7 +276,7 @@ struct QuickReactionSlot: View {
                 // Square, so the slot is a true circle (C15).
                 .frame(width: 32, height: 32)
         }
-        .buttonStyle(QuickReactionSlotButtonStyle())
+        .buttonStyle(QuickReactionSlotButtonStyle(initialHover: settings?.hoveredReactionPosition == position))
         .contextMenu {
             Button(L10n.string("Move Left")) { onMove(-1) }
                 .disabled(!canMoveLeft)
@@ -298,14 +299,15 @@ struct QuickReactionSlot: View {
 /// that a plain button drops. No outline: the emoji is the control, and the circle appears only
 /// while the pointer or a press is on it. The circle stays the hit target.
 private struct QuickReactionSlotButtonStyle: ButtonStyle {
+    let initialHover: Bool
     func makeBody(configuration: Configuration) -> some View {
-        QuickReactionSlotChrome(configuration: configuration)
+        QuickReactionSlotChrome(configuration: configuration, isHovered: initialHover)
     }
 }
 
 private struct QuickReactionSlotChrome: View {
     let configuration: ButtonStyleConfiguration
-    @State private var isHovered = false
+    @State var isHovered = false
 
     private var fill: Color {
         if configuration.isPressed { return WNColor.fillSecondaryActive }

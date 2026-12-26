@@ -220,6 +220,7 @@ struct RelayEndpointRow: View {
     /// The row's only hover feedback. A grouped `Form` row cannot be given a hover fill without
     /// fighting its own insets, and the chevron is the part that says "this goes somewhere" —
     /// so the chevron is what answers the pointer.
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @State private var isHovering = false
 
     var body: some View {
@@ -248,7 +249,8 @@ struct RelayEndpointRow: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(
-                        isHovering ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
+                        isHovering || settings?.hoveredRelayID == relay.id
+                            ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)

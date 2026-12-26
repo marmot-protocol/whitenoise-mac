@@ -275,6 +275,7 @@ struct QRCodeImageView: View {
     let payload: String
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @State private var renderedPayload: String?
     @State private var renderedPalette: QRCodePalette?
     @State private var renderedImage: NSImage?
@@ -303,8 +304,9 @@ struct QRCodeImageView: View {
         // of its own, so switching Aqua and Dark Aqua has to re-render it rather than re-resolve it.
         .task(id: QRCodeRenderKey(payload: payload, palette: QRCodePalette.resolved(for: colorScheme))) {
             let palette = QRCodePalette.resolved(for: colorScheme)
+            let input = await settings?.qrInput?(payload) ?? payload
             let image = await Task.detached(priority: .utility) {
-                Self.image(for: payload, palette: palette)
+                Self.image(for: input, palette: palette)
             }.value
             guard !Task.isCancelled else { return }
             renderedImage = image?.nsImage

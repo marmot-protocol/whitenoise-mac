@@ -10,6 +10,7 @@ import MarmotKit
 import SwiftUI
 
 struct RemoteSignerSettingsSection: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @Environment(\.locale) private var locale
     @Bindable var model: RemoteSignerSettingsViewModel
     @State private var confirmsDisconnect = false
@@ -39,7 +40,8 @@ struct RemoteSignerSettingsSection: View {
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .fixedSize(horizontal: false, vertical: true)
 
-                    RemoteSignerPermissionsReviewSection(permissions: permissions)
+                    RemoteSignerPermissionsReviewSection(
+                        permissions: permissions, showsDetails: settings?.expandsSignerPermissions == true)
 
                     Button(L10n.string("Approve Permissions", locale: locale)) {
                         Task { await model.approvePendingPermissions() }

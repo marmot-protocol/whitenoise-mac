@@ -56,7 +56,7 @@ struct SettingsWindowView: View {
                 }
                 // A window of its own, so it does not inherit the main window's: Manage Storage
                 // draws people's avatars, and none of a blocked person's is fetched.
-                .environment(\.mediaAutoDownloadPolicy, scope.blockedUsers.mediaPolicy)
+                .environment(\.mediaAutoDownloadPolicy, coordinator.mediaPolicy ?? scope.blockedUsers.mediaPolicy)
                 .environment(\.lockdownAvatarReveals, scope.lockdownAvatarReveals)
                 .navigationTitle(
                     coordinator.title(in: workspace.preferredLocale) { groupIdHex in

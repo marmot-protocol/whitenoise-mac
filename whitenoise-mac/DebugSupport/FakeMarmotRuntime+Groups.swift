@@ -115,6 +115,7 @@
         }
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
             let groups = quarantinedGroupRecords
+            await recoveryListGate.passIfArmed()
             await settingsReadGate.passIfArmed()
             // As MarmotKit does for every async call.
             try Task.checkCancellation()

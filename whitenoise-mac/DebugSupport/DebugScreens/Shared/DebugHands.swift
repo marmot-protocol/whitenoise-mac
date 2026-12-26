@@ -33,6 +33,29 @@
             editor?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
         }
 
+        /// Address the field in this window even when a different window has the keyboard.
+        func replaceField(prompt: String, with value: String) async {
+            func input(in view: NSView) -> NSTextField? {
+                if let text = view as? NSTextField, text.isEditable,
+                    text.placeholderString == prompt
+                {
+                    return text
+                }
+                for child in view.subviews where !child.isHidden {
+                    if let match = input(in: child) { return match }
+                }
+                return nil
+            }
+            await wait {
+                guard let sheet = self.settingsWindow?.attachedSheet ?? self.window?.attachedSheet ?? self.window,
+                    let root = sheet.contentView, let text = input(in: root), sheet.makeFirstResponder(text),
+                    let editor = text.currentEditor() as? NSTextView
+                else { return false }
+                editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                return true
+            }
+        }
+
         /// Whether something with this name or identifier shows, in any of the app's windows.
         func shows(_ name: String) -> Bool { !elements(named: name).isEmpty }
 
@@ -56,6 +79,18 @@
             }
             if let target, target.accessibilityPerformPress?() == true || click(target) { return }
             await press(text)
+        }
+
+        /// A disclosure or checkbox can have a count or an explanation in its label.
+        func pressOption(containing text: String) async {
+            await wait {
+                var pressed = false
+                self.visitElements { element, names in
+                    guard !pressed, names.contains(where: { $0.contains(text) }) else { return }
+                    pressed = element.accessibilityPerformPress?() == true
+                }
+                return pressed
+            }
         }
 
         func canPress(_ name: String) -> Bool {
@@ -288,6 +323,18 @@
             else { return }
             window.acceptsMouseMovedEvents = true
             window.sendEvent(event)
+        }
+
+        /// Hit the triangle immediately before the disclosure label, even when Settings isn’t key.
+        func expandDeviceGroup(_ label: String) async {
+            guard let window = settingsWindow, let frame = await find(label, at: 0)?.accessibilityFrame?() else { return }
+            let point = window.convertPoint(fromScreen: NSPoint(x: frame.minX - 8, y: frame.midY))
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                if let event { window.sendEvent(event) }
+            }
         }
 
         private func click(_ element: AnyObject) -> Bool {

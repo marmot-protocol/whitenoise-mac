@@ -60,6 +60,13 @@ struct SettingsSearchReveal: Equatable {
 final class SettingsWindowCoordinator {
     var loginController: LaunchAtLoginController?
     var speechModelStatus: DictationModelStatus?
+    var qrInput: ((String) async -> String)?
+    var mediaPolicy: MediaAutoDownloadPolicy?
+    var hoveredRelayID: String?
+    var hoveredReactionPosition: Int?
+    var initialChatRemoval: ManageStoragePresentation.RemovalCutoff?
+    var requestedStorageLimitMiB: Int?
+    var expandsSignerPermissions = false
     private(set) var page: SettingsPage = .profile
     /// The step open inside `page`, if any. Always one of `page`'s own steps.
     private(set) var step: SettingsStep?
