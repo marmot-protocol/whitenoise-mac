@@ -513,8 +513,9 @@ struct ForwardingTests {
 
         model.forward(to: target)
         await runtime.messageActionGate.waitUntilReached()
+        let account = state.activeAccount
         state.migrateHostLocalStateForReinitSuccessor(
-            from: target.id, to: "successor", accountId: try #require(state.activeAccountId))
+            from: target.id, to: "successor", account: try #require(account))
         runtime.releaseMessageActionGate()
         await model.waitUntilIdle()
 

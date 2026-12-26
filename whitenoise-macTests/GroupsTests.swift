@@ -327,18 +327,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.selectChat(groupChat)
         state.showGroupImagePicker(for: groupChat)
-        let accountItem = try #require(state.activeAccount)
-        let snapshot = try await runtime.presentedChatList(
-            accountRef: accountItem.accountRef,
-            includeArchived: true
-        )
-        await state.applyPresentedChatListSnapshot(
-            PresentedChatListSnapshotFfi(
-                rows: snapshot.rows.filter { $0.row.groupIdHex != groupChat.id },
-                presentationVersion: snapshot.presentationVersion
-            ),
-            account: accountItem
-        )
+        runtime.installGroups([directGroup()])
+        await state.reloadChats(forceFreshSnapshot: true)
         let didReselectNextChat =
             state.selection == .chat("direct-group") && state.selectedChat?.id == "direct-group"
 
@@ -5296,6 +5286,7 @@ struct GroupsTests: WorkspaceTestSupport {
                 ]
             )
         )
+        runtime.installGroupDetailsRecord(GroupDetailsFfi(group: messageGroup(), members: []))
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5315,13 +5306,13 @@ struct GroupsTests: WorkspaceTestSupport {
         // The fake serves every account the same groups, so the backup account's own initial pick
         // could land on "direct-group" too. A chat already open under it rules that out: only the
         // stale reuse could replace it.
-        state.selection = .chat("backup-chat")
+        state.selection = .chat("group")
         runtime.releaseGroupMutationGate()
         try await reused
 
         #expect(runtime.setGroupArchivedCallCount == 1)
         #expect(state.activeAccountId == "Backup Account")
-        #expect(state.selection == .chat("backup-chat"))
+        #expect(state.selection == .chat("group"))
     }
 
     /// An unavailable recipient on the separate direct-chat path creates nothing, makes no

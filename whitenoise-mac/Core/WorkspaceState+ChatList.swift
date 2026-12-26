@@ -178,6 +178,37 @@ extension WorkspaceState {
         } else {
             avatarBytesByReference = [:]
         }
+        // The chats this account has something in memory for. One that could not be looked up with an
+        // earlier list has no row any more, but still has the rest.
+        let composerKeys =
+            dirtyComposerDraftKeys
+            .union(draftTextByConversation.keys)
+            .union(composerMentionSelectionsByConversation.keys)
+            .union(replyDraftContextByConversation.keys)
+            .union(editingMessageContextByConversation.keys)
+            .union(pendingMediaAttachmentsByConversation.keys)
+            .union(pendingOutgoingMediaMessagesByConversation.keys)
+            .union(pendingOutgoingTextMessagesByConversation.keys)
+            .union(outgoingTextSendTasks.keys)
+        var inMemoryChatIds = Set(composerKeys.filter { $0.accountId == account.id }.map(\.chatId))
+            .union((chatsByAccount[account.id] ?? []).map(\.id))
+            .union((archivedChatsByAccount[account.id] ?? []).map(\.id))
+        if case .chat(let selectedGroupId) = selection { inMemoryChatIds.insert(selectedGroupId) }
+        // MDK may have replaced those the list does not have, and those with a record on disk. They are
+        // looked up with every list, so that one it could not place at first is found later.
+        var missingChatIds =
+            inMemoryChatIds
+            .union(hiddenMessageIdsByChat.keys.filter { $0.accountId == account.id }.map(\.groupIdHex))
+        if let lastChatId = chatRestorationStore.targetGroupId(forOwnerAccountIdHex: account.accountIdHex) {
+            missingChatIds.insert(lastChatId)
+        }
+        missingChatIds.subtract(rows.map(\.groupIdHex))
+        var successors: [String: String] = [:]
+        var unresolvedChatIds: Set<String> = []
+        if let client, !missingChatIds.isEmpty {
+            (successors, unresolvedChatIds) = await client.reinitSuccessors(
+                ofChats: missingChatIds, accountRef: account.accountRef)
+        }
         guard activeAccountId == account.id, !Task.isCancelled else { return }
         if let reading {
             if let newestChatList, newestChatList.account.id == account.id, reading.isOlder(than: newestChatList) {
@@ -238,67 +269,43 @@ extension WorkspaceState {
         let archivedItems = archivedRows.map(item)
 
         let previousActiveChatIds = Set((chatsByAccount[account.id] ?? []).map(\.id))
-        let nextActiveChatIds = Set(activeItems.map(\.id))
-        let previousArchivedChatIds = Set((archivedChatsByAccount[account.id] ?? []).map(\.id))
         let nextArchivedChatIds = Set(archivedItems.map(\.id))
 
-        // A chat that merely moves active↔archived is missing from one "next" list but present in
-        // the other, so per-list subtraction would wrongly flag it as removed. Only chats gone from
-        // both lists are truly removed — clearing drafts for a moved chat drops its composer draft.
-        let removedChatIds = previousActiveChatIds.union(previousArchivedChatIds)
-            .subtracting(nextActiveChatIds.union(nextArchivedChatIds))
-        let removedSelectedGroupId: String?
-        if case .chat(let selectedGroupId) = selection, removedChatIds.contains(selectedGroupId) {
-            removedSelectedGroupId = selectedGroupId
-        } else {
-            removedSelectedGroupId = nil
-        }
-        let selectedChatWasRemoved = removedSelectedGroupId != nil
+        // Only chats that are gone, or were replaced, lose what is in memory for them. One that merely
+        // moves active↔archived is not missing, and nothing is known yet about the unresolved ones.
+        let removedChatIds = inMemoryChatIds.intersection(missingChatIds)
+            .subtracting(unresolvedChatIds)
+            .union(successors.keys)
+        let selectedChatWasRemoved: Bool
+        let selectedChatSuccessor: String?
         let selectedActiveChatMovedToArchive: Bool
         if case .chat(let selectedGroupId) = selection {
+            selectedChatWasRemoved = removedChatIds.contains(selectedGroupId)
+            selectedChatSuccessor = successors[selectedGroupId]
             selectedActiveChatMovedToArchive =
                 previousActiveChatIds.contains(selectedGroupId)
                 && nextArchivedChatIds.contains(selectedGroupId)
         } else {
+            selectedChatWasRemoved = false
+            selectedChatSuccessor = nil
             selectedActiveChatMovedToArchive = false
         }
 
-        let nextAllChatIds = nextActiveChatIds.union(nextArchivedChatIds)
-        var migratedSuccessorsByPredecessor: [String: String] = [:]
+        for (groupId, successorId) in successors {
+            migrateHostLocalStateForReinitSuccessor(from: groupId, to: successorId, account: account)
+        }
         for groupId in removedChatIds {
-            if let successorId = conversationMetadataByChat[groupId]?.reinitSuccessorGroupIdHex,
-                nextAllChatIds.contains(successorId)
-            {
-                migratedSuccessorsByPredecessor[groupId] = successorId
-                migrateHostLocalStateForReinitSuccessor(
-                    from: groupId,
-                    to: successorId,
-                    accountId: account.id
-                )
-            }
             teardownRemovedChatPerChatState(groupIdHex: groupId, accountId: account.id)
         }
-        let knownSuccessorId = removedSelectedGroupId.flatMap { migratedSuccessorsByPredecessor[$0] }
         mirrorPinnedChatIds(from: rows, forAccountId: account.id)
         let sortedActiveItems = sortedActiveChatItems(activeItems, forAccountId: account.id)
         setChats(sortedActiveItems, forAccountId: account.id)
         setArchivedChats(sortedChatItems(archivedItems), forAccountId: account.id)
-        if let knownSuccessorId {
-            followReinitSuccessor(successorGroupIdHex: knownSuccessorId)
+        if let selectedChatSuccessor {
+            followReinitSuccessor(successorGroupIdHex: selectedChatSuccessor)
         } else if selectedChatWasRemoved || selectedActiveChatMovedToArchive {
             transitionAfterSelectedActiveChatBecameUnavailable(
                 remainingActiveChats: chatsByAccount[account.id] ?? [])
-            if let removedSelectedGroupId, let client {
-                let fallbackSelection = selection
-                Task { [weak self] in
-                    await self?.resolveAndFollowReinitSuccessorIfMoved(
-                        from: removedSelectedGroupId,
-                        expectedSelection: fallbackSelection,
-                        account: account,
-                        client: client
-                    )
-                }
-            }
         }
         dismissGroupImagePickerIfSelectedChatUnavailable()
         cancelVoiceRecordingIfSelectedMembershipEnded()
@@ -399,11 +406,11 @@ extension WorkspaceState {
     /// itself ending or having ended — an admin elsewhere can disband it while this account is
     /// still a member, and the core then refuses the send anyway. Any chat-list update that can
     /// carry either flip must also tear down an in-progress recorder — the microphone must never
-    /// stay hot with no visible way to stop it (#311).
+    /// stay hot with no visible way to stop it (#311). An open chat without a row shows no composer
+    /// either.
     func cancelVoiceRecordingIfSelectedMembershipEnded() {
-        guard isRecordingVoiceMessage, let chat = selectedChat,
-            chat.isNoLongerMember || !chat.lifecycle.allowsMessaging
-        else { return }
+        guard isRecordingVoiceMessage else { return }
+        if let chat = selectedChat, !chat.isNoLongerMember, chat.lifecycle.allowsMessaging { return }
         cancelVoiceRecording()
     }
 
@@ -446,7 +453,8 @@ extension WorkspaceState {
     }
 
     /// Clears per-chat cached state when a conversation disappears from the account.
-    /// Does not mutate chat lists or selection — callers own those updates.
+    /// Does not mutate chat lists or selection — callers own those updates. Nothing stored goes here:
+    /// a chat in quarantine is missing from the list too, and comes back.
     func teardownRemovedChatPerChatState(groupIdHex: String, accountId: String) {
         invalidateGroupMembers(for: groupIdHex)
         clearComposerDrafts(for: [groupIdHex], accountId: accountId)
@@ -457,40 +465,35 @@ extension WorkspaceState {
         groupImagePayloadCache = groupImagePayloadCache.filter {
             !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
         }
-        purgeHiddenMessages(accountId: accountId, groupIdHex: groupIdHex)
     }
 
-    /// Migrates host-local in-memory composer state from a stitched ReInit predecessor to its
-    /// successor BEFORE ordinary removal teardown clears the predecessor key.
+    /// Moves what this app keeps under a chat's id from a stitched ReInit predecessor to its
+    /// successor BEFORE ordinary removal teardown clears the predecessor key. MDK moves its own:
+    /// saved drafts, pins, mutes and the read position.
     func migrateHostLocalStateForReinitSuccessor(
         from predecessorGroupIdHex: String,
         to successorGroupIdHex: String,
-        accountId: String
+        account: AccountItem
     ) {
+        let accountId = account.id
+        moveHiddenMessages(accountId: accountId, from: predecessorGroupIdHex, to: successorGroupIdHex)
+        if chatRestorationStore.targetGroupId(forOwnerAccountIdHex: account.accountIdHex) == predecessorGroupIdHex {
+            chatRestorationStore.setTarget(
+                groupIdHex: successorGroupIdHex, forOwnerAccountIdHex: account.accountIdHex)
+        }
         let oldKey = ComposerDraftKey(accountId: accountId, chatId: predecessorGroupIdHex)
         let newKey = ComposerDraftKey(accountId: accountId, chatId: successorGroupIdHex)
-        if let draft = draftTextByConversation.removeValue(forKey: oldKey), draftTextByConversation[newKey] == nil {
-            draftTextByConversation[newKey] = draft
-        }
-        if let mentions = composerMentionSelectionsByConversation.removeValue(forKey: oldKey),
-            composerMentionSelectionsByConversation[newKey] == nil
-        {
-            composerMentionSelectionsByConversation[newKey] = mentions
-        }
-        if let reply = replyDraftContextByConversation.removeValue(forKey: oldKey),
-            replyDraftContextByConversation[newKey] == nil
-        {
-            replyDraftContextByConversation[newKey] = reply
-        }
-        if let media = pendingMediaAttachmentsByConversation.removeValue(forKey: oldKey),
-            pendingMediaAttachmentsByConversation[newKey] == nil
-        {
-            pendingMediaAttachmentsByConversation[newKey] = media
-        }
-        if let edit = editingMessageContextByConversation.removeValue(forKey: oldKey),
-            editingMessageContextByConversation[newKey] == nil
-        {
-            editingMessageContextByConversation[newKey] = edit
+        // The composer moves as a whole, and only while the new chat has none of its own: once that one
+        // has read the draft MDK moved, the old composer is out of date.
+        if composerDraftRestores[newKey] != .settled {
+            draftTextByConversation[newKey] = draftTextByConversation.removeValue(forKey: oldKey)
+            composerMentionSelectionsByConversation[newKey] =
+                composerMentionSelectionsByConversation.removeValue(forKey: oldKey)
+            replyDraftContextByConversation[newKey] = replyDraftContextByConversation.removeValue(forKey: oldKey)
+            pendingMediaAttachmentsByConversation[newKey] =
+                pendingMediaAttachmentsByConversation.removeValue(forKey: oldKey)
+            editingMessageContextByConversation[newKey] =
+                editingMessageContextByConversation.removeValue(forKey: oldKey)
         }
         if let pendingText = pendingOutgoingTextMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingTextMessagesByConversation[newKey, default: []].append(contentsOf: pendingText)
@@ -502,6 +505,12 @@ extension WorkspaceState {
         if let pendingMedia = pendingOutgoingMediaMessagesByConversation.removeValue(forKey: oldKey) {
             pendingOutgoingMediaMessagesByConversation[newKey, default: []].append(contentsOf: pendingMedia)
         }
+        // A change typed too late to be in the draft MDK moved still has to be saved. To MDK both ids
+        // name one draft, so a save already on its way for the old one goes first, and what the new
+        // chat's composer holds is saved over it.
+        if dirtyComposerDraftKeys.contains(oldKey) {
+            composerDraftDidChange(for: newKey, after: composerDraftPersistenceTasks[oldKey])
+        }
     }
 
     /// Follows a ReInit successor group seamlessly after MDK stitches `G_old -> G_new`.
@@ -509,35 +518,6 @@ extension WorkspaceState {
         leaveActiveConversation()
         closeGroupImagePicker()
         selection = .chat(successorGroupIdHex)
-    }
-
-    /// Asks MDK whether a removed selected group id now resolves to a stitched ReInit successor.
-    /// Per MDK's ReInit contract, `group` / `groupDetails` given the old id returns the successor's
-    /// record once stitched, so a differing `groupIdHex` tells the host the chat moved.
-    ///
-    /// Fenced by `expectedSelection` so user navigation while `groupDetails` awaits is never
-    /// overridden.
-    func resolveAndFollowReinitSuccessorIfMoved(
-        from predecessorGroupIdHex: String,
-        expectedSelection: WorkspaceSelection?,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) async {
-        guard
-            let details = try? await client.groupDetails(
-                accountRef: account.accountRef,
-                groupIdHex: predecessorGroupIdHex
-            )
-        else { return }
-        let resolvedId = details.group.groupIdHex
-        guard resolvedId != predecessorGroupIdHex,
-            activeAccountId == account.id,
-            selection == expectedSelection
-        else { return }
-        let allKnownIds = Set((chatsByAccount[account.id] ?? []).map(\.id))
-            .union((archivedChatsByAccount[account.id] ?? []).map(\.id))
-        guard allKnownIds.contains(resolvedId) else { return }
-        followReinitSuccessor(successorGroupIdHex: resolvedId)
     }
 
     /// When the selected active chat is removed or archived, leave its live resources and select

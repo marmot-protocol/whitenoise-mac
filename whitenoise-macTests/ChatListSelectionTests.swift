@@ -889,6 +889,32 @@ extension ChatListSelectionTests {
         #expect(model.alert?.message == L10n.plural("%lld chats remain. Try again.", Int64(2)))
     }
 
+    /// An account switch ends a bulk delete halfway. The chats deleted by then are gone, and the app
+    /// still has to forget what it keeps about them.
+    @MainActor
+    @Test func aBulkDeleteThatIsCutShortStillReportsWhatItDeleted() async throws {
+        let runtime = leftChatsRuntime(groupIds: ["a", "b"])
+        runtime.groupMutationGateEnabled = true
+        var changes: [ChatListBatchChanges] = []
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime) { change in
+            changes.append(change)
+        }
+        let chats = ["a", "b"].map { selectionChat($0, selfMembership: .left) }
+        model.updateVisibleChats(chats.map(\.id), query: ChatListSearchQuery.unfiltered(.left))
+        model.begin(with: "a")
+        model.selectAll()
+        #expect(model.requestDelete(chats))
+        let deleting = model.confirmDelete(try #require(model.pendingDelete))
+        #expect(await waitFor { runtime.didReachGroupMutationGate })
+
+        model.stop()
+        runtime.releaseGroupMutationGate()
+        await deleting?.value
+
+        #expect(runtime.locallyDeletedGroupIds == ["a"])
+        #expect(changes == [ChatListBatchChanges(deletedGroupIds: ["a"])])
+    }
+
     /// A chat can leave the Left view between the confirmation and the click — re-added to its
     /// group — and must then not be deleted.
     @MainActor

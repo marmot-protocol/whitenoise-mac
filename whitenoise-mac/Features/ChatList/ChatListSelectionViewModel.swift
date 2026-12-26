@@ -507,14 +507,13 @@ final class ChatListSelectionViewModel {
             var deleted = Set<String>()
             var failed = Set<String>()
             for groupIdHex in targets {
-                // Cancelled only when the account scope ends, and an account switch closes the
-                // conversation and reloads the list on its own.
-                guard !Task.isCancelled else { return }
+                // Cancelled only when the account scope ends. What was deleted by then is still reported.
+                guard !Task.isCancelled else { break }
                 do {
                     guard let runtime = self.runtime else { throw ChatListSelectionUnavailable() }
                     let row = try await runtime.presentedChatListRow(
                         accountRef: self.accountRef, groupIdHex: groupIdHex)
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled else { break }
                     guard let row, ChatListSelection.canDeleteLocally(row.row) else {
                         self.selectedIds.remove(groupIdHex)
                         continue
@@ -529,7 +528,7 @@ final class ChatListSelectionViewModel {
                     failed.insert(groupIdHex)
                 }
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled || !deleted.isEmpty else { return }
             await self.chatsDidChange(ChatListBatchChanges(deletedGroupIds: deleted))
             guard !Task.isCancelled else { return }
             if failed.isEmpty {
