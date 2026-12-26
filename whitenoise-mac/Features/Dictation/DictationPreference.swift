@@ -5,7 +5,6 @@ import Observation
 @MainActor
 @Observable
 final class DictationPreference {
-    static let shared = DictationPreference()
     static let storageKey = "whitenoise.mac.composer.dictation"
 
     @ObservationIgnored private let defaults: UserDefaults

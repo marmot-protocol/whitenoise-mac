@@ -267,11 +267,4 @@ final class ClosedChatsViewModel {
             false
         }
     }
-
-    static func preview(entries: [Entry] = []) -> ClosedChatsViewModel {
-        let model = ClosedChatsViewModel(
-            accountRef: "preview", accountIdHex: "preview", runtime: nil, isAvailable: true)
-        model.entries = entries
-        return model
-    }
 }

@@ -139,12 +139,6 @@ nonisolated enum ComposerMentionQuery {
         }
         return Array(filtered.prefix(maxVisibleCandidates))
     }
-
-    static func replacing(session: Session, in draft: String, with displayName: String) -> String {
-        var updated = draft
-        updated.replaceSubrange(session.range, with: "@\(displayName) ")
-        return updated
-    }
 }
 
 nonisolated enum ComposerMentionCanonicalizer {
