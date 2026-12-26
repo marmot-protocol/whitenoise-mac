@@ -5232,12 +5232,17 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         .environment(state)
         .frame(width: size.width, height: size.height)
+        // The click checks the final position of Remove. Offscreen animations can stall mid-transition.
+        .transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
         let host = HostedViewWindow(row, size: size)
         defer { host.close() }
         let drawing = try #require(await host.settleDrawing { DrawnText.contains("notes.txt", in: $0) })
         let name = try #require(DrawnText.center(of: "notes.txt", in: drawing))
         host.hover(at: name)
-        _ = await host.steadyDrawing()
+        try #require(await host.steadyDrawing() != nil)
         // Remove ends the strip: a 32 pt disc, 8 pt off the bubble's open side.
         let bubbleWidth =
             MessageBubbleMedia.fileCardWidth(fileName: "notes.txt") + 2 * MessageReplyMediaLayout.outerInset
