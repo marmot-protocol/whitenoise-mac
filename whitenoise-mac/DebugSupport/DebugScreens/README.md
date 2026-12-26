@@ -161,7 +161,14 @@ Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/pytho
 
 From the Debug Screens worktree, run `/usr/bin/python3 scripts/debug-screens/versions.py install` to install the version tool and a copy of this guide. Run `/usr/bin/python3 scripts/debug-screens/versions.py install-hook` once for the repository. It leaves existing hooks and custom hooks paths alone. The guard checks every pushed destination and its history for Debug Screens files. It allows normal branches, deletions and the ui-debug-views tip pushed to ui-debug-views.
 
-To identify the initial Dev build, sync the bases and merge the latest develop into the tool before running `/usr/bin/python3 "$versions" stamp "$temporary/Dev.plist"` from a clean tool revision. In a disposable copy of that exact revision, replace only the app’s `Config/Info.plist` with this file before the Debug build. A command-line override also affects dependency bundles. After promoting local fixtures, build a Current app mix to include them.
+To prepare White Noise Dev after committing the tool changes, choose a **new** output folder under an existing directory outside the repository, Applications and app bundles.
+
+```sh
+temporary="$(mktemp -d)"
+/usr/bin/python3 "$versions" build-dev "$temporary/output"
+```
+
+This command checks the tool and base branches for local edits. It combines the tool commit with the latest fetched `origin/develop` only in a private checkout. It uses the project's `LOCAL_SIGNING`, the normal Dev identity and the Dev URL scheme. The app is at `$temporary/output/White Noise Dev.app`. The result reports its actual location in `builtApp` and its intended installation path in `manifest.app`. Installation and launch are separate. A running Dev app stays open. The Dev build contains tracked states only. To include promoted local fixtures, build a Current app mix.
 
 Run the tooling tests with `/usr/bin/python3 -B -m unittest discover -s scripts/debug-screens -p 'test_*.py'`. They use disposable repositories and stand-ins for the app.
 

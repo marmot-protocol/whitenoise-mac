@@ -28,6 +28,7 @@ SCREENS = "whitenoise-mac/DebugSupport/DebugScreens"
 PROTECTED = (SCREENS, "whitenoise-macTests/DebugScreens*",
              "whitenoise-macTests/Support/HostedDebugApp.swift", "scripts/debug-screens")
 BUNDLE = "dev.ipf.whitenoise.mac.debugscreens"
+DEV_APP = Path("/Applications/White Noise Dev.app")
 HERE = Path(__file__).resolve()
 
 
@@ -277,14 +278,25 @@ def stamp(folder, output, manifest, mix):
         plistlib.dump(info, file)
 
 
-def compile_mix(folder, cache, manifest):
+def dev_destination(folder, repo):
+    require(not folder.exists() and not folder.is_symlink(), "Choose a new output folder.")
+    destination = folder.parent.resolve(strict=True) / folder.name
+    require(not any(part.casefold() == "applications" or part.casefold().endswith(".app")
+                    for part in destination.parts), "Choose a folder outside Applications and app bundles.")
+    require(repo.resolve() not in destination.parents, "Choose a folder outside the repository.")
+    return destination / DEV_APP.name
+
+
+def compile_mix(folder, cache, manifest, dev_output=None):
+    mix = dev_output is None
     plist = folder / "Config/DebugScreens.plist"
-    stamp(folder, plist, manifest, True)
+    stamp(folder, plist, manifest, mix)
     # Only modify the app's plist in this disposable checkout. A command-line override
     # also applies to the MarmotKit resource bundle, whose source root is different.
     plist.replace(folder / "Config/Info.plist")
-    with (folder / "Config/Development.xcconfig").open("a") as config:
-        config.write("\nPRODUCT_BUNDLE_IDENTIFIER = " + BUNDLE + "\n")
+    if mix:
+        with (folder / "Config/Development.xcconfig").open("a") as config:
+            config.write("\nPRODUCT_BUNDLE_IDENTIFIER = " + BUNDLE + "\n")
     # A removed resource from another branch must never survive inside this app.
     derived = folder / "DerivedData"
     log = cache / "build.log"
@@ -297,18 +309,22 @@ def compile_mix(folder, cache, manifest):
                "-scheme", "whitenoise-mac (Production)", "-configuration", "Debug",
                "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(derived),
                "-clonedSourcePackagesDirPath", str(cache / "Packages"),
-               "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG DEBUG_SCREENS_MIX",
                *shlex.split(signing)]
+    if mix:
+        command.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG DEBUG_SCREENS_MIX")
     with log.open("w") as output:
         result = subprocess.run(command, cwd=folder, stdout=output, stderr=subprocess.STDOUT)
     if result.returncode:
         raise RuntimeError(f"Build failed. See {log}.")
     product = derived / "Build/Products/Debug/White Noise Dev.app"
     info = plistlib.loads((product / "Contents/Info.plist").read_bytes())
-    require(info["CFBundleIdentifier"] == BUNDLE and info["WhiteNoiseBuildFlavor"] == "development"
-            and "CFBundleURLTypes" not in info and json.loads(info["WNDebugVersion"]) == manifest,
+    schemes = [scheme for entry in info.get("CFBundleURLTypes", []) for scheme in entry.get("CFBundleURLSchemes", [])]
+    valid_urls = "CFBundleURLTypes" not in info if mix else schemes == ["marmot-dev"]
+    require(info["CFBundleIdentifier"] == (BUNDLE if mix else "dev.ipf.whitenoise.mac.dev")
+            and info["WhiteNoiseBuildFlavor"] == "development" and valid_urls
+            and json.loads(info["WNDebugVersion"]) == manifest,
             "The build has the wrong identity or version.")
-    output = Path(manifest["app"])
+    output = Path(manifest["app"]) if mix else dev_output
     output.parent.mkdir(mode=0o700)
     shutil.copytree(product, output, symlinks=True)
 
@@ -426,9 +442,10 @@ class Versions:
         return dict(schema=1, versions=versions, merged=sorted(self.merged),
                     included=sorted(self.included(inside, fixes)))
 
-    def build(self, branch, output_plist=None):
+    def build(self, branch, output_plist=None, dev_output=None):
         inputs, tasks, swift, screens = self.snapshot(branch)
-        blocked = self.dirty.intersection({BASE, "master", self.tool if output_plist else branch})
+        dev = output_plist or dev_output
+        blocked = self.dirty.intersection({BASE, "master", self.tool if dev else branch})
         require(not blocked, "Commit changes before building " + ", ".join(sorted(blocked)) + ".")
         dirty = self.dirty.intersection(inputs)
         if dirty:
@@ -440,18 +457,22 @@ class Versions:
         app = self.index.parent / key / "Debug Screens.app"
         result = dict(id=key, branch=branch, inputs=inputs, builtAt=time.time(), app=str(app),
                       areas=areas, screens=screens, shared=shared)
-        if output_plist:
-            path = worktrees(self.repo)[self.tool]
-            require(ancestor(self.repo, self.base, inputs[self.tool]),
-                    "Merge origin/develop into the debug tool before stamping this build.")
+        if dev:
             # Installed Dev only has tracked states. The menu can offer a Current app
             # mix containing promoted local fixtures without mislabelling this build.
             inputs.pop(FIXTURES, None)
-            result["app"] = "/Applications/White Noise Dev.app"
+            result["app"] = str(DEV_APP)
+        if output_plist:
+            path = worktrees(self.repo)[self.tool]
+            require(ancestor(self.repo, self.base, inputs[self.tool]),
+                    "Use build-dev to include the latest origin/develop.")
             stamp(path, output_plist, result, False)
             return result
         with scratch(self.repo, self.cache, [sha for name, sha in inputs.items() if name != FIXTURES]) as folder:
             merge(folder, inputs, self.tool)
+            if dev_output:
+                compile_mix(folder, self.cache, result, dev_output)
+                return dict(builtApp=str(dev_output), manifest=result)
             register(folder, swift.values())
             compile_mix(folder, self.cache, result)
         self.state["builds"].append(result)
@@ -554,9 +575,13 @@ class Versions:
         self.index.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.index.parent / "build.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if args.command == "build":
+            if args.command == "build-dev":
+                output = dev_destination(args.output, self.repo)
+            if args.command in ("build", "build-dev"):
                 sync_bases(self.repo)
             self.load()
+            if args.command == "build-dev":
+                return self.build(BASE, dev_output=output)
             if args.command == "stamp":
                 return self.build(BASE, args.output)
             if args.command == "build":
@@ -588,6 +613,7 @@ def main():
     catalog.add_argument("--inside", default="")
     catalog.add_argument("--fixes", default="")
     commands.add_parser("stamp").add_argument("output", type=Path)
+    commands.add_parser("build-dev").add_argument("output", type=Path)
     for action in ("build", "fixtures", "record-squash", "promote", "retire", "cleanup", "prune"):
         command = commands.add_parser(action)
         command.add_argument("branch")

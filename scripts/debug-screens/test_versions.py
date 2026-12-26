@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import versions as v
@@ -263,6 +264,78 @@ class VersionsTests(unittest.TestCase):
         self.assertNotIn("CFBundleURLTypes", info)
         self.assertNotIn("$", info["WNDebugVersion"])
         self.assertEqual(json.loads(info["WNDebugVersion"]), manifest)
+
+    def test_dev_build_merges_latest_develop_only_in_scratch_and_preserves_dev_identity(self):
+        self.git("switch", "-c", "ci", "develop")
+        latest = self.commit("ci.txt", "new on develop")
+        self.git("switch", v.TOOL)
+        info = {"CFBundleURLTypes": [{"CFBundleURLSchemes": ["marmot-dev"]}]}
+        tool = self.commit("Config/Info.plist", plistlib.dumps(info).decode())
+        remote = self.folder / "remote"
+        self.git("clone", "-q", "--bare", str(self.repo), str(remote))
+        self.git("remote", "add", "origin", str(remote))
+        v.git(remote, "update-ref", "refs/heads/develop", latest)
+        output = self.folder / "new destination"
+        args = SimpleNamespace(command="build-dev", output=output)
+        unsaved = self.repo / "unsaved.swift"
+        unsaved.write_text("edits")
+        with self.assertRaisesRegex(RuntimeError, "Commit changes"):
+            self.store.run(args)
+        self.assertFalse(output.exists())
+        unsaved.unlink()
+
+        # Exercise the real signing lookup, stamp and product checks with stand-ins for
+        # just and Xcode. Neither command may reach the host toolchain.
+        just = self.folder / "just"
+        just.write_text("#!/bin/sh\n[ \"$*\" = '--evaluate LOCAL_SIGNING' ] || exit 1\necho 'CODE_SIGN_IDENTITY=\"Test Team\"'\n")
+        just.chmod(0o700)
+        os.environ["PATH"] = str(self.folder) + os.pathsep + os.environ["PATH"]
+        run = subprocess.run
+
+        def compile_or_run(command, **kwargs):
+            if command[0] in ("git", str(just)):
+                return run(command, **kwargs)
+            self.assertEqual(command[0], "xcodebuild")
+            self.assertIn("CODE_SIGN_IDENTITY=Test Team", command)
+            self.assertFalse(any("DEBUG_SCREENS_MIX" in arg or "INFOPLIST_FILE=" in arg for arg in command))
+            folder = kwargs["cwd"]
+            self.assertEqual((folder / "ci.txt").read_text(), "new on develop")
+            self.assertFalse((folder / v.SCREENS / "DebugBranchFixtures.swift").exists())
+            self.assertFalse((folder / "Config/Development.xcconfig").exists())
+            stamped = plistlib.loads((folder / "Config/Info.plist").read_bytes())
+            stamped.update(CFBundleIdentifier="dev.ipf.whitenoise.mac.dev", WhiteNoiseBuildFlavor="development")
+            product = Path(command[command.index("-derivedDataPath") + 1]) / "Build/Products/Debug/White Noise Dev.app"
+            (product / "Contents").mkdir(parents=True)
+            (product / "Contents/Info.plist").write_bytes(plistlib.dumps(stamped))
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(v.subprocess, "run", compile_or_run):
+            result = self.store.run(args)
+        product = output / "White Noise Dev.app"
+        self.assertEqual(result["builtApp"], str(product))
+        stamped = plistlib.loads((product / "Contents/Info.plist").read_bytes())
+        self.assertEqual(stamped["CFBundleURLTypes"], info["CFBundleURLTypes"])
+        manifest = json.loads(stamped["WNDebugVersion"])
+        self.assertEqual(result["manifest"], manifest)
+        self.assertEqual(manifest["app"], "/Applications/White Noise Dev.app")
+        self.assertEqual(manifest["inputs"], {"develop": latest, v.TOOL: tool})
+        self.assertFalse(self.store.index.exists())
+        self.assertEqual(self.git("rev-parse", "HEAD"), tool)
+        self.assertFalse(self.git("status", "--porcelain"))
+        self.assertFalse((self.repo / "ci.txt").exists())
+        with self.assertRaisesRegex(RuntimeError, "new output"):
+            self.store.run(args)
+        self.assertEqual(plistlib.loads((product / "Contents/Info.plist").read_bytes()), stamped)
+
+    def test_dev_output_cannot_be_an_app_or_an_applications_alias(self):
+        for name in ("Applications", "Example.app"):
+            parent = self.folder / name
+            parent.mkdir()
+            alias = self.folder / ("alias-" + name)
+            alias.symlink_to(parent)
+            with self.assertRaisesRegex(RuntimeError, "outside Applications"):
+                v.dev_destination(alias / "somewhere", self.repo)
+            self.assertEqual(list(parent.iterdir()), [])
 
     def test_conflict_keeps_last_build(self):
         old = self.mix(v.ALL)
