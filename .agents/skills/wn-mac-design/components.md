@@ -73,7 +73,7 @@ Paths are relative to `whitenoise-mac/`.
 | An inline notice | `WNCallout`, neutral unless it is an error (E07) | `Views/WNCallout.swift` |
 | A notice above the composer | `ComposerNotice` | `Views/ComposerNotice.swift` |
 | Nothing here, or no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes | `Views/WNEmptyStateView.swift` |
-| History still loading | `CatchingUpLabel` | `Views/RecoveryStatusViews.swift` |
+| History still loading | `AccountCatchingUpRow` | `Views/RecoveryStatusViews.swift` |
 | A count or short state beside a title | `WNBadge` | `Views/WNBadge.swift` |
 
 ## People and pictures
@@ -102,7 +102,6 @@ Paths are relative to `whitenoise-mac/`.
 | Old | Use instead |
 | --- | --- |
 | `WNPrimaryButton` | `.wnPrimaryButtonStyle()` |
-| `WNSelectRow` | Native `Picker` (C07–C09) |
 | `WNCopyCard`, except the key pill in Chat Info and profiles (S05, S06) | A rounded field with a copy icon (C15) |
 | `WNTextStyle`, `.wnFont(_:)` | Semantic `Font` styles (F04) |
 | `WNColor.background*`, `WNColorRamp` | The other `WNColor` roles (F02) |
