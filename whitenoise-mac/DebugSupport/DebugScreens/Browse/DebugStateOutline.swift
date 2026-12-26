@@ -50,7 +50,13 @@
             let filtering = filterRequest != browser.filterRequest
             let reset = area != browser.area || search != browser.search
             let cleared = filtering && (!browser.filtering || (!search.isEmpty && browser.search.isEmpty))
-            let reveal = revealRequest != browser.revealRequest || cleared || (filtering && area != browser.area)
+            let returning =
+                filtering
+                && browser.active.map { name in
+                    !groups.contains { $0.shown.contains(name) }
+                } == true
+            let reveal =
+                revealRequest != browser.revealRequest || cleared || returning || (filtering && area != browser.area)
             if reset || filtering || content.first !== groups.first {
                 let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin

@@ -280,6 +280,7 @@ def stamp(folder, output, manifest, mix):
 
 def dev_destination(folder, repo):
     require(not folder.exists() and not folder.is_symlink(), "Choose a new output folder.")
+    require(folder.parent.is_dir(), "Choose an existing parent folder.")
     destination = folder.parent.resolve(strict=True) / folder.name
     require(not any(part.casefold() == "applications" or part.casefold().endswith(".app")
                     for part in destination.parts), "Choose a folder outside Applications and app bundles.")
