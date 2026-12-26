@@ -2697,7 +2697,6 @@ struct GroupsTests: WorkspaceTestSupport {
         defer {
             runtime.releaseGroupDetailsGate()
             runtime.presentedChatListGate.release()
-            runtime.releaseGroupManagementStateGate()
         }
         var olderLoad: Task<Void, Never>?
         if overlapsChatReload {
@@ -2706,7 +2705,7 @@ struct GroupsTests: WorkspaceTestSupport {
             try #require(await waitFor { runtime.didReachGroupDetailsGate })
             runtime.presentedChatListGate.isEnabled = true
         } else if inspector == .closesWhileReading {
-            runtime.groupManagementStateGateEnabled = true
+            runtime.groupDetailsGateEnabled = true
         }
 
         let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
@@ -2717,9 +2716,9 @@ struct GroupsTests: WorkspaceTestSupport {
             if inspector == .closesDuringChatReload { state.closeGroupDetails() }
             runtime.presentedChatListGate.release()
         } else if inspector == .closesWhileReading {
-            try #require(await waitFor { runtime.didReachGroupManagementStateGate })
+            try #require(await waitFor { runtime.didReachGroupDetailsGate })
             state.closeGroupDetails()
-            runtime.releaseGroupManagementStateGate()
+            runtime.releaseGroupDetailsGate()
         }
         #expect(await invite.value)
         #expect(model.inviteError == nil)

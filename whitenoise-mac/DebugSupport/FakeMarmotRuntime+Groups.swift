@@ -503,14 +503,24 @@
             groupDetailsGate.release()
         }
         func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi {
+            // MarmotKit reads the whole group for this, as `groupDetails` does.
+            recordedStateLock.withLock { _groupDetailsCallCounts[groupIdHex, default: 0] += 1 }
             await groupManagementStateGate.passIfArmed()
             if let state = groupManagementStateById[groupIdHex] {
                 return state
             }
-            let details = try await groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            let details = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
             let state = defaultGroupManagementState(for: details)
             groupManagementStateById[groupIdHex] = state
             return state
+        }
+        func groupConversationSnapshot(accountRef: String, groupIdHex: String) async throws
+            -> GroupConversationSnapshotFfi
+        {
+            let managementState = groupManagementStateById[groupIdHex]
+            let details = try await groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            return GroupConversationSnapshotFfi(
+                details: details, managementState: managementState ?? defaultGroupManagementState(for: details))
         }
         func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
             if let state = groupMlsStateById[groupIdHex] {

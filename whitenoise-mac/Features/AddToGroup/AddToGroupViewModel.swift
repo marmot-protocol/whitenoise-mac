@@ -185,22 +185,20 @@ extension AddToGroupSource {
                     generation: generation, accountId: account.id, groupIdHex: groupIdHex)
         }
 
-        guard let details = try? await client.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex),
+        guard
+            let group = try? await client.groupConversationSnapshot(
+                accountRef: account.accountRef, groupIdHex: groupIdHex),
             workspace.activeAccountId == account.id
         else { return nil }
         if inspectorIsCurrent() || workspace.groupMemberDetailsCache[groupIdHex] == nil {
             workspace.storeGroupMembers(
-                details.members, welcomerAccountIdHex: details.group.welcomerAccountIdHex, for: groupIdHex)
+                group.details.members, welcomerAccountIdHex: group.details.group.welcomerAccountIdHex, for: groupIdHex)
         }
-
-        if inspectorIsCurrent(),
-            let management = try? await client.groupManagementState(
-                accountRef: account.accountRef, groupIdHex: groupIdHex),
-            inspectorIsCurrent()
-        {
-            workspace.groupDetailsSnapshot = workspace.groupDetailsSnapshot(from: details, managementState: management)
+        if inspectorIsCurrent() {
+            workspace.groupDetailsSnapshot = workspace.groupDetailsSnapshot(
+                from: group.details, managementState: group.managementState)
         }
-        return details.members
+        return group.details.members
     }
 
     private static func unavailableMessage(for person: NewChatRecipient) -> String {

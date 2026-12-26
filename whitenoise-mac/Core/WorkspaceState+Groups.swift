@@ -65,15 +65,11 @@ extension WorkspaceState {
             return
         }
         do {
-            async let details = client.groupDetails(
+            let group = try await client.groupConversationSnapshot(
                 accountRef: activeAccount.accountRef,
                 groupIdHex: chat.id
             )
-            async let management = client.groupManagementState(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: chat.id
-            )
-            let (resolvedDetails, resolvedManagement) = try await (details, management)
+            let (resolvedDetails, resolvedManagement) = (group.details, group.managementState)
             guard
                 activeAccountId == accountId,
                 conversationMetadataEpoch == epoch,
@@ -1415,7 +1411,7 @@ extension WorkspaceState {
         }
 
         // Last-request-wins guard (issue #135): this method is reachable concurrently for the same
-        // group, and the FFI pair below is completion-ordered, not request-ordered. Capture the
+        // group, and the FFI reads below are completion-ordered, not request-ordered. Capture the
         // generation on entry; only the still-current load may apply its snapshot, clear the shared
         // spinner, or report errors. A superseded load (a newer load started, or `closeGroupDetails`
         // ran) leaves the spinner to its owner so it cannot drop it early or repopulate closed UI.
@@ -1428,11 +1424,7 @@ extension WorkspaceState {
         }
 
         do {
-            let details = try await client.groupDetails(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            )
-            let managementState = try await client.groupManagementState(
+            let group = try await client.groupConversationSnapshot(
                 accountRef: activeAccount.accountRef,
                 groupIdHex: groupIdHex
             )
@@ -1442,7 +1434,7 @@ extension WorkspaceState {
             )
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             guard selectedChat?.id == groupIdHex else { return }
-            applyGroupDetails(details, managementState: managementState, mlsState: mlsState)
+            applyGroupDetails(group.details, managementState: group.managementState, mlsState: mlsState)
         } catch {
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             lastError = UserFacingError.message(for: error)

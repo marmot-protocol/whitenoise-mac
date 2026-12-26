@@ -110,6 +110,28 @@ struct OpenGroupChangesTests {
         }
     }
 
+    /// What Chat Info offers goes with the members it lists, also when the group changes while it
+    /// loads. That change then brings a load of its own.
+    @Test func chatInfoShowsMembersAndPermissionsOfTheSameMoment() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroupDetails(Self.team)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.selectedChat)
+        runtime.groupDetailsGateEnabled = true
+        let load = Task { await state.loadGroupDetails(groupIdHex: chat.id) }
+        await runtime.groupDetailsGate.waitUntilReached()
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: desktopAccount().accountIdHex, selfIsAdmin: false))
+        runtime.releaseGroupDetailsGate()
+        await load.value
+
+        let shown = try #require(state.groupDetailsSnapshot)
+        let isListedAsAdmin = shown.members.first { $0.isSelf }?.isAdmin
+        #expect(isListedAsAdmin == shown.isSelfAdmin)
+    }
+
     /// A direct chat's header names no member count, but it does show the timer (M-152).
     @Test func aDirectChatsTimerIsRead() async throws {
         let account = desktopAccount()
