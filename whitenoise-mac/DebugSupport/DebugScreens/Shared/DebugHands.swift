@@ -327,7 +327,9 @@
 
         /// Hit the triangle immediately before the disclosure label, even when Settings isn’t key.
         func expandDeviceGroup(_ label: String) async {
-            guard let window = settingsWindow, let frame = await find(label, at: 0)?.accessibilityFrame?() else { return }
+            guard let window = settingsWindow, let frame = await find(label, at: 0)?.accessibilityFrame?() else {
+                return
+            }
             let point = window.convertPoint(fromScreen: NSPoint(x: frame.minX - 8, y: frame.midY))
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let event = NSEvent.mouseEvent(

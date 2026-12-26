@@ -12,9 +12,7 @@ import Testing
 @Suite(.serialized) @MainActor struct DebugScreensTests {
     private static func place(of screen: DebugScreen, in section: String) -> DebugPlace {
         switch screen.name {
-        case "Welcome: adding another profile", "Setup: loading", "Setup: couldn’t be read",
-            "Group Changes: chat may be out of date",
-            "Group Changes: chat may be out of date, inviting", "Group Changes: last change not delivered":
+        case "Welcome: adding another profile", "Setup: loading", "Setup: couldn’t be read":
             .sheet
         case "Sign In: this Mac was removed", "Remote Signer: this Mac was removed":
             .cardWithAlert
@@ -61,11 +59,23 @@ import Testing
     }
 
     @Test func repairsShowInChatInfoAlertsAndSettings() async {
-        await openEveryState(of: ["Chat Recovery", "Group Changes", "Quarantined Groups"])
+        await openEveryState(of: ["Chat Recovery", "Quarantined Groups"])
+    }
+
+    @Test func groupChangeWarnings() async {
+        await openEveryState(of: ["Group Changes"])
     }
 
     @Test func linkingThisMacOpensOverTheChats() async {
         await openEveryState(of: ["Linking Flow", "Link This Mac"])
+    }
+
+    @Test func linkRequestsInProgress() async {
+        await HostedDebugApp.openEveryState(of: DebugLinking.part, in: ["Device Requests"])
+    }
+
+    @Test func linkingResponses() async {
+        await HostedDebugApp.openEveryState(of: DebugLinking.part, in: ["Linking This Mac"])
     }
 
     @Test func approvingADeviceOpensOverTheChats() async {
@@ -74,6 +84,14 @@ import Testing
 
     @Test func linkedDevicesShowInSettings() async {
         await openEveryState(of: ["Devices Settings"])
+    }
+
+    @Test func editingDevices() async {
+        await HostedDebugApp.openEveryState(of: DebugLinking.part, in: ["Device Details", "Device Repair"])
+    }
+
+    @Test func checkingDevices() async {
+        await HostedDebugApp.openEveryState(of: DebugLinking.part, in: ["Device Sign-Ins", "Chats on Linked Devices"])
     }
 
     @Test func linkingNoticesShowInTheApp() async {
@@ -244,6 +262,10 @@ import Testing
     }
 
     private func open(_ screen: DebugScreen, in section: String) async {
+        if let check = screen.check {
+            await HostedDebugApp.open(screen, checking: check)
+            return
+        }
         let place = Self.place(of: screen, in: section)
         await HostedDebugApp.open(
             screen, checking: DebugCheck(place: place) { Self.isReached(screen, in: section, by: $0) })
@@ -438,8 +460,6 @@ import Testing
             return linking.presentedSheet == .addNewDevice
         case ("Link This Mac", "couldn’t start"), ("Link This Mac", "couldn’t confirm match"):
             return linking.actionError != nil
-        case ("Devices Settings", "button failed"):
-            return app.settings.page == .devices && linking.actionError != nil && isUpToDate
         case ("Devices Settings", "chats that can’t sync yet"):
             return app.settings.page == .devices && linking.closedChats.hasClosedChats && isUpToDate
         case ("Devices Settings", "sign-in kept out of alerts"):
@@ -459,14 +479,14 @@ import Testing
             return linking.presentedSheet == .newDevice && isUpToDate
         case ("Approve a Device", _):
             let isVerified =
-                title.hasPrefix("compare emoji") || title == "getting the code" || title == "couldn’t link"
+                title.hasPrefix("compare emoji") || title == "getting the code"
             let stage = linking.approvalStage(for: DebugFixtures.promptId)
             return linking.presentedSheet == .prompt(id: DebugFixtures.promptId) && isUpToDate
                 && stage
                     == (isVerified
                         ? .verified : title == "waiting for Touch ID" ? .authenticating : .confirmInitiator)
                 && (linking.actionError != nil) == (title == "Touch ID failed")
-                && (reported.nextActionError != nil) == (title == "couldn’t link")
+                && reported.nextActionError == nil
         case ("Link Warnings", _):
             guard linking.presentedSheet == .compromiseWarning, let outcome = linking.compromiseSheetState else {
                 return false

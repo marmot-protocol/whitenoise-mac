@@ -30,6 +30,11 @@
                 ))
         }
 
+        private static func showsSetupError(_ app: DebugApp) -> Bool {
+            guard let error = app.onboarding?.error else { return false }
+            return app.showsText(error)
+        }
+
         // MARK: - Checklist
 
         static var checklist: [DebugScreen] {
@@ -65,6 +70,17 @@
                     DebugSetup.addProfile, opensStep: false
                 )
                 .council("onb-setup-guide"),
+                hoveredStep,
+                pressed(
+                    "cancel sign-in", "Closing setup asks before signing out.",
+                    on: scenario(
+                        setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile)),
+                        act: { app in
+                            await app.wait {
+                                app.onboarding?.currentStep?.step == .profile && app.canPress("Review and Continue")
+                            }
+                        }),
+                    "Cancel Sign-In", showing: "Keep Setting Up", in: .cardWithAlert),
                 setup(
                     "relays need fixing", "Setup can’t go on until this is fixed.",
                     DebugSetup.relayDefaults, opensStep: false),
@@ -114,6 +130,20 @@
                 scenario(
                     setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.step(step, .pending))),
                     script: DebugSetupScript(checksForever: true)))
+        }
+
+        private static var hoveredStep: DebugScreen {
+            var scene = scenario(setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile)))
+            scene.standIn = { app in
+                AnyView(
+                    ContentView(
+                        externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
+                        addProfile: app.addProfile, mediaLibrary: app.mediaLibrary,
+                        mediaPolicy: app.sidebarMediaPolicy
+                    ).environment(\.initiallyHoveredSetupStep, .profile))
+            }
+            return DebugScreen("reviewable row", "The pointer is over the profile step.", scene)
+                .shows(in: .card) { $0.onboarding?.currentStep?.step == .profile && $0.canPress("Review and Continue") }
         }
 
         private static var skippedProfile: OnboardingSnapshotFfi {
@@ -167,6 +197,13 @@
                     "no profile found", "No profile was found for this key.", DebugSetup.addProfile
                 )
                 .council("onb-setup-profile"),
+                profilePhoto(failed: false),
+                profilePhoto(failed: true),
+                leavingProfile(skip: false),
+                leavingProfile(skip: true),
+                workingProfile(skipping: true),
+                workingProfile(skipping: false),
+                signerStep,
                 setup(
                     "review changes", "A profile is filled in but not shared yet.",
                     DebugSetup.step(.profile, .needsInput, actions: [.approveRepair, .cancelRepair]),
@@ -186,8 +223,13 @@
                     "signer unavailable", "The remote signer has to answer first.",
                     signer(.profile)),
                 setup(
-                    "couldn’t save", "Fill in a name and save: publishing fails.",
-                    DebugSetup.addProfile, refusal: .Publish(details: "")),
+                    "couldn’t save", "The new name couldn’t be published.",
+                    DebugSetup.addProfile, refusal: .Publish(details: ""),
+                    act: { app in
+                        await app.replaceField(prompt: "Enter your name", with: "Alice")
+                        _ = await app.onboarding?.saveProfile(displayName: "Alice", about: "", avatar: nil)
+                    }
+                ).shows(in: .card, when: showsSetupError),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.profile, .needsInput, issues: [.missing])),
@@ -247,8 +289,9 @@
                     proposal: DebugSetup.relayProposal(step)),
                 setup("signer unavailable", "The remote signer has to answer first.", signer(step)),
                 setup(
-                    "button failed", "Press any button: it fails with an error.", defaults,
-                    refusal: .TransportClosed),
+                    "button failed", "The recommended relays couldn’t be saved.", defaults,
+                    refusal: .TransportClosed, act: { await $0.onboarding?.useRecommendedRelays(step: step) }
+                ).shows(in: .card, when: showsSetupError),
                 setup(
                     "every problem", "All the problems a relay list can have, at once.",
                     DebugSetup.step(step, .needsInput, issues: everyIssue, endpoint: endpoint, actions: edits)),
@@ -292,8 +335,9 @@
                     "signer declined", "The request was turned down in the signer.",
                     signer(.keyPackage, .signerRejected)),
                 setup(
-                    "Try Again failed", "Press Try Again: it fails with an error.", failedSecureMessaging,
-                    refusal: .TransportClosed),
+                    "Try Again failed", "The second attempt to prepare secure messaging failed.", failedSecureMessaging,
+                    refusal: .TransportClosed, act: { await $0.onboarding?.retry(.keyPackage) }
+                ).shows(in: .card, when: showsSetupError),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.keyPackage, .needsInput)),

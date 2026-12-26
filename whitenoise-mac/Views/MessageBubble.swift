@@ -73,6 +73,7 @@ struct MessageBubble: View {
     /// The open Report Message sheet's model, built when Report is picked.
     @State private var reportModel: ReportMessageViewModel?
     @Environment(\.initialReactionRemoval) private var initialRemoval
+    @Environment(\.initialReport) private var initialReport
     @Environment(\.initialBlockTarget) private var initialBlockTarget
     /// The author a picked Block is waiting on confirmation for.
     @State private var blockTarget: MessageBlockTarget?
@@ -380,6 +381,7 @@ struct MessageBubble: View {
         }
         .onAppear {
             if let initialRemoval { reactionPendingRemoval = .init(pick: .remove(initialRemoval), completeRead: nil) }
+            if let initialReport { reportModel = initialReport }
             if let initialBlockTarget { blockTarget = initialBlockTarget }
             if initialRowHover != nil { inlineActionPresentation.isHoveringRow = true }
             hoverSelectionCoordinator.register(
@@ -1403,6 +1405,7 @@ struct MessageDoubleClickReactionAccessibilityModifier: ViewModifier {
 }
 
 extension EnvironmentValues {
+    @Entry var initialReport: ReportMessageViewModel? = nil
     @Entry var initialBlockTarget: MessageBlockTarget? = nil
     @Entry var initialReactionRemoval: MessageReaction? = nil
 }

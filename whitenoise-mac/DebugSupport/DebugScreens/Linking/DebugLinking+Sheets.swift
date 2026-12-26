@@ -116,7 +116,7 @@
                     "getting the code", "Confirmed, but the emoji aren’t here yet.", .preparing,
                     verified: true),
                 prompt(
-                    "compare emoji", "Name the new device, then link it.", comparing,
+                    "compare emoji", "The new device is ready to be named and linked.", comparing,
                     verified: true),
                 prompt(
                     "compare emoji, first link", "This Mac needs a name too.", comparing,
@@ -125,8 +125,12 @@
                     "compare emoji, some chats stay behind",
                     "Two chats can’t include linked devices yet.", comparing, closedChats: 2, verified: true),
                 prompt(
-                    "couldn’t link", "Name the device and press Link Device: it’s refused.",
-                    comparing, verified: true, refusal: refusal("link_unavailable")),
+                    "couldn’t link", "The request was refused after the emoji matched.",
+                    comparing, verified: true, refusal: refusal("link_unavailable")
+                ).shows(in: .sheet) { app in
+                    guard let error = app.session.accountScope?.deviceLinking.actionError else { return false }
+                    return app.showsText(error)
+                },
                 prompt("two requests at once", "Neither can be approved.", .competingRequests),
                 prompt(
                     "too many requests", "Has to wait before trying again.",
@@ -175,7 +179,14 @@
                         } else {
                             $0.linking.showPrompt(DebugFixtures.promptId)
                         }
-                        $0.state.nextActionError = refusal
+                        guard let refusal else { return }
+                        let stage = $0
+                        let id = DebugFixtures.promptId
+                        await stage.app.fillDeviceName("Work phone")
+                        await stage.app.wait { stage.linking.isLinkEnabled(for: id) }
+                        stage.state.nextActionError = refusal
+                        await stage.linking.link(
+                            promptId: id, label: "Work phone", addToAllChats: true, bringHistory: true)
                     }
                 ))
         }

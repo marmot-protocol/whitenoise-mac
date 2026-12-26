@@ -17,6 +17,8 @@
             var reviewing: OnboardingStepFfi?
             var relayMode: AccountSetupRelayStep.Mode = .overview
             var isExternalSigner = false
+            var photo: SignUpProfileImage?
+            var photoError: String?
         }
 
         static func scenario(
@@ -45,8 +47,8 @@
                 await app.wait { app.onboarding?.snapshot != nil }
                 app.onboarding?.review(step)
             }
-            if setup.relayMode != .overview {
-                scenario.standIn = { AnyView(DebugRelayStep(app: $0, step: step, mode: setup.relayMode)) }
+            if setup.relayMode != .overview || setup.photo != nil || setup.photoError != nil {
+                scenario.standIn = { AnyView(DebugReviewStep(app: $0, step: step, setup: setup)) }
             }
             return scenario
         }
@@ -95,12 +97,12 @@
         }
     }
 
-    /// The setup card opened on a relay step's editor or its search, which the app only reaches with a
+    /// The setup card opened after picking a photo or opening a relay editor with a
     /// press.
-    private struct DebugRelayStep: View {
+    private struct DebugReviewStep: View {
         let app: DebugApp
         let step: OnboardingStepFfi
-        let mode: AccountSetupRelayStep.Mode
+        let setup: DebugOnboarding.Setup
         /// Once the step is left, everything is as the app shows it, also when it is opened again.
         @State private var isFirstVisit = true
 
@@ -116,15 +118,22 @@
                         AccountSetupView(model: coordinator)
                             .onAppear { isFirstVisit = false }
                     } else {
-                        AccountSetupRelayStep(model: coordinator, step: step, initialMode: mode)
-                            .environment(
-                                \.accountSetupStepProgress,
-                                AccountSetupStepProgressContext(
-                                    guide: AccountSetupGuide(
-                                        snapshot: coordinator.settledSnapshot, recoveryRequired: false,
-                                        acknowledgesSingleDeviceAutomatically: true),
-                                    step: step)
-                            )
+                        Group {
+                            if step == .profile {
+                                AccountSetupProfileStep(
+                                    model: coordinator, avatar: setup.photo, photoError: setup.photoError)
+                            } else {
+                                AccountSetupRelayStep(model: coordinator, step: step, initialMode: setup.relayMode)
+                            }
+                        }
+                        .environment(
+                            \.accountSetupStepProgress,
+                            AccountSetupStepProgressContext(
+                                guide: AccountSetupGuide(
+                                    snapshot: coordinator.settledSnapshot, recoveryRequired: false,
+                                    acknowledgesSingleDeviceAutomatically: true),
+                                step: step)
+                        )
                     }
                 } else {
                     OnboardingLoadingPane()
@@ -138,7 +147,7 @@
 
     #Preview("Relay step, loading") {
         let app = DebugApp(DebugScenario(start: .setup))
-        DebugRelayStep(app: app, step: .relays, mode: .editing)
+        DebugReviewStep(app: app, step: .relays, setup: .init(snapshot: DebugSetup.untouched, relayMode: .editing))
             .environment(app.workspace)
             .environment(app.session)
     }

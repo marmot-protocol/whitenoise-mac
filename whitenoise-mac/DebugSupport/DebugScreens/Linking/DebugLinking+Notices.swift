@@ -29,6 +29,7 @@
                 DebugScreen(
                     "repeated requests for another profile", "Someone keeps asking there.",
                     requestForOtherProfile(isRepeated: true)),
+                stacked,
                 sidebar("device just linked", "Shown for three days, or until dismissed.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(linkedDaysAgo: 0.1)]
                 },
@@ -59,9 +60,41 @@
                     "after linking, chats arriving", "Some have arrived, some can’t.",
                     progress(DebugFixtures.thisSlot, onNewDevice: true, remaining: 4, closed: 3)),
                 afterLinking(
+                    "chats arriving, none left behind", "All the chats can be added to this Mac.",
+                    progress(DebugFixtures.thisSlot, onNewDevice: true)
+                )
+                .shows { $0.session.accountScope?.deviceLinking.newDeviceChatProgress?.remaining == 4 },
+                afterLinking(
                     "after linking, some left behind", "All that could arrive did.",
                     progress(DebugFixtures.thisSlot, onNewDevice: true, remaining: 0, closed: 3)),
             ]
+        }
+
+        private static var stacked: DebugScreen {
+            let third = DebugFixtures.thirdAccount
+            var scene = requestForOtherProfile(isRepeated: true)
+            scene.profiles = [DebugFixtures.account, DebugFixtures.otherAccount, third]
+            let prepare = scene.prepare
+            scene.prepare = { app in
+                prepare(app)
+                let state = app.runtime.deviceLinking
+                state.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(linkedDaysAgo: 0.1)]
+                var request = DebugFixtures.prompt(.comparing(code: DebugFixtures.code), id: "new-laptop")
+                request.slotIdHex = DebugFixtures.otherMacSlot
+                state.snapshot.prompts = [request]
+                state.snapshotsByAccountRef[third.label] = state.snapshot
+                state.devicesByAccountRef[third.label] = [DebugFixtures.thisMac()]
+            }
+            return DebugScreen(
+                "requests on three profiles", "A phone just linked and three profiles have new requests.", scene
+            )
+            .shows { app in
+                guard let model = app.session.accountScope?.deviceLinking else { return false }
+                return !model.recentlyLinkedDevices.isEmpty && model.firstAttentionPrompt != nil
+                    && app.session.linkRequests.requests(
+                        excluding: DebugFixtures.accountIdHex, accounts: app.workspace.accounts
+                    ).count == 2
+            }
         }
 
         private static func sidebar(
@@ -201,6 +234,19 @@
 
         static var alerts: [DebugScreen] {
             [
+                DebugScreen(
+                    "erase with other devices", "The other devices keep the chats if this Mac’s data is erased.",
+                    scenario(
+                        in: .settings, report: { $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()] },
+                        act: { stage in
+                            await stage.app.waitForDeviceRow()
+                            guard let account = stage.app.workspace.activeAccount else { return }
+                            stage.showInSettings(SignOutSheet(account: account))
+                            await stage.app.pressOption(containing: "Erase data from this Mac")
+                        })
+                ).shows(in: .settingsSheet) {
+                    $0.showsText(L10n.string(LinkedDeviceHandOff.note)) && $0.shows("Sign Out and Erase Data")
+                },
                 DebugScreen(
                     "this Mac was unlinked", "Another device removed this Mac.",
                     DebugScenario(start: .signedOut, profiles: [DebugFixtures.makeAccount(unlinked: true)])),

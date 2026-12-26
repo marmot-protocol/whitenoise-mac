@@ -97,6 +97,7 @@
             if let hook = attachmentHistoryPageHook {
                 await hook()
             }
+            if let attachmentHistoryPageError { throw attachmentHistoryPageError }
             if !attachmentHistoryPageQueue.isEmpty { return attachmentHistoryPageQueue.removeFirst() }
             return attachmentHistoryPageResult
         }

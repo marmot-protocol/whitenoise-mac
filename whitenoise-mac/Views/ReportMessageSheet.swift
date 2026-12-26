@@ -12,7 +12,7 @@ struct ReportMessageSheet: View {
     let dismiss: () -> Void
     /// The pop-up opens on a placeholder, so nothing is reported until the reporter picks a reason.
     @State private var chosenReason: ReportReasonFfi?
-    var initialReason: ReportReasonFfi? = nil
+    @Environment(\.initialReportReason) private var initialReason
 
     var body: some View {
         @Bindable var model = model
@@ -212,3 +212,5 @@ private struct ReportExplanationField: View {
         .padding(20)
         .frame(width: 460)
 }
+
+extension EnvironmentValues { @Entry var initialReportReason: ReportReasonFfi? = nil }

@@ -16,6 +16,7 @@ struct GroupDetailsSheet: View {
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     @Environment(SessionState.self) private var session
     @State private var isAddMembersPresented = false
+    @Environment(\.groupEditDraft) private var groupEditDraft
     /// The open Edit Group Info sheet's drafts and save; `nil` while it is closed.
     @State private var infoEditModel: GroupInfoEditViewModel?
     /// The shell's End Group and bulk-leave flags, mirrored for Edit Group Info's hooks so its Save
@@ -464,6 +465,7 @@ struct GroupDetailsSheet: View {
                     isSelected: false
                 )
             }
+            .onAppear { groupEditDraft?.wrappedValue = model }
             // Sheets are hosted outside this view's hierarchy and inherit nothing from it, so
             // the app-language locale has to be handed over again.
             .environment(\.locale, workspace.preferredLocale)
@@ -553,3 +555,5 @@ extension GroupInfoEditHooks {
         )
     }
 }
+
+extension EnvironmentValues { @Entry var groupEditDraft: Binding<GroupInfoEditViewModel?>? = nil }

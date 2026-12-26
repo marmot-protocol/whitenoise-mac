@@ -18,13 +18,15 @@
         let runtime: FakeMarmotRuntime
         let workspace: WorkspaceState
         let session = SessionState()
+        let durationPanelAnchor = ChatInfoPanelAnchorBox()
+        let durationPanel = ChatInfoFloatingPanel()
         var initialMemberSearch: String?
         var initiallyShowsDeviceBlockers = false
         var initialPollDraft: PollDraft?
         var imageSearchModel: WebImageSearchViewModel?
         var initialDraftPicture: GroupDraftPicture?
-        var presentedSheet: AnyView?
-        var sheetReached: () -> Bool = { false }
+        var reportDraft: ReportMessageViewModel?
+        var groupDraft: GroupInfoEditViewModel?
         var initialImageZoom: ImageZoomState?
         var prepareConversation: ((AccountScope, String) -> Void)?
         var dictationEngine: DictationEngine?
@@ -77,7 +79,7 @@
             if case .launching(let reason) = scenario.start { failure = reason }
             workspace = DebugFixtures.makeWorkspace(
                 runtime: runtime, failure: failure, appearance: appearance, language: language,
-                savesInTemporaryFolder: scenario.savesInTemporaryFolder)
+                savesInTemporaryFolder: scenario.savesInTemporaryFolder, imageLoader: scenario.imageLoader?())
             workspace.isOffline = scenario.isOffline
             settings = SettingsWindowCoordinator(workspace: workspace)
             settings.loginController = LaunchAtLoginController(service: DebugLaunchAtLoginService())
@@ -151,8 +153,10 @@
         func finish() {
             guard !isFinished else { return }
             isFinished = true
-            presentedSheet = nil
-            sheetReached = { false }
+            durationPanel.close()
+            reportDraft = nil
+            groupDraft = nil
+            runtime.groupAvatarUpdateGate.release()
             fileDrag?.draggingPasteboard.releaseGlobally()
             fileDrag = nil
             acting?.cancel()
@@ -421,6 +425,7 @@
             .transformEnvironment(\.appearsActive) { active in
                 if let override = app.windowAppearsActive { active = override }
             }
+            .environment(\.durationPanelAnchor, app.durationPanelAnchor)
             .environment(\.initialMemberSearch, app.initialMemberSearch)
             .environment(\.initiallyShowsDeviceBlockers, app.initiallyShowsDeviceBlockers)
             .environment(\.initialPollDraft, app.initialPollDraft)

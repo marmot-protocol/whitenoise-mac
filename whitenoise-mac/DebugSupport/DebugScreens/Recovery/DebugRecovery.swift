@@ -33,10 +33,40 @@
             DebugScreen(
                 "needs recovery, remote signer", "The same, for a profile that uses a remote signer.",
                 unreadableSetup(isExternalSigner: true)),
+            recoveryAction(recovering: false),
+            recoveryAction(recovering: true),
             DebugScreen(
-                "recovery failed", "Tick the box and press the button: it fails with an error.",
-                unreadableSetup(refusal: .TransportClosed)),
+                "recovery failed", "Recovery stopped when the connection failed.",
+                unreadableSetup(refusal: .TransportClosed).then { app in
+                    await app.press("Recover Sign-In Setup?")
+                    await app.onboarding?.recover(acknowledgeLatestOnlyEvidence: true)
+                }
+            ).shows(in: .card) { app in
+                guard let error = app.onboarding?.error else { return false }
+                return app.showsText(error)
+            },
         ]
+
+        private static func recoveryAction(recovering: Bool) -> DebugScreen {
+            var scene = unreadableSetup()
+            scene.act = { app in
+                if recovering { DebugSetupScript(holdStep: true).install(on: app.runtime) }
+                await app.press("Recover Sign-In Setup?")
+                if recovering { await app.press("Recover Sign-In Setup") }
+            }
+            return DebugScreen(
+                recovering ? "recovering" : "ready to recover",
+                recovering
+                    ? "Recovery has started and the profile is signing out."
+                    : "The risk was acknowledged and recovery can start.", scene
+            )
+            .shows(in: .card) { app in
+                guard app.onboarding?.recoveryRequired == true else { return false }
+                return recovering
+                    ? app.runtime.onboardingRunGate.didReach && app.onboarding?.isBusy == true
+                    : app.canPress("Recover Sign-In Setup")
+            }
+        }
 
         private static func unreadableSetup(
             isExternalSigner: Bool = false, refusal: MarmotKitError? = nil
@@ -116,19 +146,19 @@
             chat("repair failed", "The chat couldn’t repair itself.") { $0.automaticRecoveryFailed = true },
             chat("waiting to be let back in", "A new invitation was asked for.") { $0.pendingReinvites = 1 },
             chat("couldn’t be let back in", "Asking for a new invitation failed.") { $0.failedReinvites = 1 },
-            chat("invitation to rejoin", "Click it to accept or decline.") { $0.rejoinInvitations = [invitation] },
-            chat(
-                "rejoining, chat still settling", "Click the invitation, then Accept: it isn’t ready yet.",
-                actionError: .GroupRecoveryUnsettled(groupIdHex: DebugFixtures.groupIdHex)
-            ) { $0.rejoinInvitations = [invitation] },
-            chat(
-                "rejoining, invitation out of date", "Click the invitation, then Accept: a newer one replaced it.",
-                actionError: .GroupRecoverySourceMismatch(groupIdHex: DebugFixtures.groupIdHex)
-            ) { $0.rejoinInvitations = [invitation] },
-            chat(
-                "rejoining, no connection", "Click the invitation, then Accept or Decline: both fail.",
-                actionError: .TransportClosed
-            ) { $0.rejoinInvitations = [invitation] },
+            chat("invitation to rejoin", "A new invitation is waiting in Chat Info.") {
+                $0.rejoinInvitations = [invitation]
+            },
+            rejoin("review invitation", "The invitation shows who sent it and which group epoch it belongs to."),
+            rejoin(
+                "rejoining, chat still settling", "The chat isn’t ready to accept the invitation yet.",
+                error: .GroupRecoveryUnsettled(groupIdHex: DebugFixtures.groupIdHex)),
+            rejoin(
+                "rejoining, invitation out of date", "A newer invitation replaced this one.",
+                error: .GroupRecoverySourceMismatch(groupIdHex: DebugFixtures.groupIdHex)),
+            rejoin(
+                "rejoining, no connection", "The connection failed while accepting the invitation.",
+                error: .TransportClosed),
             chat("everything at once", "Every line the section can show.") {
                 $0.automaticRecoveryFailed = true
                 $0.pendingReinvites = 1
@@ -148,8 +178,22 @@
             welcomeIdHex: String(repeating: "7a", count: 32), welcomerAccountIdHex: DebugChats.Person.carol.id,
             epoch: 12, localStateToken: "debug")
 
+        private static func rejoin(_ title: String, _ note: String, error: MarmotKitError? = nil) -> DebugScreen {
+            let scene = chat(title, note) { $0.rejoinInvitations = [invitation] }.scenario.then { app in
+                app.runtime.recoveryActionError = error
+                await app.openChatInfo()
+                await app.pressOption(containing: "Invitation")
+                if error != nil { await app.press("Accept") }
+            }
+            return DebugScreen(title, note, scene).shows(in: .sheet) { app in
+                guard app.shows("Decline") && app.shows("Accept") else { return false }
+                guard let error else { return app.shows("Epoch") }
+                return app.showsText(UserFacingError.message(for: error))
+            }
+        }
+
         private static func chat(
-            _ title: String, _ note: String, actionError: MarmotKitError? = nil, readFails: Bool = false,
+            _ title: String, _ note: String, readFails: Bool = false,
             change: (inout GroupRecoveryStatusFfi) -> Void
         ) -> DebugScreen {
             var status = GroupRecoveryStatusFfi(
@@ -163,7 +207,6 @@
                     prepare: { app in
                         app.runtime.groupRecoveryStatuses[shown.groupIdHex] = shown
                         app.runtime.recoveryReadError = readFails ? .TransportClosed : nil
-                        app.runtime.recoveryActionError = actionError
                         app.runtime.historyNoticeRecords = shown.historyNoticeIds.map {
                             HistoryNoticeFfi(
                                 noticeId: $0, cause: .epochGap, groupIdHex: shown.groupIdHex, parkedAtMs: nil)

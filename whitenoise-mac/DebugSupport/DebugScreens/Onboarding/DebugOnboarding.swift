@@ -21,7 +21,7 @@
                 DebugSection("Create Profile", signUp),
                 DebugSection("Setup", checklist),
                 DebugSection("Setup Profile", profileStep),
-                DebugSection("Setup Relays", relayStep(.relays)),
+                DebugSection("Setup Relays", relayStep(.relays) + relayEdits),
                 DebugSection("Setup Message Inbox", relayStep(.inboxRelays)),
                 DebugSection("Setup Secure Messaging", secureMessaging),
                 DebugSection("Setup Devices", deviceStep),

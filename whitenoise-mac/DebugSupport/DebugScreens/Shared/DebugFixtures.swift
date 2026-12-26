@@ -113,7 +113,8 @@
         @MainActor
         static func makeWorkspace(
             runtime: FakeMarmotRuntime, failure: MarmotKitError?, appearance: AppearancePreference,
-            language: AppLanguage, savesInTemporaryFolder: Bool = false
+            language: AppLanguage, savesInTemporaryFolder: Bool = false,
+            imageLoader: (any GroupImageSourceLoading)? = nil
         ) -> WorkspaceState {
             let cacheRoot = URL(fileURLWithPath: runtime.storageRootPath)
                 .appendingPathComponent("media-cache", isDirectory: true)
@@ -127,6 +128,7 @@
                     clipboardScrubber: RemoteSignerClipboardScrubber(pasteboard: DebugSignerPasteboard())),
                 copyTextHandler: { _, _ in runtime.copiedInDebugWindow = true },
                 privateKeyExportDestinationPicker: { _, _ in nil },
+                groupImageSourceLoader: imageLoader,
                 mediaDiskCache: MessageMediaDiskCache(
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),

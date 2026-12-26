@@ -7,8 +7,8 @@
 //
 
 #if DEBUG
+    import AppKit
     import MarmotKit
-    import SwiftUI
 
     extension DebugRecovery {
         // MARK: - At the foot of the chat
@@ -28,6 +28,8 @@
             upgraded(
                 "upgraded chat didn’t arrive", "The new chat never came. Dismiss leaves this one read-only.",
                 .notReceived),
+            upgraded("upgrade dismissed", "The old chat stays read-only after dismissing the notice.", .dismissed)
+                .shows { $0.session.accountScope?.selectedConversationModel?.reinitSuccessorStatus == .dismissed },
             upgraded("couldn’t dismiss", "Dismiss was pressed and failed.", .notReceived, dismissFails: true),
         ]
 
@@ -91,14 +93,18 @@
                 ("update replaced", "update_group_data", "abandoned"),
             ]
             let asked: [DebugScreen] = [
+                editingGroup,
                 DebugScreen(
                     "chat may be out of date", "Asked before a change while the chat is catching up.",
-                    asking(.catchingUp)),
+                    asking(.catchingUp)
+                ).shows(in: .sheet, when: advisoryVisible),
                 DebugScreen(
                     "chat may be out of date, inviting", "The same, with a stronger warning.",
-                    asking(.catchingUp, isInvite: true)),
+                    asking(.catchingUp, isInvite: true)
+                ).shows(in: .sheet, when: advisoryVisible),
                 DebugScreen(
-                    "last change not delivered", "Asked before the next change.", asking(.commitUndelivered)),
+                    "last change not delivered", "Asked before the next change.", asking(.commitUndelivered)
+                ).shows(in: .sheet, when: advisoryVisible),
             ]
             let droppedChanges = refused.map { title, kind, reason, artifact in
                 dropped(
@@ -112,6 +118,27 @@
             }
             return asked + droppedChanges + undoneChanges
         }()
+
+        private static var editingGroup: DebugScreen {
+            let scene = DebugScenario.chat("Book Club", DebugChats.all[0].messages).then { app in
+                await app.openChatInfo()
+                guard let id = app.workspace.selectedChat?.id else { return }
+                app.runtime.groupChangeAdvisoryRefusals[id] = .GroupCatchingUp(groupIdHex: id)
+                await app.press("details.topbar.edit")
+                await app.replaceField(prompt: "Group name", with: "Thursday Book Club")
+                await app.wait { app.canPress("Save") }
+                await app.press("Save")
+            }
+            return DebugScreen(
+                "warning while editing", "The chat is catching up while a new group name is being saved.", scene
+            )
+            .shows(in: .sheet) { $0.shows("Continue anyway") && $0.window?.attachedSheet?.attachedSheet != nil }
+        }
+
+        private static func advisoryVisible(_ app: DebugApp) -> Bool {
+            guard let prompt = app.session.accountScope?.groupChangeAdvisory.prompt else { return false }
+            return app.showsText(prompt.title) && app.showsText(prompt.message)
+        }
 
         private static func asking(_ advisory: GroupChangeAdvisory, isInvite: Bool = false) -> DebugScenario {
             DebugScenario(act: { app in

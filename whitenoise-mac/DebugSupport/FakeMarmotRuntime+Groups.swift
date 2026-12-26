@@ -208,6 +208,8 @@
             reason: ReportReasonFfi,
             explanation: String
         ) async throws -> SendSummaryFfi {
+            await reportGate?.passIfArmed()
+            if let reportFailure { throw reportFailure }
             reportRequests.append((groupIdHex, messageId, reason, explanation))
             return SendSummaryFfi(published: 1, messageIds: ["report"])
         }

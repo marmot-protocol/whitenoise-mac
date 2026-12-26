@@ -103,6 +103,7 @@
         var setupReadiness: AccountSetupReadinessFfi = .networkReady
         var attachmentPermissionGeneration = "test-attachment-permission"
         var attachmentPermissionUpdates: [AttachmentAutomaticPermissionFfi] = []
+        var attachmentHistoryPageError: MarmotKitError?
         var attachmentHistoryPageResult: AttachmentPageReadFfi = .restartRequired
         /// Served in order before falling back to `attachmentHistoryPageResult`, for multi-page reads.
         var attachmentHistoryPageQueue: [AttachmentPageReadFfi] = []
@@ -1207,6 +1208,8 @@
         var chatsOwnerAccountRef: String?
         var memberLookupGate: AsyncFfiGate?
         var nextReportsGate: BlockingFfiGate?
+        var reportGate: AsyncFfiGate?
+        var reportFailure: MarmotKitError?
         var dismissReportGate: AsyncFfiGate?
         var dismissReportFailure: MarmotKitError?
         var invalidMemberRefs: Set<String> = []

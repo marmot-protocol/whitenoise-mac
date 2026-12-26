@@ -86,9 +86,13 @@
         /// So does the check setup starts by itself.
         var checksForever = false
 
+        var holdStep = false
+
         func install(on runtime: FakeMarmotRuntime) {
+            if holdStep { runtime.onboardingRunGate.isEnabled = true }
             let script = self
             runtime.onboardingScript = { [weak runtime] command, snapshot in
+                if script.holdStep { await runtime?.onboardingRunGate.passIfArmed() }
                 if case .approve = command, let profile = snapshot.proposal?.profile, script.refusal == nil {
                     runtime?.keepPublishedProfile(profile, accountIdHex: snapshot.accountIdHex)
                 }

@@ -211,7 +211,12 @@ struct AccountSetupChecklist: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var initiallyHoveredSetupStep: OnboardingStepFfi? = nil
+}
+
 private struct AccountSetupChecklistRow: View {
+    @Environment(\.initiallyHoveredSetupStep) private var initiallyHoveredStep
     @Environment(\.locale) private var locale
     let step: OnboardingStepStateFfi
     let isReviewable: Bool
@@ -246,6 +251,7 @@ private struct AccountSetupChecklistRow: View {
             in: .rect(cornerRadius: 10, style: .continuous)
         )
         .contentShape(.rect)
+        .onAppear { if initiallyHoveredStep == step.step { isHovered = true } }
         .onHover { hovering in
             isHovered = hovering
         }

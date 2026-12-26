@@ -21,6 +21,12 @@
                 )
                 .council("onb-welcome"),
                 DebugScreen(
+                    "chat link", "A chat link arrived before sign-in.",
+                    scenario(act: {
+                        $0.workspace.setBackgroundStatus(L10n.string("Sign in to start a chat from this link."))
+                    })
+                ).shows(in: .card) { $0.showsText("Sign in to start a chat from this link.") },
+                DebugScreen(
                     "offline", "No network, so neither way in can start.",
                     scenario(isOffline: true)),
                 DebugScreen(
@@ -57,6 +63,12 @@
                     typed: DebugFixtures.privateKey
                 )
                 .council("onb-signin-typed"),
+                pressed(
+                    "key visible", "The eye shows the test key.",
+                    on: scenario(prepare: {
+                        $0.workspace.showLogin()
+                        $0.workspace.loginIdentity = DebugFixtures.privateKey
+                    }), "onboarding.key-field.reveal", showing: "Hide private key"),
                 signInPane(
                     "wrong key", "A public key, or anything else that isn’t a private key.",
                     typed: DebugFixtures.publicKey
@@ -147,11 +159,16 @@
                         $0.runtime.nip46SessionFactory = { _ in throw Nip46ErrorFfi.Invalid }
                         $0.workspace.showRemoteSigner(pastedLink: DebugFixtures.signerLink)
                     })),
+                checkingLink,
                 DebugScreen(
                     "permissions", "What the signer will be asked to allow, before connecting.",
                     scenario(act: {
                         await $0.openSignerPermissions(DebugFixtures.signer(answersAfter: .seconds(1.5)))
                     })),
+                pressed(
+                    "all permissions", "The full list of signer permissions is open.", on: permissions,
+                    "onboarding.bunker-permissions-details", showing: "Permission set"),
+                permissionLoss,
                 DebugScreen(
                     "connecting", "Waiting for the signer to answer.",
                     scenario(act: {
@@ -235,6 +252,17 @@
                     .council("onb-signup"),
                 signUpPane("filled in", "Name and description, no photo.") { fill($0) }
                     .council("onb-signup-filled"),
+                pressed(
+                    "privacy details", "Learn more explains who can see the profile.", on: draft,
+                    "profile.privacy-learn-more", showing: "profile.privacy-disclosure"),
+                pressed(
+                    "discard profile", "Back asks before discarding an unfinished profile.", on: draft,
+                    "onboarding.back", showing: "Discard", in: .cardWithAlert),
+                DebugScreen(
+                    "find a photo", "Find Image on Web opens the photo search.",
+                    scenario(prepare: { $0.workspace.showSignUp() }, act: { $0.workspace.showSignUpImagePicker() })
+                )
+                .shows(in: .cardWithAlert) { $0.workspace.isProfileImagePickerPresented },
                 signUpPane("with a photo", "A photo was chosen.") {
                     fill($0)
                     $0.workspace.signUpDraft.image = DebugFixtures.photo()
@@ -260,18 +288,10 @@
                 DebugScreen(
                     "created, but not finished",
                     "The profile exists, but its name or photo didn’t go out. Trying again works, and leaving asks first.",
-                    scenario(
-                        prepare: {
-                            $0.workspace.showSignUp()
-                            fill($0)
-                            $0.runtime.ignoresInitialProfile = true
-                            $0.runtime.publishUserProfileError = MarmotKitError.Publish(details: "")
-                        },
-                        act: {
-                            await $0.workspace.completeSignUp()
-                            $0.runtime.publishUserProfileError = nil
-                        }
-                    )),
+                    unfinished),
+                pressed(
+                    "leave setup", "Back asks before leaving an already created profile.", on: unfinished,
+                    "onboarding.back", showing: "Leave Setup", in: .cardWithAlert),
                 DebugScreen(
                     "offline", "Can be filled in, but not sent.",
                     scenario(
@@ -294,6 +314,28 @@
                     $0.workspace.showSignUp()
                     change($0)
                 }))
+        }
+
+        private static var unfinished: DebugScenario {
+            scenario(
+                prepare: {
+                    $0.workspace.showSignUp()
+                    fill($0)
+                    $0.runtime.ignoresInitialProfile = true
+                    $0.runtime.publishUserProfileError = MarmotKitError.Publish(details: "")
+                },
+                act: {
+                    await $0.workspace.completeSignUp()
+                    $0.runtime.publishUserProfileError = nil
+                }
+            )
+        }
+
+        private static var draft: DebugScenario {
+            scenario(prepare: {
+                $0.workspace.showSignUp()
+                fill($0)
+            })
         }
 
         private static func fill(_ stage: DebugApp) {

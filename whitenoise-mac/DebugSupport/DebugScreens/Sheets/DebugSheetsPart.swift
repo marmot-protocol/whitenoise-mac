@@ -9,6 +9,11 @@
     import SwiftUI
 
     enum DebugSheetsPart {
-        static let part = DebugPart(title: "New Chats, Groups and Media", sections: [])
+        static let part = DebugPart(
+            title: "New Chats, Groups and Media",
+            sections: [
+                newChat, findPeople, newGroup, setup, members, groups, editGroup, report, reviewReports, web, crop,
+                sharedMedia, accountMedia, viewer,
+            ])
     }
 #endif

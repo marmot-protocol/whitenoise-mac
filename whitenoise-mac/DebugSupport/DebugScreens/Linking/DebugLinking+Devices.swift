@@ -18,7 +18,7 @@
                 settings("couldn’t load", "The device list and sign-ins failed.") {
                     $0.error = refusal("roster_unavailable")
                 },
-                settings("linked devices", "Three devices. Click one for its settings.") {
+                settings("linked devices", "This Mac shares the profile with a phone and another Mac.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(), DebugFixtures.otherMac()]
                 }
                 .council("set-devices"),
@@ -33,10 +33,19 @@
                         DebugFixtures.otherMac(status: .leaving), moved,
                     ]
                 },
-                settings("couldn’t rename", "Click a device, change its name and press Done: it’s refused.") {
-                    $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
-                    $0.renameError = MarmotKitError.TransportClosed
-                },
+                deviceScreen(
+                    "couldn’t rename", "The new name couldn’t be saved and is still in the field.", in: .settingsSheet,
+                    report: { $0.renameError = MarmotKitError.TransportClosed },
+                    act: { stage in
+                        await stage.openDevice()
+                        await stage.app.fillDeviceName("Work phone")
+                        await stage.app.wait { stage.app.showsText("Work phone") }
+                        _ = await stage.linking.rename(slotIdHex: DebugFixtures.phoneSlot, label: "Work phone")
+                    },
+                    check: { stage in
+                        guard let error = stage.linking.actionError else { return false }
+                        return stage.app.showsText(error)
+                    }),
                 settings("removing a device", "Removed here, not yet everywhere.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(removalPending: true)]
                     $0.removedDeviceLeftoverChats = 3
@@ -125,7 +134,7 @@
                     "request for another profile", "Review switches to that profile and opens the request.",
                     requestForOtherProfile(in: .settings)),
                 DebugScreen(
-                    "button failed", "The warning’s Dismiss failed. The error is at the end of the page.",
+                    "button failed", "The security warning couldn’t be dismissed.",
                     scenario(
                         in: .settings,
                         report: {
@@ -135,8 +144,13 @@
                         act: {
                             $0.state.nextActionError = MarmotKitError.TransportClosed
                             await $0.linking.dismissCompromiseWarning()
+                            await DebugSettingsPart.bottom($0.app)
                         }
-                    )),
+                    )
+                ).shows(in: .settings) { app in
+                    guard let error = app.session.accountScope?.deviceLinking.actionError else { return false }
+                    return app.settings.page == .devices && app.showsText(error)
+                },
                 reset("reset done", "Reset Device Group went through.") { _ in },
                 reset("reset has to wait", "The devices are still syncing an earlier change.") {
                     $0.nextActionError = refusal("device_group_busy")

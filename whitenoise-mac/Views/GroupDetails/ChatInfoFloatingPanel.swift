@@ -194,6 +194,7 @@ struct ChatInfoPanelAnchor: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         box.view = nsView
+        context.environment.durationPanelAnchor?.view = nsView
     }
 }
 
@@ -201,3 +202,5 @@ struct ChatInfoPanelAnchor: NSViewRepresentable {
 final class ChatInfoPanelAnchorBox {
     weak var view: NSView?
 }
+
+extension EnvironmentValues { @Entry var durationPanelAnchor: ChatInfoPanelAnchorBox? = nil }
