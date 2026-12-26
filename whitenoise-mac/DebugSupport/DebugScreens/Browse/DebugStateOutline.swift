@@ -191,6 +191,10 @@
 
         override func mouseDown(with event: NSEvent) {
             guard isEnabled else { return }
+            if event.modifierFlags.contains(.control) {
+                if let menu = menu(for: event) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+                return
+            }
             let point = convert(event.locationInWindow, from: nil)
             let index = row(at: point)
             guard let item = node(at: index) else { return }
@@ -224,7 +228,13 @@
             var next = index ?? (down ? -1 : numberOfRows)
             repeat {
                 next += down ? 1 : -1
-                guard let node = node(at: next) else { return }
+                guard let node = node(at: next) else {
+                    if let browser, !event.modifierFlags.contains(.shift) {
+                        browser.move(down ? 1 : -1)
+                        update(browser)
+                    }
+                    return
+                }
                 if node.name != nil {
                     choose(next, event: event)
                     scrollRowToVisible(next)

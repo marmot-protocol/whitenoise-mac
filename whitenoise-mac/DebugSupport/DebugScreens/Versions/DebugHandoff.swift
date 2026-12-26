@@ -58,10 +58,19 @@
         }
 
         static func quitPicker() {
-            for window in NSApp.windows {
-                if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            guard DebugDesignFiles.root != nil else { return }
+            Task {
+                // AppKit may veto termination during the sheet dismissal animation.
+                for _ in 0..<40 {
+                    let parents = NSApp.windows.filter { $0.attachedSheet != nil }
+                    if parents.isEmpty { break }
+                    for window in parents {
+                        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                NSApp.terminate(nil)
             }
-            NSApp.terminate(nil)
         }
 
         func fail(_ message: String) {
@@ -117,10 +126,12 @@
                 DebugScreensLauncher.argument + (opener.map { "=\($0)" } ?? ""),
                 prefix + request.token.uuidString,
             ]
+            let existing = Set(
+                NSRunningApplication.runningApplications(withBundleIdentifier: mixID).map(\.processIdentifier))
             let child = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
             guard child.bundleIdentifier == mixID,
                 child.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path,
-                child.processIdentifier != getpid()
+                child.processIdentifier != getpid(), !existing.contains(child.processIdentifier)
             else { throw DebugBuildError(message: "Couldn’t open the selected version.") }
             for _ in 0..<300 {
                 if child.isTerminated || FileManager.default.fileExists(atPath: failure.path) { break }
@@ -133,7 +144,14 @@
                 try await Task.sleep(for: .milliseconds(100))
             }
             // Only the new, validated mix process. Never terminate Dev or a different build.
-            if !child.isTerminated { child.terminate() }
+            if !child.isTerminated {
+                child.terminate()
+                for _ in 0..<25 {
+                    if child.isTerminated { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                if !child.isTerminated { child.forceTerminate() }
+            }
             if let message = try? String(contentsOf: failure, encoding: .utf8) {
                 throw DebugBuildError(message: message)
             }

@@ -66,10 +66,8 @@
                 }
 
                 let after: [String: DebugNoteUndo.Row] = before.mapValues { row in
-                    if row.status == status, status == .ready || (status == .settled && !(recheck && names.count == 1))
-                    {
-                        return row
-                    }
+                    let replace = recheck && names.count == 1 && row.status == status
+                    if row.status == status, !replace, status == .ready || status == .settled { return row }
                     var next = row
                     next.status = status
                     next.version = status == nil ? nil : version
@@ -78,7 +76,8 @@
                         switch status {
                         case .settled: return DebugNoteTarget(status: .closed, version: version)
                         case .ready:
-                            return target.status == .ready ? target : DebugNoteTarget(status: .ready, version: version)
+                            return target.status == .ready && !replace
+                                ? target : DebugNoteTarget(status: .ready, version: version)
                         case .needsWork: return DebugNoteTarget()
                         case nil: return target
                         }

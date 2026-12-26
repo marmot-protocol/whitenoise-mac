@@ -11,7 +11,7 @@
             return Set(
                 sources.flatMap { source in
                     source.inputs.compactMap { branch, commit in
-                        ["debug-view-comments", "@fixtures"].contains(branch) ? nil : commit
+                        ["debug-view-comments", "ui-debug-views", "@fixtures"].contains(branch) ? nil : commit
                     }
                 })
         }
@@ -22,7 +22,7 @@
             func qualify(_ version: DebugNoteVersion?, name: String) {
                 guard let version else { return }
                 for (branch, commit) in version.inputs
-                where branch != "debug-view-comments" && branch != "@fixtures"
+                where branch != "debug-view-comments" && branch != "ui-debug-views" && branch != "@fixtures"
                     && current.inputs[branch] != commit && !included.contains(commit)
                 {
                     missing[name, default: []].insert(DebugBuild.title(branch))
@@ -117,6 +117,14 @@
                 }
                 let elsewhere = names.filter { browser.rows[$0]?.detail != nil }
                 let recheck = names.count == 1 && !elsewhere.isEmpty
+                if status == .ready, recheck, let name = names.first, snapshot.states[name]?.status == .ready {
+                    let alert = NSAlert()
+                    alert.messageText = "Mark ready in this version?"
+                    alert.informativeText = "This replaces the earlier fix references for this state."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Mark Ready")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return }
+                }
                 if status == .settled, recheck || elsewhere.contains(where: { snapshot.states[$0]?.status == .ready }) {
                     let alert = NSAlert()
                     alert.messageText = "Settle in this version?"

@@ -35,7 +35,7 @@ Saved notes for names missing from the current build stay under Not in This Vers
 A fix on another branch counts as ready here only if this build includes it. A state
 settled elsewhere stays in place until you open a build that includes that work.
 If a rebase rewrote the commit, check that state again in the new build. Choosing
-Settled for that single state lets you confirm the new version. A group action
+Settled or Ready to Check for that single state lets you confirm the new version. A group action
 keeps the original version for states already settled.
 
 ## It is a second copy of the app

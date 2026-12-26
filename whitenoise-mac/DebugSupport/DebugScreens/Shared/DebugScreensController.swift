@@ -201,8 +201,12 @@
             // A sheet or Settings takes the keys as it opens, some a moment later than others.
             for _ in 0..<8 where keepingPickerKey {
                 try? await Task.sleep(for: .milliseconds(150))
-                let wasClicked = NSApp.currentEvent?.type == .leftMouseDown || NSApp.currentEvent?.type == .leftMouseUp
-                guard !Task.isCancelled, NSApp.isActive, !wasClicked else { return }
+                guard !Task.isCancelled, NSApp.isActive else { return }
+                if let event = NSApp.currentEvent, event.window !== picker,
+                    [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type)
+                {
+                    return
+                }
                 picker?.makeKey()
             }
         }

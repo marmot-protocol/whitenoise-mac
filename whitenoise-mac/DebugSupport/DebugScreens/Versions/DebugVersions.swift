@@ -108,7 +108,9 @@
             do {
                 var arguments = ["list"]
                 if let current, !self.fixes.isEmpty {
-                    let inputs = current.inputs.filter { $0.key != "@fixtures" && $0.key != "debug-view-comments" }
+                    let inputs = current.inputs.filter {
+                        !["@fixtures", "debug-view-comments", "ui-debug-views"].contains($0.key)
+                    }
                     arguments += [
                         "--inside", inputs.values.sorted().joined(separator: ","),
                         "--fixes", self.fixes.sorted().joined(separator: ","),
