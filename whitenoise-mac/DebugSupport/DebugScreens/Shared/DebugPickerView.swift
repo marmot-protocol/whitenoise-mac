@@ -47,6 +47,9 @@
             }
             .frame(minWidth: 340, idealWidth: Self.width, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
             .task {
+                while controller.choosingInitialState && !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
                 while !Task.isCancelled {
                     await controller.versions.refresh(fixes: controller.board.notes.fixCommits)
                     controller.board.refresh(included: controller.versions.list?.included)

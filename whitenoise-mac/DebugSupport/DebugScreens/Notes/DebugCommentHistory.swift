@@ -38,6 +38,7 @@
                         Text(verbatim: "Comments")
                     }
                     .labelsHidden().fixedSize().controlSize(.small)
+                    .disabled(board.version == nil)
                 }
                 if history.hidden > 0 {
                     Text(verbatim: "\(history.hidden) hidden by theme or branch")
@@ -123,7 +124,13 @@
                         } else {
                             Text(verbatim: "Ready to check")
                         }
-                    case .closed: Text(verbatim: "Settled")
+                    case .closed:
+                        if let version = comment.targets[name]?.version {
+                            Text(verbatim: "Settled in " + DebugBuild.title(version.branch))
+                                .lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Text(verbatim: "Settled")
+                        }
                     default: Text(verbatim: "Open")
                     }
                 }

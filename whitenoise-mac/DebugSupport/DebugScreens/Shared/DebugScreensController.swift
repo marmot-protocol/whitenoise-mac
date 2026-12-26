@@ -15,7 +15,8 @@
         private(set) var selection: String?
         let versions = DebugVersions()
         private var handoff = DebugHandoff.incoming()
-        var changingVersion: Bool { handoff != nil || versions.switching }
+        private(set) var choosingInitialState = true
+        var changingVersion: Bool { choosingInitialState || handoff != nil || versions.switching }
         private(set) var visibleState: String?
         @ObservationIgnored private weak var presentedWindow: NSWindow?
 
@@ -114,7 +115,7 @@
         }
 
         func move(_ offset: Int) {
-            guard !versions.switching, handoff == nil || selection == nil else { return }
+            guard !changingVersion else { return }
             browser.move(offset)
         }
 
@@ -189,6 +190,7 @@
             setVisible(true)
             if keepingPickerKey {
                 window?.orderFront(nil)
+                picker?.makeKey()
             } else {
                 window?.makeKeyAndOrderFront(nil)
             }
@@ -207,7 +209,12 @@
                 {
                     return
                 }
-                picker?.makeKey()
+                // Some fixtures explicitly focus the main window to present a transient
+                // filter or a search field. Taking focus back would dismiss that state.
+                guard let key = NSApp.keyWindow else { continue }
+                if key.sheetParent != nil || key === next.settingsWindow || key === next.mediaLibraryWindow {
+                    picker?.makeKey()
+                }
             }
         }
 
@@ -238,7 +245,9 @@
                     default: target = next.mediaLibrary.isPresented ? next.mediaLibraryWindow : window
                     }
                     guard let target, target.isVisible else { continue }
-                    presentedWindow = target
+                    var front = target
+                    while let sheet = front.attachedSheet { front = sheet }
+                    presentedWindow = front
                     visibleState = screen.name
                     handoff?.acknowledge()
                     handoff = nil
@@ -276,6 +285,17 @@
             tidying = Task { await keepWindowsTidy() }
             closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
                 .sink { [weak self] in self?.windowWillClose($0.object as? NSWindow) }
+            Task {
+                if !board.notes.fixCommits.isEmpty {
+                    await versions.refresh(fixes: board.notes.fixCommits)
+                    board.refresh(included: versions.list?.included)
+                }
+                chooseInitialState()
+                choosingInitialState = false
+            }
+        }
+
+        private func chooseInitialState() {
             let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
             var known = Set<String>()
             if let duplicate = names.first(where: { !known.insert($0).inserted }) {

@@ -222,7 +222,13 @@
             }
             areas = titles
             pages = remaining.merging(finished, uniquingKeysWith: +)
-            if !titles.contains(area), filtering || !groups.contains(where: { $0.area == area }) {
+            if filtering, let hiddenSelection, hiddenSelection == active,
+                let restored = titles.first(where: {
+                    pages[$0]?.contains { $0.shown.contains(hiddenSelection) } == true
+                })
+            {
+                area = restored
+            } else if !titles.contains(area), filtering || !groups.contains(where: { $0.area == area }) {
                 area = titles.first ?? area
             }
             if filtering {

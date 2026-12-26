@@ -212,6 +212,10 @@ struct DebugScreensBrowseTests {
         #expect(notes.fixCommits == ["first", "second"])
         #expect(notes.browserRows(current: copy, included: [])[name]?.detail == "Missing fix from layout")
         #expect(notes.browserRows(current: base, included: ["first", "second"])[name]?.ready == true)
+        let clear = try store.setStatus(nil, names: [name], version: base, expected: notes)
+        let cleared = try store.load()
+        #expect(cleared.browserRows(current: copy, included: [])[name]?.detail == "Missing fix from layout")
+        try store.undo(clear)
         _ = try store.setStatus(.settled, names: [name], version: layout, expected: notes)
         let settled = try store.load()
         #expect(settled.browserRows(current: base, included: [])[name]?.detail == "Settled in layout")
@@ -221,6 +225,9 @@ struct DebugScreensBrowseTests {
         #expect(fromCurrent.fixCommits == ["base"])
         #expect(fromCurrent.browserRows(current: older, included: [])[name]?.settled == false)
         #expect(fromCurrent.browserRows(current: older, included: ["base"])[name]?.settled == true)
+        let newer = DebugNoteVersion(branch: "copy", inputs: ["develop": "new", "copy": "second"])
+        let anotherBase = DebugNotes(states: [name: DebugNoteState(status: .settled, version: newer)])
+        #expect(anotherBase.browserRows(current: older, included: [])[name]?.detail == "Settled in copy")
     }
 
     @Test func aSingleUndoRestoresTheWholeSelectionAndKeepsThemeVisits() throws {
@@ -291,6 +298,13 @@ struct DebugScreensBrowseTests {
         browser.onSelect = { previews.append($0) }
         browser.click("Sign In: key", visible: browser.ordered, shift: false, command: false)
         outline.update(browser)
+        browser.search = "Elsewhere"
+        outline.update(browser)
+        #expect(browser.area == "Other")
+        browser.search = ""
+        outline.update(browser)
+        #expect(browser.area == "Onboarding")
+        #expect(outline.selectedRow >= 0)
         browser.search = "temporarily no matches"
         outline.update(browser)
         #expect(outline.selectedRow == -1)
@@ -337,5 +351,28 @@ struct DebugScreensBrowseTests {
         let previousRow = outline.row(forItem: last)
         try #require(previousRow >= 0)
         #expect(outline.visibleRect.intersects(outline.rect(ofRow: previousRow)))
+    }
+
+    @Test func progressSurvivesARelaunchButNeverLeaksAcrossBuilds() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func board(_ id: String) -> DebugReviewBoard {
+            let build = DebugBuild(
+                id: id, branch: "develop", inputs: ["develop": "head"], builtAt: 0, app: "",
+                areas: [], screens: [], shared: false)
+            return DebugReviewBoard(root: folder, build: build)
+        }
+        let name = "Sign In: wrong key"
+        let store = DebugNoteStore(root: folder)
+        let version = DebugNoteVersion(branch: "layout", inputs: ["layout": "earlier"])
+        _ = try store.setStatus(.settled, names: [name], version: version, expected: store.load())
+        let id = String(repeating: "1", count: 32)
+        board(id).refresh(included: ["earlier"])
+        let again = board(id)
+        again.refresh()
+        #expect(again.browser.rows[name]?.settled == true)
+        let other = board(String(repeating: "2", count: 32))
+        other.refresh()
+        #expect(other.browser.rows[name]?.detail == "Settled in layout")
     }
 }

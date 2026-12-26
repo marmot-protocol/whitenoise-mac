@@ -43,9 +43,14 @@
                 var detail: String?
                 if state.status == .settled || state.status == .ready {
                     qualify(state.version, name: name)
-                    if let branches = missing[name] {
-                        let prefix = state.status == .ready ? "Missing fix from " : "Settled in "
-                        detail = prefix + branches.sorted().joined(separator: ", ")
+                }
+                // Clear removes the row status but retains addressed comments. Their fixes
+                // may still be absent from this build when the row is settled later.
+                if let branches = missing[name] {
+                    if state.status == .settled, let version = state.version {
+                        detail = "Settled in " + DebugBuild.title(version.branch)
+                    } else {
+                        detail = "Missing fix from " + branches.sorted().joined(separator: ", ")
                     }
                 }
                 result[name] = DebugBrowserStatus(
@@ -65,11 +70,25 @@
         var issue: String?
         var thisBranchOnly = false
         @ObservationIgnored weak var picker: NSWindow?
+        // An already-built version is immutable. Retain its last ancestry check if Git
+        // is temporarily unavailable at launch. Never reuse it for another build.
+        private let evidenceFile: URL?
         private var included = Set<String>()
 
         init(root: URL?, build: DebugBuild?) {
             store = root.map(DebugNoteStore.init)
             version = build.map { DebugNoteVersion(branch: $0.branch, inputs: $0.inputs) }
+            if let root, let id = build?.id, id.count == 32, id.allSatisfy(\.isHexDigit) {
+                let file = root.appending(path: "Versions/\(id)/included-v1.json")
+                evidenceFile = file
+                if let data = try? Data(contentsOf: file),
+                    let commits = try? JSONDecoder().decode(Set<String>.self, from: data)
+                {
+                    included = commits
+                }
+            } else {
+                evidenceFile = nil
+            }
             browser.onStatus = { [weak self] names, value, hidden in
                 self?.change(names: Set(names), value: value, hidden: hidden)
             }
@@ -79,8 +98,14 @@
             guard let store, let version else { return }
             do {
                 let updated = try store.load()
-                let evidence = commits.map { Set($0) } ?? included
+                let evidence = commits.map { included.union($0) } ?? included
                 guard updated != notes || evidence != included else { return }
+                if evidence != included, let evidenceFile {
+                    try? FileManager.default.createDirectory(
+                        at: evidenceFile.deletingLastPathComponent(),
+                        withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                    try? JSONEncoder().encode(evidence).write(to: evidenceFile, options: .atomic)
+                }
                 included = evidence
                 notes = updated
                 let flagged = notes.states.compactMap { $0.value.status == nil ? nil : $0.key }
@@ -125,7 +150,8 @@
                     alert.addButton(withTitle: "Mark Ready")
                     guard alert.runModal() == .alertSecondButtonReturn else { return }
                 }
-                if status == .settled, recheck || elsewhere.contains(where: { snapshot.states[$0]?.status == .ready }) {
+                if status == .settled, recheck || elsewhere.contains(where: { snapshot.states[$0]?.status != .settled })
+                {
                     let alert = NSAlert()
                     alert.messageText = "Settle in this version?"
                     alert.informativeText =
