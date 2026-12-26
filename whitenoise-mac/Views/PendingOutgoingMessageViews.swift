@@ -2,8 +2,8 @@
 //  PendingOutgoingMessageViews.swift
 //  whitenoise-mac
 //
-//  The bubble a media message wears between "sent" and "published": laid out like the real
-//  outgoing row it is about to become, rendered from the plaintext still in memory, and covered by
+//  The bubble a message wears between "sent" and "published": laid out like the real outgoing row it is
+//  about to become. Photos and files are rendered from the plaintext still in memory and covered by
 //  a single loading treatment for the whole message rather than a badge per attachment.
 //
 
@@ -32,12 +32,13 @@ struct PendingSendMenuTarget: ViewModifier {
     }
 }
 
+/// A message the core cannot speak for: on its way there, or stranded after its send failed.
 struct PendingOutgoingMessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.transcriptCellVisibility) private var cellVisibility
     @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
     @State private var isHovering = false
-    let message: PendingOutgoingMediaMessage
+    let message: PendingOutgoingMessage
     let timestampReferenceDate: Date
     let timestampLocale: Locale
     /// Opens the message this one replies to, as the committed row's quote does. Inert by default
@@ -48,141 +49,201 @@ struct PendingOutgoingMessageBubble: View {
     private let bubbleGutter = MessageBubble.openSideReserve
 
     var body: some View {
-        content
-            .contextMenu {
-                if message.state == .failed, !workspace.isTimelineSelectionMode {
-                    MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+        VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {
+            Group {
+                if message.attachments.isEmpty {
+                    PendingOutgoingText(text: displayText)
+                } else {
+                    PendingOutgoingMedia(
+                        message: message, caption: displayText,
+                        viewerAccountIdHex: workspace.activeAccount?.accountIdHex,
+                        onNavigateToMessage: onNavigateToMessage)
                 }
             }
-            .animation(.smooth(duration: 0.12), value: showsOverflowControl)
-            .frame(maxWidth: maxContentWidth, alignment: .trailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, bubbleGutter)
-            // The committed row's trailing edge, so nothing moves sideways when the send lands.
-            .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(accessibilityLabel)
-            // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
-            // pointer is anywhere on the message, not only over the media itself.
-            .contentShape(.rect)
-            .onHover { isHovering = $0 }
-    }
+            .background {
+                // The bubble's own shape, not a copy of it: a pending row and the committed message
+                // that replaces it have to be the same shape.
+                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
+            }
+            // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
+            // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is. Retry
+            // and Remove are in the right-click menu too.
+            .overlay(alignment: .leading) {
+                PendingOutgoingRetryControl(
+                    isVisible: showsRetryControl,
+                    removal: MessageRowAction.all(for: message, workspace: workspace).first { $0.kind == .delete }
+                ) {
+                    workspace.retryOutgoingMessage(message.id)
+                }
+            }
+            // Outside the background, so that the fill hugs a text and the cap only bounds how far it may
+            // wrap. Media has a width of its own.
+            .frame(maxWidth: message.attachments.isEmpty ? MessageBubble.maxBubbleWidth : nil, alignment: .trailing)
 
-    /// Retry on hover for a send that never reached the core, as a committed failed row has it;
-    /// Retry and Remove are in the right-click menu too.
-    private var retryControl: some View {
-        PendingOutgoingRetryControl(
-            isVisible: showsOverflowControl,
-            removal: MessageRowAction.all(for: message, workspace: workspace).first { $0.kind == .delete }
-        ) {
-            workspace.retryPendingOutgoingMediaMessage(message.id)
+            // The marker, failure status and Retry share the same line as on a committed row (M-196).
+            PendingOutgoingMessageMetadata(
+                createdAt: message.createdAt,
+                isFailed: message.isFailed,
+                failureReason: message.failureReason,
+                timestampReferenceDate: timestampReferenceDate,
+                timestampLocale: timestampLocale,
+                onRetry: workspace.isTimelineSelectionMode ? nil : { workspace.retryOutgoingMessage(message.id) }
+            )
+            .opacity(message.isCoveredWhileSending ? 0.55 : 1)
+            .padding(.trailing, MessageRowContentStack.sideInset)
         }
+        .contextMenu {
+            if message.isFailed, !workspace.isTimelineSelectionMode {
+                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+            }
+        }
+        .animation(.smooth(duration: 0.12), value: showsRetryControl)
+        .frame(maxWidth: maxContentWidth, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, bubbleGutter)
+        // The committed row's trailing edge, so nothing moves sideways when the send lands.
+        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(message.isFailed ? L10n.string("Not delivered") : L10n.string("Sending"))
+        // The whole row is the hover target, matching `MessageBubble`: Retry appears when the pointer
+        // is anywhere on the message, not only over the bubble itself.
+        .contentShape(.rect)
+        .onHover { isHovering = $0 }
     }
 
     /// Failed sends only: a message still on its way out has nothing to retry and no cancellation
     /// story in the core, so an open menu would offer two actions that do nothing.
-    private var showsOverflowControl: Bool {
-        message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
+    private var showsRetryControl: Bool {
+        message.isFailed && isHovering && !workspace.isTimelineSelectionMode
             && cellVisibility?.isObscured != true && !isMenuTarget
     }
 
-    private var accessibilityLabel: String {
-        message.state == .failed ? L10n.string("Not delivered") : L10n.string("Sending")
+    /// The message with its mention tokens read back as names.
+    ///
+    /// `message.text` is the wire form — Send canonicalizes every mention to an npub — so rendering
+    /// it raw would put `@npub1…` in the bubble and then swap it for `@Alice` the moment the real row
+    /// arrived. Resolved here rather than stored on the message so a nickname written while the send
+    /// is still out is picked up too, exactly as the committed rows do it.
+    private var displayText: String {
+        guard let groupIdHex = workspace.selectedChat?.id else { return message.text }
+        return MentionDisplayResolver.resolve(
+            in: message.text,
+            mentionNames: workspace.cachedMentionNames(groupIdHex: groupIdHex)
+        )
     }
+}
 
-    @ViewBuilder
-    private var content: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            // One dimmer and one spinner for the message, never one per file: the user pressed
-            // Send once, so there is one thing to wait for. The spinner is centered on the media
-            // alone rather than on the whole row — a caption or the timestamp footer below the
-            // grid would otherwise drag the overlay's midpoint down off the image. The dim is
-            // applied per part instead of to the stack so it does not fade the spinner with it.
-            //
-            // An audio-only message opts out of both: its row shows the wait in the well the play
-            // button lands in (`inlineLoadingAudioAttachment`), which is where a listener already
-            // looks. A large spinner floated over that single short row on top of it would be the
-            // same send announced twice, and the dim would fade the inline one along with the row.
-            // The committed row's media shell (M-197): media, then the caption on the text
-            // column, 6 pt in from the sent bubble's edge.
-            Group {
-                if isFilesOnly {
-                    // Files alone, as the committed row: the shell hugs the widest file name or the
-                    // caption, between the card's minimum and the album's width.
-                    MessageBubbleColumn(
-                        spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
-                    ) {
-                        if let replyContext = message.replyContext {
-                            // Spans the shell, never widens it: the column offers it the widest card's
-                            // width, as on the committed row.
-                            replyQuote(replyContext)
-                                .opacity(dimsForSend ? 0.55 : 1)
-                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
-                        }
-                        ForEach(message.nonvisualAttachments) { attachment in
-                            PendingOutgoingMediaAttachmentRow(attachment: attachment)
-                                // The committed card's width rule, so the bubble keeps its width when the send lands.
-                                .frame(
-                                    idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
-                                    maxWidth: .infinity, alignment: .leading
-                                )
-                                .opacity(dimsForSend ? 0.55 : 1)
-                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
-                        }
-                        if !message.caption.isEmpty {
-                            PendingOutgoingMessageCaption(caption: message.caption)
-                                .opacity(dimsForSend ? 0.55 : 1)
-                                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
-                        }
-                    }
-                    .overlay(alignment: .center) {
-                        if dimsForSend {
-                            PendingOutgoingUploadIndicator()
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
-                        // Above the media at the media's inset, as the committed row draws it; the
-                        // shell's fixed width below keeps a caption-less bubble at the media's width.
-                        if let replyContext = message.replyContext {
-                            replyQuote(replyContext)
-                                .opacity(dimsForSend ? 0.55 : 1)
-                        }
+extension PendingOutgoingMessage {
+    /// Whether the wait is drawn over the message, dimmed under one spinner. A text says it with its
+    /// marker alone. A single recording opts out too: its row shows the wait in the well the play button
+    /// lands in (`inlineLoadingAudioAttachment`), which is where a listener already looks.
+    fileprivate var isCoveredWhileSending: Bool {
+        !attachments.isEmpty && !isFailed && inlineLoadingAudioAttachment == nil
+    }
+}
 
-                        if let audio = message.inlineLoadingAudioAttachment {
-                            PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
-                        } else {
-                            attachments
-                                .opacity(dimsForSend ? 0.55 : 1)
-                                .overlay(alignment: .center) {
-                                    if dimsForSend {
-                                        PendingOutgoingUploadIndicator()
-                                    }
-                                }
-                        }
+/// A text on its way out, without the bubble's fill, which the row draws around it.
+///
+/// Not `PendingOutgoingMessageCaption`: that surface stretches its text to the full proposed width so
+/// a caption lines up with the media grid above it, which for a bubble with no grid would render every
+/// "ok" as a 540pt-wide slab.
+private struct PendingOutgoingText: View {
+    let text: String
 
-                        if !message.caption.isEmpty {
-                            PendingOutgoingMessageCaption(caption: message.caption)
-                                .opacity(dimsForSend ? 0.55 : 1)
-                        }
+    var body: some View {
+        Text(text)
+            .font(MessageTypography.body)
+            .foregroundStyle(MessageBubblePolarity.sent.content)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+    }
+}
+
+/// Photos, videos, recordings and files on their way out, with their caption: the committed row's media
+/// shell (M-197), without the bubble's fill.
+///
+/// One dimmer and one spinner for the message, never one per file: the user pressed Send once, so there
+/// is one thing to wait for. The spinner is centered on the media alone rather than on the whole row — a
+/// caption or the timestamp footer below the grid would otherwise drag the overlay's midpoint down off
+/// the image. The dim is applied per part instead of to the stack so it does not fade the spinner with it.
+private struct PendingOutgoingMedia: View {
+    let message: PendingOutgoingMessage
+    /// The message's text as it reads: with names where it mentions somebody.
+    let caption: String
+    let viewerAccountIdHex: String?
+    let onNavigateToMessage: (String) -> Void
+
+    var body: some View {
+        Group {
+            if isFilesOnly {
+                // Files alone, as the committed row: the shell hugs the widest file name or the
+                // caption, between the card's minimum and the album's width.
+                MessageBubbleColumn(
+                    spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
+                ) {
+                    if let replyContext = message.replyContext {
+                        // Spans the shell, never widens it: the column offers it the widest card's
+                        // width, as on the committed row.
+                        replyQuote(replyContext)
+                            .opacity(partOpacity)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                     }
-                    .frame(width: shellWidth, alignment: .leading)
+                    ForEach(message.nonvisualAttachments) { attachment in
+                        PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                            // The committed card's width rule, so the bubble keeps its width when the send lands.
+                            .frame(
+                                idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
+                                maxWidth: .infinity, alignment: .leading
+                            )
+                            .opacity(partOpacity)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
+                    if !caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: caption)
+                            .opacity(partOpacity)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
                 }
-            }
-            .padding(MessageReplyMediaLayout.outerInset)
-            .background {
-                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
-            }
-            .overlay(alignment: .leading) { retryControl }
+                .overlay(alignment: .center) {
+                    if message.isCoveredWhileSending {
+                        PendingOutgoingUploadIndicator()
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                    // Above the media at the media's inset, as the committed row draws it; the
+                    // shell's fixed width below keeps a caption-less bubble at the media's width.
+                    if let replyContext = message.replyContext {
+                        replyQuote(replyContext)
+                            .opacity(partOpacity)
+                    }
 
-            // A failed send offers Retry beside its status, as the committed row does (M-196).
-            metadata
-                .opacity(dimsForSend ? 0.55 : 1)
-                .font(MessageTypography.footer)
-                .padding(.trailing, MessageRowContentStack.sideInset)
-                .padding(.top, MessageRowContentStack.footerGap - 6)
+                    if let audio = message.inlineLoadingAudioAttachment {
+                        PendingOutgoingAudioRow(attachment: audio, isFailed: message.isFailed)
+                    } else {
+                        attachments
+                            .opacity(partOpacity)
+                            .overlay(alignment: .center) {
+                                if message.isCoveredWhileSending {
+                                    PendingOutgoingUploadIndicator()
+                                }
+                            }
+                    }
+
+                    if !caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: caption)
+                            .opacity(partOpacity)
+                    }
+                }
+                .frame(width: shellWidth, alignment: .leading)
+            }
         }
+        .padding(MessageReplyMediaLayout.outerInset)
     }
+
+    private var partOpacity: Double { message.isCoveredWhileSending ? 0.55 : 1 }
 
     /// The committed row's quote card (`MessageBubble.standardBubbleContent`), so the reply keeps
     /// its quote while the media uploads and nothing shifts when the send lands.
@@ -199,17 +260,12 @@ struct PendingOutgoingMessageBubble: View {
     /// As `MessageBubble.quotesViewer`: a quote of the viewer's own message names "You".
     private func quotesViewer(_ context: MessageReplyContext) -> Bool {
         guard let author = context.senderAccountIdHex?.lowercased(), !author.isEmpty,
-            let viewer = workspace.activeAccount?.accountIdHex.lowercased()
+            let viewer = viewerAccountIdHex?.lowercased()
         else { return false }
         return author == viewer
     }
 
-    private var dimsForSend: Bool {
-        message.state.isInFlight && message.inlineLoadingAudioAttachment == nil
-    }
-
-    /// The visual body of the bubble: the grid, then any audio/document rows. Never empty — a
-    /// pending outgoing message exists only because it carries attachments.
+    /// The visual body of the bubble: the grid, then any audio/document rows.
     private var attachments: some View {
         VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
             if !album.isEmpty {
@@ -225,8 +281,7 @@ struct PendingOutgoingMessageBubble: View {
 
             ForEach(message.nonvisualAttachments) { attachment in
                 if attachment.kind == .audio {
-                    PendingOutgoingAudioRow(
-                        attachment: attachment, isFailed: message.state == .failed, showsProgress: false)
+                    PendingOutgoingAudioRow(attachment: attachment, isFailed: message.isFailed, showsProgress: false)
                 } else {
                     PendingOutgoingMediaAttachmentRow(attachment: attachment)
                 }
@@ -245,32 +300,19 @@ struct PendingOutgoingMessageBubble: View {
 
     /// Files and nothing visual, as the committed row's `MessageBubbleMedia.isFilesOnly`.
     private var isFilesOnly: Bool {
-        message.visualAttachments.isEmpty && !message.nonvisualAttachments.isEmpty
-            && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
+        message.visualAttachments.isEmpty && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
     }
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
         // Audio-only sends keep the committed player's compact width.
-        if !message.attachments.isEmpty, message.attachments.allSatisfy({ $0.kind == .audio }) {
+        if message.attachments.allSatisfy({ $0.kind == .audio }) {
             return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
         }
         let album = album
         guard album.count == 1, gifs.isEmpty, message.nonvisualAttachments.isEmpty
         else { return MessageVisualMediaGrid.width }
         return PendingOutgoingMediaGrid.layout(for: album).size.width
-    }
-
-    private var metadata: some View {
-        PendingOutgoingMessageMetadata(
-            createdAt: message.createdAt,
-            isFailed: message.state == .failed,
-            failureReason: message.failureReason,
-            timestampReferenceDate: timestampReferenceDate,
-            timestampLocale: timestampLocale,
-            onRetry: workspace.isTimelineSelectionMode
-                ? nil : { workspace.retryPendingOutgoingMediaMessage(message.id) }
-        )
     }
 }
 
@@ -317,24 +359,24 @@ private struct PendingOutgoingUploadIndicator: View {
         targetMessageId: "preview-target", senderName: "Alice", body: "Can you send the photo from yesterday?")
     VStack(alignment: .trailing, spacing: 16) {
         PendingOutgoingMessageBubble(
-            message: PendingOutgoingMediaMessage(
+            message: PendingOutgoingMessage(
+                text: "",
                 attachments: [
                     PendingMediaAttachment(fileName: "photo.png", mediaType: "image/png", data: png, dim: "320x200")
                 ],
-                caption: "",
                 replyContext: reply
             ),
             timestampReferenceDate: Date(),
             timestampLocale: .current
         )
         PendingOutgoingMessageBubble(
-            message: PendingOutgoingMediaMessage(
+            message: PendingOutgoingMessage(
+                text: "The notes",
                 attachments: [
                     PendingMediaAttachment(fileName: "notes.pdf", mediaType: "application/pdf", data: Data(), dim: nil)
                 ],
-                caption: "",
                 replyContext: reply,
-                state: .failed
+                state: .failed(reason: nil, needsNewToken: false)
             ),
             timestampReferenceDate: Date(),
             timestampLocale: .current
@@ -351,15 +393,27 @@ private struct PendingOutgoingUploadIndicator: View {
         .background(Color.gray)
 }
 
-#Preview("Not delivered, and why") {
-    var message = PendingOutgoingTextMessage(text: "Ok")
-    message.markFailed(
-        reason: L10n.string("This conversation needs to be rejoined before you can send messages."),
-        needsFreshClientTokenOnRetry: false)
-    return PendingOutgoingTextBubble(message: message, timestampReferenceDate: Date(), timestampLocale: .current)
-        .padding()
-        .frame(width: 600)
-        .environment(WorkspaceState.preview())
+#Preview("On its way, and not delivered") {
+    VStack(alignment: .trailing, spacing: 16) {
+        PendingOutgoingMessageBubble(
+            message: PendingOutgoingMessage(text: "On my way"),
+            timestampReferenceDate: Date(),
+            timestampLocale: .current
+        )
+        PendingOutgoingMessageBubble(
+            message: PendingOutgoingMessage(
+                text: "Ok",
+                state: .failed(
+                    reason: L10n.string("This conversation needs to be rejoined before you can send messages."),
+                    needsNewToken: false)
+            ),
+            timestampReferenceDate: Date(),
+            timestampLocale: .current
+        )
+    }
+    .padding()
+    .frame(width: 600)
+    .environment(WorkspaceState.preview())
 }
 
 /// Delivery marker plus timestamp, matching `MessageBubble.compactMetadata` — a pending row is a
@@ -526,123 +580,12 @@ private struct PendingOutgoingMediaAttachmentRow: View {
         )
     }
 }
-/// The bubble a text message wears while the core cannot speak for it: queued behind an earlier send,
-/// or rolled back after its publish failed.
+
+/// The Retry control a pending bubble wears on hover, where a committed row has its hover strip: a
+/// failed send offers Retry and Remove there, as a committed failed row does (M-214). Both are in the
+/// bubble's right-click menu too (`MessageOverflowMenu`).
 ///
-/// Drawn on the same `BubbleBackground` in the sent polarity as a media caption and a committed own
-/// row, so the swap to the real row does not change the row's shape. Deliberately *not* dimmed the
-/// way a pending media bubble is: there is no preview here whose readiness is in question, only the
-/// user's own sentence, and the footer marker already says it is on its way.
-struct PendingOutgoingTextBubble: View {
-    @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.transcriptCellVisibility) private var cellVisibility
-    @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
-    @State private var isHovering = false
-    let message: PendingOutgoingTextMessage
-    let timestampReferenceDate: Date
-    let timestampLocale: Locale
-
-    private let maxContentWidth: CGFloat = 660
-    private let bubbleGutter = MessageBubble.openSideReserve
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {
-            bubble
-
-            // The marker, failure status and Retry share the same line as on a committed row.
-            PendingOutgoingMessageMetadata(
-                createdAt: message.createdAt,
-                isFailed: message.state == .failed,
-                failureReason: message.failureReason,
-                timestampReferenceDate: timestampReferenceDate,
-                timestampLocale: timestampLocale,
-                onRetry: workspace.isTimelineSelectionMode
-                    ? nil : { workspace.retryPendingOutgoingTextMessage(message.id) }
-            )
-            .padding(.trailing, MessageRowContentStack.sideInset)
-        }
-        .contextMenu {
-            if message.state == .failed, !workspace.isTimelineSelectionMode {
-                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
-            }
-        }
-        .animation(.smooth(duration: 0.12), value: showsOverflowControl)
-        .frame(maxWidth: maxContentWidth, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, bubbleGutter)
-        // The committed row's trailing edge, so nothing moves sideways when the send lands.
-        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityLabel)
-        .contentShape(.rect)
-        .onHover { isHovering = $0 }
-    }
-
-    /// The sentence on the sent-bubble fill.
-    ///
-    /// Not `PendingOutgoingMessageCaption`: that surface stretches its text to the full proposed
-    /// width so a caption lines up with the media grid above it, which for a bubble with no grid
-    /// would render every "ok" as a 540pt-wide slab. The width cap is applied *outside* the
-    /// background here, so the fill hugs the text and the cap only bounds how far it may wrap.
-    private var bubble: some View {
-        Text(displayText)
-            .font(MessageTypography.body)
-            .foregroundStyle(MessageBubblePolarity.sent.content)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                // The bubble's own shape, not a copy of it: a pending row and the committed message
-                // that replaces it have to be the same shape.
-                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
-            }
-            // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
-            // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
-            .overlay(alignment: .leading) { retryControl }
-            .frame(maxWidth: 540, alignment: .trailing)
-    }
-
-    private var retryControl: some View {
-        PendingOutgoingRetryControl(
-            isVisible: showsOverflowControl,
-            removal: MessageRowAction.all(for: message, workspace: workspace).first { $0.kind == .delete }
-        ) {
-            workspace.retryPendingOutgoingTextMessage(message.id)
-        }
-    }
-
-    /// Failed sends only, matching the media bubble: a message still on its way out has nothing to
-    /// retry and no cancellation story in the core.
-    private var showsOverflowControl: Bool {
-        message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
-            && cellVisibility?.isObscured != true && !isMenuTarget
-    }
-
-    private var accessibilityLabel: String {
-        message.state == .failed ? L10n.string("Not delivered") : L10n.string("Sending")
-    }
-
-    /// The message with its mention tokens read back as names.
-    ///
-    /// `message.text` is the wire form — Send canonicalizes every mention to an npub — so rendering
-    /// it raw would put `@npub1…` in the bubble and then swap it for `@Alice` the moment the real row
-    /// arrived. Resolved here rather than stored on the message so a nickname written while the send
-    /// is still out is picked up too, exactly as the committed rows do it.
-    private var displayText: String {
-        guard let groupIdHex = workspace.selectedChat?.id else { return message.text }
-        return MentionDisplayResolver.resolve(
-            in: message.text,
-            mentionNames: workspace.cachedMentionNames(groupIdHex: groupIdHex)
-        )
-    }
-}
-
-/// The Retry control both pending bubbles wear on hover, where a committed row has its hover
-/// strip: a failed send offers Retry and Remove there, as a committed failed row does (M-214). Both
-/// are in the bubble's right-click menu too (`MessageOverflowMenu`).
-///
-/// The visibility gate stays with the caller — each bubble animates on it — and the measured width
+/// The visibility gate stays with the caller — the bubble animates on it — and the measured width
 /// stays here, where the control that is measured lives.
 private struct PendingOutgoingRetryControl: View {
     let isVisible: Bool

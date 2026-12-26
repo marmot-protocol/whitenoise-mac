@@ -220,9 +220,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         let runtime = Self.runtimeWithTwoChats()
         let state = try await Self.launch(runtime, showing: isOpen ? "old" : "other")
         if !isOpen {
-            state.pendingOutgoingTextMessagesByConversation[Self.draftKey("old")] = [
-                PendingOutgoingTextMessage(text: "Not sent", state: .failed)
-            ]
+            await Self.failToSend("Not sent", in: "old", state, runtime)
         }
         runtime.groups.removeAll { $0.groupIdHex == "old" }
 
@@ -231,7 +229,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
 
         let openChat = state.selection
         #expect(openChat == .chat("other"))
-        let waiting = state.pendingOutgoingTextMessagesByConversation
+        let waiting = state.outgoingMessages.byChat
         #expect(waiting.isEmpty)
     }
 
@@ -301,9 +299,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         let runtime = Self.runtimeWithTwoChats()
         let state = try await Self.launch(runtime, showing: "other")
         let oldKey = Self.draftKey("old")
-        state.pendingOutgoingTextMessagesByConversation[oldKey] = [
-            PendingOutgoingTextMessage(text: "Not sent", state: .failed)
-        ]
+        await Self.failToSend("Not sent", in: "old", state, runtime)
         state.draftTextByConversation[oldKey] = "Typed just now"
         state.composerDraftDidChange(for: oldKey)
 
@@ -312,7 +308,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         await state.reloadChats(forceFreshSnapshot: true)
         await state.flushComposerDraftPersistence()
 
-        let waiting = state.pendingOutgoingTextMessagesByConversation[Self.draftKey("new")]?.map(\.text)
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")]?.map(\.text)
         #expect(waiting == ["Not sent"])
         #expect(
             runtime.storedMessageDraft(accountRef: Self.alice.label, groupIdHex: "new")?.content == "Typed just now")
@@ -374,40 +370,51 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: areRefused)
 
         for text in ["First", "Second"] {
-            state.beginPendingOutgoingTextSend(
-                PendingOutgoingTextMessage(text: text), for: Self.draftKey("old"), account: account, client: runtime)
+            state.outgoingMessages.send(
+                PendingOutgoingMessage(text: text), to: "old", from: account, client: runtime)
         }
         await runtime.messageActionGate.waitUntilReached()
         await state.reloadChats(forceFreshSnapshot: true)
-        state.beginPendingOutgoingTextSend(
-            PendingOutgoingTextMessage(text: "Third"), for: Self.draftKey("new"), account: account, client: runtime)
-        let sending = state.outgoingTextSendTasks[Self.draftKey("new")]
+        let sending = state.outgoingMessages.send(
+            PendingOutgoingMessage(text: "Third"), to: "new", from: account, client: runtime)
         runtime.releaseMessageActionGate()
-        await sending?.value
+        await sending.value
 
         #expect(runtime.publishedTexts.map(\.text) == ["First", "Second", "Third"])
         #expect(runtime.publishedTexts.map(\.groupIdHex) == ["old", "new", "new"])
-        let waiting = state.pendingOutgoingTextMessagesByConversation[Self.draftKey("new")]?.map(\.state)
-        #expect(waiting == Array(repeating: areRefused ? .failed : .admitted, count: 3))
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")] ?? []
+        #expect(waiting.map(\.text) == ["First", "Second", "Third"])
+        #expect(waiting.allSatisfy { areRefused ? $0.isFailed : $0.state == .admitted })
     }
 
     /// The same for an attachment whose upload outlasts the chat it was sent from.
     @Test(arguments: [true, false])
     func aPhotoGoingOutOfAReplacedChatFinishesInTheNewOne(isRefused: Bool) async throws {
         let (state, account, runtime) = try await Self.openChatAboutToBeReplaced(refusingSends: isRefused)
-        let photo = PendingOutgoingMediaMessage(
-            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)],
-            caption: "")
+        let photo = PendingOutgoingMessage(
+            text: "",
+            attachments: [PendingMediaAttachment(fileName: "a.png", mediaType: "image/png", data: Data([1]), dim: nil)])
 
-        state.beginPendingOutgoingMediaSend(photo, for: Self.draftKey("old"), account: account, client: runtime)
-        let sending = state.pendingOutgoingMediaSendTasks[photo.id]
+        let sending = state.outgoingMessages.send(photo, to: "old", from: account, client: runtime)
         await runtime.messageActionGate.waitUntilReached()
         await state.reloadChats(forceFreshSnapshot: true)
         runtime.releaseMessageActionGate()
-        await sending?.value
+        await sending.value
 
-        let waiting = state.pendingOutgoingMediaMessagesByConversation[Self.draftKey("new")]?.map(\.state)
-        #expect(waiting == (isRefused ? [.failed] : [.publishing]))
+        let waiting = state.outgoingMessages.byChat[Self.draftKey("new")] ?? []
+        #expect(waiting.map(\.id) == [photo.id])
+        #expect(waiting.allSatisfy { isRefused ? $0.isFailed : $0.state == .admitted })
+    }
+
+    /// Leaves a text in a chat that could not be sent.
+    private static func failToSend(
+        _ text: String, in chatId: String, _ state: WorkspaceState, _ runtime: FakeMarmotRuntime
+    ) async {
+        runtime.sendTextError = MarmotKitError.NoUsableRelay
+        await state.outgoingMessages.send(
+            PendingOutgoingMessage(text: text), to: chatId, from: AccountItem(summary: alice), client: runtime
+        ).value
+        runtime.sendTextError = nil
     }
 
     /// An open chat that MDK has replaced, which the next chat list says. The first message sent out

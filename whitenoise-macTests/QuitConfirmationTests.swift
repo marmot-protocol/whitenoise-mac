@@ -55,7 +55,7 @@ struct QuitConfirmationTests: WorkspaceTestSupport {
         #expect(quitting.asked == 1)
 
         await runtime.uploadReleaseGate.release("photo.png")
-        await Self.settlePendingOutgoingMediaSends(workspace)
+        await Self.settleOutgoingSends(workspace)
 
         // MarmotKit has it now, so quitting loses nothing.
         #expect(quitting.reply() == .terminateNow)
@@ -72,8 +72,8 @@ struct QuitConfirmationTests: WorkspaceTestSupport {
 
         workspace.draftText = "On my way"
         await workspace.sendDraft()
-        await Self.settleOutgoingTextSends(workspace)
-        try #require(workspace.selectedPendingOutgoingTextMessages.map(\.state) == [.failed])
+        await Self.settleOutgoingSends(workspace)
+        try #require(workspace.selectedOutgoingMessages.map(\.isFailed) == [true])
 
         #expect(quitting.reply() == .terminateNow)
         #expect(quitting.asked == 1)

@@ -76,15 +76,7 @@ struct TranscriptRowCell: View {
                 }
             // While selecting, a pending or failed send's Retry and recovery menu stay visible but
             // take no clicks, like every other row's actions.
-            case .pending(.text(let message), _):
-                PendingOutgoingTextBubble(
-                    message: message,
-                    timestampReferenceDate: timestampReferenceDate,
-                    timestampLocale: locale
-                )
-                .modifier(PendingSendMenuTarget(rowID: row.id))
-                .allowsHitTesting(!workspace.isTimelineSelectionMode)
-            case .pending(.media(let message), _):
+            case .pending(let message, _):
                 PendingOutgoingMessageBubble(
                     message: message,
                     timestampReferenceDate: timestampReferenceDate,

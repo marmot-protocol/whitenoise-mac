@@ -614,6 +614,7 @@
         }
         func localSendStatus(accountRef: String, groupIdHex: String, clientToken: String) throws -> LocalSendStatusFfi?
         {
+            recordSyncCall("localSendStatus")
             if let localSendStatusError { throw localSendStatusError }
             return localSendStatuses[clientToken] ?? localSendStatusFallback
         }

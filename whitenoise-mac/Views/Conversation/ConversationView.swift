@@ -281,7 +281,7 @@ struct ConversationView: View {
         let openingKey = TranscriptOpeningKey(
             chatId: chat.id, model: ObjectIdentifier(model),
             isShown: model.hasPresentedWindow && !isLoadingInitialPage)
-        let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
+        let pendingOutgoingRows = workspace.selectedOutgoingMessages
         let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let canOpenFind =
             (hasTranscriptMessages || paging.hasMoreBefore || paging.hasMoreAfter)

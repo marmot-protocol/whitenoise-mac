@@ -3654,7 +3654,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ))
         state.draftText = "Looks good to me."
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(
             runtime.repliedMessage
@@ -3925,7 +3925,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingMediaAttachments.count == 1)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.replyToMessageCallCount == 0)
@@ -3992,7 +3992,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         let sent = try #require(runtime.tokenizedMediaSubmissions.last { $0.request.send })
         #expect(sent.request.messageTags.isEmpty)
@@ -4051,15 +4051,15 @@ struct TimelineTests: WorkspaceTestSupport {
         state.startReply(to: parent)
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         #expect(failed.replyContext?.targetMessageId == "parent")
 
         runtime.sendMediaAttachmentsError = nil
-        state.retryPendingOutgoingMediaMessage(failed.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(failed.id)
+        await Self.settleOutgoingSends(state)
 
         let sends = runtime.tokenizedMediaSubmissions.filter { $0.request.send }
         #expect(sends.count == 2)
@@ -4166,7 +4166,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.uploadMediaCallCount == 0)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.uploadedMedia?.groupIdHex == "direct-group")
@@ -4271,7 +4271,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // The composer is free the moment Send is pressed; the publish finishes behind it.
         #expect(state.stagedVoiceMessage == nil)
         #expect(state.pendingMediaAttachments.isEmpty)
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
@@ -4301,13 +4301,13 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         let afterRecording = state.outgoingSendScrollGeneration
         #expect(afterRecording == beforeAnySend &+ 1)
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
 
         state.draftText = "and one typed after it"
         await state.sendDraft()
         #expect(state.outgoingSendScrollGeneration == afterRecording &+ 1)
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.publishedTexts.map(\.text) == ["and one typed after it"])
     }
 
@@ -4360,19 +4360,19 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.stagedVoiceMessage == nil)
         #expect(state.canRecordVoiceMessage)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .uploading)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .sending)
         #expect(pending.attachments.first?.isVoiceMessage == true)
         // Audio goes out on its own, so the bubble carries no caption to render either.
-        #expect(pending.caption.isEmpty)
+        #expect(pending.text.isEmpty)
 
         await runtime.uploadReleaseGate.release("voice-note.m4a")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
         #expect(runtime.sentMediaAttachments.last?.caption == nil)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -4397,8 +4397,8 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .uploading)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .sending)
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
 
         // Matching content is not matching identity. A different token must leave this send's
@@ -4425,7 +4425,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: activeAccount,
             client: runtime
         )
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.clientToken) == [pending.clientToken])
+        #expect(state.selectedOutgoingMessages.map(\.clientToken) == [pending.clientToken])
 
         await state.applyTimelineWindow(
             TimelinePageFfi(
@@ -4452,12 +4452,12 @@ struct TimelineTests: WorkspaceTestSupport {
         // One bubble, not two: the real row is on screen and the loading one is already gone, even
         // though the publish has not returned yet.
         #expect(state.transcript.messages.map(\.id) == ["published-voice"])
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[draftKey] == nil)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat[draftKey] == nil)
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -4470,7 +4470,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let activeAccount = try #require(state.activeAccount)
-        let draftKey = try #require(state.selectedComposerDraftKey)
 
         let attachment = PendingMediaAttachment(
             fileName: "photo.png",
@@ -4478,11 +4477,14 @@ struct TimelineTests: WorkspaceTestSupport {
             data: Data("photo".utf8),
             dim: "20x20"
         )
-        let pendingMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "")
-        let unrelatedMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "other")
-        let pendingText = PendingOutgoingTextMessage(text: "hello")
-        state.pendingOutgoingMediaMessagesByConversation[draftKey] = [pendingMedia, unrelatedMedia]
-        state.pendingOutgoingTextMessagesByConversation[draftKey] = [pendingText]
+        let pendingMedia = PendingOutgoingMessage(text: "", attachments: [attachment])
+        let unrelatedMedia = PendingOutgoingMessage(text: "other", attachments: [attachment])
+        let pendingText = PendingOutgoingMessage(text: "hello")
+        for message in [pendingMedia, unrelatedMedia, pendingText] {
+            state.outgoingMessages.send(message, to: "group", from: activeAccount, client: runtime)
+        }
+        await Self.settleOutgoingSends(state)
+        #expect(state.selectedOutgoingMessages.map(\.id) == [pendingMedia.id, unrelatedMedia.id, pendingText.id])
 
         let mediaRef = MediaAttachmentReferenceFfi(
             locators: [MediaLocatorFfi(kind: "blossom", value: "https://example.com/photo")],
@@ -4528,8 +4530,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         #expect(state.transcript.messages.map(\.id) == ["projected-media", "projected-text"])
-        #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.id) == [unrelatedMedia.id])
+        #expect(state.selectedOutgoingMessages.map(\.id) == [unrelatedMedia.id])
         let projectedMessage = try #require(state.transcript.messages.first { $0.id == "projected-media" })
         let projectedAttachment = try #require(projectedMessage.mediaAttachments.first)
         if case .loaded = state.mediaDownloadStateStore(
@@ -4580,47 +4581,39 @@ struct TimelineTests: WorkspaceTestSupport {
             for: chatAKey
         )
         await state.sendDraft()
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.sending])
 
         state.selectChat(chatB)
         // Still uploading, so switching away must not discard it prematurely.
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.sending])
 
         await runtime.uploadReleaseGate.release("photo.png")
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
-        // Case 2: Already admitted (`.publishing`) while waiting on the selected chat's snapshot;
-        // switching away retires it, while a `.failed` bubble survives so the user can still retry.
+        // Case 2: Already admitted while waiting on the selected chat's snapshot; switching away
+        // retires it, while a failed bubble survives so the user can still retry.
         state.selectChat(chatA)
-        let publishing = PendingOutgoingMediaMessage(
-            attachments: [
-                PendingMediaAttachment(
-                    fileName: "sent.png",
-                    mediaType: "image/png",
-                    data: Data("sent".utf8),
-                    dim: "10x10"
-                )
-            ],
-            caption: "",
-            state: .publishing
-        )
-        let failed = PendingOutgoingMediaMessage(
-            attachments: [
-                PendingMediaAttachment(
-                    fileName: "failed.png",
-                    mediaType: "image/png",
-                    data: Data("failed".utf8),
-                    dim: "10x10"
-                )
-            ],
-            caption: "",
-            state: .failed
-        )
-        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing, failed]
+        let firstAccountItem = try #require(state.activeAccount)
+        func photo(_ fileName: String) -> PendingOutgoingMessage {
+            PendingOutgoingMessage(
+                text: "",
+                attachments: [
+                    PendingMediaAttachment(
+                        fileName: fileName, mediaType: "image/png", data: Data(fileName.utf8), dim: "10x10")
+                ])
+        }
+        let sent = photo("sent.png")
+        await state.outgoingMessages.send(sent, to: "group", from: firstAccountItem, client: runtime).value
+        runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
+        let failed = photo("failed.png")
+        await state.outgoingMessages.send(failed, to: "group", from: firstAccountItem, client: runtime).value
+        runtime.sendMediaAttachmentsError = nil
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.id) == [sent.id, failed.id])
 
         state.selectChat(chatB)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.id) == [failed.id])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.id) == [failed.id])
+        state.outgoingMessages.remove { $1.id == failed.id }
 
         // Case 3: Text sends follow the same rule — in-flight sends survive switching away and
         // retire on off-screen admission, and already-admitted text sends retire when leaving.
@@ -4630,30 +4623,32 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
         state.selectChat(chatB)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.text) == ["in-flight text"])
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.text) == ["in-flight text"])
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
         state.selectChat(chatA)
         state.draftText = "admitted text"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
-        state.selectChat(chatB)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.admitted])
+        // As a chat just started takes the place of the open one: nobody leaves that first.
+        state.selection = .chat(chatB.id)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
 
         // Case 4: Switching accounts retires admitted placeholders for the departed conversation
         // through `leaveActiveConversation()`, even when both accounts share a group id.
         state.selectChat(chatA)
-        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing]
+        await state.outgoingMessages.send(
+            photo("last.png"), to: "group", from: firstAccountItem, client: runtime
+        ).value
         state.draftText = "admitted before account switch"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
+        await Self.settleOutgoingSends(state)
+        #expect(state.outgoingMessages.byChat[chatAKey]?.map(\.state) == [.admitted, .admitted])
         state.selectAccount(secondAccountItem)
-        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+        #expect(state.outgoingMessages.byChat[chatAKey] == nil)
     }
 
     @MainActor
@@ -4682,7 +4677,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
 
         // The row the core commits locally inside the publish carries the reference the send just
         // published, which is what the held plaintext is keyed by.
@@ -4723,11 +4718,11 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!downloadState.shouldStartAutomaticDownload)
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         // The plaintext is the outgoing message's own, so retiring the send lets it go — and the row
         // keeps rendering from the payload it was already handed.
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
         guard case .loaded = downloadState.state else {
             Issue.record("retiring the send must not walk its published row back to loading")
             return
@@ -4755,7 +4750,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.appendPendingMediaAttachment(photo, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         #expect(photo.plaintextSHA256 == publishedReference.plaintextSha256.lowercased())
@@ -4788,7 +4783,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
 
         let publishedReference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         let publishedPage = TimelinePageFfi(
@@ -4809,19 +4804,19 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        // Durable local admission moved the placeholder to `.publishing`, and it stays on screen
+        // Durable local admission moved the placeholder to `.admitted`, and it stays on screen
         // until the conversation projection delivers the published row with its client token.
         #expect(!state.transcript.messages.contains { $0.id == "published-photo" })
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
 
         let activeAccount = try #require(state.activeAccount)
         await state.applyTimelineWindow(publishedPage, groupIdHex: "group", account: activeAccount, client: runtime)
 
         #expect(state.transcript.messages.map(\.id) == ["published-photo"])
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -4867,10 +4862,10 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
 
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
     }
 
     @Test func onlyAnAudioOnlyMessageCarriesItsLoadingStateInsideTheRow() {
@@ -4895,15 +4890,15 @@ struct TimelineTests: WorkspaceTestSupport {
         )
 
         #expect(
-            PendingOutgoingMediaMessage(attachments: [voice], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [voice])
                 .inlineLoadingAudioAttachment == voice
         )
         #expect(
-            PendingOutgoingMediaMessage(attachments: [voice, photo], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [voice, photo])
                 .inlineLoadingAudioAttachment == nil
         )
         #expect(
-            PendingOutgoingMediaMessage(attachments: [photo], caption: "")
+            PendingOutgoingMessage(text: "", attachments: [photo])
                 .inlineLoadingAudioAttachment == nil
         )
     }
@@ -4960,7 +4955,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.replyDraftContext?.targetMessageId == "parent")
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.replyToMessageCallCount == 0)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
@@ -4992,17 +4987,17 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.sendMediaAttachmentsError = NSError(
             domain: "test.upload", code: 1, userInfo: [NSLocalizedDescriptionKey: "relay unreachable"])
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         // The composer stays empty — the attachments and caption are held by the failed bubble.
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let clientToken = failed.clientToken
-        #expect(failed.state == .failed)
+        #expect(failed.isFailed)
         #expect(failed.attachments == [attachment])
-        #expect(failed.caption == "Project notes")
+        #expect(failed.text == "Project notes")
         #expect(failed.failureReason == "relay unreachable")
         #expect(state.lastError == nil)
 
@@ -5026,14 +5021,14 @@ struct TimelineTests: WorkspaceTestSupport {
         // The footer's first line ends with Retry, just inside the bubble's trailing inset.
         let status = try #require(DrawnText.center(of: "Not delivered", in: footer))
         host.click(at: CGPoint(x: size.width - 24, y: status.y))
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
         #expect(runtime.uploadMediaCallCount == 2)
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.tokenizedMediaSubmissions.map(\.clientToken) == [clientToken, clientToken])
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
-        #expect(state.selectedPendingOutgoingMediaMessages.first?.failureReason == nil)
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
+        #expect(state.selectedOutgoingMessages.first?.failureReason == nil)
     }
 
     @MainActor
@@ -5065,7 +5060,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.uploadedMediaRequests.isEmpty)
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
@@ -5093,24 +5088,24 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
 
         runtime.sendMediaAttachmentsError = nil
         await runtime.uploadReleaseGate.hold("photo.png")
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
         // Second press before the UI hides Retry (or from the overflow menu) must be ignored.
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
 
         await Self.waitUntil { runtime.sendMediaAttachmentsCallCount >= 2 }
         await runtime.uploadReleaseGate.release("photo.png")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.uploadMediaCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5137,9 +5132,9 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let actions = MessageRowAction.all(for: failed, workspace: state)
         #expect(actions.map(\.kind) == [.retry, .delete])
         // "Remove", not "Delete": nothing has been committed anywhere yet.
@@ -5148,10 +5143,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = nil
         try #require(actions.first { $0.kind == .retry }).run()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5164,7 +5159,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let sending = PendingOutgoingMediaMessage(
+        let sending = PendingOutgoingMessage(
+            text: "",
             attachments: [
                 PendingMediaAttachment(
                     fileName: "notes.txt",
@@ -5173,8 +5169,7 @@ struct TimelineTests: WorkspaceTestSupport {
                     dim: nil
                 )
             ],
-            caption: "",
-            state: .uploading
+            state: .sending
         )
 
         #expect(MessageRowAction.all(for: sending, workspace: state).isEmpty)
@@ -5201,16 +5196,16 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         var dismissed = false
         let actions = MessageRowAction.all(for: failed, workspace: state) { dismissed = true }
         try #require(actions.first { $0.kind == .delete }).run()
 
         #expect(dismissed)
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -5228,8 +5223,8 @@ struct TimelineTests: WorkspaceTestSupport {
             for: draftKey)
         runtime.sendMediaAttachmentsError = MarmotKitError.AccountUnlinked(accountRef: account.label)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        await Self.settleOutgoingSends(state)
+        let failed = try #require(state.selectedOutgoingMessages.first)
 
         let size = CGSize(width: 620, height: 160)
         let row = PendingOutgoingMessageBubble(
@@ -5248,7 +5243,7 @@ struct TimelineTests: WorkspaceTestSupport {
             MessageBubbleMedia.fileCardWidth(fileName: "notes.txt") + 2 * MessageReplyMediaLayout.outerInset
         host.click(at: CGPoint(x: size.width - bubbleWidth - 8 - 16, y: name.y))
 
-        #expect(await waitFor { state.selectedPendingOutgoingMediaMessages.isEmpty })
+        #expect(await waitFor { state.selectedOutgoingMessages.isEmpty })
     }
 
     @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
@@ -5261,7 +5256,7 @@ struct TimelineTests: WorkspaceTestSupport {
             source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
         // Remove belongs in the menu with the other destructive actions, never as a control of its
         // own on the bubble.
-        #expect(!source.contains("discardPendingOutgoingMediaMessage"))
+        #expect(!source.contains("outgoingMessages.remove"))
     }
 
     @MainActor
@@ -5617,7 +5612,7 @@ struct TimelineTests: WorkspaceTestSupport {
     @Test func retriedOutgoingMediaBubbleStillOffersItsOverflowMenuAfterFailingAgain() async throws {
         // The reported shape of the bug: the ⋯ was missing on a message that had already been
         // retried, not only on one that had just failed. A retry walks the bubble back through
-        // `.uploading`, so the menu has to come back with the failure rather than being a
+        // `.sending`, so the menu has to come back with the failure rather than being a
         // first-failure-only affordance.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -5638,22 +5633,22 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let failed = try #require(state.selectedOutgoingMessages.first)
         let clientToken = failed.clientToken
 
-        // Two failed retries, not one: the menu must survive every trip through `.uploading`, not
+        // Two failed retries, not one: the menu must survive every trip through `.sending`, not
         // just the first.
         for _ in 0..<2 {
             let retry = try #require(
                 MessageRowAction.all(for: failed, workspace: state).first { $0.kind == .retry }
             )
             retry.run()
-            await Self.settlePendingOutgoingMediaSends(state)
+            await Self.settleOutgoingSends(state)
 
-            let retried = try #require(state.selectedPendingOutgoingMediaMessages.first)
-            #expect(retried.state == .failed)
+            let retried = try #require(state.selectedOutgoingMessages.first)
+            #expect(retried.isFailed)
             #expect(MessageRowAction.all(for: retried, workspace: state).map(\.kind) == [.retry, .delete])
         }
 
@@ -5682,13 +5677,13 @@ struct TimelineTests: WorkspaceTestSupport {
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        state.discardPendingOutgoingMediaMessage(failed.id)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        state.outgoingMessages.remove { $1.id == failed.id }
 
-        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
+        #expect(state.outgoingMessages.byChat.isEmpty)
     }
 
     @MainActor
@@ -5723,14 +5718,14 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.isSending)
         await Self.waitUntil { runtime.didReachMessageActionGate }
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted])
     }
 
     @MainActor
@@ -5754,7 +5749,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentText == SentText(groupIdHex: "group", text: "Project notes"))
         #expect(state.draftText.isEmpty)
@@ -5784,7 +5779,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(
             runtime.repliedMessage
@@ -5823,7 +5818,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!state.isSending)
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Both went out, and in the order Send was pressed — the second waits on the first rather
         // than overtaking it through the gate.
@@ -5871,10 +5866,10 @@ struct TimelineTests: WorkspaceTestSupport {
             userInfo: [NSLocalizedDescriptionKey: "relay unreachable"]
         )
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         // The wire form, not what was typed: the bubble reads npubs back as names through
         // `MentionDisplayResolver`, which only works because this is what the row carries.
         #expect(failed.text == "@npub1alyce ping")
@@ -5893,7 +5888,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // canonicalized text — the composer that could have re-derived it is already empty.
         runtime.replyToMessageError = nil
         let size = CGSize(width: 480, height: 180)
-        let row = PendingOutgoingTextBubble(
+        let row = PendingOutgoingMessageBubble(
             message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
         )
         .environment(state)
@@ -5908,10 +5903,10 @@ struct TimelineTests: WorkspaceTestSupport {
         // The footer's first line ends with Retry, just inside the bubble's trailing inset.
         let status = try #require(DrawnText.center(of: "Not delivered", in: drawing))
         host.click(at: CGPoint(x: size.width - 24, y: status.y))
-        await Self.settlePendingOutgoingTextSends(state)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.failureReason == nil)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
+        await Self.settleOutgoingSends(state)
+        #expect(state.selectedOutgoingMessages.first?.state == .admitted)
+        #expect(state.selectedOutgoingMessages.first?.failureReason == nil)
+        #expect(state.selectedOutgoingMessages.first?.clientToken == failed.clientToken)
         #expect(runtime.repliedMessage?.text == "@npub1alyce ping")
     }
 
@@ -5934,25 +5929,25 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.draftText = "ping"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let failed = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(failed.state == .failed)
+        let failed = try #require(state.selectedOutgoingMessages.first)
+        #expect(failed.isFailed)
         #expect(runtime.sendTextCallCount == 1)
 
         runtime.sendTextError = nil
-        state.retryPendingOutgoingTextMessage(failed.id)
-        state.retryPendingOutgoingTextMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
+        state.retryOutgoingMessage(failed.id)
         // Read before any suspension point, so this is the synchronous transition itself and not
         // the task's: leaving `.failed` here is what makes the guard a single-flight lock.
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .publishing)
+        #expect(state.selectedOutgoingMessages.first?.state == .sending)
 
-        await Self.settlePendingOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
         // The failed attempt plus one retry. Counted at the top of the fake's `sendText`, ahead of
         // its own error, so a second retry that got as far as the core would be visible here.
         #expect(runtime.sendTextCallCount == 2)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
+        #expect(state.selectedOutgoingMessages.first?.state == .admitted)
+        #expect(state.selectedOutgoingMessages.first?.clientToken == failed.clientToken)
     }
 
     @MainActor
@@ -5968,39 +5963,36 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .refusedNewMembers
         state.draftText = "hello updated group"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let refused = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let refused = try #require(state.selectedOutgoingMessages.first)
         let firstToken = refused.clientToken
-        #expect(refused.state == .failed)
-        #expect(refused.needsFreshClientTokenOnRetry)
+        #expect(refused.state == .failed(reason: refused.failureReason, needsNewToken: true))
         #expect(runtime.sentTextClientTokens == [firstToken])
 
         // Retrying after `.refusedNewMembers` must mint a fresh client token because MDK treats the
         // refused token as final. If that retry then fails with `.rejected`, the new token stays
         // pinned so a subsequent retry does not create a duplicate semantic send.
         runtime.localSendStatusFallback = .rejected
-        state.retryPendingOutgoingTextMessage(refused.id)
-        let afterFirstRetry = try #require(state.selectedPendingOutgoingTextMessages.first)
+        state.retryOutgoingMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedOutgoingMessages.first)
         let secondToken = afterFirstRetry.clientToken
         #expect(afterFirstRetry.id == refused.id)
         #expect(secondToken != firstToken)
-        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
-        #expect(afterFirstRetry.state == .publishing)
+        #expect(afterFirstRetry.state == .sending)
 
-        await Self.settlePendingOutgoingTextSends(state)
-        let rejected = try #require(state.selectedPendingOutgoingTextMessages.first)
-        #expect(rejected.state == .failed)
-        #expect(!rejected.needsFreshClientTokenOnRetry)
+        await Self.settleOutgoingSends(state)
+        let rejected = try #require(state.selectedOutgoingMessages.first)
+        #expect(rejected.state == .failed(reason: rejected.failureReason, needsNewToken: false))
         #expect(rejected.clientToken == secondToken)
 
         runtime.sendTextError = nil
         runtime.localSendStatusFallback = nil
-        state.retryPendingOutgoingTextMessage(rejected.id)
-        await Self.settlePendingOutgoingTextSends(state)
+        state.retryOutgoingMessage(rejected.id)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentTextClientTokens == [firstToken, secondToken, secondToken])
-        let admitted = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let admitted = try #require(state.selectedOutgoingMessages.first)
         #expect(admitted.state == .admitted)
         #expect(admitted.clientToken == secondToken)
     }
@@ -6017,15 +6009,16 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .queued(messageIdHex: "admitted-1")
         state.draftText = "already queued"
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let pending = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
         #expect(pending.state == .admitted)
-        #expect(!pending.needsFreshClientTokenOnRetry)
         #expect(runtime.sentTextClientTokens == [pending.clientToken])
+        // The lookup reads MarmotKit's database, which a busy moment can hold up: not on the main thread.
+        #expect(runtime.syncCallThreadRecord("localSendStatus") == [false])
         // Retrying an admitted row is a no-op and never sends a duplicate.
-        state.retryPendingOutgoingTextMessage(pending.id)
-        await Self.settlePendingOutgoingTextSends(state)
+        state.retryOutgoingMessage(pending.id)
+        await Self.settleOutgoingSends(state)
         #expect(runtime.sentTextClientTokens == [pending.clientToken])
     }
 
@@ -6049,35 +6042,32 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .refusedNewMembers
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let refused = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let refused = try #require(state.selectedOutgoingMessages.first)
         let firstToken = refused.clientToken
-        #expect(refused.state == .failed)
-        #expect(refused.needsFreshClientTokenOnRetry)
+        #expect(refused.state == .failed(reason: refused.failureReason, needsNewToken: true))
 
         // Two Retry presses in one turn stay single-flight and mint exactly one fresh client token.
         runtime.localSendStatusFallback = .rejected
-        state.retryPendingOutgoingMediaMessage(refused.id)
-        state.retryPendingOutgoingMediaMessage(refused.id)
-        let afterFirstRetry = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        state.retryOutgoingMessage(refused.id)
+        state.retryOutgoingMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedOutgoingMessages.first)
         let secondToken = afterFirstRetry.clientToken
         #expect(afterFirstRetry.id == refused.id)
         #expect(secondToken != firstToken)
-        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
-        #expect(afterFirstRetry.state == .uploading)
+        #expect(afterFirstRetry.state == .sending)
 
-        await Self.settlePendingOutgoingMediaSends(state)
-        let rejected = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(rejected.state == .failed)
-        #expect(!rejected.needsFreshClientTokenOnRetry)
+        await Self.settleOutgoingSends(state)
+        let rejected = try #require(state.selectedOutgoingMessages.first)
+        #expect(rejected.state == .failed(reason: rejected.failureReason, needsNewToken: false))
         #expect(rejected.clientToken == secondToken)
 
         // After `.rejected`, Retry reuses the second token so MDK deduplicates the submission.
         runtime.sendMediaAttachmentsError = nil
         runtime.localSendStatusFallback = nil
-        state.retryPendingOutgoingMediaMessage(rejected.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(rejected.id)
+        await Self.settleOutgoingSends(state)
 
         let sends = runtime.tokenizedMediaSubmissions.filter { $0.request.send }
         #expect(sends.map(\.clientToken) == [firstToken, secondToken, secondToken])
@@ -6102,16 +6092,15 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.localSendStatusFallback = .engineOwned(messageIdHex: "admitted-media-1")
         state.appendPendingMediaAttachment(attachment, for: draftKey)
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
-        #expect(pending.state == .publishing)
-        #expect(!pending.needsFreshClientTokenOnRetry)
+        let pending = try #require(state.selectedOutgoingMessages.first)
+        #expect(pending.state == .admitted)
         let initialTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
         #expect(initialTokens == [pending.clientToken])
 
-        state.retryPendingOutgoingMediaMessage(pending.id)
-        await Self.settlePendingOutgoingMediaSends(state)
+        state.retryOutgoingMessage(pending.id)
+        await Self.settleOutgoingSends(state)
         let finalTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
         #expect(finalTokens == [pending.clientToken])
     }
@@ -6147,72 +6136,50 @@ struct TimelineTests: WorkspaceTestSupport {
         // stuck in the core.
         #expect(state.draftText.isEmpty)
         #expect(
-            state.selectedPendingOutgoingTextMessages.map(\.text)
+            state.selectedOutgoingMessages.map(\.text)
                 == ["first message", "second message", "third message"]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.map(\.state) == [.publishing, .queued, .queued])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending, .queued, .queued])
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Nothing was dropped: every message that failed still holds its text and its own retry.
         // The old restore refilled the composer from the *first* failure and then discarded the rest
         // as "the composer is not empty".
         #expect(
-            state.selectedPendingOutgoingTextMessages.map(\.text)
+            state.selectedOutgoingMessages.map(\.text)
                 == ["first message", "second message", "third message"]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.allSatisfy { $0.state == .failed })
-        #expect(state.selectedPendingOutgoingTextMessages.allSatisfy { $0.failureReason == "relay unreachable" })
+        #expect(state.selectedOutgoingMessages.allSatisfy { $0.isFailed })
+        #expect(state.selectedOutgoingMessages.allSatisfy { $0.failureReason == "relay unreachable" })
     }
 
     @MainActor
-    @Test func pendingTextAndMediaRowsInterleaveInTheOrderTheyWereSent() async throws {
-        // The two pending lists wait on different things but share one stretch of transcript. Given
-        // a `ForEach` each, every text row would sort ahead of every media row — a photo sent before
-        // a sentence would appear after it.
+    @Test func pendingTextsAndPhotosStandInTheOrderTheyWereSent() async throws {
+        // They share one stretch of transcript, although a text does not wait for the photo before it.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
+        let activeAccount = try #require(state.activeAccount)
+        await runtime.uploadReleaseGate.hold("photo.png")
+        let photo = PendingMediaAttachment(
+            fileName: "photo.png", mediaType: "image/png", data: Data("photo".utf8), dim: nil)
 
-        let start = Date()
-        func attachment(_ name: String) -> PendingMediaAttachment {
-            PendingMediaAttachment(
-                fileName: name,
-                mediaType: "text/plain",
-                data: Data(name.utf8),
-                dim: nil
-            )
+        for (text, attachments) in [("first", []), ("second", [photo]), ("third", []), ("fourth", [photo])] {
+            state.outgoingMessages.send(
+                PendingOutgoingMessage(text: text, attachments: attachments), to: "group", from: activeAccount,
+                client: runtime)
         }
 
-        state.pendingOutgoingTextMessagesByConversation[draftKey] = [
-            PendingOutgoingTextMessage(text: "first", createdAt: start),
-            PendingOutgoingTextMessage(text: "third", createdAt: start.addingTimeInterval(2)),
-        ]
-        state.pendingOutgoingMediaMessagesByConversation[draftKey] = [
-            PendingOutgoingMediaMessage(
-                attachments: [attachment("second.txt")],
-                caption: "second",
-                createdAt: start.addingTimeInterval(1)
-            ),
-            PendingOutgoingMediaMessage(
-                attachments: [attachment("fourth.txt")],
-                caption: "fourth",
-                createdAt: start.addingTimeInterval(3)
-            ),
-        ]
-
-        let rows = state.selectedPendingOutgoingMessageRows
-        let labels = rows.map { row in
-            switch row {
-            case .text(let message): message.text
-            case .media(let message): message.caption
-            }
-        }
-        #expect(labels == ["first", "second", "third", "fourth"])
+        #expect(await waitFor { runtime.publishedTexts.map(\.text) == ["first", "third"] })
+        #expect(state.selectedOutgoingMessages.map(\.text) == ["first", "second", "third", "fourth"])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted, .sending, .admitted, .queued])
+        await runtime.uploadReleaseGate.release("photo.png")
+        await Self.settleOutgoingSends(state)
+        #expect(runtime.sentMediaAttachments.map(\.caption) == ["second", "fourth"])
     }
 
     @MainActor
@@ -6232,13 +6199,13 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.publishedTexts.map(\.text) == ["first message", "second message"])
         // Durable admission is not projection. Both rows keep their distinct stable tokens until
         // the authoritative conversation snapshot returns them.
-        #expect(state.selectedPendingOutgoingTextMessages.count == 2)
-        #expect(Set(state.selectedPendingOutgoingTextMessages.map(\.clientToken)).count == 2)
+        #expect(state.selectedOutgoingMessages.count == 2)
+        #expect(Set(state.selectedOutgoingMessages.map(\.clientToken)).count == 2)
     }
 
     @MainActor
@@ -6259,7 +6226,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
 
-        let pending = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let pending = try #require(state.selectedOutgoingMessages.first)
         var unrelated = timelineMessage(
             id: "old",
             direction: "outbound",
@@ -6276,7 +6243,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime,
             preparedSenderProfiles: [:]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.map(\.clientToken) == [pending.clientToken])
+        #expect(state.selectedOutgoingMessages.map(\.clientToken) == [pending.clientToken])
 
         var projected = timelineMessage(
             id: "new",
@@ -6294,10 +6261,10 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime,
             preparedSenderProfiles: [:]
         )
-        #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
+        #expect(state.selectedOutgoingMessages.isEmpty)
 
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
     }
 
     @MainActor
@@ -6330,24 +6297,23 @@ struct TimelineTests: WorkspaceTestSupport {
         // Composer free, message parked, upload still held — and nothing published yet.
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.uploading])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.sending])
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
 
         // The next message does not have to wait behind it.
         state.draftText = "And this"
         #expect(state.canSend)
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
-        #expect(runtime.sendTextCallCount == 1)
+        #expect(await waitFor { runtime.publishedTexts.map(\.text) == ["And this"] })
 
         // Releasing the upload lets the parked message finish on its own, carrying its caption.
         await runtime.uploadReleaseGate.release("slow.txt")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["slow.txt"])
         #expect(runtime.sentMediaAttachments.last?.caption == "Look at this")
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.publishing])
+        #expect(state.selectedOutgoingMessages.map(\.state) == [.admitted, .admitted])
     }
 
     @MainActor
@@ -6376,11 +6342,11 @@ struct TimelineTests: WorkspaceTestSupport {
             // Send empties the composer, so the next iteration starts from a clean strip.
             #expect(state.pendingMediaAttachments.isEmpty)
         }
-        #expect(state.selectedPendingOutgoingMediaMessages.count == 2)
+        #expect(state.selectedOutgoingMessages.count == 2)
 
         await runtime.uploadReleaseGate.release("second.txt")
         await runtime.uploadReleaseGate.release("first.txt")
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentMediaAttachments.map(\.fileNames) == [["first.txt"], ["second.txt"]])
     }
@@ -6466,7 +6432,7 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         // The publish carried only what Send snapshotted, and the late arrival is still staged.
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["sent.txt"])
@@ -6509,10 +6475,10 @@ struct TimelineTests: WorkspaceTestSupport {
         state.draftText = "Second draft"
 
         runtime.releaseMessageActionGate()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
-        #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.failed])
-        #expect(state.selectedPendingOutgoingMediaMessages.first?.attachments == [sent])
+        #expect(state.selectedOutgoingMessages.map(\.isFailed) == [true])
+        #expect(state.selectedOutgoingMessages.first?.attachments == [sent])
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
         #expect(state.draftText == "Second draft")
     }
@@ -6556,7 +6522,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.draftText = "Project notes"
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
         let active = try #require(state.activeAccount)
         let reference = try #require(runtime.sentMediaAttachments.last?.attachments.first)
         // The projected message carries whichever reference was actually published, so the bubble
@@ -6871,7 +6837,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Release the gate and let the publish finish.
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sendTextCallCount == 1)
         #expect(runtime.sentText == SentText(groupIdHex: "direct-group", text: "only once"))
@@ -7120,7 +7086,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // Release the gate and let the send finish while chat B is selected.
         runtime.releaseMessageActionGate()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         // Chat A carried a reply context, so the send routed through replyToMessage.
         #expect(runtime.replyToMessageCallCount == 1)
@@ -8876,7 +8842,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.clearSyncCallThreadRecords()
 
         await state.sendDraft()
-        await Self.settleOutgoingTextSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.sentText?.text == "send once")
         #expect(state.draftText.isEmpty)

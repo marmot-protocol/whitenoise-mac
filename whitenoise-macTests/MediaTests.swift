@@ -4564,9 +4564,9 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test(arguments: [PendingOutgoingMediaMessageState.uploading, .failed])
+    @Test(arguments: [PendingOutgoingMessage.State.sending, .failed(reason: nil, needsNewToken: false)])
     func aPendingMediaReplyDrawsItsQuoteAboveTheMediaWithoutWideningTheBubble(
-        state: PendingOutgoingMediaMessageState
+        state: PendingOutgoingMessage.State
     ) async throws {
         // Only the committed row used to draw the quote, so a reply's quote vanished while its
         // media uploaded (and stayed gone on a failed send) and popped in when the send landed.
@@ -4579,8 +4579,8 @@ struct MediaTests: WorkspaceTestSupport {
         let workspace = WorkspaceState.preview()
 
         func drawing(replyContext: MessageReplyContext?) async throws -> NSBitmapImageRep {
-            let message = PendingOutgoingMediaMessage(
-                attachments: [photo], caption: "", replyContext: replyContext, state: state)
+            let message = PendingOutgoingMessage(
+                text: "", attachments: [photo], replyContext: replyContext, state: state)
             let host = HostedViewWindow(
                 PendingOutgoingMessageBubble(
                     message: message, timestampReferenceDate: message.createdAt,
@@ -4592,7 +4592,7 @@ struct MediaTests: WorkspaceTestSupport {
             defer { host.close() }
             // An uploading send dims its media, so the fixture's full-strength magenta never
             // shows; wait for the drawing to stop changing instead.
-            if state.isInFlight { return try #require(await host.steadyDrawing()) }
+            if state == .sending { return try #require(await host.steadyDrawing()) }
             return try #require(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 })
         }
 
@@ -4606,6 +4606,37 @@ struct MediaTests: WorkspaceTestSupport {
         let replyingEdge = try #require(Self.leftmostInkedColumn(replying))
         #expect(abs(plainEdge - replyingEdge) <= 2)
         #expect(DrawnPixels.isAbout(DrawnPixels.fixturePixels(in: replying), DrawnPixels.fixturePixels(in: plain)))
+    }
+
+    @MainActor
+    @Test func aCaptionNamesWhomItMentionsWhileItsPhotoUploads() async throws {
+        // Send writes a mention as the person's key, and the caption showed that until the upload was done.
+        let workspace = WorkspaceState.preview()
+        let chat = try #require(workspace.selectedChat)
+        workspace.storeGroupMembers(
+            [
+                GroupMemberDetailsFfi(
+                    memberIdHex: "alice", account: "alice", local: false, isAdmin: false, isSelf: false,
+                    npub: "npub1alyce", displayName: "Alice")
+            ],
+            welcomerAccountIdHex: nil, for: chat.id)
+        let photo = PendingMediaAttachment(
+            fileName: "photo.png", mediaType: "image/png", data: try #require(DrawnPixels.fixturePNG()),
+            dim: "320x200")
+        let message = PendingOutgoingMessage(
+            text: "Look at this, @npub1alyce", attachments: [photo], state: .sending)
+        let size = CGSize(width: 600, height: 420)
+        let host = HostedViewWindow(
+            PendingOutgoingMessageBubble(
+                message: message, timestampReferenceDate: message.createdAt, timestampLocale: Locale(identifier: "en")
+            )
+            .environment(workspace)
+            .frame(width: size.width, height: size.height, alignment: .bottomTrailing),
+            size: size)
+        defer { host.close() }
+
+        let drawing = try #require(await host.steadyDrawing())
+        #expect(DrawnText.contains("Look at this, @Alice", in: drawing))
     }
 
     /// The leftmost pixel column drawing anything besides the ground (read at the top-left
@@ -4625,7 +4656,7 @@ struct MediaTests: WorkspaceTestSupport {
     @MainActor
     @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() async throws {
         let audio = PendingMediaAttachment(fileName: "voice.m4a", mediaType: "audio/mp4", data: Data(), dim: nil)
-        let message = PendingOutgoingMediaMessage(id: UUID(), attachments: [audio], caption: "")
+        let message = PendingOutgoingMessage(text: "", attachments: [audio])
         let host = HostedViewWindow(
             VStack(alignment: .trailing, spacing: 24) {
                 PendingOutgoingMessageBubble(

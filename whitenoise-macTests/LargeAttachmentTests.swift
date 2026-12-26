@@ -534,7 +534,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         await state.sendDraft()
         runtime.stageDraftAttachmentFileGate.release()
         await copy?.value
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
         await state.flushComposerDraftPersistence()
 
         #expect(runtime.fileBackedMediaSubmissions.count == 1)
@@ -703,7 +703,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         state.draftText = "Look at this"
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.fileBackedMediaSubmissions.count == 1)
         let submission = try #require(runtime.fileBackedMediaSubmissions.first)
@@ -748,7 +748,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         #expect(state.appendPendingMediaAttachment(clip, for: draftKey))
 
         await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
+        await Self.settleOutgoingSends(state)
 
         #expect(runtime.fileBackedMediaSubmissions.isEmpty)
         #expect(runtime.tokenizedMediaSubmissions.count == 1)

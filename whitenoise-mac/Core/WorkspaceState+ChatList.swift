@@ -171,9 +171,7 @@ extension WorkspaceState {
             .union(replyDraftContextByConversation.keys)
             .union(editingMessageContextByConversation.keys)
             .union(pendingMediaAttachmentsByConversation.keys)
-            .union(pendingOutgoingMediaMessagesByConversation.keys)
-            .union(pendingOutgoingTextMessagesByConversation.keys)
-            .union(outgoingTextSendTasks.keys)
+            .union(outgoingMessages.byChat.keys)
         var inMemoryChatIds = Set(composerKeys.filter { $0.accountId == account.id }.map(\.chatId))
             .union((chatsByAccount[account.id] ?? []).map(\.id))
             .union((archivedChatsByAccount[account.id] ?? []).map(\.id))
@@ -369,16 +367,7 @@ extension WorkspaceState {
             editingMessageContextByConversation[newKey] =
                 editingMessageContextByConversation.removeValue(forKey: oldKey)
         }
-        if let pendingText = pendingOutgoingTextMessagesByConversation.removeValue(forKey: oldKey) {
-            pendingOutgoingTextMessagesByConversation[newKey, default: []].append(contentsOf: pendingText)
-        }
-        // What sends those texts, one after the other: the predecessor's teardown would cancel it.
-        if let sending = outgoingTextSendTasks.removeValue(forKey: oldKey), outgoingTextSendTasks[newKey] == nil {
-            outgoingTextSendTasks[newKey] = sending
-        }
-        if let pendingMedia = pendingOutgoingMediaMessagesByConversation.removeValue(forKey: oldKey) {
-            pendingOutgoingMediaMessagesByConversation[newKey, default: []].append(contentsOf: pendingMedia)
-        }
+        outgoingMessages.move(from: oldKey, to: newKey)
         // A change typed too late to be in the draft MDK moved still has to be saved. To MDK both ids
         // name one draft, so a save already on its way for the old one goes first, and what the new
         // chat's composer holds is saved over it.
