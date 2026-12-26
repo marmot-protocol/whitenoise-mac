@@ -41,6 +41,7 @@
         }
 
         func hit(at point: CGPoint) -> DebugMarkEdit? {
+            guard visibleRect.contains(point) else { return nil }
             for item in items.reversed() {
                 if let hit = DebugMarkEdit(item: item, point: point, bounds: bounds, selected: selected == item.id) {
                     return hit

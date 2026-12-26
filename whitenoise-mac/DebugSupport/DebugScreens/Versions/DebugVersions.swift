@@ -268,7 +268,7 @@
                         Button {
                             versions.build("develop")
                         } label: {
-                            Text(verbatim: "Update Current App…")
+                            Text(verbatim: "Update Current App")
                         }
                         .disabled(versions.building != nil)
                     } label: {

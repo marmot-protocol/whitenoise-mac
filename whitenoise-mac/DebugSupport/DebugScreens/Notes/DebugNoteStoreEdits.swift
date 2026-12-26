@@ -43,13 +43,29 @@
                                 || (note.mark != nil && $0.captured == note.captured && $0.number == note.number)
                         })
                     else { throw DebugNoteError.changed }
+                    let names = Set(note.names)
+                    let before = notes.rows(names)
                     if let status {
-                        guard notes.rows(Set(note.names)) == status.before else { throw DebugNoteError.changed }
+                        guard before == status.before else { throw DebugNoteError.changed }
                         notes.apply(status.after)
+                    } else {
+                        // An agent may have finished the remaining comments during deletion.
+                        // Reopen only the affected rows, keeping everyone else's work intact.
+                        for (name, target) in note.targets {
+                            let row = before[name]?.status
+                            if target.status == .open, row == .ready || row == .settled {
+                                notes.states[name]?.status = .needsWork
+                                notes.states[name]?.version = note.version
+                            } else if target.status == .ready, row == .settled {
+                                notes.states[name]?.status = .ready
+                                notes.states[name]?.version = target.version
+                            }
+                        }
                     }
                     note.revision = UUID()
                     notes.comments.insert(note, at: min(index, notes.comments.count))
-                    return .remove(note, status)
+                    let undo = DebugNoteUndo(before: before, after: notes.rows(names))
+                    return .remove(note, undo)
                 }
             }
         }

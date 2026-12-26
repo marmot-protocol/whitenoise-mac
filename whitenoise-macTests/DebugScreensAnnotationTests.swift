@@ -45,7 +45,30 @@ struct DebugScreensAnnotationTests {
         session.update(edit)
         action { session.discard() }
         #expect(try store.draft() == nil)
+        let fixture = NSPanel(
+            contentRect: CGRect(x: -10000, y: 100, width: 400, height: 200),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        fixture.isReleasedWhenClosed = false
+        let app = DebugApp(DebugScenario())
+        app.window = fixture
+        fixture.orderBack(nil)
+        defer {
+            session.detach()
+            fixture.close()
+        }
+        session.sync(isActive: false) { (app, name, "dark") }
+        session.choose(.pin)
+        try #require(session.tool == .pin)
         undo.undo()
+        #expect(session.tool == nil)
+        let showInChat = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: fixture.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        var consumed = false
+        action { consumed = session.handle(showInChat) }
+        try #require(!consumed)
         #expect(session.draft?.mark == pin(0.5))
         #expect(session.draft?.text == edit.text)
         action { session.publish() }

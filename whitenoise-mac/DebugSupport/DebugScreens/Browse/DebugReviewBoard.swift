@@ -145,7 +145,7 @@
             do {
                 if hidden {
                     let alert = NSAlert()
-                    alert.messageText = "Change all \(names.count) states?"
+                    alert.messageText = "Change All \(names.count) States?"
                     alert.informativeText = "This includes states hidden by the filter."
                     alert.addButton(withTitle: "Change All")
                     alert.addButton(withTitle: "Cancel")
@@ -155,7 +155,7 @@
                 let recheck = names.count == 1 && !elsewhere.isEmpty
                 if status == .ready, recheck {
                     let alert = NSAlert()
-                    alert.messageText = "Mark ready in this version?"
+                    alert.messageText = "Mark Ready in This Version?"
                     alert.informativeText = "This build is missing earlier changes. Use it as the version to check?"
                     alert.addButton(withTitle: "Cancel")
                     alert.addButton(withTitle: "Mark Ready")
@@ -164,7 +164,7 @@
                 if status == .settled, recheck || elsewhere.contains(where: { snapshot.states[$0]?.status != .settled })
                 {
                     let alert = NSAlert()
-                    alert.messageText = "Settle in this version?"
+                    alert.messageText = "Settle in This Version?"
                     alert.informativeText =
                         "This build doesn’t include all the changes. Only settle work you’ve checked here."
                     alert.addButton(withTitle: "Cancel")
@@ -177,7 +177,7 @@
                         status, names: names, version: version, expected: snapshot, recheck: recheck)
                 } catch DebugNoteError.confirm(let count) {
                     let alert = NSAlert()
-                    alert.messageText = names.count == 1 ? "Settle this state?" : "Settle \(names.count) states?"
+                    alert.messageText = names.count == 1 ? "Settle This State?" : "Settle \(names.count) States?"
                     alert.informativeText =
                         names.count == 1
                         ? "This state has open comments." : DebugNoteError.confirm(count).localizedDescription

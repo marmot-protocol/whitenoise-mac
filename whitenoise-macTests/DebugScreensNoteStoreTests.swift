@@ -15,6 +15,24 @@ nonisolated struct DebugScreensNoteStoreTests {
             mark: nil, picture: Data([1]), text: "Check spacing")
     }
 
+    @Test func restoringAnOpenCommentKeepsAnotherAgentsReadyWorkAndAllowsReview() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let first = try store.publish(draft())
+        let second = try store.publish(draft())
+        let restore = try store.apply(.remove(first, nil))
+        try store.ready(id: second.id, revision: second.revision, version: fix)
+        let redo = try store.apply(restore)
+        let restored = try store.load()
+        #expect(restored.states["Sign In"]?.status == .needsWork)
+        #expect(restored.comments.last?.targets["Sign In"]?.status == .ready)
+        let again = try store.apply(redo)
+        #expect(try store.load().states["Sign In"]?.status == .ready)
+        _ = try store.apply(again)
+        let current = try #require(try store.load().comments.first)
+        try store.ready(id: first.id, revision: current.revision, version: fix)
+        #expect(try store.load().openCount("Sign In") == 0)
+    }
+
     @Test func sharedCommentAndUndoKeepUnrelatedEdits() throws {
         defer { try? FileManager.default.removeItem(at: store.root) }
         let first = try store.publish(draft(["Sign In", "Loading", "Error"]))

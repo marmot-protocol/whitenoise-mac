@@ -70,6 +70,7 @@
         private func recover() {
             do {
                 draft = try board.store?.draft()
+                if draft != nil { cancelTool() }
                 if let readIssue, board.issue == readIssue { board.issue = nil }
                 readIssue = nil
             } catch {
@@ -200,6 +201,13 @@
         private func handleKey(_ event: NSEvent) -> Bool {
             let flags = event.modifierFlags.intersection([.control, .option, .command, .shift])
             let window = event.window ?? NSApp.keyWindow
+            // While a comment is open the live window still owns its own commands,
+            // including Show in Chat (⌘Return) and Escape to close a viewer.
+            if draft != nil, drag == nil, !finishingCancelledDrag,
+                window !== board.picker, window !== pictureCanvas?.window
+            {
+                return false
+            }
             let responder = window?.firstResponder
             let text = responder as? NSTextView
             let typing =
@@ -213,7 +221,7 @@
                 } else if tool != nil || capturing {
                     finishingCancelledDrag = overlays.isDrawing
                     cancelTool()
-                } else if selected != nil || draft != nil {
+                } else if selected != nil || text is DebugCommentTextView {
                     if text?.hasMarkedText() == true { return false }
                     deselect()
                     if text is DebugCommentTextView { window?.makeFirstResponder(nil) }
@@ -229,7 +237,7 @@
             else { return false }
             if flags == .command, event.keyCode == 36 || event.keyCode == 76, draft != nil {
                 guard text?.hasMarkedText() != true else { return false }
-                if let draft,
+                if let draft, !draft.picture.isEmpty, !draft.images.contains(where: \.isEmpty),
                     !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.images.isEmpty
                 {
                     publish()
@@ -252,6 +260,8 @@
             }
             guard !typing, flags.isEmpty, !event.isARepeat else { return false }
             if event.keyCode == 51 || event.keyCode == 117, let selected {
+                // The picture loses its canvas on deletion. Keep Undo in reach.
+                if window === pictureCanvas?.window { focusMark() }
                 if selected == draft?.id {
                     discard()
                 } else if let note = board.notes.comments.first(where: { $0.id == selected }) {
@@ -417,7 +427,7 @@
         }
 
         private func begin(on target: NSWindow) {
-            guard let root, let state, pending == nil, let current = fixture(), current.name == state,
+            guard draft == nil, let root, let state, pending == nil, let current = fixture(), current.name == state,
                 current.theme == theme
             else { return }
             let names: Set<String> = tool == nil ? board.browser.selected : [state]
@@ -479,7 +489,7 @@
             let active = writer ?? DebugDraftWriter(store: store)
             writer = active
             active.submit(latest) { [weak self, weak active] result in
-                guard let self, let active, writer === active else { return }
+                guard let self, let active, writer === active, draft?.id == edit.id else { return }
                 do {
                     draft = try result.get()
                     draftError = nil
@@ -490,14 +500,17 @@
         /// Wait only at an explicit save, discard or exit. The editor always holds the latest text.
         func finishWriting() throws {
             guard let writer, let latest = draft else { return }
+            let result: DebugNoteDraft?
             do {
-                if let saved = try writer.flush() { draft = saved }
+                result = try writer.flush()
             } catch {
                 // Retry with our own last revision. This recovers a temporary disk failure
                 // without adopting another process’s edits.
                 writer.submit(latest) { _ in }
-                if let saved = try writer.flush() { draft = saved }
+                result = try writer.flush()
             }
+            guard let result, result.id == latest.id else { throw DebugNoteError.changed }
+            draft = result
         }
 
         func mayQuit() -> Bool {
@@ -569,6 +582,7 @@
                 var restored = saved
                 restored.note.revision = restored.id
                 draft = try store.saveDraft(restored)
+                cancelTool()
                 draftActions = actions
                 selected = saved.mark == nil ? nil : saved.id
                 registerDiscard(saved.id)

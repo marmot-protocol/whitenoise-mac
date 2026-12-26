@@ -240,14 +240,22 @@
             if textUndo.canUndo { textUndo.undo() }
         }
 
+        // A just-restored draft has no typing history yet. Match ⇧⌘Z in the Edit menu.
+        private var draftRedo: UndoManager? {
+            guard !hasMarkedText(), !textUndo.canUndo, !textUndo.canRedo,
+                let history = window?.undoManager, history.canRedo
+            else { return nil }
+            return history
+        }
+
         @objc(redo:) private func redoTyping(_ sender: Any?) {
-            if textUndo.canRedo { textUndo.redo() }
+            if textUndo.canRedo { textUndo.redo() } else { draftRedo?.redo() }
         }
 
         override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
             switch menuItem.action {
             case #selector(undoTyping(_:)): return textUndo.canUndo
-            case #selector(redoTyping(_:)): return textUndo.canRedo
+            case #selector(redoTyping(_:)): return textUndo.canRedo || draftRedo != nil
             default: return super.validateMenuItem(menuItem)
             }
         }
