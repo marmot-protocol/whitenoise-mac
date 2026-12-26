@@ -5232,21 +5232,29 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         .environment(state)
         .frame(width: size.width, height: size.height)
-        // The click checks the final position of Remove. Offscreen animations can stall mid-transition.
-        .transaction {
-            $0.animation = nil
-            $0.disablesAnimations = true
-        }
         let host = HostedViewWindow(row, size: size)
         defer { host.close() }
         let drawing = try #require(await host.settleDrawing { DrawnText.contains("notes.txt", in: $0) })
         let name = try #require(DrawnText.center(of: "notes.txt", in: drawing))
-        host.hover(at: name)
-        try #require(await host.steadyDrawing() != nil)
         // Remove ends the strip: a 32 pt disc, 8 pt off the bubble's open side.
         let bubbleWidth =
             MessageBubbleMedia.fileCardWidth(fileName: "notes.txt") + 2 * MessageReplyMediaLayout.outerInset
-        host.click(at: CGPoint(x: size.width - bubbleWidth - 8 - 16, y: name.y))
+        let remove = CGPoint(x: size.width - bubbleWidth - 8 - 16, y: name.y)
+        // The row can settle before SwiftUI installs the hover target. Look for the glyph in the
+        // 32 pt control, since the space around the glyph is transparent even when clickable.
+        let scale = HostedViewWindow.scale
+        let target = CGRect(x: remove.x - 16, y: remove.y - 16, width: 32, height: 32)
+            .applying(CGAffineTransform(scaleX: scale, y: scale))
+        let content = try #require(host.window.contentView)
+        content.updateTrackingAreas()
+        let appeared = await host.settle {
+            host.hover(at: name)
+            guard let image = host.snapshot()?.cgImage?.cropping(to: target) else { return false }
+            return DrawnPixels.inkedRows(NSBitmapImageRep(cgImage: image)) > 0
+        }
+        try #require(appeared, "Remove did not appear after hover. Tracking areas: \(content.trackingAreas.count)")
+        try #require(await host.steadyDrawing() != nil)
+        host.click(at: remove)
 
         #expect(await waitFor { state.selectedOutgoingMessages.isEmpty })
     }
