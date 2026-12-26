@@ -54,7 +54,6 @@
                             Text(verbatim: areaLabel).lineLimit(1).truncationMode(.tail)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .menuActionDismissBehavior(.disabled)
                         .help(Text(verbatim: areaLabel))
                         Picker(selection: $appearance) {
                             Text(verbatim: "System").tag(AppearancePreference.system)
@@ -92,7 +91,6 @@
                             Text(verbatim: statusLabel).lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .menuActionDismissBehavior(.disabled)
                         Picker(selection: $browser.comments) {
                             ForEach(DebugBrowser.Comments.allCases, id: \.self) { option in
                                 Text(verbatim: option.rawValue).tag(option)
