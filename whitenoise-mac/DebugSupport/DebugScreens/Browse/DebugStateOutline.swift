@@ -222,8 +222,9 @@
             }
             // A folded screen hides the row but keeps its live preview. Continue from
             // that state, even when an unrelated screen is still expanded.
-            if let browser, browser.activeWasMoved || (index == nil && (browser.active != nil || visibleNames.isEmpty))
-            {
+            let folded =
+                index == nil && browser?.active.map { name in groups.contains { $0.shown.contains(name) } } == true
+            if let browser, browser.activeWasMoved || folded || visibleNames.isEmpty {
                 browser.move(down ? 1 : -1)
                 update(browser)
                 return

@@ -144,9 +144,12 @@ struct DebugScreensBrowseTests {
         #expect(browser.selected == [visible[2]])
     }
 
-    @Test func navigationContinuesFromTheOldPositionWhenRowsDisappear() {
+    @Test(arguments: [true, false])
+    func navigationContinuesFromTheOldPositionWhenRowsDisappear(fromSearch: Bool) {
         let browser = browser()
+        if fromSearch { browser.search = "visible" }
         browser.reveal("Sign In: visible")
+        browser.search = ""
         browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
         browser.move(1)
         #expect(browser.active == "Sign In: empty")

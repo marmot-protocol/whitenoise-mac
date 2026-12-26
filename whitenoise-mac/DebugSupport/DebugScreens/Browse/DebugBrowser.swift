@@ -159,7 +159,9 @@
                         break
                     }
                 }
-            } else if let active, !priorOrder.isEmpty, let index = current.firstIndex(of: active) {
+            } else if let active, groups.contains(where: { $0.shown.contains(active) }),
+                let index = current.firstIndex(of: active)
+            {
                 next = current[(index + (offset % current.count) + current.count) % current.count]
             }
             reveal(next)
@@ -238,6 +240,8 @@
             // A temporary search with no matches can hide the preview's highlight. Restore
             // just that single selection, never a batch or a Command-deselected row.
             if filtering, let active {
+                // Clearing a narrow search brings the neighbors back before the next settlement.
+                if shown.contains(active), !activeWasMoved { priorOrder = ordered }
                 if selected == [active], !shown.contains(active) { hiddenSelection = active }
                 if hiddenSelection == active, shown.contains(active), selected.isEmpty {
                     selected = [active]

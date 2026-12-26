@@ -287,7 +287,7 @@
                 .sink { [weak self] in self?.windowWillClose($0.object as? NSWindow) }
             Task {
                 if !board.notes.fixCommits.isEmpty {
-                    await versions.refresh(fixes: board.notes.fixCommits)
+                    await versions.refresh(fixes: board.notes.fixCommits, initial: true)
                     board.refresh(included: versions.list?.included)
                 }
                 chooseInitialState()

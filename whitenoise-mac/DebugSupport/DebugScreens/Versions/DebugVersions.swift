@@ -89,8 +89,9 @@
 
         var entry: DebugVersionList.Item? { list?.versions.first { $0.branch == current?.branch } }
         var newer: DebugBuild? {
-            guard let latest = entry?.build, let current, latest.id != current.id,
-                latest.builtAt > current.builtAt
+            // Dev can be built later than a cached mix that also includes promoted states.
+            guard let entry, let latest = entry.build, let current, latest.id != current.id,
+                latest.builtAt > current.builtAt || (latest.inputs == entry.inputs && latest.inputs != current.inputs)
             else { return nil }
             return latest
         }
@@ -103,7 +104,7 @@
 
         @ObservationIgnored private var fixes = Set<String>()
 
-        func refresh(fixes: Set<String>? = nil) async {
+        func refresh(fixes: Set<String>? = nil, initial: Bool = false) async {
             if let fixes { self.fixes = fixes }
             guard !loading, building == nil, let root = catalogRoot else { return }
             loading = true
@@ -120,7 +121,7 @@
                     ]
                 }
                 // A slow Git query must not hold the first state offscreen indefinitely.
-                let data = try await Self.run(root, arguments, deadline: .now() + .seconds(4))
+                let data = try await Self.run(root, arguments, deadline: .now() + .seconds(initial ? 4 : 60))
                 let result = try JSONDecoder().decode(DebugVersionList.self, from: data)
                 guard result.schema == 1 else { throw DebugBuildError(message: "Update the version tools.") }
                 if !switching { list = result }

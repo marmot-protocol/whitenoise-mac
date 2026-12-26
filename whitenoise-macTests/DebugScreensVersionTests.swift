@@ -28,7 +28,7 @@ struct DebugScreensVersionTests {
             """
         try stalled.write(to: script, atomically: true, encoding: .utf8)
         let start = ContinuousClock.now
-        await versions.refresh()
+        await versions.refresh(initial: true)
         #expect(start.duration(to: ContinuousClock.now) < .seconds(10))
         #expect(versions.list?.included == ["first"])
         #expect(versions.unavailable != nil)

@@ -145,7 +145,7 @@
                 if status == .ready, recheck {
                     let alert = NSAlert()
                     alert.messageText = "Mark ready in this version?"
-                    alert.informativeText = "This replaces the earlier fix references for this state."
+                    alert.informativeText = "This build is missing earlier changes. Use it as the version to check?"
                     alert.addButton(withTitle: "Cancel")
                     alert.addButton(withTitle: "Mark Ready")
                     guard alert.runModal() == .alertSecondButtonReturn else { return }
