@@ -522,37 +522,6 @@
             return GroupConversationSnapshotFfi(
                 details: details, managementState: managementState ?? defaultGroupManagementState(for: details))
         }
-        func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi {
-            if let state = groupMlsStateById[groupIdHex] {
-                return state
-            }
-            let details = groupDetailsById[groupIdHex]
-            let lifecycleState: GroupLifecycleStateFfi =
-                if details?.group.reinitialized == true {
-                    .reinitialized
-                } else if details?.group.disbanded == true {
-                    .disbanded
-                } else if details?.group.unrecoverable == true {
-                    .unrecoverable
-                } else {
-                    .stable
-                }
-            let isActiveMember = (details?.group.selfMembership ?? .member) == .member
-            return AppGroupMlsStateFfi(
-                groupIdHex: groupIdHex,
-                protocolProfile: .current,
-                lifecycleState: lifecycleState,
-                epoch: 0,
-                memberCount: UInt32(details?.members.count ?? 0),
-                unrecoverable: details?.group.unrecoverable ?? false,
-                requiredAppComponents: [],
-                disbandingEnabled: false,
-                disbanding: false,
-                disbandingBlockers: [],
-                disbandRequest: nil,
-                encryptionStatus: (lifecycleState == .stable && isActiveMember) ? .classical : .unavailable
-            )
-        }
         /// Mirrors MarmotKit 0.17: the invite commits every member MDK selects and reports each
         /// requested member's outcome. With nobody selected there is no commit and no summary.
         func inviteMembersDetailed(accountRef: String, groupIdHex: String, memberRefs: [String]) async throws

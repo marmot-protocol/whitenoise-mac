@@ -1411,7 +1411,7 @@ extension WorkspaceState {
         }
 
         // Last-request-wins guard (issue #135): this method is reachable concurrently for the same
-        // group, and the FFI reads below are completion-ordered, not request-ordered. Capture the
+        // group, and its FFI reads are completion-ordered, not request-ordered. Capture the
         // generation on entry; only the still-current load may apply its snapshot, clear the shared
         // spinner, or report errors. A superseded load (a newer load started, or `closeGroupDetails`
         // ran) leaves the spinner to its owner so it cannot drop it early or repopulate closed UI.
@@ -1428,13 +1428,9 @@ extension WorkspaceState {
                 accountRef: activeAccount.accountRef,
                 groupIdHex: groupIdHex
             )
-            let mlsState = try? await client.groupMlsState(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            )
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             guard selectedChat?.id == groupIdHex else { return }
-            applyGroupDetails(group.details, managementState: group.managementState, mlsState: mlsState)
+            applyGroupDetails(group.details, managementState: group.managementState)
         } catch {
             guard ownsGroupDetailsLoad(generation: generation) else { return }
             lastError = UserFacingError.message(for: error)
@@ -1539,21 +1535,13 @@ extension WorkspaceState {
         applyGroupDetails(result.details, managementState: result.managementState)
     }
 
-    func applyGroupDetails(
-        _ details: GroupDetailsFfi,
-        managementState: GroupManagementStateFfi,
-        mlsState: AppGroupMlsStateFfi? = nil
-    ) {
+    func applyGroupDetails(_ details: GroupDetailsFfi, managementState: GroupManagementStateFfi) {
         storeGroupMembers(
             details.members,
             welcomerAccountIdHex: details.group.welcomerAccountIdHex,
             for: details.group.groupIdHex
         )
-        let resolvedMlsState =
-            mlsState
-            ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex ? groupDetailsSnapshot?.mlsState : nil)
-        groupDetailsSnapshot = groupDetailsSnapshot(
-            from: details, managementState: managementState, mlsState: resolvedMlsState)
+        groupDetailsSnapshot = groupDetailsSnapshot(from: details, managementState: managementState)
     }
 
     func beginGroupDetailsLoad() -> UInt64 {

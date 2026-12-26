@@ -13,7 +13,7 @@ struct GroupDeveloperSection: View {
     @Environment(WorkspaceState.self) private var workspace
     let snapshot: GroupDetailsSnapshot
     /// The MLS epoch from the live conversation header, so it advances with every commit
-    /// without a separate `groupMlsState` read. `nil` until the window's header arrives.
+    /// without a read. `nil` until the window's header arrives.
     let epoch: UInt64?
     let memberListModel: GroupMemberListViewModel
     /// Folded away like Relays: it is a long list nobody but a developer reads.

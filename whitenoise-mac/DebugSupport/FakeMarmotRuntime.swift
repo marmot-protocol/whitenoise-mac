@@ -869,7 +869,6 @@
         /// packages on this Mac. Each has its answer by then.
         let settingsReadGate = AsyncFfiGate()
         let localKeyPackagesGate = BlockingFfiGate()
-        var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
         /// not duplicate the per-account profile fetch.

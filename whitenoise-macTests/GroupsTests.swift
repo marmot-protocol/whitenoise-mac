@@ -2671,7 +2671,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
-        case closed, open, closesWhileReading, closesDuringChatReload
+        case closed, open, adminsChangeWhileReading, closesWhileReading, closesDuringChatReload
     }
 
     @MainActor
@@ -2704,7 +2704,7 @@ struct GroupsTests: WorkspaceTestSupport {
             olderLoad = Task { await state.loadGroupDetails(groupIdHex: group.id) }
             try #require(await waitFor { runtime.didReachGroupDetailsGate })
             runtime.presentedChatListGate.isEnabled = true
-        } else if inspector == .closesWhileReading {
+        } else if inspector == .closesWhileReading || inspector == .adminsChangeWhileReading {
             runtime.groupDetailsGateEnabled = true
         }
 
@@ -2715,15 +2715,27 @@ struct GroupsTests: WorkspaceTestSupport {
             await olderLoad.value
             if inspector == .closesDuringChatReload { state.closeGroupDetails() }
             runtime.presentedChatListGate.release()
-        } else if inspector == .closesWhileReading {
+        } else if runtime.groupDetailsGateEnabled {
             try #require(await waitFor { runtime.didReachGroupDetailsGate })
-            state.closeGroupDetails()
+            if inspector == .closesWhileReading {
+                state.closeGroupDetails()
+            } else {
+                var changed = try #require(runtime.groupDetailsById[group.id])
+                for index in changed.members.indices where changed.members[index].isSelf {
+                    changed.members[index].isAdmin = false
+                }
+                runtime.installGroupDetails(changed)
+            }
             runtime.releaseGroupDetailsGate()
         }
         #expect(await invite.value)
         #expect(model.inviteError == nil)
-        if inspector == .open {
-            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+        if inspector == .open || inspector == .adminsChangeWhileReading {
+            let shown = try #require(state.groupDetailsSnapshot)
+            #expect(shown.members.contains { $0.id == person.accountIdHex })
+            // What Chat Info offers goes with the members it lists.
+            let isListedAsAdmin = shown.members.first { $0.isSelf }?.isAdmin
+            #expect(isListedAsAdmin == shown.isSelfAdmin)
         } else {
             #expect(state.groupDetailsSnapshot == nil)
             #expect(!state.isGroupDetailsPresented)
