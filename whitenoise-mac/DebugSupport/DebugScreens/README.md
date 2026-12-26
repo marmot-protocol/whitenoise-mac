@@ -12,6 +12,25 @@ White Noise Dev can show any state of a part of the app, over made-up data. Open
 ⌥⌘↓ and ⌥⌘↑ go to the next and the previous state, and ⌥⌘R starts the chosen one over. The arrow keys
 work in the list too. In Onboarding, **Copy Test Value** has a key and a signer link to paste.
 
+## Review states
+
+Choose an area, then a group and a screen. Search covers all areas. The area menu
+shows where matches are. States stay in order, with empty, loading and error cases
+after the usual ones. The browser uses title cues and explicit exceptions, preserving
+the order of walkthroughs. Add a new section to `DebugBrowserCatalog` to move it out
+of Other Screens.
+
+Shift-click a range or Command-click individual states. Right-click to set a status,
+including on whole groups and screens. Under a filter, choose Shown or All.
+⌘Z undoes a status change. Settled rows fold at the end of the group. Clear removes
+the status and keeps the comments. The pink count includes open comments across
+branches and themes. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
+show which appearances you have seen.
+
+Saved notes for names missing from the current build stay under Not in This Version.
+A fix on another branch counts as ready here only if this build includes it. A state
+settled elsewhere stays in place until you open a build that includes that work.
+
 ## It is a second copy of the app
 
 Debug Screens runs in a process of its own, with its own Dock icon, marked Debug. White Noise Dev stays as
@@ -29,7 +48,11 @@ in Xcode's scheme or in a terminal. A sandboxed build can't pass that on, so its
 `ui-debug-views` is a long-lived branch. It has no pull request and must not be merged into `develop`
 or any other branch that ships. Fixes to the app go on their own branch, cut from `develop`.
 
-To bring it up to date, merge `develop` into it. Never rebase it, so it never needs a force-push:
+The one exception is `debug-view-comments`, the local design tool built on
+`ui-debug-views`. It also stays out of pull requests. Merge new `ui-debug-views` commits
+into this branch. Never rebase it or use it as the base for an app fix.
+
+To bring `ui-debug-views` up to date, merge `develop` into it. Never rebase it, so it never needs a force-push:
 
 ```sh
 git fetch origin
@@ -117,15 +140,15 @@ versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions
 /usr/bin/python3 "$versions" build @all
 ```
 
-`list` reads local commits, including the last fetched `origin/develop`. It never fetches. The menu shows unmerged local branches and branches with pending edits. It excludes master, release and automation branches and the two Debug Screens branches. Reserve `@all`, `@fixtures` and `wn-debug-mix` for this tool.
+`list` reads local commits, including the last fetched `origin/develop`. It never fetches. To check fixes against a specific build, use `list --inside SHA,SHA --fixes SHA,SHA` with full commit hashes from the build and the Ready replies. The `included` list checks ancestry and verified squash merges against those pinned inputs, even if develop has since moved. The menu shows unmerged local branches and branches with pending edits. It excludes master, release and automation branches and the two Debug Screens branches. Reserve `@all`, `@fixtures` and `wn-debug-mix` for this tool.
 
-`build` fetches origin, checks develop and master before advancing either with fast-forward only, and refuses dirty inputs. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
+`build` fetches origin, checks develop and master before advancing either with fast-forward only, and stops if either has local edits or has diverged. Commit a task's edits before building it individually. All current work and the Debug Screens code use committed changes only and warn about pending edits. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
 
-The changed-screens filter matches changed file paths against area names and feature keywords. It can include unchanged states in an area and miss effects of shared controls, copy, or files with unexpected names. To include specific states, run `/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names in `screens.json` in the returned folder.
+The changed-screens filter matches changed file paths against area names and feature keywords. It can include unchanged states in an area and miss effects of shared controls, copy, or files with unexpected names. To include specific states, run `/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names in `screens.json` in the returned folder. If this file is invalid, the branch and All current work report the error and their previous builds remain available.
 
-For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion freezes the exact code previously built with that commit for inclusion in every future mix. Use a fresh task name for later changes.
+For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. Open the new version in Debug Screens before merging. A successful switch records which build opened. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion requires the exact fixtures built and opened with that commit. Future mixes use this frozen copy. When the states join the main catalog or a fixture needs repair, run `/usr/bin/python3 "$versions" retire sign-in-spacing` and rebuild. The original fixture files stay in place. Use a fresh task name for later changes.
 
-Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence.
+Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence. With the same approval, `/usr/bin/python3 "$versions" prune BRANCH --approved` removes only superseded apps and keeps the latest one. This also works for `develop` and `@all`. Close older versions first.
 
 ### Set up the tools
 

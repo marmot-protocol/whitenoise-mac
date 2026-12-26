@@ -123,6 +123,12 @@
             CommandGroup(after: .singleWindowList) {
                 WindowVisibilityToggle(windowID: DebugPickerView.id)
                 Button {
+                    controller.toggleAppearance()
+                } label: {
+                    Text(verbatim: "Switch Light and Dark")
+                }
+                .keyboardShortcut("t", modifiers: [.control, .option, .command])
+                Button {
                     controller.move(-1)
                 } label: {
                     Text(verbatim: "Previous Debug State")

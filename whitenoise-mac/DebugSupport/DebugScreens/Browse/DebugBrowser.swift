@@ -1,0 +1,259 @@
+// coverage:ignore-file
+#if DEBUG
+    import SwiftUI
+
+    struct DebugBrowserStatus: Equatable {
+        var status = ""
+        var open = 0
+        var light = false
+        var dark = false
+        var detail: String?
+
+        var settled: Bool { status == "settled" && detail == nil && open == 0 }
+        var ready: Bool { status == "ready" && detail == nil && open == 0 }
+    }
+
+    /// A heading keeps its entire membership. Filtering can narrow the visible subset but
+    /// must never silently change what "All" in a context menu means.
+    final class DebugBrowserNode {
+        enum ID: Hashable {
+            case group(String, String)
+            case screen(String, String)
+            case settled(String, String)
+            case state(String)
+        }
+        let id: ID
+        let title: String
+        let children: [DebugBrowserNode]
+        let all: [String]
+        let shown: [String]
+        let progress: String?
+        var name: String? {
+            guard case .state(let name) = id else { return nil }
+            return name
+        }
+
+        init(id: ID, title: String, children: [DebugBrowserNode] = [], all: [String], progress: String? = nil) {
+            self.id = id
+            self.title = title
+            self.children = children
+            self.all = all
+            self.shown = children.isEmpty ? all : children.flatMap(\.shown)
+            self.progress = progress
+        }
+    }
+
+    @Observable
+    final class DebugBrowser {
+        enum Filter: String, CaseIterable {
+            case all = "All States"
+            case left = "What’s Left"
+            case ready = "Ready to Check"
+        }
+
+        @ObservationIgnored var onSelect: (String) -> Void = { _ in }
+        @ObservationIgnored var onStatus: ([String], String, Bool) -> Void = { _, _, _ in }
+        var active: String?
+        var selected: Set<String> = []
+        var search = "" { didSet { if search != oldValue { rebuild(filtering: true) } } }
+        var filter = Filter.all { didSet { if filter != oldValue { rebuild(filtering: true) } } }
+        var changedOnly = false { didSet { if changedOnly != oldValue { rebuild(filtering: true) } } }
+        var changed: Set<String>? {
+            didSet {
+                if changed == nil && changedOnly {
+                    changedOnly = false
+                } else if changedOnly && changed != oldValue {
+                    rebuild(filtering: true)
+                }
+            }
+        }
+        var orphanNames: [String] = [] { didSet { if orphanNames != oldValue { rebuild() } } }
+        var rows: [String: DebugBrowserStatus] = [:] {
+            didSet {
+                if rows != oldValue {
+                    selected = selected.filter {
+                        $0 == active || rows[$0]?.settled != true || oldValue[$0]?.settled == true
+                    }
+                    rebuild()
+                }
+            }
+        }
+        private(set) var area = ""
+        private(set) var areas: [String] = []
+        private(set) var pages: [String: [DebugBrowserNode]] = [:]
+        private(set) var revealRequest = UUID()
+        private(set) var filterRequest = UUID()
+        private let catalog: DebugBrowserCatalog
+        private let names: Set<String>
+        private var rangeAnchor: String?
+        /// Keep both neighbors from the moment of selection. The next action can move the
+        /// active row to Settled or hide it under a filter, without changing the preview.
+        private var priorOrder: [String] = []
+        private var wasSettled = false
+
+        init(parts: [DebugPart] = DebugParts.all) {
+            let index = DebugBrowserCatalog(parts: parts)
+            catalog = index
+            names = Set(index.groups.flatMap(\.entries).map(\.name))
+            rebuild(filtering: true)
+        }
+
+        var groups: [DebugBrowserNode] { pages[area] ?? [] }
+        var ordered: [String] { areas.flatMap { pages[$0, default: []].flatMap(\.shown) } }
+        var filtering: Bool { filter != .all || changedOnly || !search.isEmpty }
+
+        func chooseArea(_ title: String) {
+            guard title != area else { return }
+            area = title
+            rangeAnchor = nil
+            selected.removeAll()
+            priorOrder = []
+        }
+
+        func clearFilters() {
+            filter = .all
+            changedOnly = false
+            search = ""
+        }
+
+        /// Used for a version handoff. The caller is already opening the state.
+        func reveal(_ name: String) {
+            if !ordered.contains(name) { clearFilters() }
+            guard let title = areas.first(where: { pages[$0]?.contains { $0.shown.contains(name) } == true }) else {
+                return
+            }
+            chooseArea(title)
+            selected = [name]
+            rangeAnchor = name
+            remember(name)
+            revealRequest = UUID()
+        }
+
+        var activeWasMoved: Bool {
+            guard let active, !priorOrder.isEmpty else { return false }
+            return (!wasSettled && rows[active]?.settled == true) || !ordered.contains(active)
+        }
+
+        func move(_ offset: Int) {
+            let current = ordered
+            guard let first = current.first else { return }
+            var next = groups.first?.shown.first ?? first
+            if let active, activeWasMoved, let index = priorOrder.firstIndex(of: active) {
+                let candidates = Set(current.filter { rows[$0]?.settled != true })
+                let count = priorOrder.count
+                for step in 1...count {
+                    let name = priorOrder[(index + (offset < 0 ? -step : step) + count) % count]
+                    if candidates.contains(name) {
+                        next = name
+                        break
+                    }
+                }
+            } else if let active, !priorOrder.isEmpty, let index = current.firstIndex(of: active) {
+                next = current[(index + (offset % current.count) + current.count) % current.count]
+            }
+            reveal(next)
+            onSelect(next)
+        }
+
+        /// Only expanded leaves count toward a range. The active preview follows the last
+        /// click even when Command removes that state from the batch.
+        func click(_ name: String, visible: [String], shift: Bool, command: Bool) {
+            selected.formIntersection(visible)
+            if shift, let rangeAnchor, let start = visible.firstIndex(of: rangeAnchor),
+                let end = visible.firstIndex(of: name)
+            {
+                if !command { selected.removeAll() }
+                selected.formUnion(visible[min(start, end)...max(start, end)])
+            } else {
+                if command {
+                    if !selected.insert(name).inserted { selected.remove(name) }
+                } else {
+                    selected = [name]
+                }
+                rangeAnchor = name
+            }
+            remember(name)
+            onSelect(name)
+        }
+
+        func selectVisible(_ names: [String]) {
+            selected = Set(names)
+            guard let first = names.first, active.map(selected.contains) != true else { return }
+            rangeAnchor = first
+            remember(first)
+            onSelect(first)
+        }
+
+        private func remember(_ name: String) {
+            active = name
+            priorOrder = ordered
+            wasSettled = rows[name]?.settled == true
+        }
+
+        private func rebuild(filtering: Bool = false) {
+            let groups = catalog.including(orphanNames.filter { !$0.isEmpty && !names.contains($0) })
+            let terms = search.split(whereSeparator: \.isWhitespace)
+            var titles: [String] = []
+            var remaining: [String: [DebugBrowserNode]] = [:]
+            var finished: [String: [DebugBrowserNode]] = [:]
+            for group in groups {
+                let visible = group.entries.filter { entry in
+                    if changedOnly, changed?.contains(entry.name) != true { return false }
+                    if filter == .left, rows[entry.name]?.settled == true { return false }
+                    if filter == .ready, rows[entry.name]?.ready != true { return false }
+                    return terms.allSatisfy { entry.search.localizedStandardContains($0) }
+                }
+                guard !visible.isEmpty else { continue }
+                if !titles.contains(group.area) { titles.append(group.area) }
+                let done = group.entries.filter { rows[$0.name]?.settled == true }.count
+                let node = makeNode(group, visible: visible, done: done)
+                if done == group.entries.count {
+                    finished[group.area, default: []].append(node)
+                } else {
+                    remaining[group.area, default: []].append(node)
+                }
+            }
+            areas = titles
+            pages = remaining.merging(finished, uniquingKeysWith: +)
+            if !titles.contains(area), filtering || !groups.contains(where: { $0.area == area }) {
+                area = titles.first ?? area
+            }
+            if filtering {
+                filterRequest = UUID()
+                rangeAnchor = nil
+            }
+            selected.formIntersection(self.groups.flatMap(\.shown))
+        }
+
+        private func makeNode(
+            _ group: DebugBrowserCatalog.Group, visible: [DebugBrowserCatalog.Entry], done: Int
+        ) -> DebugBrowserNode {
+            let left = visible.filter { rows[$0.name]?.settled != true }
+            let completed = visible.filter { rows[$0.name]?.settled == true }
+            var children: [DebugBrowserNode] = []
+            var seen: Set<String> = []
+            for entry in left where seen.insert(entry.screen).inserted {
+                let screen = entry.screen
+                let all = group.entries.filter { $0.screen == screen }.map(\.name)
+                let states = left.filter { $0.screen == screen }.map {
+                    DebugBrowserNode(id: .state($0.name), title: $0.title, all: [$0.name])
+                }
+                children.append(
+                    DebugBrowserNode(id: .screen(group.area, screen), title: screen, children: states, all: all))
+            }
+            if !completed.isEmpty {
+                let settled = completed.map {
+                    DebugBrowserNode(id: .state($0.name), title: $0.name, all: [$0.name])
+                }
+                children.append(
+                    DebugBrowserNode(
+                        id: .settled(group.area, group.title), title: "Settled", children: settled,
+                        all: group.entries.filter { rows[$0.name]?.settled == true }.map(\.name),
+                        progress: String(completed.count)))
+            }
+            return DebugBrowserNode(
+                id: .group(group.area, group.title), title: group.title, children: children,
+                all: group.entries.map(\.name), progress: "\(done) of \(group.entries.count)")
+        }
+    }
+#endif

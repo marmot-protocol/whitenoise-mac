@@ -1,0 +1,305 @@
+// coverage:ignore-file
+#if DEBUG
+    import AppKit
+
+    final class DebugStateOutline: NSOutlineView, NSOutlineViewDataSource, NSOutlineViewDelegate {
+        typealias Node = DebugBrowserNode
+        private weak var browser: DebugBrowser?
+        private var groups: [Node] = []
+        private var area = ""
+        private var filterRequest: UUID?
+        private var revealRequest: UUID?
+        private var expansion: [Node.ID: Bool] = [:]
+        private var filteredExpansion: [Node.ID: Bool] = [:]
+        private var updating = false
+
+        private func setExpansion(_ id: Node.ID, to value: Bool) {
+            if browser?.filtering == true {
+                filteredExpansion[id] = value
+            } else {
+                expansion[id] = value
+            }
+        }
+
+        func configure() {
+            let column = NSTableColumn(identifier: .init("state"))
+            column.resizingMask = .autoresizingMask
+            addTableColumn(column)
+            outlineTableColumn = column
+            headerView = nil
+            columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+            autoresizingMask = [.width]
+            style = .inset
+            backgroundColor = .clear
+            indentationPerLevel = 12
+            rowHeight = 24
+            allowsMultipleSelection = true
+            allowsEmptySelection = true
+            allowsColumnReordering = false
+            focusRingType = .none
+            delegate = self
+            dataSource = self
+        }
+
+        func update(_ browser: DebugBrowser) {
+            updating = true
+            defer { updating = false }
+            self.browser = browser
+            let content = browser.groups
+            let filtering = filterRequest != browser.filterRequest
+            let reset = area != browser.area || filtering
+            let reveal = revealRequest != browser.revealRequest
+            if reset || content.first !== groups.first {
+                let anchors = reset ? [] : visibleAnchors()
+                let previousOrigin = visibleRect.origin
+                if filtering { filteredExpansion.removeAll() }
+                let open = browser.filtering ? filteredExpansion : expansion
+                groups = content
+                area = browser.area
+                filterRequest = browser.filterRequest
+                reloadData()
+                for group in groups {
+                    guard open[group.id] != false else { continue }
+                    expandItem(group)
+                    for child in group.children where open[child.id] ?? browser.filtering {
+                        expandItem(child)
+                    }
+                }
+                if reset {
+                    scroll(.zero)
+                } else {
+                    restore(anchors, fallback: previousOrigin)
+                }
+            }
+            revealRequest = browser.revealRequest
+            if reveal, let active = browser.active,
+                let group = groups.first(where: { $0.shown.contains(active) }),
+                let parent = group.children.first(where: { $0.shown.contains(active) }),
+                let leaf = parent.children.first(where: { $0.name == active })
+            {
+                for node in [group, parent] {
+                    setExpansion(node.id, to: true)
+                    expandItem(node)
+                }
+                let index = row(forItem: leaf)
+                if index >= 0 { scrollRowToVisible(index) }
+            }
+            let selection = IndexSet(
+                (0..<numberOfRows).filter { index in
+                    guard let name = node(at: index)?.name else { return false }
+                    return browser.selected.contains(name)
+                })
+            if selection != selectedRowIndexes { selectRowIndexes(selection, byExtendingSelection: false) }
+        }
+
+        private func node(at index: Int) -> Node? {
+            guard index >= 0 && index < numberOfRows else { return nil }
+            return item(atRow: index) as? Node
+        }
+
+        private var visibleNames: [String] { (0..<numberOfRows).compactMap { node(at: $0)?.name } }
+
+        /// Preserve the first surviving row and its offset within the clip view. Skip a
+        /// newly completed group and its descendants, since they moved to the area's foot.
+        private struct Anchor {
+            let id: Node.ID
+            let parentID: Node.ID?
+            let offset: CGFloat
+            let group: Node.ID
+            let wasDone: Bool
+        }
+
+        private func visibleAnchors() -> [Anchor] {
+            let range = rows(in: visibleRect)
+            guard range.length > 0 else { return [] }
+            return (range.location..<NSMaxRange(range)).compactMap { index in
+                guard let item = node(at: index) else { return nil }
+                var root = item
+                while let parent = parent(forItem: root) as? Node { root = parent }
+                return Anchor(
+                    id: item.id, parentID: (parent(forItem: item) as? Node)?.id,
+                    offset: rect(ofRow: index).minY - visibleRect.minY,
+                    group: root.id, wasDone: root.isComplete)
+            }
+        }
+
+        private func restore(_ anchors: [Anchor], fallback: NSPoint) {
+            for anchor in anchors {
+                guard let group = groups.first(where: { $0.id == anchor.group }),
+                    group.isComplete == anchor.wasDone,
+                    let index = (0..<numberOfRows).first(where: { node(at: $0)?.id == anchor.id }),
+                    let item = node(at: index), (parent(forItem: item) as? Node)?.id == anchor.parentID
+                else { continue }
+                scroll(NSPoint(x: 0, y: rect(ofRow: index).minY - anchor.offset))
+                return
+            }
+            scroll(fallback)
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+            (item as? Node)?.children.count ?? groups.count
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+            ((item as? Node)?.children ?? groups)[index]
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+            (item as? Node)?.children.isEmpty == false
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+            (item as? Node)?.name != nil
+        }
+
+        func outlineViewItemDidExpand(_ notification: Notification) {
+            guard !updating, let node = notification.userInfo?["NSObject"] as? Node else { return }
+            setExpansion(node.id, to: true)
+        }
+
+        func outlineViewItemDidCollapse(_ notification: Notification) {
+            guard !updating, let node = notification.userInfo?["NSObject"] as? Node else { return }
+            setExpansion(node.id, to: false)
+            browser?.selected.subtract(node.shown)
+        }
+
+        func outlineViewSelectionDidChange(_ notification: Notification) {
+            guard !updating else { return }
+            browser?.selectVisible(selectedRowIndexes.compactMap { node(at: $0)?.name })
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isEnabled else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            let index = row(at: point)
+            guard let item = node(at: index) else { return }
+            window?.makeFirstResponder(self)
+            if item.name != nil {
+                choose(index, event: event)
+            } else if isItemExpanded(item) {
+                collapseItem(item, collapseChildren: event.modifierFlags.contains(.option))
+            } else {
+                expandItem(item, expandChildren: event.modifierFlags.contains(.option))
+            }
+        }
+
+        override func keyDown(with event: NSEvent) {
+            guard isEnabled else { return }
+            guard event.keyCode == 125 || event.keyCode == 126,
+                event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            else {
+                super.keyDown(with: event)
+                return
+            }
+            let down = event.keyCode == 125
+            if let browser, browser.activeWasMoved || visibleNames.isEmpty {
+                browser.move(down ? 1 : -1)
+                update(browser)
+                return
+            }
+            let index = browser?.active.flatMap { name in
+                (0..<numberOfRows).first { node(at: $0)?.name == name }
+            }
+            var next = index ?? (down ? -1 : numberOfRows)
+            repeat {
+                next += down ? 1 : -1
+                guard let node = node(at: next) else { return }
+                if node.name != nil {
+                    choose(next, event: event)
+                    scrollRowToVisible(next)
+                    return
+                }
+            } while true
+        }
+
+        private func choose(_ index: Int, event: NSEvent) {
+            guard let browser, let name = node(at: index)?.name else { return }
+            browser.click(
+                name, visible: visibleNames, shift: event.modifierFlags.contains(.shift),
+                command: event.modifierFlags.contains(.command))
+            update(browser)
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let node = node(at: row(at: convert(event.locationInWindow, from: nil))) else { return nil }
+            return statusMenu(for: node)
+        }
+
+        func statusMenu(for node: Node) -> NSMenu? {
+            guard isEnabled, let browser else { return nil }
+            let menu = NSMenu()
+            if let name = node.name {
+                let names = browser.selected.contains(name) ? visibleNames.filter(browser.selected.contains) : [name]
+                addActions(to: menu, names: names, hidden: false)
+            } else {
+                let matching = Set(groups.flatMap(\.shown))
+                let shown = node.all.filter(matching.contains)
+                if shown.count < node.all.count {
+                    for (title, names, hidden) in [
+                        ("Shown (\(shown.count))", shown, false), ("All (\(node.all.count))…", node.all, true),
+                    ] {
+                        let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+                        let submenu = NSMenu()
+                        addActions(to: submenu, names: names, hidden: hidden)
+                        item.submenu = submenu
+                    }
+                } else {
+                    addActions(to: menu, names: node.all, hidden: false)
+                }
+            }
+            return menu
+        }
+
+        private struct Change {
+            let names: [String]
+            let status: String
+            let hidden: Bool
+        }
+
+        private func addActions(to menu: NSMenu, names: [String], hidden: Bool) {
+            let title = names.count == 1 ? names[0] : "\(names.count) states"
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
+            for (label, status) in [
+                ("Needs Work", "needsWork"), ("Ready to Check", "ready"), ("Settled", "settled"), ("Clear", "clear"),
+            ] {
+                if status == "clear" { menu.addItem(.separator()) }
+                let item = menu.addItem(withTitle: label, action: #selector(changeStatus(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = Change(names: names, status: status, hidden: hidden)
+            }
+        }
+
+        @objc private func changeStatus(_ sender: NSMenuItem) {
+            guard isEnabled, let change = sender.representedObject as? Change else { return }
+            browser?.onStatus(change.names, change.status, change.hidden)
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+            DebugStateRow()
+        }
+
+        func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+            guard let node = item as? Node else { return nil }
+            let id = NSUserInterfaceItemIdentifier("state")
+            let cell = makeView(withIdentifier: id, owner: self) as? DebugStateCell ?? DebugStateCell()
+            cell.identifier = id
+            cell.configure(node, status: node.name.flatMap { browser?.rows[$0] })
+            return cell
+        }
+    }
+
+    private extension DebugBrowserNode {
+        var isComplete: Bool {
+            guard children.count == 1, case .settled = children[0].id else { return false }
+            return true
+        }
+    }
+
+    private final class DebugStateRow: NSTableRowView {
+        override func drawSelection(in dirtyRect: NSRect) {
+            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        }
+        override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+    }
+#endif

@@ -15,8 +15,23 @@
         private(set) var selection: String?
         let versions = DebugVersions()
         private var handoff = DebugHandoff.incoming()
+        var changingVersion: Bool { handoff != nil || versions.switching }
         private(set) var visibleState: String?
-        var search = ""
+        let board: DebugReviewBoard
+        var browser: DebugBrowser { board.browser }
+        var theme: String {
+            switch appearance {
+            case .dark: return "dark"
+            case .light: return "light"
+            case .system:
+                return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light"
+            }
+        }
+
+        func toggleAppearance() {
+            guard !versions.switching else { return }
+            appearance = theme == "dark" ? .light : .dark
+        }
         /// The app on screen. None in between two states.
         private(set) var app: DebugApp?
         /// The app's main window, and the list's.
@@ -27,8 +42,6 @@
         /// White Noise Dev's.
         private var chosenAppearance: AppearancePreference
         @ObservationIgnored private var language: AppLanguage
-        /// Where Next and Previous go on from, also after the app window was closed.
-        @ObservationIgnored private var position: String?
         @ObservationIgnored private var openWindow: OpenWindowAction?
         @ObservationIgnored private var opening: Task<Void, Never>?
         @ObservationIgnored private var tidying: Task<Void, Never>?
@@ -37,6 +50,7 @@
         @ObservationIgnored private weak var appOnScreen: DebugApp?
 
         init() {
+            board = DebugReviewBoard(root: DebugDesignFiles.root, build: versions.current)
             // Only read: these are White Noise Dev's own.
             let defaults = UserDefaults.standard
             chosenAppearance =
@@ -46,6 +60,9 @@
             if let raw = handoff?.appearance, let choice = AppearancePreference(rawValue: raw) {
                 chosenAppearance = choice
             }
+            browser.changed = versions.changed
+            browser.onSelect = { [weak self] in self?.select($0) }
+            board.refresh()
         }
 
         var appearance: AppearancePreference {
@@ -57,24 +74,6 @@
         }
 
         // MARK: - The list
-
-        /// The parts, narrowed to the states whose name or note has every word searched for.
-        var shownParts: [DebugPart] {
-            let words = search.split(separator: " ")
-            guard !words.isEmpty else { return DebugParts.all }
-            return DebugParts.all.compactMap { part -> DebugPart? in
-                let sections = part.sections.compactMap { section -> DebugSection? in
-                    let screens = section.screens.filter { screen in
-                        words.allSatisfy {
-                            "\(part.title) \(screen.name) \(screen.councilID ?? "") \(screen.note)"
-                                .localizedStandardContains($0)
-                        }
-                    }
-                    return screens.isEmpty ? nil : DebugSection(section.title, screens)
-                }
-                return sections.isEmpty ? nil : DebugPart(title: part.title, sections: sections)
-            }
-        }
 
         var selectedPart: DebugPart? {
             DebugParts.all.first { $0.sections.contains { $0.screens.contains { $0.id == selection } } }
@@ -89,15 +88,24 @@
         func select(_ id: String?) {
             guard !versions.switching, handoff == nil || selection == nil, let id, id != selection else { return }
             selection = id
-            position = id
+            if browser.active != id { browser.reveal(id) }
+            guard selectedScreen != nil else {
+                visibleState = nil
+                let previous = opening
+                previous?.cancel()
+                opening = Task {
+                    await previous?.value
+                    await leave()
+                    if !Task.isCancelled { window?.orderOut(nil) }
+                }
+                return
+            }
             startOver()
         }
 
         func move(_ offset: Int) {
-            let ids = shownParts.flatMap(\.sections).flatMap(\.screens).map(\.id)
-            guard !ids.isEmpty else { return }
-            let current = position.flatMap { ids.firstIndex(of: $0) }
-            select(ids[current.map { ($0 + offset + ids.count) % ids.count } ?? 0])
+            guard !versions.switching, handoff == nil || selection == nil else { return }
+            browser.move(offset)
         }
 
         /// Opens the chosen state from its beginning.
@@ -110,7 +118,10 @@
                 return
             }
             // Moving through the list with the arrow keys: they go on moving through it.
-            let keepsPickerKey = picker?.isKeyWindow == true && NSApp.currentEvent?.type == .keyDown
+            let keepsPickerKey =
+                picker?.isKeyWindow == true
+                && (NSApp.currentEvent?.type == .keyDown || browser.selected.count > 1
+                    || NSApp.currentEvent?.modifierFlags.intersection([.command, .shift]).isEmpty == false)
             visibleState = nil
             let previous = opening
             previous?.cancel()
@@ -193,7 +204,7 @@
         /// then let the designer use the window freely.
         private func waitForFixture(_ next: DebugApp) async {
             guard let screen = selectedScreen else { return }
-            let section = String(screen.name.prefix { $0 != ":" })
+            let section = selectedPart?.sections.first { $0.screens.contains { $0.id == screen.name } }?.title ?? ""
             let check = DebugReadiness.check(for: screen, in: section)
             var steady = 0
             for _ in 0..<400 {
@@ -214,7 +225,9 @@
                     return
                 }
             }
-            versions.notice = "This state didn’t finish opening. Try Start Over."
+            let message = "This state didn’t finish opening. Try Start Over."
+            versions.notice = message
+            handoff?.fail(message)
         }
 
         /// The window takes the card's size, or gets the chats' back, over a few layout passes.
@@ -246,7 +259,9 @@
             let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
             var known = Set<String>()
             if let duplicate = names.first(where: { !known.insert($0).inserted }) {
-                versions.notice = "Two states have the same name: \(duplicate). Check the branch fixtures."
+                let message = "Two states have the same name: \(duplicate). Check the branch fixtures."
+                versions.notice = message
+                handoff?.fail(message)
                 return
             }
             if let target = handoff?.state {
@@ -261,7 +276,7 @@
                     return
                 }
             }
-            move(0)
+            if let first = names.first { select(first) }
         }
 
         func appDidAppear(_ app: DebugApp) {
@@ -279,6 +294,7 @@
                 app?.finish()
                 app = nil
                 selection = nil
+                browser.selected = []
                 visibleState = nil
             }
             guard closed === window || closed === picker else { return }

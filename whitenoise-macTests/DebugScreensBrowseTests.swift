@@ -1,0 +1,221 @@
+import AppKit
+import Testing
+
+@testable import whitenoise_mac
+
+@MainActor
+struct DebugScreensBrowseTests {
+    private func browser() -> DebugBrowser {
+        let key = DebugScreen("key", "A made-up key.", DebugScenario()).council("entry-preview")
+        let signIn = DebugSection(
+            "Sign In",
+            [
+                DebugScreen("wrong key", "", DebugScenario()),
+                DebugScreen("signing in", "", DebugScenario()),
+                DebugScreen("empty", "", DebugScenario()),
+                key,
+                DebugScreen("visible", "", DebugScenario()),
+            ])
+        let setup = DebugSection("Setup", [DebugScreen("first", "", DebugScenario())])
+        let extra = DebugSection("New Screen", [DebugScreen("first", "Elsewhere", DebugScenario())])
+        return DebugBrowser(parts: [
+            DebugPart(title: "Onboarding", sections: [signIn, setup]),
+            DebugPart(title: "Other", sections: [extra]),
+        ])
+    }
+
+    @Test func browsingTheFullCatalogKeepsEveryStateExactlyOnce() throws {
+        let browser = DebugBrowser()
+        let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
+        #expect(browser.ordered.sorted() == names.sorted())
+        let diagnostic = try #require(names.first { $0.hasPrefix("Diagnostic Log Settings: ") })
+        browser.reveal(diagnostic)
+        #expect(browser.area == "Settings")
+        #expect(
+            browser.groups.first { $0.title == "Privacy & Security" }?.children.contains {
+                $0.title == "Diagnostic Log Settings"
+            } == true)
+    }
+
+    @Test func fixedOrderAndProgressSurviveFoldingAndBranchChanges() throws {
+        let browser = browser()
+        let original = ["key", "visible", "empty", "signing in", "wrong key"].map { "Sign In: \($0)" }
+        #expect(browser.groups.first?.shown == original)
+        browser.rows = [
+            original[0]: DebugBrowserStatus(status: "settled"),
+            original[1]: DebugBrowserStatus(status: "settled", detail: "Settled in example"),
+        ]
+        let group = try #require(browser.groups.first)
+        #expect(group.progress == "1 of 5")
+        #expect(group.children.last?.title == "Settled")
+        #expect(group.children.last?.children.first?.title == original[0])
+        #expect(group.children.first?.all == original)
+        #expect(group.shown == Array(original.dropFirst()) + [original[0]])
+        browser.rows = Dictionary(uniqueKeysWithValues: original.map { ($0, DebugBrowserStatus(status: "settled")) })
+        #expect(browser.groups.last?.all == original)
+        browser.rows = [:]
+        #expect(browser.groups.first?.shown == original)
+    }
+
+    @Test func searchingAcrossAreasAndFilteringPreservesFullMenuMembership() throws {
+        let browser = browser()
+        browser.search = "elsewhere"
+        #expect(browser.area == "Other")
+        #expect(browser.ordered == ["New Screen: first"])
+        browser.search = "profiles entry-preview made-up"
+        let screen = try #require(browser.groups.first?.children.first)
+        #expect(screen.shown == ["Sign In: key"])
+        #expect(screen.all.count == 5)
+        browser.search = ""
+        browser.changed = ["Sign In: key", "Sign In: visible"]
+        browser.changedOnly = true
+        browser.filter = .ready
+        browser.rows = [
+            "Sign In: key": DebugBrowserStatus(status: "ready"),
+            "Sign In: visible": DebugBrowserStatus(status: "ready", detail: "Ready in example"),
+            "Setup: first": DebugBrowserStatus(status: "ready"),
+        ]
+        #expect(browser.ordered == ["Sign In: key"])
+        browser.changed = nil
+        #expect(browser.ordered == ["Sign In: key", "Setup: first"])
+    }
+
+    @Test func screenMenuRequiresAnExplicitChoiceToChangeHiddenStates() throws {
+        let browser = browser()
+        browser.search = "entry-preview"
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
+        outline.configure()
+        outline.update(browser)
+        var calls: [([String], String, Bool)] = []
+        browser.onStatus = { calls.append(($0, $1, $2)) }
+        let screen = try #require(browser.groups.first?.children.first)
+        let menu = try #require(outline.statusMenu(for: screen))
+        let actions = menu.items.compactMap(\.submenu)
+        try #require(actions.count == 2)
+        for submenu in actions {
+            let settled = submenu.indexOfItem(withTitle: "Settled")
+            try #require(settled >= 0)
+            submenu.performActionForItem(at: settled)
+        }
+        try #require(calls.count == 2)
+        #expect(calls[0].0 == ["Sign In: key"])
+        #expect(calls[0].1 == "settled")
+        #expect(!calls[0].2)
+        #expect(calls[1].0.count == 5)
+        #expect(calls[1].2)
+    }
+
+    @Test func selectionFollowsVisibleRangesAndKeepsLastClickedPreview() {
+        let browser = browser()
+        let visible = ["Sign In: key", "Sign In: empty", "Setup: first"]
+        var previews: [String] = []
+        browser.onSelect = { previews.append($0) }
+        browser.reveal(visible[0])
+        browser.click(visible[2], visible: visible, shift: true, command: false)
+        #expect(browser.selected == Set(visible))
+        browser.click(visible[1], visible: visible, shift: false, command: true)
+        #expect(browser.selected == [visible[0], visible[2]])
+        #expect(browser.active == visible[1])
+        #expect(previews == [visible[2], visible[1]])
+        browser.search = "setup"
+        #expect(browser.selected == [visible[2]])
+    }
+
+    @Test func navigationContinuesFromTheOldPositionWhenRowsDisappear() {
+        let browser = browser()
+        browser.reveal("Sign In: visible")
+        browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
+        browser.move(1)
+        #expect(browser.active == "Sign In: empty")
+        browser.filter = .left
+        browser.rows["Sign In: empty"] = DebugBrowserStatus(status: "settled")
+        browser.move(-1)
+        #expect(browser.active == "Sign In: key")
+        browser.reveal("Setup: first")
+        browser.move(1)
+        #expect(browser.area == "Other")
+        #expect(browser.active == "New Screen: first")
+    }
+
+    @Test func removedNamesStayReachableAndNeverDuplicateCurrentStates() {
+        let browser = browser()
+        browser.orphanNames = ["Old: first", "Old: first", "Sign In: key"]
+        browser.reveal("Old: first")
+        #expect(browser.area == "Not in This Version")
+        #expect(browser.groups.flatMap(\.shown) == ["Old: first"])
+        #expect(browser.ordered.filter { $0 == "Sign In: key" }.count == 1)
+    }
+
+    @Test func foldingARowAboveTheViewportPreservesTheFirstVisibleState() throws {
+        let states = (0..<40).map { DebugScreen("row \($0)", "", DebugScenario()) }
+        let section = DebugSection("Rows", states)
+        let browser = DebugBrowser(parts: [DebugPart(title: "Sample", sections: [section])])
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
+        let outline = DebugStateOutline(frame: scroll.contentView.bounds)
+        outline.configure()
+        scroll.documentView = outline
+        browser.reveal("Rows: row 20")
+        outline.update(browser)
+        outline.scroll(NSPoint(x: 0, y: outline.rect(ofRow: 16).minY + 3))
+        func topState() throws -> String? {
+            let row = outline.rows(in: outline.visibleRect)
+            try #require(row.length > 0)
+            return (outline.item(atRow: row.location) as? DebugBrowserNode)?.name
+        }
+        let anchor = try #require(try topState())
+        browser.rows["Rows: row 1"] = DebugBrowserStatus(status: "settled")
+        outline.update(browser)
+        let after = try topState()
+        #expect(after == anchor)
+        #expect(browser.active == "Rows: row 20")
+    }
+
+    @Test func differentFixesAreReadyOnlyInAVersionWithBothCommits() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = DebugNoteStore(root: folder)
+        let name = "Sign In: wrong key"
+        let base = DebugNoteVersion(branch: "develop", inputs: ["develop": "base"])
+        let layout = DebugNoteVersion(branch: "layout", inputs: ["layout": "first"])
+        let copy = DebugNoteVersion(branch: "copy", inputs: ["copy": "second"])
+        for fix in [layout, copy] {
+            let comment = try store.publish(
+                DebugNoteDraft(
+                    names: [name], captured: name, version: base, window: "Main", theme: "light",
+                    mark: nil, picture: Data([1]), text: "Check the spacing"))
+            try store.ready(id: comment.id, revision: comment.revision, version: fix)
+        }
+        let notes = try store.load()
+        #expect(notes.fixCommits == ["first", "second"])
+        #expect(notes.browserRows(current: copy, included: [])[name]?.detail == "Ready in layout")
+        #expect(notes.browserRows(current: base, included: ["first", "second"])[name]?.ready == true)
+        _ = try store.setStatus(.settled, names: [name], version: layout, expected: notes)
+        let settled = try store.load()
+        #expect(settled.browserRows(current: base, included: [])[name]?.detail == "Settled in layout")
+        #expect(settled.browserRows(current: base, included: ["first"])[name]?.settled == true)
+    }
+
+    @Test func aSingleUndoRestoresTheWholeSelectionAndKeepsThemeVisits() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let build = DebugBuild(
+            id: "sample", branch: "develop", inputs: ["develop": "base"], builtAt: 0, app: "",
+            areas: [], screens: [], shared: false)
+        let board = DebugReviewBoard(root: folder, build: build)
+        let window = NSPanel(
+            contentRect: .zero, styleMask: [.titled, .utilityWindow], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        board.picker = window
+        let manager = try #require(window.undoManager)
+        let names = ["Sign In: wrong key", "Sign In: signing in"]
+        board.browser.onStatus(names, "settled", false)
+        board.seen(names[0], theme: "dark")
+        #expect(names.allSatisfy { board.browser.rows[$0]?.settled == true })
+        manager.undo()
+        #expect(names.allSatisfy { board.browser.rows[$0]?.settled != true })
+        #expect(board.browser.rows[names[0]]?.dark == true)
+        manager.redo()
+        #expect(names.allSatisfy { board.browser.rows[$0]?.settled == true })
+    }
+}

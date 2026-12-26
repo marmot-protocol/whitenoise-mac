@@ -1,0 +1,148 @@
+// coverage:ignore-file
+#if DEBUG
+    import AppKit
+    import Observation
+
+    /// A state has one status. A fix is only ready in builds containing every contributing commit.
+    extension DebugNotes {
+        var fixCommits: Set<String> {
+            let sources =
+                states.values.compactMap(\.version) + comments.flatMap { $0.targets.values.compactMap(\.version) }
+            return Set(
+                sources.flatMap { source in
+                    source.inputs.compactMap { branch, commit in
+                        ["develop", "debug-view-comments", "@fixtures"].contains(branch) ? nil : commit
+                    }
+                })
+        }
+
+        func browserRows(current: DebugNoteVersion, included: Set<String>) -> [String: DebugBrowserStatus] {
+            var open = [String: Int]()
+            var missing = [String: Set<String>]()
+            func qualify(_ version: DebugNoteVersion?, name: String) {
+                guard let version, version.branch != "develop" else { return }
+                for (branch, commit) in version.inputs
+                where branch != "develop" && branch != "debug-view-comments" && branch != "@fixtures"
+                    && current.inputs[branch] != commit && !included.contains(commit)
+                {
+                    missing[name, default: []].insert(branch)
+                }
+            }
+
+            for note in comments {
+                for (name, target) in note.targets {
+                    switch target.status {
+                    case .open: open[name, default: 0] += 1
+                    case .ready: qualify(target.version, name: name)
+                    case .closed: break
+                    }
+                }
+            }
+            var result = [String: DebugBrowserStatus]()
+            for (name, state) in states {
+                var detail: String?
+                if state.status == .settled || state.status == .ready {
+                    qualify(state.version, name: name)
+                    if let branches = missing[name] {
+                        let prefix = state.status == .ready ? "Ready in " : "Settled in "
+                        detail = prefix + branches.sorted().joined(separator: ", ")
+                    }
+                }
+                result[name] = DebugBrowserStatus(
+                    status: state.status?.rawValue ?? "", open: open[name, default: 0],
+                    light: state.seen.contains("light"), dark: state.seen.contains("dark"), detail: detail)
+            }
+            return result
+        }
+    }
+
+    @Observable
+    final class DebugReviewBoard {
+        let browser = DebugBrowser()
+        let store: DebugNoteStore?
+        let version: DebugNoteVersion?
+        private(set) var notes = DebugNotes()
+        var issue: String?
+        @ObservationIgnored weak var picker: NSWindow?
+        private var included = Set<String>()
+
+        init(root: URL?, build: DebugBuild?) {
+            store = root.map(DebugNoteStore.init)
+            version = build.map { DebugNoteVersion(branch: $0.branch, inputs: $0.inputs) }
+            browser.onStatus = { [weak self] names, value, hidden in
+                self?.change(names: Set(names), value: value, hidden: hidden)
+            }
+        }
+
+        func refresh(included commits: [String]? = nil) {
+            guard let store, let version else { return }
+            do {
+                let updated = try store.load()
+                let evidence = commits.map { Set($0) } ?? included
+                guard updated != notes || evidence != included else { return }
+                included = evidence
+                notes = updated
+                browser.orphanNames = Array(Set(notes.comments.flatMap(\.names))).sorted()
+                browser.rows = notes.browserRows(current: version, included: evidence)
+            } catch { issue = error.localizedDescription }
+        }
+
+        func seen(_ name: String, theme: String) {
+            guard let store, version != nil, notes.states[name]?.seen.contains(theme) != true else { return }
+            do {
+                try store.seen(name, theme: theme)
+                refresh()
+            } catch { issue = error.localizedDescription }
+        }
+
+        private func change(names: Set<String>, value: String, hidden: Bool) {
+            guard let version, let store, let picker else {
+                issue = "Open a version from the branch menu to set a status."
+                return
+            }
+            let status = DebugNoteStatus(rawValue: value)
+            guard !names.isEmpty, status != nil || value == "clear" else { return }
+            let snapshot = notes
+            picker.makeKeyAndOrderFront(nil)
+            picker.makeFirstResponder(nil)
+            do {
+                if hidden {
+                    let alert = NSAlert()
+                    alert.messageText = "Change all \(names.count) states?"
+                    alert.informativeText = "This includes states hidden by the filter."
+                    alert.addButton(withTitle: "Change All")
+                    alert.addButton(withTitle: "Cancel")
+                    guard alert.runModal() == .alertFirstButtonReturn else { return }
+                }
+                let change: DebugNoteUndo
+                do {
+                    change = try store.setStatus(status, names: names, version: version, expected: snapshot)
+                } catch DebugNoteError.confirm(let count) {
+                    let alert = NSAlert()
+                    alert.messageText = names.count == 1 ? "Settle this state?" : "Settle \(names.count) states?"
+                    alert.informativeText =
+                        names.count == 1
+                        ? "This state has open comments." : DebugNoteError.confirm(count).localizedDescription
+                    alert.addButton(withTitle: "Settle")
+                    alert.addButton(withTitle: "Cancel")
+                    guard alert.runModal() == .alertFirstButtonReturn else { return }
+                    change = try store.setStatus(
+                        status, names: names, version: version, expected: snapshot, confirmed: true)
+                }
+                register(change)
+            } catch { issue = error.localizedDescription }
+            refresh()
+        }
+
+        private func register(_ change: DebugNoteUndo) {
+            guard !change.isEmpty, let manager = picker?.undoManager else { return }
+            manager.registerUndo(withTarget: self) { board in
+                do {
+                    if let reverse = try board.store?.undo(change) { board.register(reverse) }
+                } catch { board.issue = error.localizedDescription }
+                board.refresh()
+            }
+            manager.setActionName("Status Change")
+        }
+    }
+#endif
