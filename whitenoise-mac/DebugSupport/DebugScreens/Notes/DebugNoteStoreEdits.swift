@@ -10,6 +10,18 @@
         case restore(DebugNote, at: Int, DebugNoteUndo?)
     }
 
+    nonisolated extension DebugNotes {
+        // Inserting a comment owns only the status changes it actually made. A shared
+        // comment can reopen one state while the others already needed work.
+        func commentStatusChange(from before: [String: DebugNoteUndo.Row]) -> DebugNoteUndo? {
+            let changed = before.filter { name, row in
+                row.status != states[name]?.status || row.version != states[name]?.version
+            }
+            guard !changed.isEmpty else { return nil }
+            return DebugNoteUndo(before: changed, after: rows(Set(changed.keys)))
+        }
+    }
+
     nonisolated extension DebugNoteStore {
         func apply(_ change: DebugCommentChange) throws -> DebugCommentChange {
             try transaction { notes in
@@ -31,8 +43,9 @@
                     expected.revision = notes.comments[index].revision
                     guard notes.comments[index] == expected else { throw DebugNoteError.changed }
                     if let status {
-                        guard notes.rows(Set(note.names)) == status.after else { throw DebugNoteError.changed }
-                        notes.apply(status.before)
+                        // A newer status or another agent's work wins on that row.
+                        let current = notes.rows(Set(status.after.keys))
+                        notes.apply(status.before.filter { current[$0.key] == status.after[$0.key] })
                     }
                     notes.comments.remove(at: index)
                     return .restore(note, at: index, status)
@@ -48,29 +61,23 @@
                     }
                     let names = Set(note.names)
                     let before = notes.rows(names)
-                    if let status, before == status.before {
-                        notes.apply(status.after)
-                    } else {
-                        // An agent may have finished the remaining comments during deletion.
-                        // Reopen only the affected rows, keeping everyone else's work intact.
-                        for (name, target) in note.targets {
-                            let row = before[name]?.status
-                            if target.status == .open, row == .ready || row == .settled {
-                                notes.states[name]?.status = .needsWork
-                                notes.states[name]?.version = note.version
-                            } else if target.status == .ready, row == .settled {
-                                notes.states[name]?.status = .ready
-                                notes.states[name]?.version = target.version
-                            }
+                    // Reapply each automatic change only while its row still matches.
+                    // On a newer row preserve other targets and reopen the restored work.
+                    let replay = status?.after.filter { before[$0.key] == status?.before[$0.key] } ?? [:]
+                    notes.apply(replay)
+                    for (name, target) in note.targets where replay[name] == nil {
+                        let row = before[name]?.status
+                        if target.status == .open, row == .ready || row == .settled {
+                            notes.states[name]?.status = .needsWork
+                            notes.states[name]?.version = note.version
+                        } else if target.status == .ready, row == .settled {
+                            notes.states[name]?.status = .ready
+                            notes.states[name]?.version = target.version
                         }
                     }
-                    // Repeating a deletion should depend on the other targets only
-                    // when restoring this comment actually changed the row.
-                    let changedStatus = before != notes.rows(names)
                     note.revision = UUID()
                     notes.comments.insert(note, at: min(index, notes.comments.count))
-                    let undo = changedStatus ? DebugNoteUndo(before: before, after: notes.rows(names)) : nil
-                    return .remove(note, undo)
+                    return .remove(note, notes.commentStatusChange(from: before))
                 }
             }
         }

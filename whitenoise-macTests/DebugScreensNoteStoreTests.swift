@@ -38,6 +38,23 @@ nonisolated struct DebugScreensNoteStoreTests {
         #expect(try store.load().openCount("Sign In") == 0)
     }
 
+    @Test func undoAddingASharedCommentRestoresOnlyItsOwnStatuses() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let first = try store.publish(draft())
+        _ = try store.setStatus(.settled, names: ["Loading"], version: fix, expected: store.load())
+        let added = try store.publishWithUndo(draft(["Sign In", "Loading"]))
+        try store.ready(id: first.id, revision: first.revision, version: fix)
+        let redo = try store.apply(#require(added.undo))
+        let undone = try store.load()
+        #expect(undone.comments.map(\.id) == [first.id])
+        #expect(undone.comments.first?.targets["Sign In"]?.status == .ready)
+        #expect(undone.states["Loading"]?.status == .settled)
+        _ = try store.apply(redo)
+        let redone = try store.load()
+        #expect(redone.states["Loading"]?.status == .needsWork)
+        #expect(redone.comments.first?.targets["Sign In"]?.version == fix)
+    }
+
     @Test func sharedCommentAndUndoKeepUnrelatedEdits() throws {
         defer { try? FileManager.default.removeItem(at: store.root) }
         let first = try store.publish(draft(["Sign In", "Loading", "Error"]))

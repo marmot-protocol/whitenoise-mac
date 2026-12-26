@@ -557,12 +557,16 @@
         private func registerDiscard(_ id: UUID, title: String) {
             guard let manager = board.picker?.undoManager else { return }
             manager.registerUndo(withTarget: draftActions) { [weak self] _ in
-                if self?.draft?.id == id { self?.discard() }
+                if self?.draft?.id == id { self?.discard(title: title) }
             }
             manager.setActionName(title)
         }
 
         func discard() {
+            discard(title: "Delete Comment")
+        }
+
+        private func discard(title: String) {
             guard let store = board.store else { return }
             do {
                 try finishWriting()
@@ -573,20 +577,22 @@
                 let actions = draftActions
                 draftActions = NSObject()
                 let manager = board.picker?.undoManager
-                manager?.registerUndo(withTarget: self) { session in session.restoreDraft(saved, actions: actions) }
-                manager?.setActionName("Delete Comment")
+                manager?.registerUndo(withTarget: self) { session in
+                    session.restoreDraft(saved, actions: actions, title: title)
+                }
+                manager?.setActionName(title)
                 refresh()
             } catch { draftError = error.localizedDescription }
         }
 
-        private func restoreDraft(_ saved: DebugNoteDraft, actions: NSObject) {
+        private func restoreDraft(_ saved: DebugNoteDraft, actions: NSObject, title: String) {
             guard let store = board.store, draft == nil else { return }
             do {
                 draft = try store.restoreDraft(saved)
                 cancelTool()
                 draftActions = actions
                 selected = saved.mark == nil ? nil : saved.id
-                registerDiscard(saved.id, title: "Delete Comment")
+                registerDiscard(saved.id, title: title)
                 refresh()
             } catch { board.issue = error.localizedDescription }
         }

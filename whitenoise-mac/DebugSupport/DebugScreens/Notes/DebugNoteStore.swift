@@ -138,8 +138,7 @@
                     notes.states[name]?.version = comment.version
                 }
                 notes.comments.append(comment)
-                let status = DebugNoteUndo(before: before, after: notes.rows(names))
-                return (comment, .remove(comment, status))
+                return (comment, .remove(comment, notes.commentStatusChange(from: before)))
             }
         }
 
