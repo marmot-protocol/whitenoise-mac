@@ -27,9 +27,10 @@ struct DirectChatChooserPresentation: Identifiable, Equatable {
 
 /// Pure decisions for the chooser, testable without a workspace.
 nonisolated enum DirectChatChoices {
-    /// Every direct chat with `peerAccountIdHex` the viewer is still in, newest activity first.
+    /// Every direct chat with `peerAccountIdHex` that can go on, newest activity first: the ones MDK
+    /// itself would reuse (`select_reusable_direct_conversation`).
     ///
-    /// A chat the viewer left or was removed from is not one they can continue, so it is not
+    /// A chat either person has left, one the viewer is leaving and one that has ended are not
     /// offered; starting a new one is. Archived chats are offered and marked, the way iOS does.
     ///
     /// Matching relies on `directPeerAccountIdHex`, which the chat list fills in when it enriches
@@ -47,8 +48,11 @@ nonisolated enum DirectChatChoices {
         return (active.map { ($0, false) } + archived.map { ($0, true) })
             .filter { chat, _ in
                 chat.isDirect
-                    && chat.selfMembership == .member
                     && chat.directPeerAccountIdHex?.lowercased() == peer
+                    // MDK counts an unnamed chat as a group once the other person has left it.
+                    && !chat.isAuthoritativeGroup
+                    && !chat.belongsToLeft
+                    && !chat.leaveRequestPending
             }
             .filter { chat, _ in seen.insert(chat.id).inserted }
             .map { DirectChatChoice(chat: $0, isArchived: $1) }
