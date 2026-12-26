@@ -137,7 +137,7 @@
                         w.isSearchingPeople = state == .searching
                     case .none, .absent: await search(app, query: "Isobel")
                     case .found, .resolving, .invalid:
-                        if state == .resolving { app.runtime.memberLookupGates[Person.farid.id] = app.holdAction() }
+                        if state == .resolving { app.runtime.memberLookupGates[Person.farid.id] = [app.holdAction()] }
                         w.newChatQuery = state == .invalid ? app.owner.accountIdHex : Person.farid.id
                     default: break
                     }
@@ -189,7 +189,8 @@
                 case .found: return w.resolvedNewChatRecipient?.accountIdHex == Person.farid.id
                 case .invalid: return app.showsText("yourself")
                 case .resolving:
-                    return w.isResolvingNewChat && app.runtime.memberLookupGates[Person.farid.id]?.didReach == true
+                    return w.isResolvingNewChat
+                        && app.runtime.memberLookupGates[Person.farid.id]?.first?.didReach == true
                 case .some, .all, .unnamed: return app.shows("compose.invite")
                 case .setup, .named: return app.shows("compose.create") && w.newChatName.isEmpty == (state == .setup)
                 case .source: return app.shows("Find image on web")

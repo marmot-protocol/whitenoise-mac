@@ -1221,7 +1221,7 @@
         var keepsPublishedProfiles = false
         /// The only profile `groups` belong to, for the debug screens. Nil gives every profile the same chats.
         var chatsOwnerAccountRef: String?
-        var memberLookupGates: [String: AsyncFfiGate] = [:]
+        var memberLookupGates: [String: [AsyncFfiGate]] = [:]
         var nextReportsGate: BlockingFfiGate?
         var reportGate: AsyncFfiGate?
         var reportFailure: MarmotKitError?

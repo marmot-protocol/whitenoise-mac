@@ -84,7 +84,8 @@
                 case .busy: return w.isSavingGroupProfile && !app.canPress("Invite")
                 case .sending: return app.runtime.didReachGroupMutationGate
                 case .resolving:
-                    return app.runtime.memberLookupGates[Person.farid.id]?.didReach == true && !w.newChatQuery.isEmpty
+                    return app.runtime.memberLookupGates[Person.farid.id]?.last?.didReach == true
+                        && !w.newChatQuery.isEmpty
                         && !app.canPress("Invite") && app.canPress("Cancel")
                 case .missing, .several, .unknown: return app.shows("addMembers.notOnWhiteNoise")
                 case .invalid: return app.showsText("Enter a valid")
@@ -94,22 +95,23 @@
                 }
             }
         }
-        /// Presses Invite in the moment after pasting, before the field looks the key up by itself.
+        /// Presses Invite in the moment after pasting, before the field looks the key up by itself. Both
+        /// look-ups are held: once either ended, the invitation would go out.
         private static func inviteBeforeLookup(_ app: DebugApp) async {
             let w = app.workspace
             for _ in 0..<10 where !Task.isCancelled {
-                let gate = app.holdAction()
-                app.runtime.memberLookupGates[Person.farid.id] = gate
+                let gates = [app.holdAction(), app.holdAction()]
+                app.runtime.memberLookupGates[Person.farid.id] = gates
                 w.newChatQuery = Person.farid.id
-                await app.wait { app.canPress("Invite") || gate.didReach }
-                if !gate.didReach { await app.press("Invite") }
-                await app.wait { gate.didReach }
-                // When Invite was first, the field's own look-up isn't held and soon ends.
-                for _ in 0..<20 where w.isResolvingNewChat && !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(50))
+                await app.wait { app.canPress("Invite") || gates[0].didReach }
+                if !gates[0].didReach, await app.press("Invite") {
+                    for _ in 0..<100 where !gates[1].didReach && !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    if gates[1].didReach { return }
                 }
-                if !w.isResolvingNewChat { return }
-                gate.release()
+                // The field was first, and Invite can't be pressed until it is done.
+                for gate in gates { gate.release() }
                 w.clearComposeSearch()
                 try? await Task.sleep(for: .milliseconds(300))
             }

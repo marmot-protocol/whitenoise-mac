@@ -81,7 +81,7 @@
                 _refreshedProfileIds.append(accountIdHex)
                 _lastProfileRefreshRelays = relays
             }
-            await memberLookupGates[accountIdHex]?.passIfArmed()
+            for gate in memberLookupGates[accountIdHex] ?? [] { await gate.passIfArmed() }
             if let delay = profileRefreshDelaysByAccountId[accountIdHex] {
                 try await Task.sleep(nanoseconds: delay)
             }
