@@ -5,7 +5,7 @@ import Observation
 /// MDK's warnings about the signed-in account's relays: event limits too small for White Noise,
 /// inbox relays that turn senders away, relays that are unreachable or refused.
 ///
-/// MDK owns the checks, thresholds, severities and the 14-day dismissal (mdk,
+/// MDK owns the checks, thresholds and severities (mdk,
 /// `docs/marmot-architecture/account-relay-health.md`). This mirrors its answer and never judges a
 /// relay itself. Owned by `AccountScope`, so an account switch discards it.
 @MainActor
@@ -18,7 +18,6 @@ final class RelayHealthViewModel {
     /// Inbox only: for the other list MDK would remove two working relays every new account starts
     /// with (mdk#4947).
     private(set) var inboxRepair: RelayRepairProposalFfi?
-    private(set) var isDismissing = false
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let accountIdHex: String
@@ -33,20 +32,11 @@ final class RelayHealthViewModel {
         self.runtime = runtime
     }
 
-    /// Every warning, dismissed ones included, in MDK's order: the most severe first.
+    /// Every warning, in MDK's order: the most severe first.
     var warnings: [AccountRelayWarningFfi] { health?.warnings ?? [] }
 
-    /// The one warning the sidebar shows. Notices stay in Settings → Relays, and so does a size limit
-    /// on relays outside the inbox list: MDK warns about two of the relays every new account starts
-    /// with, though it sends neither invitations nor group updates there.
-    /// shortcut: a relay too small even for key packages is not shown here either, drop the size rule
-    /// once mdk#4947 is fixed.
-    var sidebarWarning: AccountRelayWarningFfi? {
-        warnings.first {
-            !$0.dismissed && $0.severity != .notice
-                && ($0.kind != .relayEventLimitTooSmall || affectsInbox($0))
-        }
-    }
+    /// The one warning the sidebar shows. Everything that is not critical stays in Settings → Relays.
+    var sidebarWarning: AccountRelayWarningFfi? { warnings.first { $0.severity == .critical } }
 
     func affectsInbox(_ warning: AccountRelayWarningFfi) -> Bool {
         health?.rows.contains { $0.roles.contains(.inbox) && warning.relays.contains($0.url) } == true
@@ -96,19 +86,6 @@ final class RelayHealthViewModel {
         guard !Task.isCancelled else { return }
         health = next
         inboxRepair = repair
-    }
-
-    /// Hides the warning from the sidebar until MDK raises it again. If MDK refuses, it stays shown.
-    func dismiss(_ warning: AccountRelayWarningFfi) async {
-        guard let runtime, !isDismissing else { return }
-        isDismissing = true
-        defer { isDismissing = false }
-        _ = try? await runtime.dismissRelayWarning(
-            accountRef: accountRef,
-            kind: warning.kind,
-            affectedRelaysFingerprint: warning.affectedRelaysFingerprint
-        )
-        await refresh()
     }
 
     private func observe(_ events: RuntimeEvents) async {

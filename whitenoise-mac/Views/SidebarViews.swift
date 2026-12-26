@@ -1217,8 +1217,8 @@ private struct SidebarAccountNoticeRows: View {
                 .padding(.bottom, bottomMargin(for: .deviceLinkNotices))
                 .modifier(SidebarNoticeRowHeightReader(row: .deviceLinkNotices, onChange: onRowHeightChange))
             }
-            if let relayHealth, let warning = relayHealth.sidebarWarning {
-                RelayWarningBanner(model: relayHealth, warning: warning, onOpenRelaysSettings: onOpenRelaysSettings)
+            if let warning = relayHealth?.sidebarWarning {
+                RelayWarningBanner(warning: warning, onOpenRelaysSettings: onOpenRelaysSettings)
                     .padding(.bottom, bottomMargin(for: .relayWarning))
                     .modifier(SidebarNoticeRowHeightReader(row: .relayWarning, onChange: onRowHeightChange))
             }

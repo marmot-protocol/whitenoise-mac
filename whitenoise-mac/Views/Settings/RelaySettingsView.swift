@@ -89,7 +89,7 @@ struct RelayListSettingsView: View {
                 }
             }
 
-            // Every warning, those dismissed from the sidebar included: this is where they are fixed.
+            // Every warning, not only the critical one in the sidebar: this is where they are fixed.
             if let relayHealth, !relayHealth.warnings.isEmpty {
                 SettingsSection(showsFooterActions: relayHealth.inboxRepair != nil) {
                     ForEach(relayHealth.warnings, id: \.self) { warning in

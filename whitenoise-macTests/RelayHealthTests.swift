@@ -5,7 +5,7 @@ import os
 
 @testable import whitenoise_mac
 
-/// MDK's relay warnings: which one reaches the sidebar, how it is dismissed, and what it says.
+/// MDK's relay warnings: which one reaches the sidebar, what it says, and the fix for it.
 @MainActor
 struct RelayHealthTests: WorkspaceTestSupport {
     private static let account = AccountItem.samples[0]
@@ -15,12 +15,12 @@ struct RelayHealthTests: WorkspaceTestSupport {
 
     private static func warning(
         _ kind: RelayWarningKindFfi, _ severity: RelayWarningSeverityFfi, relays: [String] = [inboxURL],
-        observed: UInt64? = nil, recommended: UInt64? = nil, dismissed: Bool = false
+        observed: UInt64? = nil, recommended: UInt64? = nil
     ) -> AccountRelayWarningFfi {
         AccountRelayWarningFfi(
             kind: kind, severity: severity, relays: relays, actions: [], observedValue: observed,
-            recommendedValue: recommended, dismissed: dismissed,
-            affectedRelaysFingerprint: relays.joined(), dismissedUntilUnix: nil)
+            recommendedValue: recommended, dismissed: false,
+            affectedRelaysFingerprint: "", dismissedUntilUnix: nil)
     }
 
     private static func row(_ url: String, _ roles: [RelayRoleFfi]) -> RelayHealthRowFfi {
@@ -44,38 +44,28 @@ struct RelayHealthTests: WorkspaceTestSupport {
             accountRef: Self.account.accountRef, accountIdHex: Self.account.accountIdHex, runtime: runtime)
     }
 
-    @Test func theSidebarShowsOnlyWarningsThatNeedAttentionNow() async {
-        func shown(_ warnings: AccountRelayWarningFfi...) async -> RelayWarningKindFfi? {
-            let runtime = FakeMarmotRuntime(accounts: [])
-            runtime.relayHealthRecord = Self.health(warnings)
-            let model = makeModel(runtime)
-            await model.refresh()
-            return model.sidebarWarning?.kind
-        }
+    @Test func theSidebarShowsOnlyACriticalWarning() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = makeModel(runtime)
+        let others = [Self.warning(.relayEventLimitTooSmall, .warning), Self.warning(.singleInboxRelay, .notice)]
 
-        #expect(await shown() == nil)
-        #expect(await shown(Self.warning(.inboxListEmpty, .critical, relays: [])) == .inboxListEmpty)
-        #expect(await shown(Self.warning(.singleInboxRelay, .notice)) == nil)
-        #expect(await shown(Self.warning(.relayEventLimitTooSmall, .warning)) == .relayEventLimitTooSmall)
-        // The relays a new account starts with raise this one on the profile list alone (mdk#4947).
-        #expect(await shown(Self.warning(.relayEventLimitTooSmall, .warning, relays: [Self.profileURL])) == nil)
-        #expect(
-            await shown(
-                Self.warning(.inboxRelayFailing, .warning, dismissed: true),
-                Self.warning(.inboxRelayRestrictsSenders, .warning)) == .inboxRelayRestrictsSenders)
+        runtime.relayHealthRecord = Self.health(others)
+        await model.refresh()
+        #expect(model.sidebarWarning == nil && model.warnings == others)
+
+        runtime.relayHealthRecord = Self.health([Self.warning(.inboxListEmpty, .critical, relays: [])] + others)
+        await model.refresh()
+        #expect(model.sidebarWarning?.kind == .inboxListEmpty)
     }
 
-    @Test func dismissingLeavesTheSidebarButNotTheSettingsList() async throws {
+    @Test func onlyAWarningAboutAnInboxRelayAffectsTheInbox() async {
         let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.relayHealthRecord = Self.health([Self.warning(.inboxRelayRestrictsSenders, .warning)])
+        runtime.relayHealthRecord = Self.health([])
         let model = makeModel(runtime)
         await model.refresh()
 
-        await model.dismiss(try #require(model.sidebarWarning))
-
-        #expect(model.sidebarWarning == nil)
-        #expect(model.warnings.map(\.dismissed) == [true])
-        #expect(!model.isDismissing)
+        #expect(model.affectsInbox(Self.warning(.relayEventLimitTooSmall, .warning)))
+        #expect(!model.affectsInbox(Self.warning(.relayEventLimitTooSmall, .warning, relays: [Self.profileURL])))
     }
 
     @Test func anOlderAnswerNeverReplacesANewerOne() async {
@@ -93,7 +83,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         gate.release()
         await older.value
 
-        #expect(model.sidebarWarning?.kind == .inboxRelayFailing)
+        #expect(model.warnings.map(\.kind) == [.inboxRelayFailing])
     }
 
     /// The fix sheet goes on with what this read brought, while the page behind it starts one of its own.
@@ -106,7 +96,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         let model = makeModel(runtime)
         let first = Task {
             await model.refresh()
-            return model.sidebarWarning?.kind
+            return model.warnings.first?.kind
         }
         await gates[0].waitUntilReached()
         runtime.relayHealthRecord = Self.health([Self.warning(.inboxRelayFailing, .warning)])
@@ -141,7 +131,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
 
         await model.refresh()
 
-        #expect(model.sidebarWarning?.kind == .inboxRelayFailing)
+        #expect(model.warnings.map(\.kind) == [.inboxRelayFailing])
     }
 
     @Test func onlyThisAccountsChangeEventReReads() async {
@@ -166,7 +156,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
             .relayHealthChanged(accountIdHex: Self.account.accountIdHex.uppercased(), accountLabel: "jeff"))
         await Self.waitUntil { eventsAskedFor.withLock { $0 } == 3 }
         #expect(runtime.relayHealthCallCount == 2)
-        #expect(model.sidebarWarning?.kind == .inboxRelayFailing)
+        #expect(model.warnings.map(\.kind) == [.inboxRelayFailing])
     }
 
     @Test func theSizeLimitWordingNamesTheSizesAndMentionsInvitationsOnlyForInboxRelays() {
@@ -355,8 +345,9 @@ struct RelayHealthTests: WorkspaceTestSupport {
     @Test func theSidebarDrawsTheWarningAndSettingsListsEveryOneWithItsRelay() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.relayHealthRecord = Self.health([
+            Self.warning(.noAllowedInboxRelay, .critical),
             Self.warning(.relayEventLimitTooSmall, .warning, observed: 65_526, recommended: 131_072),
-            Self.warning(.singleInboxRelay, .notice, dismissed: true),
+            Self.warning(.singleInboxRelay, .notice),
         ])
         let model = makeModel(runtime)
         await model.refresh()
@@ -367,8 +358,7 @@ struct RelayHealthTests: WorkspaceTestSupport {
         defer { sidebar.close() }
         #expect(
             await sidebar.settleDrawing {
-                DrawnText.contains("Relay Message Size Limit Is Low", in: $0)
-                    && DrawnText.contains("Edit Relays", in: $0)
+                DrawnText.contains("No Usable Inbox Relay", in: $0) && DrawnText.contains("Edit Relays", in: $0)
             } != nil)
 
         runtime.relayRepair = Self.repair()
@@ -383,7 +373,8 @@ struct RelayHealthTests: WorkspaceTestSupport {
             size: CGSize(width: 760, height: 640))
         defer { settings.close() }
         for text in [
-            "Relay Message Size Limit Is Low", "Only One Working Inbox Relay", "inbox.example.com", "Suggest a Fix",
+            "No Usable Inbox Relay", "Relay Message Size Limit Is Low", "Only One Working Inbox Relay",
+            "inbox.example.com", "Suggest a Fix",
         ] {
             #expect(await settings.settleDrawing { DrawnText.contains(text, in: $0) } != nil)
         }

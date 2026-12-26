@@ -225,7 +225,7 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
-        /// `accountRelayHealth`: no warnings by default. `dismissRelayWarning` marks the matching one.
+        /// `accountRelayHealth`: no warnings by default.
         var relayHealthRecord: AccountRelayHealthFfi {
             get { recordedStateLock.withLock { _relayHealthRecord } }
             set { recordedStateLock.withLock { _relayHealthRecord = newValue } }

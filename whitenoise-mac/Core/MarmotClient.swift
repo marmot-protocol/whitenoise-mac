@@ -65,10 +65,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// The account's relays and MDK's warnings about them. A local read that never dials; re-read on
     /// `relayHealthChanged`.
     func accountRelayHealth(accountRef: String) async throws -> AccountRelayHealthFfi
-    /// Snoozes one warning for MDK's 14 days. Refused for a critical one.
-    func dismissRelayWarning(
-        accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
-    ) async throws -> AccountRelayHealthFfi
     /// The changes MDK proposes for relay lists that need fixing. A local read that never dials,
     /// signs or publishes.
     func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws -> RelayRepairProposalFfi

@@ -353,17 +353,6 @@
             try await relayHealthHandler?(call)
             return answer
         }
-        func dismissRelayWarning(
-            accountRef: String, kind: RelayWarningKindFfi, affectedRelaysFingerprint: String
-        ) async throws -> AccountRelayHealthFfi {
-            for index in relayHealthRecord.warnings.indices
-            where relayHealthRecord.warnings[index].kind == kind
-                && relayHealthRecord.warnings[index].affectedRelaysFingerprint == affectedRelaysFingerprint
-            {
-                relayHealthRecord.warnings[index].dismissed = true
-            }
-            return relayHealthRecord
-        }
         func proposeRelayRepair(accountRef: String, scope: RelayRepairScopeFfi) async throws
             -> RelayRepairProposalFfi
         {
