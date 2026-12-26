@@ -140,8 +140,8 @@ final class SuspendingMicrophoneAccessGate: @unchecked Sendable {
         }
     }
 
-    func waitUntilRequested(timeout: DispatchTime = .now() + 2) async -> Bool {
-        await waitForSemaphore(requested, timeout: timeout) == .success
+    func waitUntilRequested() async -> Bool {
+        await waitForSemaphore(requested) == .success
     }
 
     func grantAccess() {
