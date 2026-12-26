@@ -44,6 +44,9 @@ White Noise for macOS keeps a strict channel boundary between branches:
   (`dev.ipf.whitenoise.mac.staging`).
 - By default it pushes a lightweight `staging/YYYY.MM.DD` (or `staging/YYYY.MM.DD-<run>`)
   bookmark tag on that `develop` commit. Legacy `testflight/*` tags are retired.
+- The nightly run builds nothing when that commit already has a staging tag, or when the newest finished
+  Full CI run on `develop` did not pass (cancelled runs do not count). Fix `develop`, or rerun a failure
+  that was a flake, and the next night builds again. A run started by hand always builds.
 - A staging tag can only be rebuilt while its RC exists (30 days).
 
 ## Shipping to production: `master`
