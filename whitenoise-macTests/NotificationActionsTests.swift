@@ -484,6 +484,24 @@ struct NotificationActionsTests {
         #expect(center.deliveredRequests.map(\.identifier) == ["other-chat", "other-profile", "device-alert"])
     }
 
+    /// A preview would go on showing what was said in the chat. Its profile need not be the open one.
+    @Test func deletingAChatClearsItsNotificationsAndNoOthers() async throws {
+        let (_, workspace, center, _) = await Self.makeWorkspace()
+        for delivered in [
+            Self.makeDelivered("this-chat", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId),
+            Self.makeDelivered("other-chat", account: Self.secondaryAccount, groupIdHex: Self.primaryGroupId),
+            Self.makeDelivered("other-profile", account: Self.primaryAccount, groupIdHex: Self.secondaryGroupId),
+        ] {
+            center.seedDelivered(delivered)
+        }
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await ChatDeletion.cleanUp(after: Self.secondaryGroupId, accountId: account.id, in: workspace)
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["other-chat", "other-profile"])
+    }
+
     @Test func replySendsToExactInactiveAccountMarksReadAndKeepsOpenTapWorking() async {
         let (runtime, workspace, center, _) = await Self.makeWorkspace()
         let info = Self.makeUserInfo()
