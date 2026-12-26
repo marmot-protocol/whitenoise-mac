@@ -87,19 +87,21 @@
 
         /// The button pressed once more after it failed. The earlier error stays until this one is answered.
         static func again(
-            _ title: String, _ note: String, on base: DebugScreen, pressing button: String
+            _ title: String, _ note: String, on base: DebugScreen, pressing buttons: [String]
         ) -> DebugScreen {
             base.askingAgain(
                 title, note,
                 asking: { app in
                     DebugSetupScript(holdStep: true).install(on: app.runtime)
-                    await app.wait { app.canPress(button) }
-                    await app.press(button)
+                    for button in buttons {
+                        await app.wait { app.canPress(button) }
+                        await app.press(button)
+                    }
                 }, isAsking: { $0.onboarding?.isBusy == true && $0.runtime.onboardingRunGate.didReach })
         }
 
         /// A button that was pressed, with what it asked for still going on.
-        private static func held(
+        static func held(
             _ title: String, _ note: String, on base: DebugScenario, pressing buttons: [String],
             step: OnboardingStepFfi = .relays
         ) -> DebugScreen {
@@ -168,14 +170,14 @@
                 again(
                     "searching again", "Search Relay was pressed again and the earlier error is still there.",
                     on: failedSearch,
-                    pressing: "Search Relay"),
+                    pressing: ["Search Relay"]),
                 held(
                     "reviewing changes", "Review Changes was pressed and the new list is being checked.",
                     on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
                 failedReview,
                 again(
                     "reviewing again", "Review Changes was pressed again and the earlier error is still there.",
-                    on: failedReview, pressing: "Review Changes"),
+                    on: failedReview, pressing: ["Review Changes"]),
                 setup(
                     "review changes, same role", "Every relay in the new list is for reading and writing.",
                     DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
@@ -221,7 +223,7 @@
             }
         }
 
-        private static var failedSave: DebugScreen {
+        static var failedSave: DebugScreen {
             let list = unconfirmedRelays(refusal: .TransportClosed)
             return DebugScreen(
                 "couldn’t save anyway", "Save Anyway was pressed and the list couldn’t be shared.",
@@ -242,7 +244,7 @@
             }
         }
 
-        private static func unconfirmedRelays(hold: Bool = false, refusal: MarmotKitError? = nil) -> DebugScenario {
+        static func unconfirmedRelays(hold: Bool = false, refusal: MarmotKitError? = nil) -> DebugScenario {
             scenario(
                 setup: .init(
                     snapshot: DebugSetup.snapshot(

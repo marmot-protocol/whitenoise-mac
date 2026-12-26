@@ -37,10 +37,12 @@
             return app.showsText(error)
         }
 
+        private static let needsRecovery = DebugScreen(
+            "needs recovery", "The saved setup can’t be read. Recovering signs out and goes back to Welcome.",
+            unreadableSetup())
+
         private static let setup: [DebugScreen] = [
-            DebugScreen(
-                "needs recovery", "The saved setup can’t be read. Recovering signs out and goes back to Welcome.",
-                unreadableSetup()),
+            needsRecovery,
             DebugScreen(
                 "needs recovery, remote signer", "The same, for a profile that uses a remote signer.",
                 unreadableSetup(isExternalSigner: true)),
@@ -49,7 +51,11 @@
             recoveryFailed,
             DebugOnboarding.again(
                 "recovering again", "Recovery was started again and the earlier error is still there.",
-                on: recoveryFailed, pressing: "Recover Sign-In Setup"),
+                on: recoveryFailed, pressing: ["Recover Sign-In Setup"]),
+            DebugOnboarding.cancelling(
+                "cancelling sign-in", "Cancelling was confirmed without choosing to recover.", on: needsRecovery),
+            DebugOnboarding.couldntCancel(
+                "Cancelling failed and recovery hasn’t been acknowledged.", on: needsRecovery),
         ]
 
         private static func recoveryAction(recovering: Bool) -> DebugScreen {

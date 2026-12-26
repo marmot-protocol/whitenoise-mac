@@ -84,7 +84,7 @@
                 case .busy: return w.isSavingGroupProfile && !app.canPress("Invite")
                 case .sending: return app.runtime.didReachGroupMutationGate
                 case .resolving:
-                    return app.runtime.memberLookupGate?.didReach == true && !w.newChatQuery.isEmpty
+                    return app.runtime.memberLookupGates[Person.farid.id]?.didReach == true && !w.newChatQuery.isEmpty
                         && !app.canPress("Invite") && app.canPress("Cancel")
                 case .missing, .several, .unknown: return app.shows("addMembers.notOnWhiteNoise")
                 case .invalid: return app.showsText("Enter a valid")
@@ -99,7 +99,7 @@
             let w = app.workspace
             for _ in 0..<10 where !Task.isCancelled {
                 let gate = app.holdAction()
-                app.runtime.memberLookupGate = gate
+                app.runtime.memberLookupGates[Person.farid.id] = gate
                 w.newChatQuery = Person.farid.id
                 await app.wait { app.canPress("Invite") || gate.didReach }
                 if !gate.didReach { await app.press("Invite") }

@@ -48,7 +48,7 @@
             ).shows(in: .card) { $0.onboarding?.isBusy == true && $0.shows("Try Again") }
         }
 
-        private static func showsSetupError(_ app: DebugApp) -> Bool {
+        static func showsSetupError(_ app: DebugApp) -> Bool {
             guard let error = app.onboarding?.error else { return false }
             return app.showsText(error)
         }
@@ -76,14 +76,43 @@
             ).shows(in: .card, when: showsSetupError)
         }
 
-        private static func cancelSignIn(_ app: DebugApp) async {
+        static func cancelSignIn(_ app: DebugApp) async {
             let gate = app.holdAction()
             app.runtime.beforeOnboardingCancel = { await gate.passIfArmed() }
             _ = await app.onboarding?.cancel()
         }
 
-        private static func isCancellingSignIn(_ app: DebugApp) -> Bool {
+        static func isCancellingSignIn(_ app: DebugApp) -> Bool {
             app.onboarding?.isBusy == true && app.heldChatActions.last?.didReach == true
+        }
+
+        private static var couldntBeRead: DebugScreen {
+            DebugScreen(
+                "couldn’t be read", "A new profile was added, but its setup didn’t load. Try Again works.",
+                addingProfile { app in
+                    await app.wait { app.onboarding?.hasReadCheckpoint == true }
+                    guard let presentationID = app.addProfile.presentationID else { return }
+                    app.runtime.onboardingReadError = .StorageBusy(details: "")
+                    app.workspace.showLogin()
+                    app.workspace.loginIdentity = DebugFixtures.privateKey
+                    await app.session.signInForAddProfile(
+                        app.addProfile, in: app.workspace, presentationID: presentationID)
+                    await app.wait { app.onboarding?.error != nil }
+                    app.runtime.onboardingReadError = nil
+                })
+        }
+
+        private static var checkFailed: DebugScreen {
+            DebugScreen(
+                "check failed", "Setup couldn’t run. Try Again starts it once more.",
+                scenario(
+                    setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.step(.relays, .pending))),
+                    prepare: { $0.runtime.runOnboardingError = MarmotKitError.TransportClosed },
+                    act: { stage in
+                        await stage.wait { stage.onboarding?.error != nil }
+                        stage.runtime.runOnboardingError = nil
+                    }
+                ))
         }
 
         static var checklist: [DebugScreen] {
@@ -98,19 +127,7 @@
                         await app.session.signInForAddProfile(
                             app.addProfile, in: app.workspace, presentationID: presentationID)
                     }),
-                DebugScreen(
-                    "couldn’t be read", "A new profile was added, but its setup didn’t load. Try Again works.",
-                    addingProfile { app in
-                        await app.wait { app.onboarding?.hasReadCheckpoint == true }
-                        guard let presentationID = app.addProfile.presentationID else { return }
-                        app.runtime.onboardingReadError = .StorageBusy(details: "")
-                        app.workspace.showLogin()
-                        app.workspace.loginIdentity = DebugFixtures.privateKey
-                        await app.session.signInForAddProfile(
-                            app.addProfile, in: app.workspace, presentationID: presentationID)
-                        await app.wait { app.onboarding?.error != nil }
-                        app.runtime.onboardingReadError = nil
-                    }),
+                couldntBeRead,
                 checking("checking first step", "Right after signing in.", .profile),
                 checking("checking later step", "Some steps are done, one is being checked.", .inboxRelays),
                 checking("checking last step", "Only secure messaging is left.", .keyPackage),
@@ -135,6 +152,11 @@
                 couldntCancel.askingAgain(
                     "cancelling again", "Cancelling was confirmed again and the earlier error is still there.",
                     asking: cancelSignIn, isAsking: isCancellingSignIn),
+                cancelling(
+                    "cancelling, couldn’t be read", "Cancelling was confirmed on a setup that didn’t load.",
+                    on: couldntBeRead, in: .sheet),
+                cancelling(
+                    "cancelling, check failed", "Cancelling was confirmed after setup couldn’t run.", on: checkFailed),
                 setup(
                     "relays need fixing", "Setup can’t go on until this is fixed.",
                     DebugSetup.relayDefaults, opensStep: false),
@@ -147,16 +169,7 @@
                 DebugScreen(
                     "step skipped", "The profile was skipped and setup went on.",
                     scenario(setup: .init(snapshot: skippedProfile), script: DebugSetupScript(checksForever: true))),
-                DebugScreen(
-                    "check failed", "Setup couldn’t run. Try Again starts it once more.",
-                    scenario(
-                        setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.step(.relays, .pending))),
-                        prepare: { $0.runtime.runOnboardingError = MarmotKitError.TransportClosed },
-                        act: { stage in
-                            await stage.wait { stage.onboarding?.error != nil }
-                            stage.runtime.runOnboardingError = nil
-                        }
-                    )),
+                checkFailed,
                 DebugScreen(
                     "approve in the browser",
                     "A remote signer wants a step approved in the browser.", signerApproval),
@@ -240,7 +253,7 @@
             )
         }
 
-        private static func signer(
+        static func signer(
             _ step: OnboardingStepFfi, _ issue: OnboardingIssueFfi = .signerUnavailable
         ) -> OnboardingStepStateFfi {
             DebugSetup.step(step, .waitingForSigner, issues: [issue], actions: [.reconnectSigner, .retry])
@@ -248,7 +261,7 @@
 
         // MARK: - Your profile
 
-        private static var couldntSaveProfile: DebugScreen {
+        static var couldntSaveProfile: DebugScreen {
             setup(
                 "couldn’t save", "The new name couldn’t be published.",
                 DebugSetup.addProfile, refusal: .Publish(details: ""),
@@ -286,7 +299,7 @@
                 retryFailed,
                 again(
                     "trying after an error", "Try Again was pressed once more and the earlier error is still there.",
-                    on: retryFailed, pressing: "Try Again"),
+                    on: retryFailed, pressing: ["Try Again"]),
                 setup(
                     "couldn’t load, no way to skip", "Only Try Again is offered.",
                     DebugSetup.step(.profile, .retryableFailure, issues: [.timedOut], actions: [.retry])),
@@ -296,14 +309,14 @@
                 couldntSaveProfile,
                 again(
                     "saving again", "Save was pressed again and the earlier error is still there.",
-                    on: couldntSaveProfile, pressing: "Save"),
+                    on: couldntSaveProfile, pressing: ["Save"]),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.profile, .needsInput, issues: [.missing])),
             ] + workingProfile
         }
 
-        private static var retryFailed: DebugScreen {
+        static var retryFailed: DebugScreen {
             setup(
                 "Try Again failed", "The second attempt to look up the profile failed.",
                 DebugSetup.step(
@@ -377,7 +390,7 @@
                 again(
                     "trying the button again",
                     "Use Default Relays was pressed again and the earlier error is still there.",
-                    on: buttonFailed(step), pressing: "Use Default Relays"),
+                    on: buttonFailed(step), pressing: ["Use Default Relays"]),
                 setup(
                     "every problem", "All the problems a relay list can have, at once.",
                     DebugSetup.step(step, .needsInput, issues: everyIssue, endpoint: endpoint, actions: edits)),
@@ -426,10 +439,11 @@
                 setup(
                     "signer declined", "The request was turned down in the signer.",
                     signer(.keyPackage, .signerRejected)),
+                reconnected(.keyPackage),
                 stillCouldntPrepare,
                 again(
                     "preparing after an error", "Try Again was pressed once more and the earlier error is still there.",
-                    on: stillCouldntPrepare, pressing: "Try Again"),
+                    on: stillCouldntPrepare, pressing: ["Try Again"]),
                 setup(
                     "nothing to press", "Setup needs something this Mac can’t offer.",
                     DebugSetup.step(.keyPackage, .needsInput)),
@@ -444,6 +458,7 @@
                     "couldn’t check", "The one state of this step people can meet.",
                     DebugSetup.step(
                         .singleDevice, .retryableFailure, issues: [.discoveryIncomplete], actions: [.retry])),
+                checkingDevicesAgain,
                 deviceNotice("no other device found", .noneFound),
                 deviceNotice("another device may exist", .otherInstallationPossible),
                 deviceNotice("couldn’t tell", .unknown),

@@ -60,14 +60,6 @@
                     app.runtime.groups.map(\.groupIdHex).filter { $0 != id && (all || $0 == DebugChat.id(2)) })
             }
         }
-        static func unresolved(_ app: DebugApp) async {
-            guard let account = app.workspace.activeAccountId, let chat = app.workspace.selectedChat else { return }
-            let row = ChatItem(
-                id: id, title: chat.title, subtitle: chat.subtitle, preview: chat.preview, updatedAt: chat.updatedAt,
-                avatarSeed: id, pictureURL: nil, unreadCount: 0, isDirect: true)
-            app.workspace.setChats(app.workspace.activeChats.map { $0.id == id ? row : $0 }, forAccountId: account)
-            await followRead(failed: false)(app)
-        }
         static let mediaStrip = DebugSection(
             "Chat Info Shared Media",
             [
@@ -111,9 +103,6 @@
                     "left the chat", "The person’s name remains after they leave.", direct(),
                     prepare: { $0.runtime.groupDetailsById[id]?.members.removeLast() },
                     check: { $0.workspace.selectedChat?.rememberedDirectPeerTitle != nil }),
-                info(
-                    "resolving contact", "The roster identifies Carol before the chat list does.", direct(),
-                    act: unresolved, check: { $0.workspace.selectedChat?.directPeerAccountIdHex == nil }),
                 info(
                     "checking shared groups", "The first group’s member list is still loading.", direct(),
                     prepare: { app in
