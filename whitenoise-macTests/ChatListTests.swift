@@ -3919,7 +3919,7 @@ struct ChatListTests: WorkspaceTestSupport {
     }
 
     enum WhileSearching: CaseIterable {
-        case theChatGoes, theyComeBack, theProfileIsDeleted, anotherProfileIsOpened
+        case theChatGoes, theyComeBack, othersJoin, theProfileIsDeleted, anotherProfileIsOpened
     }
 
     /// Any of these can happen while the app still looks for whoever a chat was with. What it finds then must not
@@ -3927,6 +3927,116 @@ struct ChatListTests: WorkspaceTestSupport {
     @MainActor
     @Test(arguments: WhileSearching.allCases)
     func aSearchForWhoLeftThatEndsTooLateRecordsNobody(_ event: WhileSearching) async throws {
+        let (state, account, runtime, search) = try await Self.workspaceSearchingForWhoLeft()
+        defer { runtime.releaseGroupDetailsGate() }
+
+        var recordedByTheList: String?
+        switch event {
+        case .theChatGoes:
+            runtime.presentedChatListSnapshot = Self.presentedList(of: [])
+            await state.applyPresentedChatListSnapshot(Self.presentedList(of: []), account: account)
+        case .theyComeBack:
+            let live = Self.liveDirectChatRow(groupIdHex: "direct-group", peerIdHex: Self.whoLeft, name: "Alice")
+            await state.applyPresentedChatListSnapshot(Self.presentedList(of: [live]), account: account)
+            recordedByTheList = "Alice"
+        case .othersJoin:
+            var grown = Self.peerLeftDirectChatRow(groupIdHex: "direct-group", peerIdHex: Self.whoLeft)
+            grown.presentation.title = .unnamedGroup(memberCount: 3)
+            await state.applyPresentedChatListSnapshot(Self.presentedList(of: [grown]), account: account)
+        case .theProfileIsDeleted:
+            state.purgeRememberedDirectPeers(accountId: account.id)
+        case .anotherProfileIsOpened:
+            state.selectAccount(AccountItem.samples[1])
+        }
+        runtime.releaseGroupDetailsGate()
+        await search.value
+
+        let recorded = state.rememberedDirectPeer(groupIdHex: "direct-group", accountId: account.id)
+        #expect(recorded?.accountIdHex == recordedByTheList.map { _ in Self.whoLeft })
+        #expect(recorded?.displayName == recordedByTheList)
+        // The next search starts afresh.
+        let isForgotten = state.departedPeerSearches["direct-group"] == nil
+        #expect(isForgotten)
+    }
+
+    @MainActor
+    @Test func deletingAnotherProfileDoesNotEndTheSearchForWhoLeft() async throws {
+        let (state, account, runtime, search) = try await Self.workspaceSearchingForWhoLeft()
+        defer { runtime.releaseGroupDetailsGate() }
+
+        state.purgeRememberedDirectPeers(accountId: AccountItem.samples[1].id)
+        runtime.releaseGroupDetailsGate()
+        await search.value
+
+        let recorded = state.rememberedDirectPeer(groupIdHex: "direct-group", accountId: account.id)
+        #expect(recorded?.accountIdHex == Self.whoLeft)
+    }
+
+    /// Whoever left goes by what this app recorded. When it reads a new name for them anywhere, their chat must not
+    /// keep the old one.
+    @MainActor
+    @Test func aNewNameReadInTheirContactDetailsReachesTheChatOfWhoLeft() async throws {
+        let account = desktopAccount()
+        let accountItem = AccountItem(summary: account)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        func publishName(_ name: String) {
+            runtime.installProfile(
+                accountIdHex: Self.whoLeft,
+                profile: UserProfileMetadataFfi(
+                    name: nil, displayName: name, about: nil, picture: nil, nip05: nil, lud16: nil))
+        }
+        let clock = MutableClock(now: Date(timeIntervalSince1970: 1_700_000_000))
+        let state = WorkspaceState(accounts: [accountItem], nowProvider: { clock.now }, clientFactory: { runtime })
+        state.activeAccountId = accountItem.id
+        state.client = runtime
+        publishName("Alice")
+        for row in [
+            Self.liveDirectChatRow(groupIdHex: "direct-group", peerIdHex: Self.whoLeft, name: "Alice"),
+            Self.leftDirectChatRow(groupIdHex: "direct-group", peerIdHex: Self.whoLeft),
+        ] {
+            await state.applyPresentedChatListSnapshot(Self.presentedList(of: [row]), account: accountItem)
+        }
+        await state.settlePeerProfileRefreshQueue()
+        await state.runPeerProfileReprojectionForTesting()
+
+        publishName("Alice Renamed")
+        clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL)
+        await state.showContactDetails(accountIdHex: Self.whoLeft, displayName: "Alice", pictureURL: nil)
+
+        let isRenamed = await waitFor {
+            state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title == "Alice Renamed"
+        }
+        #expect(isRenamed)
+    }
+
+    /// People nobody can name are looked up again and again, and everyone else every few minutes. Without anything
+    /// new that is no reason to draw the chats again.
+    @MainActor
+    @Test func aLookupWithoutNewsIsNotAnnounced() async throws {
+        let (state, account, runtime) = Self.workspaceWithoutChats()
+        func announcedLookups() async -> UInt64 {
+            _ = await state.resolvedPeerFFI(accountIdHex: Self.whoLeft, activeAccount: account, client: runtime)
+            return state.peerProfileGeneration
+        }
+
+        runtime.accountIdsMissingProfiles.insert(Self.whoLeft)
+        #expect(await announcedLookups() == 0)
+        runtime.accountIdsMissingProfiles = []
+        #expect(await announcedLookups() == 1)
+
+        let cached = try #require(state.peerProfileFFICache[Self.whoLeft]?.resolved)
+        state.peerProfileFFICache[Self.whoLeft] = .init(resolved: cached, resolvedAt: .distantPast)
+        #expect(await announcedLookups() == 1)
+    }
+
+    private static let whoLeft = String(repeating: "a1", count: 32)
+
+    /// A workspace that has just begun to look for the person a chat was with. The search waits at the
+    /// runtime's `groupDetailsGate`.
+    @MainActor
+    private static func workspaceSearchingForWhoLeft() async throws -> (
+        WorkspaceState, AccountItem, FakeMarmotRuntime, Task<Void, Never>
+    ) {
         let account = desktopAccount()
         let accountItem = AccountItem(summary: account)
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -3934,44 +4044,20 @@ struct ChatListTests: WorkspaceTestSupport {
             accounts: [accountItem, AccountItem.samples[1]], clientFactory: { runtime })
         state.activeAccountId = accountItem.id
         state.client = runtime
-        let alice = String(repeating: "a1", count: 32)
-        runtime.accountIdsMissingProfiles.insert(alice)
+        runtime.accountIdsMissingProfiles.insert(whoLeft)
         runtime.installGroupDetails(
             GroupDetailsFfi(
                 group: directGroup(),
-                members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex), Self.otherMember(alice)]
+                members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex), otherMember(whoLeft)]
             )
         )
         runtime.groupDetailsGateEnabled = true
-        defer { runtime.releaseGroupDetailsGate() }
-        let left = Self.leftDirectChatRow(groupIdHex: "direct-group", peerIdHex: alice)
-        await state.applyPresentedChatListSnapshot(Self.presentedList(of: [left]), account: accountItem)
-        let running = Self.search(for: "direct-group", state)
+        let left = leftDirectChatRow(groupIdHex: "direct-group", peerIdHex: whoLeft)
+        await state.applyPresentedChatListSnapshot(presentedList(of: [left]), account: accountItem)
+        let running = search(for: "direct-group", state)
         let search = try #require(running)
         await runtime.groupDetailsGate.waitUntilReached()
-
-        var recordedByTheList: String?
-        switch event {
-        case .theChatGoes:
-            runtime.presentedChatListSnapshot = Self.presentedList(of: [])
-            await state.applyPresentedChatListSnapshot(Self.presentedList(of: []), account: accountItem)
-        case .theyComeBack:
-            let live = Self.liveDirectChatRow(groupIdHex: "direct-group", peerIdHex: alice, name: "Alice")
-            await state.applyPresentedChatListSnapshot(Self.presentedList(of: [live]), account: accountItem)
-            recordedByTheList = "Alice"
-        case .theProfileIsDeleted:
-            state.purgeRememberedDirectPeers(accountId: accountItem.id)
-        case .anotherProfileIsOpened:
-            state.selectAccount(AccountItem.samples[1])
-        }
-        runtime.releaseGroupDetailsGate()
-        await search.value
-
-        let recorded = state.rememberedDirectPeer(groupIdHex: "direct-group", accountId: accountItem.id)
-        #expect(recorded?.accountIdHex == recordedByTheList.map { _ in alice })
-        #expect(recorded?.displayName == recordedByTheList)
-        let next = Self.search(for: "direct-group", state)
-        #expect(next == nil)
+        return (state, accountItem, runtime, search)
     }
 
     /// A direct chat left before its peer was ever recorded: the app reads the roster MDK kept,

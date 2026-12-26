@@ -1610,8 +1610,6 @@ extension WorkspaceState {
     }
 
     func invalidateGroupMembers(for groupIdHex: String) {
-        // A roster change can bring a new sender into a conversation that had none.
-        resetDepartedPeerSearch(groupIdHex: groupIdHex)
         groupMemberDetailsCache[groupIdHex] = nil
         groupWelcomerCache[groupIdHex] = nil
         mentionRosterCache[groupIdHex] = nil

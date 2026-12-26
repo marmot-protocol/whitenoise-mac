@@ -335,6 +335,7 @@ extension WorkspaceState {
     /// a chat in quarantine is missing from the list too, and comes back.
     func teardownRemovedChatPerChatState(groupIdHex: String, accountId: String) {
         invalidateGroupMembers(for: groupIdHex)
+        resetDepartedPeerSearch(groupIdHex: groupIdHex)
         clearComposerDrafts(for: [groupIdHex], accountId: accountId)
         lastMarkedReadMarkers[groupIdHex] = nil
         lastConfirmedReadMarkers[groupIdHex] = nil
@@ -433,10 +434,8 @@ extension WorkspaceState {
         activeAccount: AccountItem,
         client: any MarmotRuntime
     ) async -> ResolvedPeerFFI? {
-        let now = nowProvider()
-        if let cached = peerProfileFFICache[accountIdHex],
-            cached.isFresh(now: now, ttl: Self.peerProfileCacheTTL)
-        {
+        let cached = peerProfileFFICache[accountIdHex]
+        if let cached, cached.isFresh(now: nowProvider(), ttl: Self.peerProfileCacheTTL) {
             return cached.resolved
         }
 
@@ -448,6 +447,10 @@ extension WorkspaceState {
             // pre-lookup `now`, so a slow batch doesn't shorten the entry's effective TTL
             // (whitenoise-mac#181).
             peerProfileFFICache[accountIdHex] = CachedPeerProfile(resolved: resolved, resolvedAt: nowProvider())
+            // Whoever asked, it is news to everything else that shows this person.
+            if resolved.isComplete, resolved != cached?.resolved {
+                schedulePeerProfileReprojection(ids: CollectionOfOne(accountIdHex))
+            }
         }
         return resolved
     }

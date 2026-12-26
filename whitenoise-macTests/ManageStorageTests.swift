@@ -645,20 +645,31 @@ struct ManageStorageViewModelTests: WorkspaceTestSupport {
         #expect(title() == "Alice")
     }
 
-    /// A listed chat the chat list does not carry yet is read once from MDK.
+    /// A listed chat the chat list does not carry yet is read once from MDK, and named as it will be there: the
+    /// second one's only other member has left.
     @Test func chatsMissingFromTheChatListAreReadOnce() async {
         let runtime = FakeMarmotRuntime(accounts: [])
-        let row = chatListRow(groupIdHex: "g1", title: "Archived Trip", preview: "", sender: "s", timelineAt: 1)
+        let trip = chatListRow(groupIdHex: "g1", title: "Archived Trip", preview: "", sender: "s", timelineAt: 1)
+        let direct = chatListRow(groupIdHex: "g2", title: "", preview: "", sender: "s", timelineAt: 1)
+        var left = Self.presented(direct, title: "")
+        left.presentation.title = .unnamedGroup(memberCount: 1)
         runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
-            rows: [Self.presented(row, title: "Archived Trip")],
+            rows: [Self.presented(trip, title: "Archived Trip"), left],
             presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
         )
-        runtime.chatStorageUsage = [ChatAttachmentUsageFfi(groupIdHex: "g1", bytes: 10, attachmentCount: 1)]
-        let model = Self.model(runtime)
+        runtime.chatStorageUsage = ["g1", "g2"].map {
+            ChatAttachmentUsageFfi(groupIdHex: $0, bytes: 10, attachmentCount: 1)
+        }
+        let chatList = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        chatList.rememberedDirectPeer = { _ in
+            RememberedDirectPeer(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)
+        }
+        let model = Self.model(runtime, chatList: chatList)
 
         await model.load()
 
-        #expect(model.chat(for: "g1", nicknames: .none)?.title == "Archived Trip")
+        let titles = ["g1", "g2"].map { model.chat(for: $0, nicknames: .none)?.title }
+        #expect(titles == ["Archived Trip", "Alice"])
     }
 
     private static func presented(_ row: ChatListRowFfi, title: String) -> PresentedChatRowFfi {

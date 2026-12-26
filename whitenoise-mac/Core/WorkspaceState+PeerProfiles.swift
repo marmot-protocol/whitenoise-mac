@@ -12,11 +12,10 @@
 //    the local accounts and to a hand-typed New Chat recipient, so an inviter's or a
 //    message sender's name appeared only once MDK's background directory sync happened
 //    to watch that pubkey.
-//  * **Re-project.** `schedulePeerProfileReprojection` replays the open conversation's
-//    window and the affected sidebar rows once a name lands. `MessageItem.senderName`
-//    is baked at projection time and the live delta path deliberately re-maps only
-//    *changed* records, so without this a name resolved at T+90s never reaches a
-//    message rendered at T+0.
+//  * **Re-project.** `schedulePeerProfileReprojection` draws the chats again once a name
+//    lands. MDK sends its chat list again when it learns the name of someone who is in a
+//    chat. Whoever has left one goes by what this app recorded about them, and whoever a
+//    preview mentions by the member list this app holds, so neither changes by itself.
 //
 //  Pull without re-projection fixes nothing visible; re-projection without pull has
 //  nothing to show. iOS pairs `ProfileStore`'s fetch queue with
@@ -89,44 +88,31 @@ extension WorkspaceState {
             // The account can change while the relay list is being read.
             guard !Task.isCancelled, activeAccountId == account.id else { return }
 
-            var resolvedIds: [String] = []
             // `refreshProfile` is an async FFI call that suspends rather than blocking, so
             // a small fan-out here does not stall the main actor. The local re-resolution
             // it triggers still funnels through the shared `FFIExecutor.queue`.
-            await withTaskGroup(of: (String, Bool).self) { group in
+            await withTaskGroup(of: Void.self) { group in
                 for accountIdHex in batch {
                     group.addTask { @MainActor in
-                        let resolved = await self.refreshPeerProfile(
+                        await self.refreshPeerProfile(
                             accountIdHex: accountIdHex,
                             account: account,
                             relays: relays,
                             client: client
                         )
-                        return (accountIdHex, resolved)
                     }
                 }
-                for await (accountIdHex, resolved) in group where resolved {
-                    resolvedIds.append(accountIdHex)
-                }
-            }
-
-            guard !Task.isCancelled, activeAccountId == account.id else { return }
-            if !resolvedIds.isEmpty {
-                schedulePeerProfileReprojection(ids: resolvedIds)
             }
         }
     }
 
     /// Resolves a peer, going to the relays only if the local directory cannot name them.
-    /// Returns whether the peer became nameable as a result.
     private func refreshPeerProfile(
         accountIdHex: String,
         account: AccountItem,
         relays: [String],
         client: any MarmotRuntime
-    ) async -> Bool {
-        let wasComplete = peerProfileFFICache[accountIdHex]?.isComplete == true
-
+    ) async {
         // Every exit path must hand the gate's in-flight slot back. The abort paths below
         // return without an outcome, and `tryStart` has already marked this id in flight, so
         // without this the id stays in flight for the life of the process and the gate refuses
@@ -156,11 +142,11 @@ extension WorkspaceState {
             activeAccount: account,
             client: client
         )
-        guard !Task.isCancelled, activeAccountId == account.id else { return false }
+        guard !Task.isCancelled, activeAccountId == account.id else { return }
         if local?.isComplete == true {
             peerProfileRefreshGate.finish(accountIdHex, now: nowProvider(), resolved: true)
             recordedOutcome = true
-            return !wasComplete
+            return
         }
 
         try? await client.refreshProfile(accountIdHex: accountIdHex, relays: relays)
@@ -168,7 +154,7 @@ extension WorkspaceState {
         // A refresh resolving after an account switch must not write the previous
         // account's directory view into the new account's cache — `selectAccount` /
         // `selectAccountFromSettings` already cleared it (whitenoise-mac#8).
-        guard !Task.isCancelled, activeAccountId == account.id else { return false }
+        guard !Task.isCancelled, activeAccountId == account.id else { return }
 
         // Drop the incomplete entry so `resolvedPeerFFI` re-reads Rust instead of
         // serving the pre-refresh miss back, exactly as `resolveNewChatRecipient` does.
@@ -179,7 +165,7 @@ extension WorkspaceState {
             client: client
         )
 
-        guard activeAccountId == account.id else { return false }
+        guard activeAccountId == account.id else { return }
         let isResolved = resolved?.isComplete == true
         // A nicknamed peer is already labelled correctly everywhere it renders — the nickname
         // outranks every published source. The only thing an unresolved lookup still costs
@@ -197,7 +183,6 @@ extension WorkspaceState {
             deferRetries: hasNickname
         )
         recordedOutcome = true
-        return isResolved && !wasComplete
     }
 
     private func nextQueuedPeerProfileRefreshIds(limit: Int) -> [String] {

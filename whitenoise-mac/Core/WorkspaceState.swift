@@ -686,7 +686,7 @@ final class WorkspaceState {
     /// Relay set used for targeted kind:0 fetches, cached per account. Seed relays alone
     /// miss a peer who publishes only to their own NIP-65 write relays.
     @ObservationIgnored var peerProfileLookupRelaysByAccountId: [String: [String]] = [:]
-    /// Ids whose cached lookup became usable since the last re-projection pass. Drained
+    /// Ids whose lookup brought something new since the last re-projection pass. Drained
     /// by `runPeerProfileReprojection`.
     @ObservationIgnored var pendingPeerProfileReprojectionIds = Set<String>()
     @ObservationIgnored var peerProfileReprojectionTask: Task<Void, Never>?
@@ -694,7 +694,7 @@ final class WorkspaceState {
     /// Bumped by every `schedulePeerProfileReprojection` call. The debounce compares it across
     /// its sleep to detect "more resolutions landed", without needing a clock it can trust.
     @ObservationIgnored var peerProfileReprojectionArrivals: UInt64 = 0
-    /// Bumped when a refresh actually made a peer's profile resolvable. Views that read a
+    /// Bumped when a lookup brought something new about a peer. Views that read a
     /// baked projection (rather than `peerProfileFFICache` directly) can observe this to
     /// invalidate. The re-projection itself is driven by `schedulePeerProfileReprojection`,
     /// not by polling this token, so a future push-based profile stream can share the same
@@ -833,7 +833,7 @@ final class WorkspaceState {
     }
 
     /// Cached raw output of the per-sender profile FFI lookups.
-    struct ResolvedPeerFFI: Sendable {
+    struct ResolvedPeerFFI: Equatable, Sendable {
         var profileDisplayName: String?
         var profileName: String?
         var profilePicture: String?

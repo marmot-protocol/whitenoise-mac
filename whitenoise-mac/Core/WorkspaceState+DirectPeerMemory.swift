@@ -108,8 +108,13 @@ extension WorkspaceState {
     /// version of the app, or on another device. Every chat list asks for it.
     func findDepartedPeers(of rows: [PresentedChatRowFfi], account: AccountItem, client: any MarmotRuntime) {
         let now = nowProvider()
-        for presented in rows where presented.hasLostItsPeer {
+        for presented in rows {
             let groupIdHex = presented.row.groupIdHex
+            guard presented.hasLostItsPeer else {
+                // The person is back, or it is a group now.
+                resetDepartedPeerSearch(groupIdHex: groupIdHex)
+                continue
+            }
             guard rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id) == nil else { continue }
             switch departedPeerSearches[groupIdHex] {
             case .running, .foundNobody:
@@ -134,11 +139,10 @@ extension WorkspaceState {
         } catch {
             outcome = .failed(retryAfter: nowProvider().addingTimeInterval(Self.departedPeerSearchRetryDelay))
         }
-        // Leaving the account, or the chat leaving the list, has cancelled the search.
+        // Leaving the account, or a list in which the chat is gone or has lost nobody, has cancelled the search.
         guard !Task.isCancelled, activeAccountId == account.id else { return }
         departedPeerSearches[groupIdHex] = outcome
-        // A newer list may have presented somebody meanwhile.
-        guard let found, rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id) == nil else { return }
+        guard let found else { return }
         rememberDirectPeers([groupIdHex: found], accountId: account.id)
         redrawChats(account: account)
         requestPeerProfileRefresh(found.accountIdHex)
@@ -209,8 +213,8 @@ extension WorkspaceState {
     /// Forget every peer an account recorded. Called on account removal, where the owner is gone;
     /// ordinary sign-out deliberately retains them, like pinned chats and hidden messages.
     func purgeRememberedDirectPeers(accountId: String) {
-        // The account stays the active one for a moment, and a search that ends then would record somebody again.
-        resetDepartedPeerSearches()
+        // The active account goes a moment later, and a search that ends before that would record somebody again.
+        if accountId == activeAccountId { resetDepartedPeerSearches() }
         rememberedDirectPeersByAccount[accountId] = nil
         do {
             try directPeerMemoryStore?.remove(forAccountId: accountId)
