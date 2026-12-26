@@ -3172,6 +3172,16 @@ struct PureValueTests {
         #expect(restored.banner == "https://example.com/banner.jpg")
     }
 
+    @MainActor
+    @Test func aBareDomainIsSavedAsTheRootAddress() {
+        #expect(WorkspaceState.normalizedNostrAddress("example.com") == "_@example.com")
+        #expect(WorkspaceState.normalizedNostrAddress("  Example.COM.  ") == "_@example.com")
+        #expect(WorkspaceState.normalizedNostrAddress("_@Example.COM") == "_@example.com")
+        // Not a hostname: left as typed, so the field still has to be fixed.
+        #expect(WorkspaceState.normalizedNostrAddress("localhost") == "localhost")
+        #expect(WorkspaceState.normalizedNostrAddress("127.0.0.1") == "127.0.0.1")
+    }
+
     /// What gets published is `NIP05Identifier`'s canonical spelling — lowercased local part,
     /// canonical domain — not what the cursor happened to leave behind. A value that does not
     /// parse comes back trimmed but otherwise untouched, so the field someone still has to fix

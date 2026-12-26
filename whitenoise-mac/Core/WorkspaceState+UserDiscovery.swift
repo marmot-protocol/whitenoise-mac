@@ -105,6 +105,16 @@ nonisolated struct MergedComposeResults: Equatable, Sendable {
     let discovered: [DiscoveredPerson]
 
     var isEmpty: Bool { known.isEmpty && discovered.isEmpty }
+
+    /// The same results without `accountIdHex`, compared the way account ids are everywhere else:
+    /// case-insensitively. Beside a resolved bare domain the person it names is listed once, above.
+    func excluding(accountIdHex: String?) -> MergedComposeResults {
+        guard let hex = accountIdHex?.lowercased() else { return self }
+        return MergedComposeResults(
+            known: known.filter { $0.accountIdHex.lowercased() != hex },
+            discovered: discovered.filter { $0.accountIdHex.lowercased() != hex }
+        )
+    }
 }
 
 nonisolated enum UserDiscoveryRanking {
@@ -235,6 +245,41 @@ nonisolated enum UserDiscoveryPresentation {
     static func showsNoMatches(results: MergedComposeResults, isSearching: Bool) -> Bool {
         results.isEmpty && !isSearching
     }
+
+    /// A bare domain's lookup running beside the name search (`example.com`).
+    nonisolated struct BareDomainLookup: Equatable, Sendable {
+        /// The person the lookup resolved to, if it has.
+        let resolvedAccountIdHex: String?
+        /// That person when they are shown above the name matches, `nil` when they are not
+        /// resolved or are blocked.
+        let shownAccountIdHex: String?
+        let isResolving: Bool
+    }
+
+    /// What the name-search rows under a compose field list and whether they end in "No matches".
+    nonisolated struct NameSearch: Equatable, Sendable {
+        let results: MergedComposeResults
+        let showsNoMatches: Bool
+    }
+
+    /// Beside a bare domain's lookup the person it names is listed once, above, so the name matches
+    /// leave them out, and "No matches" waits until the lookup is over and nobody is shown above.
+    static func nameSearch(
+        results: MergedComposeResults,
+        lookup: BareDomainLookup?,
+        isSearching: Bool
+    ) -> NameSearch {
+        guard let lookup else {
+            return NameSearch(
+                results: results,
+                showsNoMatches: showsNoMatches(results: results, isSearching: isSearching))
+        }
+        let remaining = results.excluding(accountIdHex: lookup.resolvedAccountIdHex)
+        let showsNoMatches =
+            !lookup.isResolving && lookup.shownAccountIdHex == nil
+            && Self.showsNoMatches(results: remaining, isSearching: isSearching)
+        return NameSearch(results: remaining, showsNoMatches: showsNoMatches)
+    }
 }
 
 nonisolated enum UserDiscoveryStatus: Equatable, Sendable {
@@ -247,8 +292,9 @@ nonisolated enum UserDiscoveryStatus: Equatable, Sendable {
 @MainActor
 extension WorkspaceState {
     /// Matches iOS. The identifier path has its own separate 250 ms debounce
-    /// (`NewChatQueryResolutionModifier`); the two gate mutually exclusive query branches and
-    /// never both fire for one query, so they are deliberately not unified.
+    /// (`NewChatQueryResolutionModifier`); the two gate mutually exclusive query branches, except
+    /// for a bare domain (`example.com`), which is both an identifier and a name search and runs
+    /// both. They are deliberately not unified.
     static let userDiscoveryDebounce = Duration.milliseconds(300)
     /// iOS's window. Radius 0 is the searcher — excluded, not searched.
     static let userDiscoveryRadiusStart: UInt8 = 1
@@ -297,7 +343,7 @@ extension WorkspaceState {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         // A pasted npub/NIP-05 already names one person, so a graph traversal for it is pure
         // waste — the identifier resolver owns that branch (mirrors iOS's `shouldSearch` gate).
-        guard !query.isEmpty, !looksLikeMemberRef(query) else {
+        guard !query.isEmpty, !looksLikeMemberRef(query) || NIP05Identifier.isBareDomain(query) else {
             isSearchingPeople = false
             return
         }

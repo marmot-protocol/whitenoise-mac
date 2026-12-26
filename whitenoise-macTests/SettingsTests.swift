@@ -3487,6 +3487,57 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.profileNostrAddressSeal == .none)
     }
 
+    @Test func aBareDomainAndItsRootAddressAreOneAddressAndNothingElseIs() {
+        #expect(NIP05Identifier.isSameAddress("example.com", "_@example.com"))
+        #expect(NIP05Identifier.isSameAddress("  Example.COM. ", "_@example.com"))
+        #expect(NIP05Identifier.isSameAddress("Alice@Example.com", "alice@example.com"))
+        // Text that does not parse is compared as text, ignoring case.
+        #expect(NIP05Identifier.isSameAddress("Not An Address", "not an address"))
+        #expect(!NIP05Identifier.isSameAddress("example.co", "_@example.com"))
+        #expect(!NIP05Identifier.isSameAddress("alice@example.com", "_@example.com"))
+        #expect(!NIP05Identifier.isSameAddress("example.com", "not an address"))
+        #expect(!NIP05Identifier.isSameAddress("", "_@example.com"))
+        // Two domains can fold to the same text without being the same host: ß is not ss.
+        #expect(!NIP05Identifier.isSameAddress("straße.de", "strasse.de"))
+        #expect(NIP05Identifier.isSameAddress("Straße.DE", "straße.de"))
+    }
+
+    @MainActor
+    @Test func aBareDomainKeepsTheSealOfTheRootAddressItSpellsAndNothingElse() async throws {
+        let accountIdHex = String(repeating: "7c", count: 32)
+        let account = AccountSummaryFfi(
+            label: "Desktop Account",
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installProfile(
+            accountIdHex: accountIdHex,
+            profile: UserProfileMetadataFfi(
+                name: "root", displayName: "Root", about: nil, picture: nil,
+                nip05: "_@example.com", lud16: nil)
+        )
+        let resolver = StubNIP05Resolver(accountReferences: ["_@example.com": accountIdHex])
+        let state = WorkspaceState(nip05Resolver: resolver, clientFactory: { runtime })
+        await state.bootstrap()
+        await state.loadSettingsData()
+        await state.profileNostrAddressCheckTask?.value
+        #expect(state.profileNostrAddressSeal == .verified)
+
+        // The bare spelling is the same address, so it keeps the seal.
+        state.profileDraft.nip05 = "Example.COM."
+        #expect(state.profileNostrAddressSeal == .verified)
+        // A half-typed domain, or another name on the same domain, does not.
+        state.profileDraft.nip05 = "example.co"
+        #expect(state.profileNostrAddressSeal == .unverified)
+        state.profileDraft.nip05 = "alice@example.com"
+        #expect(state.profileNostrAddressSeal == .unverified)
+    }
+
     /// What Save is allowed to be pressed on: a name, and an address that is either absent or
     /// address-shaped.
     @MainActor

@@ -13,6 +13,24 @@ import Testing
 
 struct PublicIdentitySheetTests {
 
+    // MARK: - How an address reads on the sheet (#1388)
+
+    @Test func aRootAddressReadsAsItsDomain() {
+        #expect(NostrAddressLabel.displayText(for: "_@example.com") == "example.com")
+        #expect(NostrAddressLabel.displayText(for: "_@sub.example.co.uk") == "sub.example.co.uk")
+    }
+
+    @Test func anyOtherAddressReadsAsStored() {
+        #expect(NostrAddressLabel.displayText(for: "alice@example.com") == "alice@example.com")
+        #expect(NostrAddressLabel.displayText(for: "_x@example.com") == "_x@example.com")
+        #expect(NostrAddressLabel.displayText(for: "__@example.com") == "__@example.com")
+        #expect(NostrAddressLabel.displayText(for: "_@") == "_@")
+        #expect(NostrAddressLabel.displayText(for: "_@ ") == "_@ ")
+        #expect(NostrAddressLabel.displayText(for: "_@a@example.com") == "_@a@example.com")
+        #expect(NostrAddressLabel.displayText(for: "example.com") == "example.com")
+        #expect(NostrAddressLabel.displayText(for: "") == "")
+    }
+
     // MARK: - Whose Nostr address the sheet is allowed to show
 
     private static let account = String(repeating: "a1", count: 32)

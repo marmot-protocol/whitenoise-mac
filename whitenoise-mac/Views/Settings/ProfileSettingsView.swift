@@ -179,7 +179,7 @@ struct ProfileNostrAddressField: View {
         else { return false }
         let draft = workspace.profileDraft.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = published.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
-        return draft.caseInsensitiveCompare(stored) == .orderedSame
+        return NIP05Identifier.isSameAddress(draft, stored)
     }
 
     private var validationMessage: String? {

@@ -172,17 +172,23 @@ struct GroupAddMembersSheet: View {
         workspace.reachableInviteRecipients(staged)
     }
 
-    /// A pasted npub / NIP-05 / profile link / hex key still in the field. Invite folds it in, so
-    /// one press works without clicking the resolved row first. A name search is not one: there is
-    /// nothing to resolve, so it never enables Invite on its own.
     private var pendingIdentifier: String? {
         let query = workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !query.isEmpty && workspace.looksLikeMemberRef(query) ? query : nil
+        return GroupInviteStaging.pendingIdentifier(
+            query: query,
+            isIdentifier: workspace.looksLikeMemberRef(query),
+            isBareDomain: NIP05Identifier.isBareDomain(query)
+        )
     }
 
     private var isInviteDisabled: Bool {
-        (reachableStaged.isEmpty && pendingIdentifier == nil) || isGroupCommitInFlight
-            || workspace.isResolvingNewChat || isInviteInFlight
+        GroupInviteStaging.isInviteDisabled(
+            hasReachableStaged: !reachableStaged.isEmpty,
+            pendingIdentifier: pendingIdentifier,
+            isGroupCommitInFlight: isGroupCommitInFlight,
+            isResolvingQuery: workspace.isResolvingNewChat,
+            isInviteInFlight: isInviteInFlight
+        )
     }
 
     private func beginInvite() {

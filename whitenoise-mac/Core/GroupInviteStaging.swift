@@ -37,6 +37,26 @@ enum GroupInviteStaging {
         }
     }
 
+    /// A pasted npub / NIP-05 / profile link / hex key still in the field, which Invite folds in so
+    /// one press works. A name search is not one, and neither is a bare domain (`example.com`): it
+    /// is also a name search, so its person is picked from the list, not folded in.
+    static func pendingIdentifier(query: String, isIdentifier: Bool, isBareDomain: Bool) -> String? {
+        !query.isEmpty && isIdentifier && !isBareDomain ? query : nil
+    }
+
+    /// Invite waits for a lookup only when the field holds an identifier Invite would fold in. A
+    /// name search, or a bare domain being looked up beside its name matches, never holds it up.
+    static func isInviteDisabled(
+        hasReachableStaged: Bool,
+        pendingIdentifier: String?,
+        isGroupCommitInFlight: Bool,
+        isResolvingQuery: Bool,
+        isInviteInFlight: Bool
+    ) -> Bool {
+        (!hasReachableStaged && pendingIdentifier == nil) || isGroupCommitInFlight
+            || (pendingIdentifier != nil && isResolvingQuery) || isInviteInFlight
+    }
+
     /// The search field owns Return when the arrow keys have reached a row. With no reached row,
     /// Return can send the staged roster or fold in a typed identifier. A name query alone
     /// doesn't identify a recipient.

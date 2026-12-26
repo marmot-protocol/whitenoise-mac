@@ -209,15 +209,27 @@ struct PublicIdentityQRCodeSheet: View {
 struct NostrAddressLabel: View {
     let address: String
 
+    /// What the label shows for a stored address. A domain's root address (`_@example.com`) reads as
+    /// the domain, as NIP-05 allows; any other address, and the stored profile value, are untouched.
+    nonisolated static func displayText(for address: String) -> String {
+        let parts = address.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0] == NIP05Identifier.rootName,
+            !parts[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return address
+        }
+        return String(parts[1])
+    }
+
     var body: some View {
-        Text(address)
+        Text(Self.displayText(for: address))
             .font(.subheadline)
             .foregroundStyle(WNColor.backgroundContentSecondary)
             .lineLimit(1)
             .truncationMode(.middle)
             .textSelection(.enabled)
             .accessibilityLabel(Text(L10n.string("Nostr address")))
-            .accessibilityValue(Text(address))
+            .accessibilityValue(Text(Self.displayText(for: address)))
     }
 }
 
