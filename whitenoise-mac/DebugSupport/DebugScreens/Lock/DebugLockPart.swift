@@ -34,7 +34,13 @@
             scenario.ownerAuthenticator = DebugOwnerAuthenticator(answer)
             scenario = scenario.then { app in
                 switch windows {
-                case .chats, .setup: break
+                case .chats: break
+                case .setup:
+                    // The window has to be the card first, or it may keep the card's size.
+                    await app.wait {
+                        app.onboarding?.snapshot != nil && app.window?.frame.width == OnboardingLayout.cardWidth
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
                 case .settings:
                     await app.wait { app.settingsWindow != nil && app.settings.isPresented }
                     try? await Task.sleep(for: .milliseconds(300))
