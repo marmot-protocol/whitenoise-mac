@@ -41,6 +41,7 @@ struct ConversationToolbarModifier: ViewModifier {
     /// chevron, with the page's title beside it (M-161).
     let pushedChatInfoPage: ChatInfoPushedPage?
     let blockedUsersModel: BlockedUsersViewModel
+    @Environment(\.groupImageSearchModel) private var imageSearchModel
     let isGroupImagePickerPresented: Binding<Bool>
     let onSearch: () -> Void
     /// Closes the Find bar, as its Done button and Escape do.
@@ -224,7 +225,7 @@ struct ConversationToolbarModifier: ViewModifier {
                 voterDisplay: { workspace.reactionReactorDisplay(accountIdHex: $0) }
             )
             .sheet(isPresented: isGroupImagePickerPresented) {
-                GroupImagePickerSheet(searchClient: workspace.groupImageSearchClient)
+                GroupImagePickerSheet(searchClient: workspace.groupImageSearchClient, model: imageSearchModel)
                     .environment(\.endingGroupIds, endingGroupIds)
                     .environment(\.isBulkLeavingChats, isBulkLeavingChats)
             }
@@ -830,3 +831,5 @@ private struct HuggingWidthLayout: Layout {
             proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
+
+extension EnvironmentValues { @Entry var groupImageSearchModel: WebImageSearchViewModel? = nil }

@@ -141,7 +141,7 @@ extension HostedDebugApp {
         #expect(stays, "\(screen.name): shown as \(check.place): \(isInPlace), app in that state: \(isReached)")
     }
 
-    private func shows(in place: DebugPlace) -> Bool {
+    func shows(in place: DebugPlace) -> Bool {
         let isCard = main.frame.size == Self.cardSize
         let showsSheet = main.attachedSheet != nil
         let showsSettings = !isCard && !showsSheet && app.settings.isPresented && settingsHasAppeared

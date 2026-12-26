@@ -62,7 +62,9 @@ struct DebugScreensPictures {
         }
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
         app.begin()
-        if let check = screen.check, await !window.settle(until: { check.isReached(app) }) {
+        if let check = screen.check,
+            await !window.settle(until: { check.isReached(app) && window.shows(in: check.place) })
+        {
             Issue.record("\(screen.name) was drawn before it was reached")
         }
         // Its pictures and files, and whatever still moves.

@@ -18,13 +18,17 @@
         let runtime: FakeMarmotRuntime
         let workspace: WorkspaceState
         let session = SessionState()
+        var initialMemberSearch: String?
+        var initiallyShowsDeviceBlockers = false
         var initialPollDraft: PollDraft?
+        var imageSearchModel: WebImageSearchViewModel?
         var initialDraftPicture: GroupDraftPicture?
         var presentedSheet: AnyView?
         var sheetReached: () -> Bool = { false }
         var initialImageZoom: ImageZoomState?
         var prepareConversation: ((AccountScope, String) -> Void)?
         var dictationEngine: DictationEngine?
+        var translationSettingsStore: (any MessageTranslationSettingsStoring)?
         var translationCatalog: MessageTranslationLanguageCatalog?
         @ObservationIgnored var fileDrag: DebugDrop?
         var gifKey: String? = "debug-screens"
@@ -76,6 +80,8 @@
                 savesInTemporaryFolder: scenario.savesInTemporaryFolder)
             workspace.isOffline = scenario.isOffline
             settings = SettingsWindowCoordinator(workspace: workspace)
+            settings.loginController = LaunchAtLoginController(service: DebugLaunchAtLoginService())
+            settings.speechModelStatus = .unknown
             settings.installAddProfileAction { [weak workspace, addProfile] in
                 if let workspace { addProfile.begin(in: workspace) }
             }
@@ -219,6 +225,7 @@
                 runtime: workspace.client,
                 connectivityAvailable: !workspace.isOffline,
                 preferences: workspace.preferences,
+                translationSettingsStore: translationSettingsStore,
                 translationCatalog: translationCatalog,
                 ownerAuthenticator: scenario.ownerAuthenticator,
                 relayListsDidChange: { [weak workspace] in
@@ -414,6 +421,8 @@
             .transformEnvironment(\.appearsActive) { active in
                 if let override = app.windowAppearsActive { active = override }
             }
+            .environment(\.initialMemberSearch, app.initialMemberSearch)
+            .environment(\.initiallyShowsDeviceBlockers, app.initiallyShowsDeviceBlockers)
             .environment(\.initialPollDraft, app.initialPollDraft)
             .environment(\.initialImageZoom, app.initialImageZoom)
             .environment(\.sidebarSearchKey, app.sidebarSearchKey)

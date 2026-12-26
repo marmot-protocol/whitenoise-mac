@@ -472,8 +472,8 @@ struct GroupImagePickerSheet: View {
     @State private var cropAdvisory = GroupChangeAdvisoryPrompter()
 
     /// One search model per presentation, so reopening the sheet starts a fresh search.
-    init(searchClient: any GroupImageSearchClient) {
-        _model = State(initialValue: WebImageSearchViewModel(client: searchClient))
+    init(searchClient: any GroupImageSearchClient, model: WebImageSearchViewModel? = nil) {
+        _model = State(initialValue: model ?? WebImageSearchViewModel(client: searchClient))
     }
 
     private var isGroupCommitInFlight: Bool {

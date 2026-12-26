@@ -58,6 +58,8 @@ struct SettingsSearchReveal: Equatable {
 @MainActor
 @Observable
 final class SettingsWindowCoordinator {
+    var loginController: LaunchAtLoginController?
+    var speechModelStatus: DictationModelStatus?
     private(set) var page: SettingsPage = .profile
     /// The step open inside `page`, if any. Always one of `page`'s own steps.
     private(set) var step: SettingsStep?

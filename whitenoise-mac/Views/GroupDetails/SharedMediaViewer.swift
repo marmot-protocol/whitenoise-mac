@@ -21,6 +21,8 @@ struct SharedMediaViewerOverlay: View {
     let onClose: () -> Void
     @State private var selectedIndex: Int
     @State private var initialPlayback: SharedMediaViewerPresentation.VideoPlayback?
+    @Environment(\.attachmentSave) private var attachmentSave
+    @Environment(\.initialImageZoom) private var initialZoom
     @State private var zoom = ImageZoomState()
     @State private var isSaving = false
     @State private var saveError: String?
@@ -157,6 +159,7 @@ struct SharedMediaViewerOverlay: View {
         // Over the title bar too: the window's toolbar and buttons are hidden while the viewer is
         // up, so the black runs to every edge of the window.
         .ignoresSafeArea()
+        .onAppear { if let initialZoom { zoom = initialZoom } }
         // Each page starts fitted, as in the message gallery.
         .onChange(of: selectedIndex) {
             initialPlayback = nil
@@ -185,7 +188,7 @@ struct SharedMediaViewerOverlay: View {
                 }
             }
             do {
-                try await saveRetainedAttachment(item, model: model)
+                try await attachmentSave.save(item, model)
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
@@ -356,6 +359,7 @@ private struct SharedMediaViewerPage: View {
     @State private var phase = Phase.loading
     @State private var player: AVPlayer?
     @State private var videoURL: URL?
+    @Environment(\.initialControlHover) private var initialHover
     @State private var isHoveringVideo = false
     @State private var retryID = 0
 
@@ -396,6 +400,7 @@ private struct SharedMediaViewerPage: View {
                         .overlay {
                             VideoHoverPlayPauseButton(player: player, isHovering: isHoveringVideo, size: .viewer)
                         }
+                        .onAppear { if initialHover == "viewer" { isHoveringVideo = true } }
                         .onHover { isHoveringVideo = $0 }
                         .task(id: ObjectIdentifier(player)) {
                             if let initialPlayback {

@@ -525,7 +525,16 @@ nonisolated enum RetainedFileRowMetadata {
     }
 }
 
+struct AttachmentSaveAction {
+    let save: @MainActor (RetainedAttachmentItem, any RetainedAttachmentProviding) async throws -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var attachmentSave = AttachmentSaveAction { try await saveRetainedAttachment($0, model: $1) }
+}
+
 private struct RetainedFileRow: View {
+    @Environment(\.attachmentSave) private var attachmentSave
     let item: RetainedAttachmentItem
     let model: any RetainedAttachmentProviding
     var chatName: String? = nil
@@ -665,7 +674,7 @@ private struct RetainedFileRow: View {
             }
         }
         do {
-            try await saveRetainedAttachment(item, model: model)
+            try await attachmentSave.save(item, model)
         } catch is CancellationError {
             return
         } catch {

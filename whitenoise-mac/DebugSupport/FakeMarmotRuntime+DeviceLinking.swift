@@ -43,6 +43,9 @@
         /// Thrown by every `renameLinkedDevice` while set.
         var renameError: Error?
         /// Parks `renameLinkedDevice` before it takes effect.
+        let deviceActionGate = AsyncFfiGate()
+        let closedReadGate = AsyncFfiGate()
+        var closedReadError: Error?
         let renameGate = AsyncFfiGate()
         /// Parks `linkDevice`'s reply after the link went through, so the reply lands late.
         let linkReplyGate = AsyncFfiGate()
@@ -150,16 +153,19 @@
         }
 
         func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             return updateDeviceLink(for: accountRef) { $0.newDevice = .waitingForAnswer }
         }
 
         func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             return updateDeviceLink(for: accountRef) { $0.newDevice = .waitingForOtherDevice }
         }
 
         func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             return updateDeviceLink(for: accountRef) { $0.newDevice = .ended(reason: .cancelled) }
         }
@@ -167,6 +173,7 @@
         func linkDevice(
             accountRef: String, promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool
         ) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordLink((promptId, label, addToAllChats, bringHistory))
             let reply = updateDeviceLink(for: accountRef) { snapshot in
@@ -196,6 +203,7 @@
         }
 
         func resetDeviceGroupForRepair(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordReset()
             deviceLinking.updateDevices(for: accountRef) { $0 = [] }
@@ -222,6 +230,7 @@
             accountRef: String, slotIdHex: String, addToAllChats: Bool?, bringHistory: Bool?,
             keepWhileInactive: Bool?
         ) async throws {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordSettings((slotIdHex, addToAllChats, bringHistory, keepWhileInactive))
             deviceLinking.updateDevice(slotIdHex, for: accountRef) { device in
@@ -238,6 +247,8 @@
         }
 
         func chatsClosedToLinkedDevices(accountRef: String) async throws -> [ChatClosedToLinkedDevicesFfi] {
+            await deviceLinking.closedReadGate.passIfArmed()
+            if let error = deviceLinking.closedReadError { throw error }
             try deviceLinking.read()
             return deviceLinking.chatsClosedToLinkedDevices
         }
@@ -259,12 +270,14 @@
         }
 
         func checkSignIns(accountRef: String) async throws -> [UnrecognizedSignInFfi] {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordCheck()
             return deviceLinking.signIns
         }
 
         func answerSignIn(accountRef: String, slotIdHex: String, response: SignInResponseFfi) async throws {
+            await deviceLinking.deviceActionGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordAnswer((slotIdHex, response))
             switch response {

@@ -58,18 +58,6 @@
             await press(text)
         }
 
-        /// SwiftUI exposes the label separately from the disclosure triangle to its left.
-        func expandDetailsRow(_ title: String) async {
-            guard let window, let frame = await find(title, at: 0)?.accessibilityFrame?() else { return }
-            let point = window.convertPoint(fromScreen: NSPoint(x: frame.minX - 8, y: frame.midY))
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-                if let event { window.sendEvent(event) }
-            }
-        }
-
         func canPress(_ name: String) -> Bool {
             elements(named: name).contains { $0.isAccessibilityEnabled?() == true }
         }

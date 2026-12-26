@@ -123,7 +123,7 @@ struct NewChatPanelView: View {
                     .padding(.vertical, 8)
                 }
                 .accessibilityIdentifier("compose.list")
-                .environment(\.composeKeyboardHighlightID, keyboardHighlightID)
+                .transformEnvironment(\.composeKeyboardHighlightID) { $0 = keyboardHighlightID ?? $0 }
                 .onChange(of: keyboardHighlightID) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
@@ -487,7 +487,7 @@ struct MemberSearchResults: View {
             .contentMargins(.bottom, fadesAboveFooter ? footerFadeHeight : 0, for: .scrollContent)
             .composeFooterFade(height: fadesAboveFooter ? footerFadeHeight : nil)
             .accessibilityIdentifier(listAccessibilityIdentifier)
-            .environment(\.composeKeyboardHighlightID, keyboard.highlightedID)
+            .transformEnvironment(\.composeKeyboardHighlightID) { $0 = keyboard.highlightedID ?? $0 }
             .onChange(of: keyboard.highlightedID) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
@@ -666,7 +666,10 @@ private struct SelectedMemberChipFlow: View {
 
 // MARK: - Set Up Group
 
-extension EnvironmentValues { @Entry var initialGroupPicture: GroupDraftPicture? = nil }
+extension EnvironmentValues {
+    @Entry var initialGroupPicture: GroupDraftPicture? = nil
+    @Entry var initialControlHover: String? = nil
+}
 
 struct NameGroupPanelView: View {
     @Environment(\.initialGroupPicture) private var initialPicture
@@ -1312,6 +1315,7 @@ extension View {
 }
 
 private struct ComposeActionRow: View {
+    @Environment(\.initialControlHover) private var initialControlHover
     let symbol: String
     let title: String
     /// The id the compose field's keyboard route knows this row by.
@@ -1354,6 +1358,7 @@ private struct ComposeActionRow: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .onAppear { if let initialControlHover, initialControlHover == keyboardID { isHovered = true } }
         .onHover { isHovered = $0 }
     }
 }

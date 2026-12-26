@@ -4,6 +4,7 @@ import SwiftUI
 /// `PreferencesSettingsView`, offered only where `SpeechAnalyzer` exists (macOS 26).
 @available(macOS 26.0, *)
 struct DictationSettingsSection: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let preference: DictationPreference
     let installer: DictationModelInstaller
     /// The languages the model is checked for; read from the Mac by default.
@@ -28,15 +29,16 @@ struct DictationSettingsSection: View {
             // The model's row depends on the switch (M-33): it stays on screen while dictation
             // is off, dimmed, rather than the group changing shape under the switch.
             DictationSpeechModelRow(
-                status: installer.status,
+                status: settings?.speechModelStatus ?? installer.status,
                 isDictationEnabled: preference.isEnabled
             ) {
+                guard settings?.speechModelStatus == nil else { return }
                 installer.install(localeIdentifiers: languages())
             }
             .disabled(!preference.isEnabled)
         }
         .task(id: preference.isEnabled) {
-            guard preference.isEnabled else { return }
+            guard preference.isEnabled, settings?.speechModelStatus == nil else { return }
             await installer.refresh(localeIdentifiers: languages())
         }
     }

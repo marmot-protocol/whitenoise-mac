@@ -122,6 +122,7 @@
             return groups
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
+            await beforeRecoveryRetry?()
             if let recoveryActionError { throw recoveryActionError }
             let wasPresent = quarantinedGroupRecords.contains { $0.groupIdHex == groupIdHex }
             quarantinedGroupRecords.removeAll { $0.groupIdHex == groupIdHex }

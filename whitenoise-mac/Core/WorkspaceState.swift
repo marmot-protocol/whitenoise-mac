@@ -299,7 +299,7 @@ final class WorkspaceState {
     var inFlightDeleteMessageIds = Set<String>()
     var authenticationMode: AuthenticationMode = .landing
     var loginIdentity = ""
-    let remoteSignerSignIn = RemoteSignerSignInModel()
+    let remoteSignerSignIn: RemoteSignerSignInModel
     var authenticationActivity: AuthenticationActivity?
     /// Any authentication in flight, whichever path it is. Controls used by *both* paths
     /// (the nsec field, Cancel, the account rail) disable on this; a button that owns
@@ -934,6 +934,7 @@ final class WorkspaceState {
         accounts: [AccountItem] = [],
         chatsByAccount: [String: [ChatItem]] = [:],
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
+        remoteSignerSignIn: RemoteSignerSignInModel = RemoteSignerSignInModel(),
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
             NSApplication.shared.activate(ignoringOtherApps: $0)
@@ -974,6 +975,7 @@ final class WorkspaceState {
         relayHostProbe: any RelayHostReachabilityProbing = TCPRelayHostProbe(),
         connectivityPolicy: ConnectivityPolicy = .standard
     ) {
+        self.remoteSignerSignIn = remoteSignerSignIn
         self.accountRoster = AccountRoster(accounts: accounts)
         self.chatsByAccount = chatsByAccount.mapValues { Self.deduplicatedChats($0) }
         self.localNotificationCenter = localNotificationCenter ?? MacLocalNotificationCenter()

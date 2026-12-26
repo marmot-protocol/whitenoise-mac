@@ -13,7 +13,12 @@
             guard url.absoluteString.contains("debug-screens") else { return nil }
             let data: Data
             let type: String
-            if url.absoluteString == "https://walks.invalid/debug-screens/lake" {
+            if url.host == "pictures.invalid", url.path.hasPrefix("/debug-screens/"),
+                let scene = DebugPictures.Scene(rawValue: url.deletingPathExtension().lastPathComponent)
+            {
+                data = DebugPictures.jpeg(scene, width: 480, height: 360)
+                type = "image/jpeg"
+            } else if url.absoluteString == "https://walks.invalid/debug-screens/lake" {
                 data = Data(
                     """
                     <head><title>Walking around the lake</title>

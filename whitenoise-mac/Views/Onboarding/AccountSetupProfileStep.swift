@@ -31,6 +31,12 @@ struct AccountSetupProfileStep: View {
     /// About is multi-line, so Return is held back from Save while it has focus.
     @State private var isAboutFocused = false
 
+    init(model: OnboardingCoordinator, avatar: SignUpProfileImage? = nil, photoError: String? = nil) {
+        self.model = model
+        _avatar = State(initialValue: avatar)
+        _photoError = State(initialValue: photoError)
+    }
+
     private var plan: AccountSetupProfilePlan {
         AccountSetupProfilePlan(snapshot: model.settledSnapshot)
     }

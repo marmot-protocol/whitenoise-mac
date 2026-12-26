@@ -64,6 +64,7 @@
             userProfileGate.release()
         }
         func normalizeMemberRef(memberRef: String) throws -> MemberRefFfi {
+            beforeMemberDecode?(memberRef)
             recordSyncCall("normalizeMemberRef")
             if invalidMemberRefs.contains(memberRef) { throw MarmotKitError.InvalidIdentity(details: "Invalid key") }
             if let member = normalizedMembersByRef[memberRef] {
@@ -300,6 +301,7 @@
             nip46SessionsByAccountRef[matching.key] = replacement
         }
         func nip46Resume(accountRef: String) async throws -> any Nip46SessionHandle {
+            await beforeSignerResume?()
             if let nip46ResumeError { throw nip46ResumeError }
             guard let session = nip46SessionsByAccountRef[accountRef] else {
                 throw MarmotKitError.ExternalSignerUnavailable(account: accountRef)
@@ -307,6 +309,7 @@
             return session
         }
         func nip46Remove(accountRef: String) async throws {
+            await beforeSignerRemoval?()
             if let nip46RemoveError { throw nip46RemoveError }
             nip46RemovedAccountRefs.append(accountRef)
             nip46SessionsByAccountRef.removeValue(forKey: accountRef)
@@ -353,12 +356,14 @@
             publishUserProfileGate.release()
         }
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
+            try beforeRelayRead?()
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
             if let relayListsError { throw relayListsError }
             return relayLists
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
+            try beforeInventoryRead?()
             localAccountKeyPackagesCallCount += 1
             let inventory = keyPackages.map {
                 AccountKeyPackageInventoryEntryFfi(record: $0, localState: $0.local ? .current : .notLocal)
@@ -760,6 +765,7 @@
                 )
         }
         func revealNsec(accountRef: String) throws -> String {
+            try beforeKeyRead?()
             revealNsecCallCount += 1
             if let revealNsecError { throw revealNsecError }
             return "nsec1fake"

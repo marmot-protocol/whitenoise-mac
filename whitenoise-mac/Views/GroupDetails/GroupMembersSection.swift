@@ -9,6 +9,8 @@
 
 import SwiftUI
 
+extension EnvironmentValues { @Entry var initialMemberSearch: String? = nil }
+
 struct GroupMembersSection: View {
     let members: [GroupMemberItem]
     /// Keyed by member id; a member without an entry draws initials.
@@ -18,6 +20,7 @@ struct GroupMembersSection: View {
     var blockedUsersModel: BlockedUsersViewModel? = nil
     let onAddMembers: () -> Void
 
+    @Environment(\.initialMemberSearch) private var initialMemberSearch
     @State private var query = ""
     @State private var isExpanded = false
 
@@ -40,6 +43,7 @@ struct GroupMembersSection: View {
                     accessibilityIdentifier: "group.details.members.search",
                     placeholder: L10n.string("Search members")
                 )
+                .onAppear { if let initialMemberSearch { query = initialMemberSearch } }
             }
 
             if members.isEmpty {

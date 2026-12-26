@@ -14,6 +14,7 @@
             chatListUpdates = updates
         }
         func auditLogFiles() throws -> [AuditLogFileFfi] {
+            if let auditFilesError { throw auditFilesError }
             recordSyncCall("auditLogFiles")
             auditLogFilesGate.passIfArmed()
             return storedAuditLogFiles
@@ -23,6 +24,7 @@
             return storedAuditLogSettings
         }
         func deleteAuditLogFile(path: String) async throws -> AuditLogDeleteResultFfi {
+            await beforeAuditDeletion?()
             guard !auditLogDeleteFailurePaths.contains(path) else {
                 throw FakeMarmotRuntimeError.auditLogDeleteFailed
             }
@@ -65,10 +67,12 @@
             return storedAuditLogRetention
         }
         func postAuditLogTrackerUpdateV5() async throws -> AuditLogTrackerUpdateResultV5Ffi {
+            await beforeAuditUpload?()
             didPostAuditLogTrackerUpdate = true
             return nextAuditLogTrackerUpdate
         }
         func setAuditLogSettings(settings: AuditLogSettingsFfi) async throws -> AuditLogSettingsFfi {
+            await beforeAuditSave?()
             if let setAuditLogSettingsError { throw setAuditLogSettingsError }
             storedAuditLogSettings = settings
             return storedAuditLogSettings
@@ -133,6 +137,7 @@
             return usageStatus
         }
         func setUsageDiagnosticsConsent(enabled: Bool) throws -> UsageDiagnosticsSettingsFfi {
+            beforeConsentSave?()
             if let setUsageDiagnosticsConsentError { throw setUsageDiagnosticsConsentError }
             usageSettings.decision = enabled ? .granted : .declined
             usageSettings.previouslyEnabled = usageSettings.previouslyEnabled || enabled

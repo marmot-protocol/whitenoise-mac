@@ -1,6 +1,8 @@
 import MarmotKit
 import SwiftUI
 
+extension EnvironmentValues { @Entry var initiallyShowsDeviceBlockers = false }
+
 /// Informational Linked Devices status section shown to every member in Group Info so anyone can
 /// see whether linked devices are on, turning on automatically, or what the chat is waiting on.
 ///
@@ -15,6 +17,7 @@ struct GroupLinkedDevicesStatusSection: View {
     let model: GroupAccountDevicesViewModel
     var members: [GroupMemberItem] = []
     var isDisabled = false
+    @Environment(\.initiallyShowsDeviceBlockers) private var initiallyExpanded
     @State private var confirming = false
 
     var body: some View {
@@ -70,7 +73,7 @@ struct GroupLinkedDevicesStatusSection: View {
                 }
 
                 if !blockers.isEmpty {
-                    GroupLinkedDevicesBlockersList(blockers: blockers)
+                    GroupLinkedDevicesBlockersList(blockers: blockers, isExpanded: initiallyExpanded)
                 }
             } footer: {
                 Text(GroupAccountDevicesPresentation.detailMessage(for: activation))
@@ -92,6 +95,7 @@ struct GroupLinkedDevicesStatusSection: View {
 private struct GroupLinkedDevicesBlockersList: View {
     private static let inlineLimit = 5
     let blockers: [ResolvedAccountDevicesBlocker]
+    @State var isExpanded = false
 
     var body: some View {
         if blockers.count <= Self.inlineLimit {
@@ -102,7 +106,7 @@ private struct GroupLinkedDevicesBlockersList: View {
                 GroupLinkedDevicesBlockerRow(blocker: blocker)
             }
         } else {
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: $isExpanded) {
                 ForEach(blockers) { blocker in
                     GroupLinkedDevicesBlockerRow(blocker: blocker)
                 }

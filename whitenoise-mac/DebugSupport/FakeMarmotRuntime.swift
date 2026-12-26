@@ -1482,6 +1482,26 @@
         var signOutCallCount = 0
         var signedOutAccountRefs: [String] = []
         var signInAccountCallCount = 0
+        // Settings reads and changes that can be held or fail independently on each fake.
+        var beforeKeyRead: (@Sendable () throws -> Void)?
+        var beforeRelayRead: (@Sendable () throws -> Void)?
+        var beforeInventoryRead: (@Sendable () throws -> Void)?
+        var beforeSignerResume: (@Sendable () async -> Void)?
+        var beforeRecoveryRetry: (@Sendable () async -> Void)?
+        var beforeStorageSave: (@Sendable () async throws -> Void)?
+        var beforeUsageRead: (@Sendable () async -> Void)?
+        var beforeChatSizes: (@Sendable (Bool) async throws -> Void)?
+        var chatSizePageLength: Int?
+        var beforeMemberDecode: (@Sendable (String) -> Void)?
+        var beforeSignerRemoval: (@Sendable () async -> Void)?
+        var beforeLargestFiles: (@Sendable (Bool) async throws -> Void)?
+        var beforeBulkRemoval: (@Sendable () async -> Void)?
+        var beforeConsentSave: (@Sendable () -> Void)?
+        var beforeAuditSave: (@Sendable () async -> Void)?
+        var beforeAuditDeletion: (@Sendable () async -> Void)?
+        var beforeAuditUpload: (@Sendable () async -> Void)?
+        var auditFilesError: MarmotKitError?
+        @MainActor var copiedInDebugWindow = false
         var revealNsecCallCount = 0
         var revealNsecError: (any Error)?
         var exportEncryptedSecretKeyCallCount = 0

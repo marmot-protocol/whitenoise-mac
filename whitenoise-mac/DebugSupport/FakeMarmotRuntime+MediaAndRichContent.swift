@@ -55,6 +55,7 @@
             return policy
         }
         func setAttachmentDownloadPolicy(accountRef: String, policy: AttachmentDownloadPolicyFfi) async throws {
+            try await beforeStorageSave?()
             attachmentPolicy = policy
         }
         func beginAttachmentPermissionUpdate(accountRef: String) async throws -> String {
@@ -240,6 +241,7 @@
             return data
         }
         func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {
+            await beforeUsageRead?()
             attachmentStorageUsageReadCount += 1
             if let attachmentStorageUsageError { throw attachmentStorageUsageError }
             return attachmentStorageUsageResult
@@ -247,12 +249,21 @@
         func attachmentStorageByChat(accountRef: String, limit: UInt32, cursor: ChatStorageCursor?) async throws
             -> ChatStoragePageFfi
         {
+            try await beforeChatSizes?(cursor != nil)
+            if let length = chatSizePageLength, length < chatStorageUsage.count {
+                if cursor == nil {
+                    return ChatStoragePageFfi(
+                        chats: Array(chatStorageUsage.prefix(length)), nextCursor: ChatStorageCursor(noPointer: .init()))
+                }
+                return ChatStoragePageFfi(chats: Array(chatStorageUsage.dropFirst(length)), nextCursor: nil)
+            }
             chatStoragePageReadCount += 1
             return ChatStoragePageFfi(chats: Array(chatStorageUsage.prefix(Int(limit))), nextCursor: nil)
         }
         func largestRetainedAttachments(
             accountRef: String, groupIdHex: String?, limit: UInt32, cursor: RetainedAttachmentsCursor?
         ) async throws -> RetainedAttachmentsPageFfi {
+            try await beforeLargestFiles?(cursor != nil)
             largestRetainedAttachmentReads.append(groupIdHex)
             let matching = retainedAttachmentSummaries.filter { groupIdHex == nil || $0.groupIdHex == groupIdHex }
             let start = min((cursor as? FakeRetainedAttachmentsCursor)?.offset ?? 0, matching.count)
@@ -262,6 +273,7 @@
             return RetainedAttachmentsPageFfi(attachments: Array(matching[start..<end]), nextCursor: next)
         }
         func removeChatAttachments(accountRef: String, groupIdHex: String) async throws -> UInt64 {
+            await beforeBulkRemoval?()
             removedChatAttachmentGroups.append(groupIdHex)
             if let bulkAttachmentRemovalError { throw bulkAttachmentRemovalError }
             let removed = retainedAttachmentSummaries.filter { $0.groupIdHex == groupIdHex }
@@ -272,6 +284,7 @@
         func removeAttachmentsOlderThan(accountRef: String, receivedBefore: UInt64, groupIdHex: String?) async throws
             -> UInt64
         {
+            await beforeBulkRemoval?()
             removedAttachmentsOlderThan.append((receivedBefore, groupIdHex))
             if let bulkAttachmentRemovalError { throw bulkAttachmentRemovalError }
             let isRemoved = { (item: RetainedAttachmentSummaryFfi) in

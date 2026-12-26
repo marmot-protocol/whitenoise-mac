@@ -123,6 +123,10 @@
             preferences.appearancePreference = appearance
             return WorkspaceState(
                 localNotificationCenter: DebugNotificationCenter(),
+                remoteSignerSignIn: RemoteSignerSignInModel(
+                    clipboardScrubber: RemoteSignerClipboardScrubber(pasteboard: DebugSignerPasteboard())),
+                copyTextHandler: { _, _ in runtime.copiedInDebugWindow = true },
+                privateKeyExportDestinationPicker: { _, _ in nil },
                 mediaDiskCache: MessageMediaDiskCache(
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),
@@ -159,5 +163,10 @@
         func register() { status = .enabled }
         func unregister() { status = .notRegistered }
         func openSystemSettings() {}
+    }
+    @MainActor private final class DebugSignerPasteboard: RemoteSignerPasteboard {
+        let changeCount = 0
+        func readString() -> String? { nil }
+        func clearContents() {}
     }
 #endif

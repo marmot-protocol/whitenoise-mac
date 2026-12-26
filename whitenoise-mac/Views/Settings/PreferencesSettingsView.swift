@@ -14,7 +14,7 @@ import SwiftUI
 /// to theme and language, where a choice about interaction was hard to find.
 struct PreferencesSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @State private var launchAtLogin = LaunchAtLoginController()
+    @State var launchAtLogin = LaunchAtLoginController()
     /// The signed-in account's translation settings; nil leaves the section out.
     var translationSettings: MessageTranslationSettingsViewModel?
 
