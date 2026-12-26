@@ -17019,6 +17019,72 @@
         }
       }
     },
+    "Account Relay Unreachable": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto-Relay nicht erreichbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relé de cuenta inaccesible"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilin rele ei ole tavoitettavissa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relais de compte injoignable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay dell’account non raggiungibile"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay da conta inacessível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей аккаунта недоступен"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap relayine ulaşılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账号中继无法连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳號中繼無法連線"
+          }
+        }
+      }
+    },
     "Account Relays": {
       "extractionState": "manual",
       "localizations": {
@@ -19041,6 +19107,138 @@
         }
       }
     },
+    "Added to restore reliable relay coverage.": {
+      "comment": "Settings → Relays: the fix MDK proposes for the inbox relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinzugefügt, um zuverlässige Relay-Abdeckung wiederherzustellen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadido para restaurar una cobertura de relés fiable."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisätty luotettavan relekattavuuden palauttamiseksi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouté pour rétablir une couverture de relais fiable."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiunto per ripristinare una copertura relay affidabile."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionado para restaurar uma cobertura de relays confiável."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлен для восстановления надёжного покрытия релеев."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenilir relay kapsamını geri yüklemek için eklendi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加以恢复可靠的中继覆盖。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已新增以恢復可靠的中繼覆蓋。"
+          }
+        }
+      }
+    },
+    "Adding a second inbox relay improves reliability if your current relay goes offline.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein zweites Posteingangs-Relay verbessert die Zuverlässigkeit, falls dein aktuelles Relay offline geht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir un segundo relé de bandeja de entrada mejora la fiabilidad si tu relé actual deja de estar disponible."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toisen saapuvien viestien relen lisääminen parantaa luotettavuutta, jos nykyinen rele menee pois käytöstä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un second relais de boîte de réception améliore la fiabilité si votre relais actuel devient indisponible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungere un secondo relay di posta in arrivo migliora l’affidabilità nel caso in cui il relay attuale vada offline."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar um segundo relay da caixa de entrada melhora a confiabilidade caso o relay atual fique offline."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавление второго релея входящих повышает надёжность на случай, если текущий релей окажется недоступен."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İkinci bir gelen kutusu relayi eklemek, mevcut relayiniz çevrimdışı olursa güvenilirliği artırır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加第二个收件箱中继可以在当前中继离线时提高可靠性。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增第二個收件匣中繼可以在目前中繼離線時提高可靠性。"
+          }
+        }
+      }
+    },
     "Adding to chats: %1$lld of %2$lld": {
       "extractionState": "manual",
       "localizations": {
@@ -20478,6 +20676,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有聊天"
+          }
+        }
+      }
+    },
+    "All Inbox Relays Are Unreachable": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Posteingangs-Relays sind nicht erreichbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los relés de bandeja de entrada están inaccesibles"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikki saapuvien viestien relet ovat saavuttamattomissa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les relais de boîte de réception sont injoignables"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti i relay di posta in arrivo non sono raggiungibili"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os relays da caixa de entrada estão inacessíveis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все релеи входящих недоступны"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm gelen kutusu relaylerine ulaşılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有收件箱中继均无法连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有收件匣中繼均無法連線"
           }
         }
       }
@@ -73065,6 +73329,204 @@
         }
       }
     },
+    "Inbox Relay Refused Connection": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posteingangs-Relay hat die Verbindung abgelehnt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El relé de bandeja de entrada rechazó la conexión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien rele hylkäsi yhteyden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le relais de boîte de réception a refusé la connexion"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il relay di posta in arrivo ha rifiutato la connessione"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O relay da caixa de entrada recusou a conexão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей входящих отклонил подключение"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu relayi bağlantıyı reddetti"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件箱中继拒绝了连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件匣中繼拒絕了連線"
+          }
+        }
+      }
+    },
+    "Inbox Relay Restricts Senders": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posteingangs-Relay schränkt Absender ein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El relé de bandeja de entrada restringe remitentes"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien rele rajoittaa lähettäjiä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais de boîte de réception restreint les expéditeurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay di posta in arrivo limita i mittenti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O relay da caixa de entrada restringe remetentes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей входящих ограничивает отправителей"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu relayi göndericileri kısıtlıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件箱中继限制了发送者"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件匣中繼限制了傳送者"
+          }
+        }
+      }
+    },
+    "Inbox Relay Unreachable": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posteingangs-Relay nicht erreichbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relé de bandeja de entrada inaccesible"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien rele ei ole tavoitettavissa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relais de boîte de réception injoignable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay di posta in arrivo non raggiungibile"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay da caixa de entrada inacessível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей входящих недоступен"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu relayine ulaşılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件箱中继无法连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件匣中繼無法連線"
+          }
+        }
+      }
+    },
     "Inbox relays receive invitations to new chats and groups.": {
       "extractionState": "manual",
       "localizations": {
@@ -92442,6 +92904,72 @@
         }
       }
     },
+    "No Inbox Relays Published": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Posteingangs-Relays veröffentlicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay relés de bandeja de entrada publicados"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saapuvien viestien releitä ei ole julkaistu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun relais de boîte de réception publié"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun relay di posta in arrivo pubblicato"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum relay da caixa de entrada publicado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релеи входящих не опубликованы"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanmış gelen kutusu relayi yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未发布收件箱中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未發佈收件匣中繼"
+          }
+        }
+      }
+    },
     "No Left Chats": {
       "comment": "Chat list title when the Left filter has no chats.",
       "extractionState": "manual",
@@ -92966,6 +93494,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有未讀聊天"
+          }
+        }
+      }
+    },
+    "No Usable Inbox Relay": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein nutzbares Posteingangs-Relay"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún relé de bandeja de entrada utilizable"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ei käyttökelpoista saapuvien viestien relettä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun relais de boîte de réception utilisable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun relay di posta in arrivo utilizzabile"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum relay da caixa de entrada utilizável"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет пригодного релея входящих"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılabilir gelen kutusu relayi yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用的收件箱中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有可用的收件匣中繼"
           }
         }
       }
@@ -96122,6 +96716,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "無"
+          }
+        }
+      }
+    },
+    "None of your inbox relays could be reached. People can’t send you new chat invitations until a working inbox relay is added.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keines deiner Posteingangs-Relays konnte erreicht werden. Andere können dir erst wieder neue Chat-Einladungen senden, wenn ein funktionierendes Posteingangs-Relay hinzugefügt wurde."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con ninguno de tus relés de bandeja de entrada. Nadie podrá enviarte nuevas invitaciones de chat hasta que añadas un relé de bandeja de entrada operativo."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhteenkään saapuvien viestien releeseesi ei saatu yhteyttä. Muut eivät voi lähettää sinulle uusia keskustelukutsuja ennen kuin toimiva saapuvien viestien rele lisätään."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun de vos relais de boîte de réception n’a pu être joint. Personne ne peut vous envoyer de nouvelles invitations de discussion tant qu’un relais de boîte de réception fonctionnel n’est pas ajouté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno dei tuoi relay di posta in arrivo è stato raggiungibile. Nessuno potrà inviarti nuovi inviti alle chat finché non aggiungerai un relay di posta in arrivo funzionante."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum dos seus relays da caixa de entrada pôde ser alcançado. As pessoas não poderão enviar novos convites de conversa até que um relay da caixa de entrada funcional seja adicionado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подключиться ни к одному из ваших релеев входящих. Вам не смогут отправлять новые приглашения в чаты, пока не будет добавлен рабочий релей входящих."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu relaylerinizin hiçbirine ulaşılamadı. Çalışan bir gelen kutusu relayi eklenene kadar başkaları size yeni sohbet davetleri gönderemez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到你的任何收件箱中继。在添加可用的收件箱中继之前，他人无法向你发送新的聊天邀请。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法連線到你的任何收件匣中繼。在新增可用的收件匣中繼之前，他人無法向你傳送新的聊天邀請。"
+          }
+        }
+      }
+    },
+    "None of your published inbox relays can receive invitations right now. Fix your inbox relays so people can invite you to chats.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keines deiner veröffentlichten Posteingangs-Relays kann derzeit Einladungen empfangen. Repariere deine Posteingangs-Relays, damit dich andere zu Chats einladen können."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguno de tus relés de bandeja de entrada publicados puede recibir invitaciones en este momento. Corrige tus relés de bandeja de entrada para que puedan invitarte a chats."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksikään julkaistuista saapuvien viestien releistäsi ei voi vastaanottaa kutsuja juuri nyt. Korjaa saapuvien viestien relesi, jotta muut voivat kutsua sinut keskusteluihin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun de vos relais de boîte de réception publiés ne peut recevoir d’invitations pour le moment. Réparez vos relais de boîte de réception pour que l’on puisse vous inviter à des discussions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno dei tuoi relay di posta in arrivo pubblicati può ricevere inviti al momento. Ripara i relay di posta in arrivo per consentire agli altri di invitarti alle chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum dos seus relays da caixa de entrada publicados pode receber convites agora. Corrija seus relays da caixa de entrada para que possam convidar você para conversas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ни один из ваших опубликованных релеев входящих сейчас не может принимать приглашения. Исправьте релеи входящих, чтобы вас могли приглашать в чаты."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanan gelen kutusu relaylerinizin hiçbiri şu anda davet alamıyor. Başkalarının sizi sohbetlere davet edebilmesi için gelen kutusu relaylerinizi düzeltin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已发布的收件箱中继目前都无法接收邀请。请修复收件箱中继，以便他人邀请你加入聊天。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已發佈的收件匣中繼目前都無法接收邀請。請修復收件匣中繼，以便他人邀請你加入聊天。"
           }
         }
       }
@@ -100430,6 +101156,402 @@
         }
       }
     },
+    "One or more inbox relays haven’t been reachable. Invitations sent only there won’t arrive.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens ein Posteingangs-Relay ist nicht erreichbar. Einladungen, die nur dorthin gesendet werden, kommen nicht an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más relés de bandeja de entrada no han estado accesibles. Las invitaciones enviadas solo allí no llegarán."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhteen tai useampaan saapuvien viestien releeseen ei ole saatu yhteyttä. Vain sinne lähetetyt kutsut eivät tule perille."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs relais de boîte de réception sont injoignables. Les invitations envoyées uniquement là n’arriveront pas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay di posta in arrivo non sono raggiungibili. Gli inviti inviati solo lì non arriveranno."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais relays da caixa de entrada estão inacessíveis. Convites enviados apenas para lá não chegarão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев входящих недоступны. Приглашения, отправленные только туда, не дойдут."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla gelen kutusu relayine ulaşılamıyor. Yalnızca oraya gönderilen davetler ulaşmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个或多个收件箱中继无法连接。仅发送到这些中继的邀请将无法送达。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一個或多個收件匣中繼無法連線。僅傳送到這些中繼的邀請將無法送達。"
+          }
+        }
+      }
+    },
+    "One or more inbox relays require authentication, payment, or restricted writes, which can block others from sending you chat invitations.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens ein Posteingangs-Relay verlangt Authentifizierung, Bezahlung oder eingeschränktes Schreiben, wodurch andere dir möglicherweise keine Chat-Einladungen senden können."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más relés de bandeja de entrada requieren autenticación, pago o escritura restringida, lo que puede impedir que otros te envíen invitaciones de chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksi tai useampi saapuvien viestien rele vaatii todennuksen, maksun tai rajoitetun kirjoitusoikeuden, mikä voi estää muita lähettämästä sinulle keskustelukutsuja."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs relais de boîte de réception exigent une authentification, un paiement ou des écritures restreintes, ce qui peut empêcher d’autres personnes de vous envoyer des invitations."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay di posta in arrivo richiedono autenticazione, pagamento o scrittura limitata, impedendo ad altri di inviarti inviti alle chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais relays da caixa de entrada exigem autenticação, pagamento ou escrita restrita, o que pode impedir que outras pessoas enviem convites de conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев входящих требуют авторизацию, оплату или ограничивают запись, что может помешать другим отправлять вам приглашения в чаты."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla gelen kutusu relayi kimlik doğrulama, ödeme veya kısıtlı yazma gerektiriyor; bu durum başkalarının size sohbet daveti göndermesini engelleyebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个或多个收件箱中继要求身份验证、付费或限制写入，这可能会阻止他人向你发送聊天邀请。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一個或多個收件匣中繼要求身分驗證、付費或限制寫入，這可能會阻止他人向你傳送聊天邀請。"
+          }
+        }
+      }
+    },
+    "One or more of your inbox relays refused to serve your inbox during the last check.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens eines deiner Posteingangs-Relays hat bei der letzten Prüfung abgelehnt, deinen Posteingang bereitzustellen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más de tus relés de bandeja de entrada rechazaron atender tu bandeja de entrada durante la última comprobación."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksi tai useampi saapuvien viestien releistäsi kieltäytyi palvelemasta postilaatikkoasi viime tarkistuksessa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs de vos relais de boîte de réception ont refusé de servir votre boîte de réception lors de la dernière vérification."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay di posta in arrivo hanno rifiutato di servire la tua posta in arrivo durante l’ultimo controllo."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais dos seus relays da caixa de entrada recusaram atender sua caixa de entrada durante a última verificação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев входящих отказались обслуживать ваши входящие при последней проверке."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu relaylerinizden biri veya daha fazlası son kontrolde gelen kutunuza hizmet vermeyi reddetti."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在最近一次检查中，有一个或多个收件箱中继拒绝为你的收件箱提供服务。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在最近一次檢查中，有一個或多個收件匣中繼拒絕為你的收件匣提供服務。"
+          }
+        }
+      }
+    },
+    "One or more relays limit events to %@ (recommended: at least %@).": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens ein Relay begrenzt Ereignisse auf %@ (empfohlen: mindestens %@)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más relés limitan los eventos a %@ (recomendado: al menos %@)."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksi tai useampi rele rajoittaa tapahtumien koon arvoon %@ (suositus: vähintään %@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs relais limitent les événements à %@ (recommandé : au moins %@)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay limitano gli eventi a %@ (consigliato: almeno %@)."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais relays limitam eventos a %@ (recomendado: pelo menos %@)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев ограничивают размер событий до %@ (рекомендуется не менее %@)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla relay etkinlikleri %@ ile sınırlıyor (önerilen: en az %@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个或多个中继将事件大小限制为 %@（建议至少 %@）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一個或多個中繼將事件大小限制為 %@（建議至少 %@）。"
+          }
+        }
+      }
+    },
+    "One or more relays limit events to %@ (recommended: at least %@). Large group updates or invitations may be rejected.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens ein Relay begrenzt Ereignisse auf %@ (empfohlen: mindestens %@). Große Gruppen-Updates oder Einladungen werden möglicherweise abgelehnt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más relés limitan los eventos a %@ (recomendado: al menos %@). Las actualizaciones de grupo o invitaciones grandes pueden ser rechazadas."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksi tai useampi rele rajoittaa tapahtumien koon arvoon %@ (suositus: vähintään %@). Suuret ryhmäpäivitykset tai kutsut voidaan hylätä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs relais limitent les événements à %@ (recommandé : au moins %@). Les mises à jour de groupe ou invitations volumineuses peuvent être refusées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay limitano gli eventi a %@ (consigliato: almeno %@). Gli aggiornamenti di gruppo o gli inviti di grandi dimensioni potrebbero essere rifiutati."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais relays limitam eventos a %@ (recomendado: pelo menos %@). Atualizações de grupo ou convites grandes podem ser rejeitados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев ограничивают размер событий до %@ (рекомендуется не менее %@). Крупные обновления групп или приглашения могут отклоняться."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla relay etkinlikleri %@ ile sınırlıyor (önerilen: en az %@). Büyük grup güncellemeleri veya davetler reddedilebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个或多个中继将事件大小限制为 %@（建议至少 %@）。较大的群组更新或邀请可能会被拒绝。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一個或多個中繼將事件大小限制為 %@（建議至少 %@）。較大的群組更新或邀請可能會被拒絕。"
+          }
+        }
+      }
+    },
+    "One or more relays require high proof of work, which can slow down or block publishing.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens ein Relay erfordert hohen Proof of Work, was das Veröffentlichen verlangsamen oder blockieren kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o más relés requieren una prueba de trabajo alta, lo que puede ralentizar o bloquear la publicación."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yksi tai useampi rele vaatii korkean työtodisteen, mikä voi hidastaa tai estää julkaisemisen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un ou plusieurs relais exigent une preuve de travail élevée, ce qui peut ralentir ou bloquer la publication."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno o più relay richiedono una proof of work elevata, che può rallentare o bloccare la pubblicazione."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um ou mais relays exigem alta prova de trabalho, o que pode atrasar ou bloquear a publicação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Один или несколько релеев требуют высокий Proof of Work, что может замедлять или блокировать публикацию."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla relay yüksek iş kanıtı gerektiriyor; bu durum yayımlamayı yavaşlatabilir veya engelleyebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个或多个中继要求较高的工作量证明，这可能会减慢或阻止发布。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一個或多個中繼要求較高的工作量證明，這可能會減慢或阻止發佈。"
+          }
+        }
+      }
+    },
     "Online": {
       "extractionState": "manual",
       "localizations": {
@@ -100491,6 +101613,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "線上"
+          }
+        }
+      }
+    },
+    "Only One Working Inbox Relay": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ein funktionierendes Posteingangs-Relay"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo un relé de bandeja de entrada operativo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vain yksi toimiva saapuvien viestien rele"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un seul relais de boîte de réception fonctionnel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un solo relay di posta in arrivo funzionante"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas um relay da caixa de entrada funcionando"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только один работающий релей входящих"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca bir çalışan gelen kutusu relayi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅有一个可用的收件箱中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅有一個可用的收件匣中繼"
           }
         }
       }
@@ -113513,6 +114701,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "中繼事件歷史"
+          }
+        }
+      }
+    },
+    "Relay Message Size Limit Is Low": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niedriges Nachrichtengrößenlimit beim Relay"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El límite de tamaño de mensaje del relé es bajo"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relen viestikokorajoitus on matala"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de taille de message faible sur un relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite dimensione messaggi del relay troppo basso"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de tamanho de mensagem do relay está baixo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Низкий лимит размера сообщений у релея"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay mesaj boyutu sınırı düşük"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继消息大小限制偏低"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼訊息大小限制偏低"
+          }
+        }
+      }
+    },
+    "Relay Requires High Proof of Work": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay erfordert hohen Proof of Work"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El relé requiere una prueba de trabajo alta"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rele vaatii korkean työtodisteen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relais exige une preuve de travail élevée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un relay richiede una proof of work elevata"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O relay exige alta prova de trabalho"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релей требует высокий Proof of Work"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay yüksek iş kanıtı gerektiriyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继要求较高的工作量证明"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼要求較高的工作量證明"
           }
         }
       }
@@ -134056,6 +135376,138 @@
         }
       }
     },
+    "Some Account Relays Aren’t Allowed": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Konto-Relays sind nicht zulässig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos relés de cuenta no están permitidos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa tilin releistä ei ole sallittuja"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains relais de compte ne sont pas autorisés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni relay dell’account non sono consentiti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns relays da conta não são permitidos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые релеи аккаунта не разрешены"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı hesap relaylerine izin verilmiyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分账号中继不受允许"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分帳號中繼不受允許"
+          }
+        }
+      }
+    },
+    "Some Inbox Relays Aren’t Allowed": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Posteingangs-Relays sind nicht zulässig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos relés de bandeja de entrada no están permitidos"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa saapuvien viestien releistä ei ole sallittuja"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains relais de boîte de réception ne sont pas autorisés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni relay di posta in arrivo non sono consentiti"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns relays da caixa de entrada não são permitidos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые релеи входящих не разрешены"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı gelen kutusu relaylerine izin verilmiyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分收件箱中继不受允许"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分收件匣中繼不受允許"
+          }
+        }
+      }
+    },
     "Some accounts could not send their audit logs.": {
       "extractionState": "manual",
       "localizations": {
@@ -134853,6 +136305,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分中繼伺服器沒有回應，因此 White Noise 無法檢查它們是否有較新的中繼設定。現在儲存可能會取代你在其他地方所做的設定。"
+          }
+        }
+      }
+    },
+    "Some relays in your account relay list are retired, invalid, or unsafe and won’t be used.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Relays in deiner Konto-Relay-Liste sind veraltet, ungültig oder unsicher und werden nicht verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos relés de tu lista de relés de cuenta están retirados, no son válidos o no son seguros y no se usarán."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa tilisi relelistan releistä on poistettu käytöstä, virheellisiä tai turvattomia, eikä niitä käytetä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains relais de votre liste de relais de compte sont retirés, invalides ou non sécurisés et ne seront pas utilisés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni relay nella lista relay del tuo account sono dismessi, non validi o non sicuri e non verranno utilizzati."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns relays na lista de relays da sua conta foram desativados, são inválidos ou inseguros e não serão usados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые релеи в списке релеев аккаунта устарели, некорректны или небезопасны и не будут использоваться."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hesap relay listenizdeki bazı relayler kullanımdan kaldırılmış, geçersiz veya güvensiz olduğundan kullanılmayacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账号中继列表中有部分中继已停用、无效或不安全，将不会被使用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的帳號中繼清單中有部分中繼已停用、無效或不安全，將不會被使用。"
+          }
+        }
+      }
+    },
+    "Some relays in your inbox list are retired, invalid, or unsafe. Invitations sent only to them won’t reach this Mac.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Relays in deiner Posteingangsliste sind veraltet, ungültig oder unsicher. Einladungen, die nur dorthin gesendet werden, erreichen diesen Mac nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos relés de tu lista de bandeja de entrada están retirados, no son válidos o no son seguros. Las invitaciones enviadas solo a ellos no llegarán a este Mac."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osa saapuvien viestien listasi releistä on poistettu käytöstä, virheellisiä tai turvattomia. Vain niihin lähetetyt kutsut eivät tavoita tätä Macia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains relais de votre liste de boîte de réception sont retirés, invalides ou non sécurisés. Les invitations envoyées uniquement à ces relais n’atteindront pas ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcuni relay nella tua lista di posta in arrivo sono dismessi, non validi o non sicuri. Gli inviti inviati solo a questi relay non raggiungeranno questo Mac."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns relays na sua lista da caixa de entrada foram desativados, são inválidos ou inseguros. Convites enviados apenas para eles não chegarão a este Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые релеи в списке входящих устарели, некорректны или небезопасны. Приглашения, отправленные только на них, не дойдут до этого Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelen kutusu listenizdeki bazı relayler kullanımdan kaldırılmış, geçersiz veya güvensiz. Yalnızca bunlara gönderilen davetler bu Mac’e ulaşmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的收件箱列表中有部分中继已停用、无效或不安全。仅发送到这些中继的邀请将无法送达这台 Mac。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的收件匣清單中有部分中繼已停用、無效或不安全。僅傳送到這些中繼的邀請將無法送達這台 Mac。"
           }
         }
       }
@@ -139073,6 +140657,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "子代理程式"
+          }
+        }
+      }
+    },
+    "Suggest a Fix…": {
+      "comment": "Settings → Relays: the fix MDK proposes for the inbox relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lösung vorschlagen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugerir una solución…"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ehdota korjausta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggérer une correction…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggerisci una correzione…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugerir uma correção…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предложить исправление…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Düzeltme Öner…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议修复方案…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建議修復方案…"
           }
         }
       }
@@ -154888,6 +156538,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "代幣"
+          }
+        }
+      }
+    },
+    "Too Many Inbox Relays": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele Posteingangs-Relays"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados relés de bandeja de entrada"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liian monta saapuvien viestien relettä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de relais de boîte de réception"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troppi relay di posta in arrivo"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muitos relays da caixa de entrada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много релеев входящих"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok fazla gelen kutusu relayi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件箱中继过多"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件匣中繼過多"
+          }
+        }
+      }
+    },
+    "Too Many Relays": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele Relays"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados relés"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liian monta relettä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de relais"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troppi relay"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muitos relays"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много релеев"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok fazla relay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继过多"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼過多"
           }
         }
       }
@@ -174547,6 +176329,72 @@
         }
       }
     },
+    "Your published inbox relay list is empty, so people can’t send you new chat invitations.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine veröffentlichte Posteingangs-Relay-Liste ist leer, daher können dir andere keine neuen Chat-Einladungen senden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu lista publicada de relés de bandeja de entrada está vacía, por lo que otras personas no pueden enviarte nuevas invitaciones de chat."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Julkaistu saapuvien viestien relelistasi on tyhjä, joten muut eivät voi lähettää sinulle uusia keskustelukutsuja."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre liste publiée de relais de boîte de réception est vide ; personne ne peut donc vous envoyer de nouvelles invitations de discussion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua lista pubblicata di relay di posta in arrivo è vuota, quindi nessuno può inviarti nuovi inviti alle chat."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua lista publicada de relays da caixa de entrada está vazia, então outras pessoas não podem enviar novos convites de conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш опубликованный список релеев входящих пуст, поэтому другие пользователи не могут отправлять вам новые приглашения в чаты."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yayımlanan gelen kutusu relay listeniz boş olduğu için başkaları size yeni sohbet davetleri gönderemez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已发布的收件箱中继列表为空，因此他人无法向你发送新的聊天邀请。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已發佈的收件匣中繼清單為空，因此他人無法向你傳送新的聊天邀請。"
+          }
+        }
+      }
+    },
     "Your relay changes haven’t finished publishing. Try again to complete the update.": {
       "extractionState": "manual",
       "localizations": {
@@ -174673,6 +176521,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的中繼列表尚未發布，因此其他人可能找不到你，新聊天的邀請也可能無法送達。"
+          }
+        }
+      }
+    },
+    "Your relay lists include more relays than recommended.": {
+      "comment": "Relay warnings: the sidebar and Settings → Relays.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Relay-Listen enthalten mehr Relays als empfohlen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus listas de relés incluyen más relés de los recomendados."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relelistoissasi on suositeltua enemmän releitä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos listes de relais contiennent plus de relais que recommandé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tue liste di relay includono più relay di quelli consigliati."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas listas de relay incluem mais relays do que o recomendado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В ваших списках больше релеев, чем рекомендуется."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay listelerinizde önerilenden fazla relay bulunuyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中继列表包含的中继数量超过了建议值。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的中繼清單包含的中繼數量超過了建議值。"
           }
         }
       }

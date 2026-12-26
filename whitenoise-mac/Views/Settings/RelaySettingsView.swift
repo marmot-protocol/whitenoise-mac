@@ -28,11 +28,13 @@
 //  is offered a confirmation for — the affordance is disabled and the reason is given.
 //
 
+import MarmotKit
 import SwiftUI
 
 struct RelaySettingsView: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: RelaySettingsViewModel
+    var relayHealth: RelayHealthViewModel?
 
     /// The relay whose detail is open, from the window's history (`SettingsStep.relay`). Held
     /// there as an id rather than as the item so the detail always re-reads the live snapshot
@@ -49,12 +51,14 @@ struct RelaySettingsView: View {
                     settings?.leaveStep()
                 }
             } else {
-                RelayListSettingsView(model: model) { relay in
+                RelayListSettingsView(model: model, relayHealth: relayHealth) { relay in
                     settings?.show(.relay(id: relay.id, name: relay.displayName))
                 }
             }
         }
         .task(id: ObjectIdentifier(model)) { await model.load() }
+        // On opening, and after a change made here: MDK announces one only while the account's worker runs.
+        .task(id: model.settings) { await relayHealth?.refresh() }
         // The window resolves relay steps in its history against this list, so a relay removed
         // here (or by Restore Defaults) is never shown again under its own title.
         .onChange(of: model.settings.map { Set($0.endpoints.map(\.id)) }, initial: true) { _, ids in
@@ -65,9 +69,12 @@ struct RelaySettingsView: View {
 
 /// The overview: what needs attention, every endpoint, and the two set-level actions.
 struct RelayListSettingsView: View {
+    @Environment(\.locale) private var locale
     let model: RelaySettingsViewModel
+    var relayHealth: RelayHealthViewModel?
     @State private var isAddRelayPresented = false
     @State private var isRestoreDefaultsPresented = false
+    @State private var isRepairPresented = false
     let openRelay: (RelayEndpointItem) -> Void
 
     private var endpoints: [RelayEndpointItem] {
@@ -79,6 +86,28 @@ struct RelayListSettingsView: View {
             if let settings = model.settings, settings.relaysNeedAttention {
                 SettingsSection {
                     RelayAttentionRow(summary: settings.relayAttentionSummary)
+                }
+            }
+
+            // Every warning, not only the critical one in the sidebar: this is where they are fixed.
+            if let relayHealth, !relayHealth.warnings.isEmpty {
+                SettingsSection(showsFooterActions: relayHealth.inboxRepair != nil) {
+                    ForEach(relayHealth.warnings, id: \.self) { warning in
+                        RelayAttentionRow(
+                            title: RelayWarningPresentation.title(for: warning.kind, locale: locale),
+                            summary: RelayWarningPresentation.detail(
+                                for: warning, affectsInbox: relayHealth.affectsInbox(warning), locale: locale),
+                            systemImage: warning.severity == .notice
+                                ? "info.circle.fill" : "exclamationmark.triangle.fill"
+                        )
+                    }
+                } footerActions: {
+                    Button {
+                        isRepairPresented = true
+                    } label: {
+                        Text(L10n.string("Suggest a Fix…", locale: locale))
+                    }
+                    .disabled(model.isLoading || model.isSaving || model.settings == nil)
                 }
             }
 
@@ -150,6 +179,12 @@ struct RelayListSettingsView: View {
             AddRelaySheet(model: model)
                 .id(ObjectIdentifier(model))
         }
+        .sheet(isPresented: $isRepairPresented) {
+            if let relayHealth {
+                RelayRepairSheet(model: model, relayHealth: relayHealth, repair: relayHealth.inboxRepair)
+                    .id(ObjectIdentifier(model))
+            }
+        }
         .confirmationDialog(
             L10n.string("Restore default relays?"),
             isPresented: $isRestoreDefaultsPresented,
@@ -178,7 +213,7 @@ struct RelayListSettingsView: View {
     .frame(width: 760, height: 640)
 }
 
-/// The notice above the list when a role has no usable relay.
+/// The notice above the list when a role has no usable relay, or for one of MDK's relay warnings.
 ///
 /// The prototype's inline callout, drawn as a row rather than as a `WNCallout`: it sits inside
 /// the same grouped `Form` the relays do, and a callout brings its own box — a second card
@@ -186,12 +221,14 @@ struct RelayListSettingsView: View {
 /// is, and it is what this is. The glyph is a primary-colour template symbol (M-22): the triangle
 /// and the words carry the state, not a hue.
 struct RelayAttentionRow: View {
+    var title = L10n.string("Relays need attention")
     let summary: String
+    var systemImage = "exclamationmark.triangle.fill"
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("Relays need attention"))
+                Text(title)
 
                 Text(summary)
                     .font(.caption)
@@ -200,7 +237,7 @@ struct RelayAttentionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: systemImage)
                 .foregroundStyle(WNColor.backgroundContentPrimary)
         }
         .accessibilityElement(children: .combine)

@@ -25,6 +25,8 @@ final class AccountScope {
     let blockedUsers: BlockedUsersViewModel
     let onboarding: OnboardingCoordinator
     let historyNotices: HistoryNoticesViewModel
+    /// MDK's warnings about this account's relays, for the sidebar and Settings → Relays.
+    let relayHealth: RelayHealthViewModel
     /// Linking this account's devices, its device list, unrecognized sign-ins and the compromise
     /// warning. Inert unless the runtime reports `deviceGroupsEnabled`.
     let deviceLinking: DeviceLinkingViewModel
@@ -114,8 +116,14 @@ final class AccountScope {
             runtime: runtime,
             onOpenSourceMessage: openAttachmentSource
         )
+        let relayHealth = RelayHealthViewModel(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime
+        )
         self.account = account
         self.runtime = runtime
+        self.relayHealth = relayHealth
         self.groupDisbandHooks = groupDisbandHooks
         self.chatWasDeleted = chatWasDeleted
         self.groupChangeAdvisory = groupChangeAdvisory
@@ -124,6 +132,7 @@ final class AccountScope {
             runtime: runtime,
             attachmentPolicyController: attachmentPolicy,
             blockedUsersModel: blockedUsers,
+            relayHealth: relayHealth,
             productAnalytics: productAnalytics,
             chatListModel: chatListModel,
             relayListsDidChange: relayListsDidChange,
@@ -320,6 +329,7 @@ final class AccountScope {
         blockedUsers.start()
         onboarding.start()
         historyNotices.start()
+        relayHealth.start()
         recoveryStatus.start()
         refusedIntents.start()
         peerPqKeyAlerts.start()
@@ -338,7 +348,7 @@ final class AccountScope {
         }
         addCancellation {
             [
-                chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
+                chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, relayHealth, recoveryStatus,
                 refusedIntents, peerPqKeyAlerts, productAnalytics, settingsModel,
                 groupChangeAdvisory,
                 moderationReporter, stickers,
@@ -359,6 +369,7 @@ final class AccountScope {
             blockedUsers.stop()
             onboarding.stop()
             historyNotices.stop()
+            relayHealth.stop()
             recoveryStatus.stop()
             refusedIntents.stop()
             deviceLinking.stop()

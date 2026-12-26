@@ -43,6 +43,7 @@ struct ChatListDrawerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: ChatListViewModel?
     let historyNotices: HistoryNoticesViewModel?
+    let relayHealth: RelayHealthViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let selection: ChatListSelectionViewModel?
     let search: ChatListSearchViewModel?
@@ -54,6 +55,7 @@ struct ChatListDrawerView: View {
     let onOpenSettings: () -> Void
     let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
+    let onOpenRelaysSettings: () -> Void
     let onOpenGlobalSearchResult: (GlobalMessageSearchResult, String) -> Void
     /// The New group draft's picture, with its pick error. The picture is kept between the members
     /// and name panes, the error only until the pane changes. Both are dropped once the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
@@ -83,6 +85,7 @@ struct ChatListDrawerView: View {
     init(
         model: ChatListViewModel? = nil,
         historyNotices: HistoryNoticesViewModel? = nil,
+        relayHealth: RelayHealthViewModel? = nil,
         recoveryStatus: AccountRecoveryStatusViewModel? = nil,
         selection: ChatListSelectionViewModel? = nil,
         search: ChatListSearchViewModel? = nil,
@@ -94,11 +97,13 @@ struct ChatListDrawerView: View {
         onOpenSettings: @escaping () -> Void = {},
         onAddProfile: @escaping () -> Void = {},
         onOpenDevicesSettings: @escaping () -> Void = {},
+        onOpenRelaysSettings: @escaping () -> Void = {},
         onOpenGlobalSearchResult: @escaping (GlobalMessageSearchResult, String) -> Void = { _, _ in }
     ) {
         self.recoveryStatus = recoveryStatus
         self.model = model
         self.historyNotices = historyNotices
+        self.relayHealth = relayHealth
         self.selection = selection
         self.search = search
         self.globalSearch = globalSearch
@@ -109,6 +114,7 @@ struct ChatListDrawerView: View {
         self.onOpenSettings = onOpenSettings
         self.onAddProfile = onAddProfile
         self.onOpenDevicesSettings = onOpenDevicesSettings
+        self.onOpenRelaysSettings = onOpenRelaysSettings
         self.onOpenGlobalSearchResult = onOpenGlobalSearchResult
     }
 
@@ -177,11 +183,13 @@ struct ChatListDrawerView: View {
                         deviceLinking: deviceLinking,
                         otherProfileLinkRequests: otherProfileLinkRequests,
                         historyNotices: historyNotices,
+                        relayHealth: relayHealth,
                         recoveryStatus: recoveryStatus,
                         // With no chats, the detail pane's empty state says the same thing.
                         showsPostLinkNotice: !visibleChats.isEmpty || model?.presentedRows.isEmpty == false,
                         onReviewOtherProfileLinkRequest: onReviewOtherProfileLinkRequest,
                         onOpenDevicesSettings: onOpenDevicesSettings,
+                        onOpenRelaysSettings: onOpenRelaysSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
                     )
                     List(selection: openChatSelection(in: visibleChats)) {
@@ -1170,17 +1178,19 @@ extension View {
     }
 }
 
-/// The account's notices as the list's first rows: device warnings, history notices, the
-/// catching-up line and the post-link chats notice. Each view keeps its own inset; the rows add
+/// The account's notices as the list's first rows: device warnings, the relay warning, history
+/// notices, the catching-up line and the post-link chats notice. Each view keeps its own inset; the rows add
 /// none and draw no fill or separator.
 private struct SidebarAccountNoticeRows: View {
     let deviceLinking: DeviceLinkingViewModel?
     var otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request] = []
     let historyNotices: HistoryNoticesViewModel?
+    var relayHealth: RelayHealthViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let showsPostLinkNotice: Bool
     var onReviewOtherProfileLinkRequest: (ProfileLinkRequestsMonitor.Request) -> Void = { _ in }
     let onOpenDevicesSettings: () -> Void
+    var onOpenRelaysSettings: () -> Void = {}
     /// Updates the measured height of a notice that has been laid out.
     var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
 
@@ -1206,6 +1216,11 @@ private struct SidebarAccountNoticeRows: View {
                 )
                 .padding(.bottom, bottomMargin(for: .deviceLinkNotices))
                 .modifier(SidebarNoticeRowHeightReader(row: .deviceLinkNotices, onChange: onRowHeightChange))
+            }
+            if let warning = relayHealth?.sidebarWarning {
+                RelayWarningBanner(warning: warning, onOpenRelaysSettings: onOpenRelaysSettings)
+                    .padding(.bottom, bottomMargin(for: .relayWarning))
+                    .modifier(SidebarNoticeRowHeightReader(row: .relayWarning, onChange: onRowHeightChange))
             }
             if let historyNotices, !historyNotices.accountNotices.isEmpty {
                 AccountHistoryNoticesView(model: historyNotices)
@@ -1245,6 +1260,7 @@ private struct SidebarAccountNoticeRows: View {
         ) {
             rows.append(.deviceLinkNotices)
         }
+        if relayHealth?.sidebarWarning != nil { rows.append(.relayWarning) }
         if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
         if let recoveryStatus, recoveryStatus.isCatchingUp { rows.append(.catchingUp) }
         if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
@@ -1262,6 +1278,7 @@ private struct SidebarAccountNoticeRows: View {
 private enum SidebarNoticeRow: Hashable {
     case deviceWarnings
     case deviceLinkNotices
+    case relayWarning
     case historyNotices
     case catchingUp
     case postLinkChats

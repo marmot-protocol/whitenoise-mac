@@ -9,6 +9,7 @@ final class SettingsViewModel {
     let profileKeys: ProfileKeysViewModel
     let remoteSigner: RemoteSignerSettingsViewModel
     let relays: RelaySettingsViewModel
+    let relayHealth: RelayHealthViewModel?
     let quarantinedGroups: QuarantinedGroupsViewModel
     let storage: StorageSettingsViewModel
     let manageStorage: ManageStorageViewModel
@@ -21,6 +22,7 @@ final class SettingsViewModel {
         runtime: (any MarmotRuntime)?,
         attachmentPolicyController: AttachmentPolicyController? = nil,
         blockedUsersModel: BlockedUsersViewModel? = nil,
+        relayHealth: RelayHealthViewModel? = nil,
         productAnalytics: ProductAnalyticsRecorder? = nil,
         chatListModel: ChatListViewModel? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
@@ -30,6 +32,7 @@ final class SettingsViewModel {
     ) {
         agentSettings = AgentSettingsViewModel(account: account)
         self.blockedUsersModel = blockedUsersModel
+        self.relayHealth = relayHealth
         keyPackageSettings = KeyPackageSettingsViewModel(accountRef: account.accountRef, runtime: runtime)
         profileKeys = ProfileKeysViewModel(accountRef: account.accountRef, runtime: runtime)
         remoteSigner = RemoteSignerSettingsViewModel(
