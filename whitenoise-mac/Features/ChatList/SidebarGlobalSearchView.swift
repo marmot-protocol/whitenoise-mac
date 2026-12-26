@@ -167,13 +167,27 @@ struct SidebarGlobalSearchRow: View {
     let isSelected: Bool
     let onOpen: () -> Void
 
+    /// Whether the row names who wrote the match. A direct chat's name already says so for its
+    /// peer, and the bubble's fill says whether it was you, so there only a former member is named
+    /// (`ChatLineSenderPrefix`). Without the chat, a sender named like the chat is the proxy for
+    /// its peer.
+    static func showsSender(of result: GlobalMessageSearchResult, in chat: ChatItem?, isOwn: Bool) -> Bool {
+        guard let chat else { return result.senderName != result.chatTitle }
+        return ChatLineSenderPrefix.resolve(
+            isDirect: chat.isDirect,
+            directPeerAccountIdHex: chat.directPeerAccountIdHex,
+            senderAccountIdHex: result.senderId,
+            isOutgoing: isOwn
+        ) == .name
+    }
+
     var body: some View {
         Button(action: onOpen) {
             // A chat row's top, then the match: the avatar at a chat row's size, centred on the
             // name and the "By:" line as a chat row's is on its name and preview, with the same
             // spacing, fonts and colours (board round 2026-12-03d). The bubble sits under them,
             // on the text's leading edge.
-            let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
+            let showsSender = Self.showsSender(of: result, in: chat, isOwn: isOwn)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
                     ProfileImageAvatarView(
@@ -211,11 +225,9 @@ struct SidebarGlobalSearchRow: View {
                             .lineLimit(1)
                         }
 
-                        // A direct chat's name already says who wrote it, and the bubble's fill says
-                        // whether it was you, so only a group names the sender, in a chat row's
-                        // preview style. Your own matches read "By: You", decided by account id.
-                        // Without the chat, a sender named like the chat is the proxy for a direct chat.
-                        if !isDirect {
+                        // In a chat row's preview style. A group's own matches read "By: You",
+                        // decided by account id.
+                        if showsSender {
                             Text(
                                 String(
                                     format: L10n.string("By: %@", locale: locale),
@@ -232,8 +244,8 @@ struct SidebarGlobalSearchRow: View {
                 SidebarSearchSnippetBubble(
                     snippet: result.snippet.trimmedToWords(),
                     polarity: MessageBubblePolarity(isOutgoing: isOwn),
-                    // A direct chat shows no sender line, so VoiceOver still hears "You:".
-                    spokenPrefix: isOwn && isDirect
+                    // An own match in a direct chat shows no sender line, so VoiceOver still hears "You:".
+                    spokenPrefix: isOwn && !showsSender
                         ? String(format: L10n.string("You: %@", locale: locale), "") : nil
                 )
                 .padding(.leading, MessagesLayout.chatRowAvatarSize + MessagesLayout.chatRowAvatarTextSpacing)

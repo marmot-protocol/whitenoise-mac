@@ -60,6 +60,7 @@ struct TranscriptRowCell: View {
                         safetyModel: safetyModel,
                         conversationModel: conversationModel,
                         isDirect: context.isDirect,
+                        directPeerAccountIdHex: context.directPeerAccountIdHex,
                         canVoteInPolls: context.canVoteInPolls,
                         // Observed here, not part of the row: it changes no row's height.
                         isSearchActive: conversationModel.search.isActive,

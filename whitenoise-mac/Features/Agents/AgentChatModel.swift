@@ -57,6 +57,7 @@ final class AgentChatModel {
     func actions(
         memberCount: UInt64?,
         isDirect: Bool,
+        directPeerAccountIdHex: String? = nil,
         localAccountIdHex: String = "",
         uninterruptibleAgents: Set<String> = [],
         navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
@@ -70,6 +71,7 @@ final class AgentChatModel {
             // members. Unknown membership (`memberCount == nil`) and 2-member groups fail closed.
             canAnswerSecret: isDirect && memberCount == 2,
             isDirectChat: isDirect,
+            directPeerAccountIdHex: directPeerAccountIdHex,
             localAccountIdHex: localAccountIdHex,
             uninterruptibleAgents: uninterruptibleAgents,
             send: { request in

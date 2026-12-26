@@ -9,6 +9,8 @@ nonisolated struct TranscriptRowContext: Equatable {
     let localeIdentifier: String
     let referenceDay: Int
     let isDirect: Bool
+    /// Decides which rows of a direct chat name their sender, so it changes their height too.
+    var directPeerAccountIdHex: String?
 }
 
 /// One row of the transcript table.

@@ -85,6 +85,8 @@ struct MessageBubble: View {
     /// Whether this conversation is a direct chat. Defaults to `true` so an unknown chat never
     /// exposes group reports or group sender chrome, and bubbles never observe `workspace.selectedChat`.
     var isDirect = true
+    /// The person a direct chat is with, whose messages need no name; see `showsSenderIdentity`.
+    let directPeerAccountIdHex: String?
     /// Whether in-chat Find is currently open.
     var isSearchActive = false
     /// Whether this conversation is read-only (pending invitation, left/ended group, blocked peer).
@@ -300,7 +302,7 @@ struct MessageBubble: View {
             message.isOutgoing
                 ? MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode) : 0
         )
-        // Sender avatar in a leading gutter for incoming group messages (never DMs or own). Every
+        // Sender avatar in a leading gutter for incoming messages that name their sender (never own). Every
         // row of a run keeps the gutter so its bubbles line up; only the run's last row fills it.
         .padding(.leading, showsSenderIdentity ? 36 : 0)
         .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
@@ -710,18 +712,25 @@ struct MessageBubble: View {
     }
 
     /// Incoming messages in a group carry the sender's name above the bubble and their avatar in a
-    /// leading gutter; DMs and the local account's own messages carry neither, since there is only
-    /// one person the message can be from. Shared with poll rows so the two never disagree.
-    static func showsSenderIdentity(for message: MessageItem, isDirect: Bool) -> Bool {
-        !message.isOutgoing && !isDirect
-    }
-
-    static func showsSenderIdentity(for message: MessageItem, in chat: ChatItem?) -> Bool {
-        showsSenderIdentity(for: message, isDirect: chat?.isDirect ?? true)
+    /// leading gutter. The local account's own messages carry neither, nor do the peer's in a
+    /// direct chat, whose title names them. A direct chat that used to have more members still
+    /// names the ones who left (`ChatLineSenderPrefix`). Shared with poll rows so the two never
+    /// disagree.
+    static func showsSenderIdentity(
+        for message: MessageItem, isDirect: Bool, directPeerAccountIdHex: String?
+    ) -> Bool {
+        guard !message.isOutgoing else { return false }
+        return ChatLineSenderPrefix.resolve(
+            isDirect: isDirect,
+            directPeerAccountIdHex: directPeerAccountIdHex,
+            senderAccountIdHex: message.senderAccountIdHex,
+            isOutgoing: false
+        ) == .name
     }
 
     private var showsSenderIdentity: Bool {
-        Self.showsSenderIdentity(for: message, isDirect: isDirect)
+        Self.showsSenderIdentity(
+            for: message, isDirect: isDirect, directPeerAccountIdHex: directPeerAccountIdHex)
     }
 
     private var showsSenderContactLink: Bool {
