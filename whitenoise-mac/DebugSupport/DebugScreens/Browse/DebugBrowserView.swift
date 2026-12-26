@@ -6,26 +6,56 @@
         @Bindable var browser: DebugBrowser
         @Binding var appearance: AppearancePreference
 
+        private func membership<Value: Hashable>(_ value: Value, in selection: Binding<Set<Value>>) -> Binding<Bool> {
+            Binding(
+                get: { selection.wrappedValue.contains(value) },
+                set: { enabled in
+                    if enabled { selection.wrappedValue.insert(value) }
+                    else { selection.wrappedValue.remove(value) }
+                })
+        }
+
+        private func areaTitle(_ area: String) -> String {
+            let counts = browser.areaCounts[area, default: [:]]
+            let summary = DebugBrowser.Review.allCases.compactMap { review in
+                counts[review].map { "\(review.dot) \($0)" }
+            }
+            return area + "   " + (summary.isEmpty ? "0" : summary.joined(separator: "  "))
+        }
+
+        private var areaLabel: String {
+            if browser.selectedAreas.isEmpty { return "All Areas" }
+            if browser.selectedAreas.count == 1, let area = browser.selectedAreas.first { return area }
+            return "\(browser.selectedAreas.count) Areas"
+        }
+
+        private var statusLabel: String {
+            if browser.reviews.isEmpty { return "All Statuses" }
+            if browser.reviews.count == 1, let review = browser.reviews.first { return review.rawValue }
+            return "\(browser.reviews.count) Statuses"
+        }
+
         var body: some View {
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Menu {
+                            Button { browser.selectedAreas = [] } label: {
+                                Text(verbatim: "All Areas")
+                                if browser.selectedAreas.isEmpty { Image(systemName: "checkmark") }
+                            }
+                            Divider()
                             ForEach(browser.areas, id: \.self) { area in
-                                Button {
-                                    browser.chooseArea(area)
-                                } label: {
-                                    let count = browser.pages[area, default: []].reduce(0) { $0 + $1.shown.count }
-                                    Text(verbatim: "\(area) (\(count))")
-                                    if area == browser.area { Image(systemName: "checkmark") }
+                                Toggle(isOn: membership(area, in: $browser.selectedAreas)) {
+                                    Text(verbatim: areaTitle(area))
                                 }
                             }
                         } label: {
-                            Text(verbatim: browser.area).lineLimit(1).truncationMode(.tail)
+                            Text(verbatim: areaLabel).lineLimit(1).truncationMode(.tail)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .disabled(browser.areas.isEmpty)
-                        .help(Text(verbatim: browser.area))
+                        .menuActionDismissBehavior(.disabled)
+                        .help(Text(verbatim: areaLabel))
                         Picker(selection: $appearance) {
                             Text(verbatim: "System").tag(AppearancePreference.system)
                             Text(verbatim: "Light").tag(AppearancePreference.light)
@@ -40,16 +70,18 @@
                         .help(Text(verbatim: "Switch between Light and Dark (⌃⌥⌘T)"))
                     }
                     HStack(spacing: 8) {
-                        MessagesSearchField(text: $browser.search, placeholder: "Find a state")
                         Menu {
-                            Picker(selection: $browser.filter) {
-                                ForEach(DebugBrowser.Filter.allCases, id: \.self) { filter in
-                                    Text(verbatim: filter.rawValue).tag(filter)
-                                }
-                            } label: {
-                                Text(verbatim: "Status")
+                            Button { browser.reviews = [] } label: {
+                                Text(verbatim: "All Statuses")
+                                if browser.reviews.isEmpty { Image(systemName: "checkmark") }
                             }
-                            .pickerStyle(.inline)
+                            Divider()
+                            ForEach(DebugBrowser.Review.allCases, id: \.self) { review in
+                                Toggle(isOn: membership(review, in: $browser.reviews)) {
+                                    let count = browser.reviewCounts[review, default: 0]
+                                    Text(verbatim: "\(review.dot) \(review.rawValue) (\(count))")
+                                }
+                            }
                             Divider()
                             Toggle(isOn: $browser.changedOnly) {
                                 Text(verbatim: "Changed on This Branch")
@@ -57,16 +89,29 @@
                             .disabled(browser.changed == nil)
                             Text(verbatim: "Estimated from files. Shared changes can be missed.")
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(
-                                    systemName: browser.changedOnly
-                                        ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
-                                )
-                                Text(verbatim: browser.filter.rawValue)
-                            }
+                            Text(verbatim: statusLabel).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .controlSize(.small)
-                        .fixedSize()
+                        .menuActionDismissBehavior(.disabled)
+                        Picker(selection: $browser.comments) {
+                            ForEach(DebugBrowser.Comments.allCases, id: \.self) { option in
+                                Text(verbatim: option.rawValue).tag(option)
+                            }
+                        } label: {
+                            Text(verbatim: "Comments")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    }
+                    .controlSize(.small)
+                    HStack(spacing: 8) {
+                        MessagesSearchField(text: $browser.search, placeholder: "Find a state")
+                        if browser.filtering {
+                            Button { browser.clearFilters() } label: {
+                                Text(verbatim: "Clear Filters")
+                            }
+                            .controlSize(.small)
+                        }
                     }
                     if browser.changedOnly {
                         HStack {
@@ -89,16 +134,7 @@
                 DebugBrowserOutline(browser: browser)
                     .overlay {
                         if browser.groups.isEmpty {
-                            VStack(spacing: 8) {
-                                Text(verbatim: "No matching states").foregroundStyle(.secondary)
-                                if browser.filtering {
-                                    Button {
-                                        browser.clearFilters()
-                                    } label: {
-                                        Text(verbatim: "Clear Filters")
-                                    }
-                                }
-                            }
+                            Text(verbatim: "No matching states").foregroundStyle(.secondary)
                         }
                     }
             }

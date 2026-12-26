@@ -49,7 +49,10 @@
             title.stringValue = node.title
             title.font = .preferredFont(forTextStyle: .body)
             title.textColor = .labelColor
-            if case .group = node.id { title.font = .preferredFont(forTextStyle: .headline) }
+            if case .group(let area, _) = node.id {
+                title.font = .preferredFont(forTextStyle: .headline)
+                title.stringValue = area == node.title ? area : "\(area) › \(node.title)"
+            }
             if case .settled = node.id { title.textColor = .secondaryLabelColor }
             let value = status ?? DebugBrowserStatus()
             detail.stringValue = value.detail ?? node.progress ?? ""
@@ -58,7 +61,7 @@
             moon.isHidden = !value.dark
             count.stringValue = String(value.open)
             count.isHidden = value.open == 0
-            var hints = [node.name ?? node.title]
+            var hints = [node.name ?? title.stringValue]
             if let detail = value.detail { hints.append(detail) }
             if value.light { hints.append("Seen in Light") }
             if value.dark { hints.append("Seen in Dark") }
@@ -72,7 +75,7 @@
                 symbol.image = NSImage(
                     systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "Ready to check")
                 hints.append("Ready to check")
-            } else if value.status == "needsWork" {
+            } else if value.review == .needsWork {
                 symbol.image = NSImage(
                     systemSymbolName: "smallcircle.filled.circle", accessibilityDescription: "Needs work")
                 hints.append("Needs work")

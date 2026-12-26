@@ -6,7 +6,7 @@
         typealias Node = DebugBrowserNode
         private weak var browser: DebugBrowser?
         private var groups: [Node] = []
-        private var area = ""
+        private var areas: Set<String> = []
         private var search = ""
         private var filterRequest: UUID?
         private var revealRequest: UUID?
@@ -50,7 +50,7 @@
             browser.outline = self
             let content = browser.groups
             let filtering = filterRequest != browser.filterRequest
-            let reset = area != browser.area || search != browser.search
+            let reset = areas != browser.selectedAreas || search != browser.search
             let cleared = filtering && (!browser.filtering || (!search.isEmpty && browser.search.isEmpty))
             let returning =
                 filtering
@@ -58,7 +58,7 @@
                     !groups.contains { $0.shown.contains(name) }
                 } == true
             let reveal =
-                revealRequest != browser.revealRequest || cleared || returning || (filtering && area != browser.area)
+                revealRequest != browser.revealRequest || cleared || returning || (filtering && areas != browser.selectedAreas)
             if reset || filtering || content.first !== groups.first {
                 let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin
@@ -75,7 +75,7 @@
                 }
                 let open = browser.filtering ? filteredExpansion : expansion
                 groups = content
-                area = browser.area
+                areas = browser.selectedAreas
                 search = browser.search
                 filterRequest = browser.filterRequest
                 reloadData()

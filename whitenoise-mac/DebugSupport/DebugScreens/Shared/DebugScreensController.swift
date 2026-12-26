@@ -318,7 +318,15 @@
             defer {
                 if let handoff {
                     browser.search = handoff.search ?? ""
-                    browser.filter = handoff.filter.flatMap(DebugBrowser.Filter.init(rawValue:)) ?? .all
+                    browser.selectedAreas = (handoff.areas ?? []).intersection(browser.areas)
+                    browser.comments = handoff.comments ?? .all
+                    if let reviews = handoff.reviews {
+                        browser.reviews = reviews
+                    } else if handoff.filter == "Ready to Check" {
+                        browser.reviews = [.ready]
+                    } else if handoff.filter == "What’s Left" {
+                        browser.reviews = [.unreviewed, .needsWork, .ready]
+                    }
                     browser.changedOnly = browser.changed != nil && handoff.changedOnly == true
                     board.thisBranchOnly = handoff.thisBranchOnly == true
                     if let selection, browser.ordered.contains(selection) { browser.reveal(selection) }

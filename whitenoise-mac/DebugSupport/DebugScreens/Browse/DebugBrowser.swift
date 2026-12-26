@@ -5,9 +5,17 @@
     struct DebugBrowserStatus: Equatable {
         var status = ""
         var open = 0
+        var hasComments = false
         var light = false
         var dark = false
         var detail: String?
+
+        var review: DebugBrowser.Review {
+            if settled { return .settled }
+            if ready { return .ready }
+            if open > 0 || status == "needsWork" || detail != nil { return .needsWork }
+            return .unreviewed
+        }
 
         var settled: Bool { status == "settled" && detail == nil && open == 0 }
         var ready: Bool { status == "ready" && detail == nil && open == 0 }
@@ -45,10 +53,36 @@
 
     @Observable
     final class DebugBrowser {
-        enum Filter: String, CaseIterable {
-            case all = "All States"
-            case left = "What’s Left"
+        enum Review: String, CaseIterable, Codable {
+            case unreviewed = "Unreviewed"
+            case needsWork = "Needs Work"
             case ready = "Ready to Check"
+            case settled = "Settled"
+
+            var dot: String {
+                switch self {
+                case .unreviewed: "⚪️"
+                case .needsWork: "🔴"
+                case .ready: "🟡"
+                case .settled: "🟢"
+                }
+            }
+        }
+
+        enum Comments: String, CaseIterable, Codable {
+            case all = "All Comments"
+            case open = "With Open Comments"
+            case any = "With Any Comments"
+            case none = "Without Comments"
+
+            func matches(_ row: DebugBrowserStatus) -> Bool {
+                switch self {
+                case .all: true
+                case .open: row.open > 0
+                case .any: row.hasComments || row.open > 0
+                case .none: !row.hasComments && row.open == 0
+                }
+            }
         }
 
         @ObservationIgnored weak var outline: DebugStateOutline?
@@ -57,7 +91,12 @@
         var active: String?
         var selected: Set<String> = []
         var search = "" { didSet { if search != oldValue { rebuild(filtering: true) } } }
-        var filter = Filter.all { didSet { if filter != oldValue { rebuild(filtering: true) } } }
+        // Empty selections include every value, including areas added by a different build.
+        var selectedAreas: Set<String> = [] { didSet { if selectedAreas != oldValue { rebuild(filtering: true) } } }
+        var reviews: Set<Review> = [] { didSet { if reviews != oldValue { rebuild(filtering: true) } } }
+        var comments = Comments.all { didSet { if comments != oldValue { rebuild(filtering: true) } } }
+        private(set) var areaCounts: [String: [Review: Int]] = [:]
+        private(set) var reviewCounts: [Review: Int] = [:]
         var changedOnly = false { didSet { if changedOnly != oldValue { rebuild(filtering: true) } } }
         var changed: Set<String>? {
             didSet {
@@ -81,15 +120,12 @@
                 }
             }
         }
-        private(set) var area = ""
         private(set) var areas: [String] = []
-        private(set) var pages: [String: [DebugBrowserNode]] = [:]
+        private(set) var groups: [DebugBrowserNode] = []
         private(set) var revealRequest = UUID()
         private(set) var filterRequest = UUID()
         private let catalog: DebugBrowserCatalog
         private let names: Set<String>
-        /// Search can temporarily show another area without changing where browsing resumes.
-        private var preferredArea = ""
         private var rangeAnchor: String?
         private var hiddenSelection: String?
         /// Keep both neighbors from the moment of selection. The next action can move the
@@ -102,11 +138,9 @@
             catalog = index
             names = Set(index.groups.flatMap(\.entries).map(\.name))
             rebuild(filtering: true)
-            preferredArea = area
         }
 
-        var groups: [DebugBrowserNode] { pages[area] ?? [] }
-        var ordered: [String] { areas.flatMap { pages[$0, default: []].flatMap(\.shown) } }
+        var ordered: [String] { groups.flatMap(\.shown) }
         // Neighbors must outlive a temporary filter, even if its only result is settled
         // before search is cleared. move() intersects this order with today's candidates.
         private var navigationOrder: [String] {
@@ -115,33 +149,18 @@
                 .flatMap { $0.entries.map(\.name) }
         }
 
-        var filtering: Bool { filter != .all || changedOnly || !search.isEmpty }
+        var filtering: Bool {
+            !selectedAreas.isEmpty || !reviews.isEmpty || comments != .all || changedOnly || !search.isEmpty
+        }
 
         func focusList() {
             outline?.focusAfterEditing()
         }
 
-        func chooseArea(_ title: String) {
-            if preferredArea != title { hiddenSelection = nil }
-            preferredArea = title
-            guard title != area else { return }
-            area = title
-            hiddenSelection = nil
-            rangeAnchor = nil
-            selected.removeAll()
-            if let active, groups.contains(where: { $0.shown.contains(active) }) {
-                // Returning to the live preview restores its neighbors before a status
-                // change can move it into Settled or remove it from this filter.
-                priorOrder = navigationOrder
-                wasSettled = rows[active]?.settled == true
-                revealRequest = UUID()
-            } else {
-                priorOrder = []
-            }
-        }
-
         func clearFilters() {
-            filter = .all
+            selectedAreas = []
+            reviews = []
+            comments = .all
             changedOnly = false
             search = ""
         }
@@ -149,10 +168,7 @@
         /// Used for a version handoff. The caller is already opening the state.
         func reveal(_ name: String) {
             if !ordered.contains(name) { clearFilters() }
-            guard let title = areas.first(where: { pages[$0]?.contains { $0.shown.contains(name) } == true }) else {
-                return
-            }
-            chooseArea(title)
+            guard ordered.contains(name) else { return }
             selected = [name]
             rangeAnchor = name
             remember(name)
@@ -172,8 +188,7 @@
             let current = browsingSettled || left.isEmpty ? all : left
             guard let first = current.first else { return }
             let candidates = Set(current)
-            let local = groups.flatMap(\.shown)
-            var next = local.first(where: candidates.contains) ?? first
+            var next = first
             if let active, activeWasMoved, let index = priorOrder.firstIndex(of: active) {
                 let count = priorOrder.count
                 for step in 1...count {
@@ -187,10 +202,6 @@
                 let index = current.firstIndex(of: active)
             {
                 next = current[(index + (offset % current.count) + current.count) % current.count]
-            } else if priorOrder.isEmpty, offset != 0, local.allSatisfy({ rows[$0]?.settled == true }) {
-                // Explicitly choosing a finished area should let the arrows open it,
-                // even when another area still has work.
-                next = (offset < 0 ? local.last : local.first) ?? first
             }
             reveal(next)
             onSelect(next)
@@ -226,7 +237,6 @@
         }
 
         private func remember(_ name: String) {
-            preferredArea = area
             hiddenSelection = nil
             active = name
             priorOrder = navigationOrder
@@ -239,15 +249,24 @@
             var titles: [String] = []
             var remaining: [String: [DebugBrowserNode]] = [:]
             var finished: [String: [DebugBrowserNode]] = [:]
+            var counts: [String: [Review: Int]] = [:]
+            var totals: [Review: Int] = [:]
             for group in groups {
+                if !titles.contains(group.area) { titles.append(group.area) }
+                let inArea = selectedAreas.isEmpty || selectedAreas.contains(group.area)
                 let visible = group.entries.filter { entry in
                     if changedOnly, changed?.contains(entry.name) != true { return false }
-                    if filter == .left, rows[entry.name]?.settled == true { return false }
-                    if filter == .ready, rows[entry.name]?.ready != true { return false }
-                    return terms.allSatisfy { entry.search.localizedStandardContains($0) }
+                    let row = rows[entry.name] ?? DebugBrowserStatus()
+                    guard comments.matches(row),
+                        terms.allSatisfy({ entry.search.localizedStandardContains($0) })
+                    else { return false }
+                    let review = row.review
+                    if inArea { totals[review, default: 0] += 1 }
+                    guard reviews.isEmpty || reviews.contains(review) else { return false }
+                    counts[group.area, default: [:]][review, default: 0] += 1
+                    return inArea
                 }
                 guard !visible.isEmpty else { continue }
-                if !titles.contains(group.area) { titles.append(group.area) }
                 let done = group.entries.filter { rows[$0.name]?.settled == true }.count
                 let node = makeNode(group, visible: visible, done: done)
                 if done == group.entries.count {
@@ -257,12 +276,9 @@
                 }
             }
             areas = titles
-            pages = remaining.merging(finished, uniquingKeysWith: +)
-            if filtering, titles.contains(preferredArea) {
-                area = preferredArea
-            } else if !titles.contains(area), filtering || !groups.contains(where: { $0.area == area }) {
-                area = titles.first ?? area
-            }
+            areaCounts = counts
+            reviewCounts = totals
+            self.groups = titles.flatMap { remaining[$0, default: []] + finished[$0, default: []] }
             if filtering { filterRequest = UUID() }
             let shown = Set(self.groups.flatMap(\.shown))
             // A search or a status filter can hide the preview's highlight. Restore

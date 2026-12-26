@@ -13,6 +13,9 @@
         let sender: pid_t
         let search: String?
         let filter: String?
+        let areas: Set<String>?
+        let reviews: Set<DebugBrowser.Review>?
+        let comments: DebugBrowser.Comments?
         let changedOnly: Bool?
         let thisBranchOnly: Bool?
 
@@ -117,7 +120,9 @@
             let request = Self(
                 token: UUID(), version: build.id, state: state, appearance: appearance.rawValue,
                 language: language.rawValue,
-                opener: opener, sender: getpid(), search: board?.browser.search, filter: board?.browser.filter.rawValue,
+                opener: opener, sender: getpid(), search: board?.browser.search,
+                filter: board?.browser.reviews == [.ready] ? "Ready to Check" : "All States",
+                areas: board?.browser.selectedAreas, reviews: board?.browser.reviews, comments: board?.browser.comments,
                 changedOnly: board?.browser.changedOnly, thisBranchOnly: board?.thisBranchOnly)
             let input = request.file(in: root, suffix: "request")
             let output = request.file(in: root, suffix: "ready")

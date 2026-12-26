@@ -14,8 +14,12 @@ work in the list too. In Onboarding, **Copy Test Value** has a key and a signer 
 
 ## Review states
 
-Choose an area, then a group and a screen. Search covers all areas. The area menu
-shows where matches are. States stay in order, with empty, loading and error cases
+Start in All Areas or check one or more areas. Each area shows matching state counts
+by status. Pick one or more statuses in All Statuses. White means Unreviewed, red
+Needs Work (including open comments and missing fixes), yellow Ready to Check and
+green Settled. With Open Comments follows the pink counts across branches and themes.
+With Any Comments includes ready and closed threads. Without Comments excludes all
+three. Search narrows the current filters. Clear Filters resets them together. States stay in order, with empty, loading and error cases
 after the usual ones. The browser uses title cues and explicit exceptions, preserving
 the order of walkthroughs. Add a new section to `DebugBrowserCatalog` to move it out
 of Other Screens.

@@ -29,7 +29,7 @@ struct DebugScreensBrowseTests {
         let browser = DebugBrowser()
         browser.reveal("Sign In: wrong key")
         browser.rows = ["Sign In: wrong key": DebugBrowserStatus(status: "ready", light: true, dark: true)]
-        browser.filter = .ready
+        browser.reviews = [.ready]
         browser.changed = ["Sign In: wrong key"]
         browser.changedOnly = true
         let available = CGSize(width: 340, height: 235)
@@ -79,7 +79,7 @@ struct DebugScreensBrowseTests {
         }
         let diagnostic = try #require(names.first { $0.hasPrefix("Diagnostic Log Settings: ") })
         browser.reveal(diagnostic)
-        #expect(browser.area == "Settings")
+        #expect(browser.selectedAreas.isEmpty)
         #expect(
             browser.groups.first { $0.title == "Privacy & Security" }?.children.contains {
                 $0.title == "Diagnostic Log Settings"
@@ -101,7 +101,8 @@ struct DebugScreensBrowseTests {
         #expect(group.children.first?.all == original)
         #expect(group.shown == Array(original.dropFirst()) + [original[0]])
         browser.rows = Dictionary(uniqueKeysWithValues: original.map { ($0, DebugBrowserStatus(status: "settled")) })
-        #expect(browser.groups.last?.all == original)
+        #expect(browser.groups.filter { $0.id == .group("Onboarding", "Profiles") }.first?.all == original)
+        #expect(browser.groups.first?.id == .group("Onboarding", "Profile Setup"))
         browser.rows = [:]
         #expect(browser.groups.first?.shown == original)
     }
@@ -109,7 +110,6 @@ struct DebugScreensBrowseTests {
     @Test func searchingAcrossAreasAndFilteringPreservesFullMenuMembership() throws {
         let browser = browser()
         browser.search = "elsewhere"
-        #expect(browser.area == "Other")
         #expect(browser.ordered == ["New Screen: first"])
         browser.search = "profiles entry-preview made-up"
         let screen = try #require(browser.groups.first?.children.first)
@@ -118,7 +118,7 @@ struct DebugScreensBrowseTests {
         browser.search = ""
         browser.changed = ["Sign In: key", "Sign In: visible"]
         browser.changedOnly = true
-        browser.filter = .ready
+        browser.reviews = [.ready]
         browser.rows = [
             "Sign In: key": DebugBrowserStatus(status: "ready"),
             "Sign In: visible": DebugBrowserStatus(status: "ready", detail: "Ready in example"),
@@ -179,13 +179,12 @@ struct DebugScreensBrowseTests {
         browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
         browser.move(1)
         #expect(browser.active == "Sign In: empty")
-        browser.filter = .left
+        browser.reviews = [.unreviewed, .needsWork, .ready]
         browser.rows["Sign In: empty"] = DebugBrowserStatus(status: "settled")
         browser.move(-1)
         #expect(browser.active == "Sign In: key")
         browser.reveal("Setup: first")
         browser.move(1)
-        #expect(browser.area == "Other")
         #expect(browser.active == "New Screen: first")
     }
 
@@ -203,8 +202,7 @@ struct DebugScreensBrowseTests {
         let browser = browser()
         browser.orphanNames = ["Old: first", "Old: first", "Sign In: key"]
         browser.reveal("Old: first")
-        #expect(browser.area == "Not in This Version")
-        #expect(browser.groups.flatMap(\.shown) == ["Old: first"])
+        #expect(browser.groups.last?.shown == ["Old: first"])
         #expect(browser.ordered.filter { $0 == "Sign In: key" }.count == 1)
     }
 
@@ -249,6 +247,7 @@ struct DebugScreensBrowseTests {
         }
         let notes = try store.load()
         #expect(notes.fixCommits == ["first", "second"])
+        #expect(notes.browserRows(current: copy, included: ["first"])[name]?.hasComments == true)
         #expect(notes.browserRows(current: copy, included: [])[name]?.detail == "Missing fix from layout")
         #expect(notes.browserRows(current: base, included: ["first", "second"])[name]?.ready == true)
         let clear = try store.setStatus(nil, names: [name], version: base, expected: notes)
@@ -284,7 +283,7 @@ struct DebugScreensBrowseTests {
         board.picker = window
         let manager = try #require(window.undoManager)
         let names = ["Sign In: wrong key", "Sign In: signing in"]
-        if filtered { board.browser.filter = .left }
+        if filtered { board.browser.reviews = [.unreviewed, .needsWork, .ready] }
         board.browser.reveal(names[0])
         board.browser.onStatus(names, "settled", false)
         board.seen(names[0], theme: "dark")
@@ -386,10 +385,8 @@ struct DebugScreensBrowseTests {
         outline.update(browser)
         browser.search = "Elsewhere"
         outline.update(browser)
-        #expect(browser.area == "Other")
         browser.search = ""
         outline.update(browser)
-        #expect(browser.area == "Onboarding")
         #expect(outline.selectedRow >= 0)
         browser.search = "temporarily no matches"
         outline.update(browser)
@@ -405,19 +402,32 @@ struct DebugScreensBrowseTests {
         #expect(browser.selected == ["Sign In: key", "Sign In: visible", "Sign In: empty"])
     }
 
-    @Test func searchOnlyChangesTheChosenAreaWhenAResultIsOpened() {
+    @Test func areaStatusAndCommentFiltersCombineWithoutLosingHiddenChoices() {
         let browser = browser()
-        browser.chooseArea("Other")
+        browser.rows = [
+            "Sign In: key": DebugBrowserStatus(open: 2, hasComments: true),
+            "Setup: first": DebugBrowserStatus(status: "settled", hasComments: true),
+            "New Screen: first": DebugBrowserStatus(status: "ready", hasComments: true),
+        ]
+        browser.comments = .open
+        #expect(browser.ordered == ["Sign In: key"])
+        #expect(browser.areaCounts["Onboarding"]?[.needsWork] == 1)
+        browser.comments = .any
+        browser.reviews = [.needsWork, .ready]
+        browser.selectedAreas = ["Other"]
+        #expect(browser.ordered == ["New Screen: first"])
+        #expect(browser.areaCounts["Onboarding"]?[.needsWork] == 1)
         browser.search = "entry-preview"
-        #expect(browser.area == "Onboarding")
+        #expect(browser.ordered.isEmpty)
+        browser.selectedAreas.insert("Onboarding")
+        #expect(browser.ordered == ["Sign In: key"])
         browser.search = ""
-        #expect(browser.area == "Other")
-        #expect(browser.active == nil)
-        browser.search = "entry-preview"
-        browser.click("Sign In: key", visible: browser.ordered, shift: false, command: false)
-        browser.search = ""
-        #expect(browser.area == "Onboarding")
-        #expect(browser.selected == ["Sign In: key"])
+        #expect(browser.ordered == ["Sign In: key", "New Screen: first"])
+        #expect(browser.reviewCounts[.settled] == 1)
+        browser.clearFilters()
+        browser.comments = .none
+        #expect(browser.ordered.count == 4)
+        #expect(!browser.ordered.contains("Setup: first"))
     }
 
     @Test func downArrowContinuesAfterThePreviewEvenWhenItsScreenIsFolded() throws {
@@ -442,14 +452,14 @@ struct DebugScreensBrowseTests {
     @Test(arguments: [true, false])
     func returningToAnAreaThenSettlingContinuesAtTheNextRow(filtered: Bool) throws {
         let browser = browser()
-        if filtered { browser.filter = .left }
+        if filtered { browser.reviews = [.unreviewed, .needsWork, .ready] }
         let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 300))
         outline.configure()
         browser.reveal("Sign In: visible")
         outline.update(browser)
-        browser.chooseArea("Other")
+        browser.selectedAreas = ["Other"]
         outline.update(browser)
-        browser.chooseArea("Onboarding")
+        browser.selectedAreas = ["Onboarding"]
         outline.update(browser)
         browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
         outline.update(browser)
@@ -464,11 +474,10 @@ struct DebugScreensBrowseTests {
         outline.configure()
         browser.reveal("Sign In: visible")
         outline.update(browser)
-        browser.chooseArea("Other")
+        browser.selectedAreas = ["Other"]
         outline.update(browser)
         outline.keyDown(with: try downArrow())
         #expect(browser.active == "New Screen: first")
-        #expect(browser.area == "Other")
         #expect(outline.selectedRow >= 0)
     }
 
@@ -484,7 +493,7 @@ struct DebugScreensBrowseTests {
         let states = (0..<40).map { DebugScreen("row \($0)", "", DebugScenario()) }
         let sections = ["Welcome", "Sign In", "Setup"].map { DebugSection($0, states) }
         let browser = DebugBrowser(parts: [DebugPart(title: "Sample", sections: sections)])
-        if filtered { browser.filter = .left }
+        if filtered { browser.reviews = [.unreviewed, .needsWork, .ready] }
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: 160))
         let outline = DebugStateOutline(frame: scroll.contentView.bounds)
         outline.configure()
