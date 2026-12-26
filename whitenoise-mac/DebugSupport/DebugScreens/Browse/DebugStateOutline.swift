@@ -58,7 +58,8 @@
                     !groups.contains { $0.shown.contains(name) }
                 } == true
             let reveal =
-                revealRequest != browser.revealRequest || cleared || returning || (filtering && areas != browser.selectedAreas)
+                revealRequest != browser.revealRequest || cleared || returning
+                || (filtering && areas != browser.selectedAreas)
             if reset || filtering || content.first !== groups.first {
                 let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin

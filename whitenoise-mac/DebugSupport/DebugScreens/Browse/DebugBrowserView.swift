@@ -14,8 +14,7 @@
             Binding(
                 get: { selection.wrappedValue.contains(value) },
                 set: { enabled in
-                    if enabled { selection.wrappedValue.insert(value) }
-                    else { selection.wrappedValue.remove(value) }
+                    if enabled { selection.wrappedValue.insert(value) } else { selection.wrappedValue.remove(value) }
                 })
         }
 
@@ -82,7 +81,8 @@
                                     HStack {
                                         Text(verbatim: review.rawValue)
                                         Spacer(minLength: 12)
-                                        DebugCountBadge(number: browser.reviewCounts[review, default: 0], review: review)
+                                        DebugCountBadge(
+                                            number: browser.reviewCounts[review, default: 0], review: review)
                                     }
                                 }
                             }
@@ -108,7 +108,9 @@
                     HStack(spacing: 8) {
                         MessagesSearchField(text: $browser.search, placeholder: "Find a state")
                         if browser.filtering {
-                            Button { browser.clearFilters() } label: {
+                            Button {
+                                browser.clearFilters()
+                            } label: {
                                 Text(verbatim: "Clear Filters")
                             }
                             .controlSize(.small)
