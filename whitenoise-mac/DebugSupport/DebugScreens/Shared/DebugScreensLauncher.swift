@@ -40,6 +40,7 @@
         nonisolated static let argument = "--debug-screens"
 
         private static var debugScreens: NSRunningApplication?
+        private static var isOpening = false
 
         /// macOS drops the arguments a sandboxed app passes on, which would start a second White Noise Dev
         /// on the same data.
@@ -49,7 +50,7 @@
 
         /// Opens Debug Screens, or brings it forward when it already is.
         static func open() {
-            guard isAvailable else { return }
+            guard isAvailable, !isOpening else { return }
             if let debugScreens, !debugScreens.isTerminated {
                 NSApp.yieldActivation(to: debugScreens)
                 debugScreens.activate(from: .current)
@@ -61,7 +62,9 @@
             configuration.arguments = [
                 "-ApplePersistenceIgnoreState", "YES", "\(argument)=\(ProcessInfo.processInfo.processIdentifier)",
             ]
+            isOpening = true
             Task {
+                defer { isOpening = false }
                 debugScreens = try? await NSWorkspace.shared.openApplication(
                     at: Bundle.main.bundleURL, configuration: configuration)
             }

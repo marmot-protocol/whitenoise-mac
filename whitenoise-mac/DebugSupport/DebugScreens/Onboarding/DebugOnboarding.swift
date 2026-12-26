@@ -44,7 +44,7 @@
                         .profile: DebugSetup.addProfile, .relays: DebugSetup.relayDefaults,
                     ]),
                     prepare: {
-                        $0.runtime.onboardingState = DebugSetup.untouched
+                        $0.runtime.onboardingStateOnBegin = DebugSetup.untouched
                         $0.runtime.loginGate.isEnabled = true
                     },
                     act: { stage in
@@ -57,7 +57,7 @@
                 "sign in with a remote signer",
                 "Choose Sign In, then the remote signer, and paste the test signer link from Copy Test Value. The signer asks for approval in the browser.",
                 scenario(prepare: {
-                    $0.runtime.onboardingState = DebugSetup.untouched
+                    $0.runtime.onboardingStateOnBegin = DebugSetup.untouched
                     $0.runtime.nip46SessionFactory = { _ in DebugFixtures.signerWantingApproval() }
                 })),
             DebugScreen(

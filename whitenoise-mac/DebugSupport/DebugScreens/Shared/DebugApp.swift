@@ -67,6 +67,11 @@
 
         /// Opens the app at the state's starting point.
         func open() async {
+            // Opening clears the app's temporary media, and in a preview that is White Noise Dev's.
+            guard AppLaunchConfiguration.isRunningUnderTest else {
+                isFinished = true
+                return
+            }
             switch scenario.start {
             case .chats, .noChats:
                 scenario.prepare(self)
@@ -403,8 +408,6 @@
     }
 
     #Preview("Starting") {
-        // A preview isn't Debug Screens' own process, so it must not open the app: that clears White Noise
-        // Dev's temporary media.
         DebugAppContent(app: DebugApp(DebugScenario(start: .launching(failure: nil))))
     }
 #endif

@@ -108,7 +108,8 @@ import Testing
         #expect(app.session.accountScope == nil)
     }
 
-    /// The relay editor is shown by itself, so the app has to take over once its sign-in is cancelled.
+    /// The relay editor is shown by itself, so the app has to take over once its sign-in is cancelled. It
+    /// goes back to Welcome, with the profile signed out as MarmotKit leaves it.
     @Test func cancellingSetupFromARelayStepGoesBackToTheApp() async throws {
         let app = DebugApp(try screen(named: "Setup Relays: editing the list").scenario)
         await app.open()
@@ -120,6 +121,38 @@ import Testing
         await app.onboarding?.cancel()
 
         #expect(await window.settle { app.content == .app })
+        #expect(app.runtime.storedAccounts.map(\.signedOut) == [true])
+        #expect(!OnboardingView.showsAccountSetup(app.onboarding))
+        #expect(app.workspace.authenticationMode == .landing)
+    }
+
+    @Test func recoveringSetupSignsOut() async throws {
+        let app = DebugApp(try screen(named: "Setup Recovery: needs recovery").scenario)
+        defer { app.finish() }
+        await app.open()
+        #expect(await waitFor { app.onboarding?.recoveryRequired == true })
+
+        await app.onboarding?.recover(acknowledgeLatestOnlyEvidence: true)
+
+        #expect(await waitFor { app.onboarding?.recoveryRequired == false && app.onboarding?.snapshot == nil })
+        #expect(app.runtime.storedAccounts.map(\.signedOut) == [true])
+    }
+
+    /// Only the profile being added has a setup to finish, not the one whose chats are open.
+    @Test func addingAProfileLeavesTheOpenOnesSetupAlone() async throws {
+        let app = DebugApp(try screen(named: "Welcome: adding another profile").scenario)
+        defer { app.finish() }
+        await app.open()
+        app.begin()
+        #expect(await waitFor { app.onboarding?.hasReadCheckpoint == true })
+        #expect(app.onboarding?.snapshot == nil)
+        let presentationID = try #require(app.addProfile.presentationID)
+
+        app.workspace.loginIdentity = DebugFixtures.privateKey
+        await app.session.signInForAddProfile(app.addProfile, in: app.workspace, presentationID: presentationID)
+
+        #expect(app.runtime.onboardingState?.accountIdHex == app.workspace.activeAccount?.accountIdHex)
+        #expect(app.addProfile.showsNewProfileSetup(in: app.workspace))
     }
 
     @Test func aProfileThatWasntFinishedCanBe() async throws {
@@ -166,20 +199,26 @@ import Testing
         }
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
         app.begin()
-        let isInPlace = await window.settle {
+        var isInPlace = false
+        var isReached = false
+        // Both at once, and for a while: a state the app only passes through isn't one to look at.
+        var steadyLooks = 0
+        let stays = await window.settle {
             let isCard = window.main.frame.size == HostedDebugApp.cardSize
             let showsSheet = window.main.attachedSheet != nil
-            return switch place {
-            case .card: isCard && !showsSheet
-            case .cardWithAlert: isCard && showsSheet
-            case .window: !isCard && !showsSheet
-            case .sheet: !isCard && showsSheet
-            case .settings: !isCard && !showsSheet && app.settings.isPresented && window.settingsHasAppeared
-            }
+            isInPlace =
+                switch place {
+                case .card: isCard && !showsSheet
+                case .cardWithAlert: isCard && showsSheet
+                case .window: !isCard && !showsSheet
+                case .sheet: !isCard && showsSheet
+                case .settings: !isCard && !showsSheet && app.settings.isPresented && window.settingsHasAppeared
+                }
+            isReached = Self.isReached(screen, in: section, by: app)
+            steadyLooks = isInPlace && isReached ? steadyLooks + 1 : 0
+            return steadyLooks >= 10
         }
-        #expect(isInPlace, "\(screen.name) isn’t shown as \(place)")
-        let isReached = await window.settle { Self.isReached(screen, in: section, by: app) }
-        #expect(isReached, "\(screen.name) is shown in the right place, but the app isn’t in that state")
+        #expect(stays, "\(screen.name): shown as \(place): \(isInPlace), app in that state: \(isReached)")
     }
 
     /// Whether the app itself is in the state, which the right window alone doesn't tell.
@@ -203,6 +242,7 @@ import Testing
     private static func hasReachedSignIn(_ title: String, in section: String, _ app: DebugApp) -> Bool {
         let workspace = app.workspace
         let signer = workspace.remoteSignerSignIn
+        guard workspace.isOffline == (title == "offline") else { return false }
         switch (section, title) {
         case ("Launch", "starting"):
             return workspace.phase == .bootstrapping
@@ -258,21 +298,25 @@ import Testing
     ]
 
     private static func hasReachedSetup(_ title: String, in section: String, _ app: DebugApp) -> Bool {
-        let setup = app.onboarding
-        if let step = setupSteps[section] {
-            return setup?.reviewingStep == step && setup?.isBusy == (title == "preparing")
-        }
-        switch (section, title) {
-        case ("Setup Recovery", _): return setup?.recoveryRequired == true
-        case (_, "loading"):
+        guard let setup = app.onboarding else { return false }
+        if (section, title) == ("Setup", "loading") {
             // The other profile's setup is still there while the new one's is being read.
             return app.addProfile.showsNewProfileSetup(in: app.workspace)
                 && app.session.accountScope?.account.id != app.workspace.activeAccountId
-        case (_, "check failed"): return setup?.error != nil
-        case (_, "reconnecting the signer"): return setup?.reconnectingStep != nil
-        case (_, "approve in the browser"): return setup?.signerAuthChallenge != nil
-        case (_, "ready to chat"): return setup?.isDurablyReady == true
-        default: return setup?.snapshot != nil && setup?.reviewingStep == nil
+        }
+        let isBusy = title == "preparing" || title == "approve in the browser"
+        // Pressed on that step's own screen.
+        let openStep = title == "reconnecting the signer" ? .keyPackage : setupSteps[section]
+        guard let snapshot = setup.snapshot, snapshot == app.runtime.onboardingState, setup.isBusy == isBusy,
+            setup.recoveryRequired == (section == "Setup Recovery"),
+            snapshot.cancellationPending == (title == "closing sign-in"),
+            (setup.error != nil) == (title == "check failed"), setup.reviewingStep == openStep
+        else { return false }
+        return switch title {
+        case "reconnecting the signer": setup.reconnectingStep != nil
+        case "approve in the browser": setup.signerAuthChallenge != nil
+        case "ready to chat": setup.isDurablyReady
+        default: !setup.isDurablyReady
         }
     }
 
@@ -329,7 +373,11 @@ import Testing
         case ("Linking Flow", "link this Mac"), ("Link This Mac", "offer"),
             ("Link This Mac", "offer with a security note"):
             return linking.presentedSheet == .linkSuggestion
-        case ("Linking Flow", _), ("Approve a Device", "how to start"):
+        case ("Linking Flow", _):
+            // The other device asks by itself, a moment later.
+            return linking.presentedSheet == .addNewDevice
+                || linking.presentedSheet == .prompt(id: DebugFixtures.promptId)
+        case ("Approve a Device", "how to start"):
             return linking.presentedSheet == .addNewDevice
         case ("Link This Mac", "couldn’t start"), ("Link This Mac", "couldn’t confirm match"):
             return linking.actionError != nil
@@ -342,16 +390,28 @@ import Testing
         case ("Devices Settings", "reset has to wait"):
             return linking.resetOutcome == .busy
         case ("Devices Settings", "reset half done"), ("Devices Settings", "reset failed"):
-            if case .unclear = linking.resetOutcome { return true }
-            return false
+            guard case .unclear = linking.resetOutcome else { return false }
+            return (linking.actionError != nil) == (title == "reset failed")
         case ("Link This Mac", _):
             return linking.presentedSheet == .newDevice && isUpToDate
-        case ("Approve a Device", "waiting for Touch ID"):
-            return linking.approvalStage(for: DebugFixtures.promptId) == .authenticating
         case ("Approve a Device", _):
+            let isVerified =
+                title.hasPrefix("compare emoji") || title == "getting the code" || title == "couldn’t link"
+            let stage = linking.approvalStage(for: DebugFixtures.promptId)
             return linking.presentedSheet == .prompt(id: DebugFixtures.promptId) && isUpToDate
+                && stage
+                    == (isVerified
+                        ? .verified : title == "waiting for Touch ID" ? .authenticating : .confirmInitiator)
+                && (linking.actionError != nil) == (title == "Touch ID failed")
+                && (reported.nextActionError != nil) == (title == "couldn’t link")
         case ("Link Warnings", _):
-            return linking.presentedSheet == .compromiseWarning
+            guard linking.presentedSheet == .compromiseWarning, let outcome = linking.compromiseSheetState else {
+                return false
+            }
+            return outcome.didConfirmDecline == (title == "request reported")
+                && !linking.compromiseItems.isEmpty == (title == "request reported")
+                && outcome.canRetry == (title == "couldn’t report")
+                && (linking.actionError != nil) == (title == "couldn’t report")
         case (_, "request for another profile"), (_, "repeated requests for another profile"):
             return !app.session.linkRequests.pending.isEmpty
         case ("Devices Settings", "couldn’t load"):

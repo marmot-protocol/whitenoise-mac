@@ -30,7 +30,10 @@
                 prepare: { app in
                     app.runtime.nip46SessionFactory = { _ in DebugFixtures.signer(answersAfter: .seconds(1.5)) }
                     script.install(on: app.runtime)
-                    if let setup { app.runtime.onboardingState = setup.snapshot }
+                    if let setup {
+                        app.runtime.onboardingState = setup.snapshot
+                        app.runtime.onboardingStateOnBegin = DebugSetup.untouched
+                    }
                     prepare(app)
                 },
                 act: act
@@ -56,7 +59,7 @@
                 profiles: [DebugFixtures.otherAccount],
                 prepare: { app in
                     app.runtime.nip46SessionFactory = { _ in DebugFixtures.signer(answersAfter: .seconds(1.5)) }
-                    app.runtime.onboardingState = DebugSetup.untouched
+                    app.runtime.onboardingStateOnBegin = DebugSetup.untouched
                     DebugSetupScript().install(on: app.runtime)
                 },
                 act: { app in
@@ -98,6 +101,8 @@
         let app: DebugApp
         let step: OnboardingStepFfi
         let mode: AccountSetupRelayStep.Mode
+        /// Once the step is left, everything is as the app shows it, also when it is opened again.
+        @State private var isFirstVisit = true
 
         /// Setup finished, or its sign-in was cancelled: the app goes on by itself from there.
         private var isOver: Bool {
@@ -107,8 +112,9 @@
         var body: some View {
             OnboardingCard {
                 if let coordinator = app.onboarding, coordinator.snapshot != nil {
-                    if coordinator.reviewingStep == nil {
+                    if !isFirstVisit || coordinator.reviewingStep != step {
                         AccountSetupView(model: coordinator)
+                            .onAppear { isFirstVisit = false }
                     } else {
                         AccountSetupRelayStep(model: coordinator, step: step, initialMode: mode)
                             .environment(

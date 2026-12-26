@@ -45,22 +45,11 @@
                 start: .setup,
                 profiles: [DebugFixtures.makeAccount(external: isExternalSigner)],
                 prepare: { app in
-                    let steps: [OnboardingStepFfi] = [
-                        .profile, .follows, .relays, .inboxRelays, .singleDevice, .keyPackage,
-                    ]
+                    DebugSetupScript(refusal: refusal).install(on: app.runtime)
+                    app.runtime.onboardingStateOnBegin = DebugSetup.untouched
                     app.runtime.onboardingState = OnboardingSnapshotFfi(
                         accountIdHex: DebugFixtures.accountIdHex, recoveryEpoch: "debug-epoch", revision: 1,
-                        ready: false,
-                        steps: steps.map {
-                            OnboardingStepStateFfi(
-                                step: $0, status: .pending, findings: [], actions: [], checkedAt: nil)
-                        },
-                        proposal: nil, singleDeviceNotice: nil, cancellationPending: false)
-                    app.runtime.onboardingScript = { _, snapshot in
-                        try await Task.sleep(for: .milliseconds(800))
-                        if let refusal { throw refusal }
-                        return snapshot
-                    }
+                        ready: false, steps: [], proposal: nil, singleDeviceNotice: nil, cancellationPending: false)
                 }
             )
         }

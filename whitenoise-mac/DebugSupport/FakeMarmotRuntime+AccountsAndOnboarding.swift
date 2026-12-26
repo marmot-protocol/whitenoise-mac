@@ -157,6 +157,7 @@
             begunOnboardingIdentities.append(nsec)
             await loginGate.passIfArmed()
             addOrReplaceAccount(createdAccount)
+            if onboardingState == nil { onboardingState = onboardingStateOnBegin }
             if let onboardingState { return onboardingState }
             let ready = OnboardingSnapshotFfi(
                 accountIdHex: createdAccount.accountIdHex,
@@ -218,6 +219,7 @@
             await loginGate.passIfArmed()
             addOrReplaceAccount(externalSummary)
             nip46SessionsByAccountRef[externalSummary.label] = session
+            if onboardingState == nil { onboardingState = onboardingStateOnBegin }
             if let onboardingState { return onboardingState }
             let ready = OnboardingSnapshotFfi(
                 accountIdHex: externalSummary.accountIdHex,
@@ -532,15 +534,23 @@
         func cancelOnboarding(accountRef: String) async throws {
             cancelOnboardingCallCount += 1
             onboardingState = nil
+            if onboardingScript != nil { signOutAfterOnboarding(accountRef: accountRef) }
         }
         func recoverOnboarding(accountRef: String, acknowledgeLatestOnlyEvidence: Bool) async throws -> String {
             guard let epoch = onboardingState?.recoveryEpoch else { throw FakeMarmotRuntimeError.unused }
             if let onboardingScript, let onboardingState {
                 _ = try await onboardingScript(.recover, onboardingState)
-                // As MDK does: the unreadable setup is replaced, so signing in starts again.
                 self.onboardingState = nil
+                signOutAfterOnboarding(accountRef: accountRef)
             }
             return epoch
+        }
+        /// As MDK does once setup is cancelled or recovered: the profile stays on this Mac, signed out, and
+        /// signing in starts setup again.
+        private func signOutAfterOnboarding(accountRef: String) {
+            guard let index = storedAccounts.firstIndex(where: { $0.label == accountRef }) else { return }
+            storedAccounts[index].signedOut = true
+            storedAccounts[index].running = false
         }
         func proposeOnboardingProfile(accountRef: String, profile: UserProfileMetadataFfi) async throws
             -> OnboardingSnapshotFfi

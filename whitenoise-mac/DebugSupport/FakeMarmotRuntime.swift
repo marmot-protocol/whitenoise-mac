@@ -392,6 +392,9 @@
         /// default, which only raises the revision.
         var onboardingScript:
             (@Sendable (FakeOnboardingCommand, OnboardingSnapshotFfi) async throws -> OnboardingSnapshotFfi)?
+        /// The setup a sign-in starts when there is none yet, for the debug screens. Nil keeps the default,
+        /// one that is finished already.
+        var onboardingStateOnBegin: OnboardingSnapshotFfi?
         var begunOnboardingIdentities: [String] = []
         /// Thrown by `beginOnboarding` instead of starting one, for a test of how a refused sign-in
         /// is reported.

@@ -132,7 +132,7 @@
                 if let step = next.proposal?.step { Self.set(Self.beforeProposal(step), in: &next) }
                 next.proposal = nil
             case .recover:
-                break
+                try await Task.sleep(for: .milliseconds(800))
             case .acknowledgeSingleDevice:
                 Self.set(DebugSetup.step(.singleDevice, .passed), in: &next)
             case .proposeProfile(let profile):
