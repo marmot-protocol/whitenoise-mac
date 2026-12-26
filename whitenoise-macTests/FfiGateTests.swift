@@ -28,6 +28,8 @@ struct FfiGateTests {
         let gate = BlockingFfiGate()
         gate.isEnabled = true
         gate.release()
+        // Should the gate forget that, the call below is held, and this lets go of it once the test has failed.
+        defer { gate.release() }
 
         let passed = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
