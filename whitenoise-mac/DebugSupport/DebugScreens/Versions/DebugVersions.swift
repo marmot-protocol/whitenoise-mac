@@ -195,17 +195,18 @@
                     Menu {
                         ForEach(versions.list?.versions ?? []) { item in
                             let title = DebugBuild.title(item.branch)
-                            if item.branch == versions.current?.branch {
-                                Label {
-                                    Text(verbatim: title)
-                                } icon: {
-                                    Image(systemName: "checkmark")
-                                }
-                            } else if let build = item.build {
-                                Button {
-                                    versions.open(build, state: state, appearance: appearance)
-                                } label: {
-                                    Text(verbatim: title)
+                            let selected = item.branch == versions.current?.branch
+                            if selected || item.build != nil {
+                                Toggle(
+                                    isOn: Binding(
+                                        get: { selected },
+                                        set: { chosen in
+                                            guard chosen, let build = item.build else { return }
+                                            versions.open(build, state: state, appearance: appearance)
+                                        })
+                                ) {
+                                    let stale = !selected && item.build?.inputs != item.inputs
+                                    Text(verbatim: stale ? "\(title) (older build)" : title)
                                 }
                                 .disabled(versions.building != nil)
                             }
@@ -242,7 +243,7 @@
                             Date(timeIntervalSince1970: current.builtAt),
                             format: .dateTime.month().day().hour().minute()
                         )
-                        .font(.caption).foregroundStyle(.secondary).fixedSize()
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                     }
                 }
                 if let branch = versions.building {
@@ -265,7 +266,7 @@
                     }
                 }
                 if let item = versions.entry, let current = versions.current, item.error == nil,
-                    item.inputs != current.inputs
+                    versions.newer?.inputs != item.inputs, item.inputs != current.inputs
                 {
                     if item.branch == "@all" || item.inputs[item.branch] != current.inputs[item.branch] {
                         Text(verbatim: "This branch has newer changes")
@@ -274,7 +275,7 @@
                     }
                 }
                 if versions.entry?.dirty == true {
-                    Text(verbatim: "Uncommitted changes aren’t in this build.")
+                    Text(verbatim: "Uncommitted changes aren’t in this build.").foregroundStyle(.secondary)
                 }
                 if let message = versions.notice ?? versions.unavailable {
                     HStack(alignment: .top) {

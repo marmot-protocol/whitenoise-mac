@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -22,6 +23,28 @@ struct DebugScreensBrowseTests {
             DebugPart(title: "Onboarding", sections: [signIn, setup]),
             DebugPart(title: "Other", sections: [extra]),
         ])
+    }
+
+    @Test func panelControlsFitAtTheMinimumWidth() {
+        let browser = DebugBrowser()
+        browser.reveal("Sign In: wrong key")
+        browser.rows = ["Sign In: wrong key": DebugBrowserStatus(status: "ready", light: true, dark: true)]
+        browser.filter = .ready
+        browser.changed = ["Sign In: wrong key"]
+        browser.changedOnly = true
+        let available = CGSize(width: 340, height: 235)
+        let host = NSHostingController(rootView: DebugBrowserView(browser: browser, appearance: .constant(.system)))
+        let size = host.sizeThatFits(in: available)
+        #expect(size.width <= available.width)
+        #expect(size.height <= available.height)
+        let build = DebugBuild(
+            id: "sample", branch: "sign-in-with-a-very-long-branch-name", inputs: [:],
+            builtAt: 1, app: "", areas: [], screens: [], shared: false)
+        let header = DebugVersionHeader(
+            versions: DebugVersions(current: build), state: browser.active,
+            appearance: .system, locked: false)
+        let width = NSHostingController(rootView: header.padding(.horizontal, 12)).sizeThatFits(in: available).width
+        #expect(width <= available.width)
     }
 
     @Test func browsingTheFullCatalogKeepsEveryStateExactlyOnce() throws {

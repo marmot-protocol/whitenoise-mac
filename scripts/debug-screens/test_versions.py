@@ -323,7 +323,9 @@ class VersionsTests(unittest.TestCase):
         squash = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/develop", squash)
         self.store.load()
+        self.store.state["heads"]["e" * 40] = ["task/one"]  # pruned after a force push
         self.store.record_squash("task/one", self.head, squash)
+        self.assertNotIn("e" * 40, self.store.state["squashes"])
         self.store.load()
         self.assertNotIn("task/one", self.store.active)
         self.store.cleanup("task/one")

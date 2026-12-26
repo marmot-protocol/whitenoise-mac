@@ -146,7 +146,7 @@ versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions
 
 The changed-screens filter matches changed file paths against area names and feature keywords. It can include unchanged states in an area and miss effects of shared controls, copy, or files with unexpected names. To include specific states, run `/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names in `screens.json` in the returned folder. If this file is invalid, the branch and All current work report the error and their previous builds remain available.
 
-For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. Open the new version in Debug Screens before merging. A successful switch records which build opened. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion requires the exact fixtures built and opened with that commit. Future mixes use this frozen copy. When the states join the main catalog or a fixture needs repair, run `/usr/bin/python3 "$versions" retire sign-in-spacing` and rebuild. The original fixture files stay in place. Use a fresh task name for later changes.
+For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Give each new state a unique name and a `.shows(in:when:)` check for the actual window and the visible result. A missing check can prevent a version from opening. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. Open the new version in Debug Screens before merging. A successful switch records which build opened. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion requires the exact fixtures built and opened with that commit. Future mixes use this frozen copy. When the states join the main catalog or a fixture needs repair, run `/usr/bin/python3 "$versions" retire sign-in-spacing` and rebuild. The original fixture files stay in place. Use a fresh task name for later changes.
 
 Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence. With the same approval, `/usr/bin/python3 "$versions" prune BRANCH --approved` removes only superseded apps and keeps the latest one. This also works for `develop` and `@all`. Close older versions first.
 
@@ -154,9 +154,9 @@ Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/pytho
 
 From the Debug Screens worktree, run `/usr/bin/python3 scripts/debug-screens/versions.py install` to install the version tool and a copy of this guide. Run `/usr/bin/python3 scripts/debug-screens/versions.py install-hook` once for the repository. It leaves existing hooks and custom hooks paths alone. The guard checks every pushed destination and its history for Debug Screens files. It allows normal branches, deletions and the ui-debug-views tip pushed to ui-debug-views.
 
-To identify the initial Dev build, sync the bases and merge the latest develop into the tool before running `/usr/bin/python3 "$versions" stamp "$temporary/Dev.plist"` from a clean tool revision. Pass that new plist as `INFOPLIST_FILE` to the Debug build. After promoting local fixtures, build a Current app mix to include them.
+To identify the initial Dev build, sync the bases and merge the latest develop into the tool before running `/usr/bin/python3 "$versions" stamp "$temporary/Dev.plist"` from a clean tool revision. In a disposable copy of that exact revision, replace only the app’s `Config/Info.plist` with this file before the Debug build. A command-line override also affects dependency bundles. After promoting local fixtures, build a Current app mix to include them.
 
-Run the tooling tests with `/usr/bin/python3 -B -m unittest discover -s scripts/debug-screens -p test_versions.py`. They use disposable repositories and stand-ins for the app.
+Run the tooling tests with `/usr/bin/python3 -B -m unittest discover -s scripts/debug-screens -p 'test_*.py'`. They use disposable repositories and stand-ins for the app.
 
 ## Design notes for agents
 
@@ -182,7 +182,8 @@ or read and reply to one comment.
 `read` includes the original picture and pasted images as absolute PNG paths, the mark,
 window, theme, scope, source commits, replies and status of each target. The picture
 shows the state named in `captured`. Mark coordinates run from 0 to 1 from the top left.
-`rect` is within the target and `targetRect` places that target inside the picture.
+`rect` is within the target and `targetRect` places that target inside the picture. Each rectangle is `[[x, y], [width, height]]`.
+`originalSize` is `[width, height]` in points.
 
 After committing the fix, run these from the **task worktree**. Read again after replying.
 Replace REVISION with the latest `comment.revision`. Use exact state names. Omit them

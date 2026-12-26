@@ -283,7 +283,10 @@ def compile_mix(folder, cache, manifest):
     # Only modify the app's plist in this disposable checkout. A command-line override
     # also applies to the MarmotKit resource bundle, whose source root is different.
     plist.replace(folder / "Config/Info.plist")
-    derived = cache / "DerivedData"
+    with (folder / "Config/Development.xcconfig").open("a") as config:
+        config.write("\nPRODUCT_BUNDLE_IDENTIFIER = " + BUNDLE + "\n")
+    # A removed resource from another branch must never survive inside this app.
+    derived = folder / "DerivedData"
     log = cache / "build.log"
     # Finder-launched apps have a minimal PATH. Use the project's local development
     # identity so successive mixes keep the same identity on this Mac.
@@ -295,8 +298,7 @@ def compile_mix(folder, cache, manifest):
                "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(derived),
                "-clonedSourcePackagesDirPath", str(cache / "Packages"),
                "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG DEBUG_SCREENS_MIX",
-               *shlex.split(signing),
-               "PRODUCT_BUNDLE_IDENTIFIER=" + BUNDLE]
+               *shlex.split(signing)]
     with log.open("w") as output:
         result = subprocess.run(command, cwd=folder, stdout=output, stderr=subprocess.STDOUT)
     if result.returncode:
@@ -474,8 +476,9 @@ class Versions:
             tree = git(folder, "merge-tree", "--write-tree", parent, head)
             require(tree == git(folder, "rev-parse", squash + "^{tree}"),
                     "This commit does not match the branch changes.")
-        for previous, names in self.state["heads"].items():
-            if branch in names and ancestor(self.repo, previous, head):
+        earlier = {key for key, names in self.state["heads"].items() if branch in names}
+        for previous in known_commits(self.repo, earlier):
+            if ancestor(self.repo, previous, head):
                 self.state["squashes"][previous] = squash
         self.state["squashes"][head] = squash
         save(self.index, self.state)

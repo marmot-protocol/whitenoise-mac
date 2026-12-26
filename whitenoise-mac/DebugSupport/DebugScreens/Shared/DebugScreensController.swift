@@ -70,6 +70,7 @@
             set {
                 chosenAppearance = newValue
                 app?.workspace.appearancePreference = newValue
+                if app == nil, DebugDesignFiles.root != nil { NativeAppearanceController.apply(newValue) }
             }
         }
 
