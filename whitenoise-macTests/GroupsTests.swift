@@ -520,11 +520,10 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(model.uncertainIntent?.blocked == true)
     }
 
-    /// A member's profile slides in over a direct chat's info and clears the profile's list when
-    /// it closes. The chat info's own list must survive that round trip instead of falling back
-    /// to "No groups in common".
+    /// Back closes a member's profile first and the shared media library beneath it next, and leaves
+    /// Chat Info open.
     @MainActor
-    @Test func directChatGroupsInCommonSurviveClosingAMemberProfile() async throws {
+    @Test func backStepsOutOfAMemberProfileThenTheMediaLibrary() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -552,10 +551,6 @@ struct GroupsTests: WorkspaceTestSupport {
         let directChat = try #require(state.activeChats.first { $0.id == "direct-group" })
         state.selectChat(directChat)
         await state.showGroupDetails(for: directChat)
-        let model = GroupsInCommonViewModel()
-        await model.load(contactIdHex: aliceIdHex, excludingGroupIdHex: directChat.id, from: .workspace(state))
-        #expect(model.groups.map(\.id) == ["group"])
-
         let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
         await state.showContactDetails(for: alice)
         var showingMedia = true
@@ -573,9 +568,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!showingMedia)
         #expect(currentPage() == nil)
         #expect(state.isGroupDetailsPresented)
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(model.groups.map(\.id) == ["group"])
-        #expect(!model.isLoading)
 
         state.closeGroupDetails()
         await state.showContactDetails(for: alice)
@@ -621,63 +613,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
     }
 
-    /// A conversation whose roster cannot be read is reported, and a finished lookup is not
-    /// redone (and blanked back to a spinner) when the same chat info is shown again.
-    @MainActor
-    @Test func groupsInCommonModelReportsUnreadableRostersAndKeepsAFinishedList() async {
-        func chat(_ id: String, minutesAgo: Double) -> ChatItem {
-            ChatItem(
-                id: id,
-                title: id,
-                subtitle: "",
-                preview: "",
-                updatedAt: Date(timeIntervalSince1970: 1_700_000_000 - minutesAgo * 60),
-                avatarSeed: id,
-                pictureURL: nil,
-                unreadCount: 0
-            )
-        }
-        var rosterReads = 0
-        let rosters: [String: [String]?] = [
-            "older": ["ALICE"],
-            "newer": ["alice", "me"],
-            "unreadable": nil,
-            "without-alice": ["me"],
-        ]
-        let source = GroupsInCommonSource(
-            conversations: {
-                [
-                    chat("older", minutesAgo: 30), chat("newer", minutesAgo: 1),
-                    chat("unreadable", minutesAgo: 5), chat("without-alice", minutesAgo: 2),
-                    chat("open", minutesAgo: 0),
-                ]
-            },
-            memberIds: { groupIdHex in
-                rosterReads += 1
-                return rosters[groupIdHex] ?? ["alice"]
-            }
-        )
-        let model = GroupsInCommonViewModel()
-
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "open", from: source)
-        #expect(model.groups.map(\.id) == ["newer", "older"])
-        #expect(model.hadFailures)
-        #expect(rosterReads == 4)
-
-        // An incomplete answer is retried.
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "open", from: source)
-        #expect(rosterReads == 8)
-
-        // A complete one is kept as it is.
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "unreadable", from: source)
-        #expect(model.groups.map(\.id) == ["open", "newer", "older"])
-        #expect(!model.hadFailures)
-        #expect(rosterReads == 12)
-        await model.load(contactIdHex: "alice", excludingGroupIdHex: "unreadable", from: source)
-        #expect(model.groups.map(\.id) == ["open", "newer", "older"])
-        #expect(rosterReads == 12)
-    }
-
     @MainActor
     @Test func groupMemberContactDetailsResolveProfileAndReturnToGroupInfo() async throws {
         let account = desktopAccount()
@@ -710,16 +645,12 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
         #expect(state.contactDetailsTarget?.title == "Alice Cooper")
         #expect(state.contactDetailsTarget?.pictureURL == "https://example.com/alice.png")
-        // "group" is the group whose details are open, so the only shared conversation is
-        // filtered out and the section reads empty.
-        #expect(state.commonGroupsForContact.isEmpty)
         #expect(!state.isLoadingContactDetails)
         #expect(state.isGroupDetailsPresented)
 
         state.closeContactDetails()
         #expect(state.contactDetailsTarget == nil)
         #expect(state.isGroupDetailsPresented)
-        #expect(state.commonGroupsForContact.isEmpty)
     }
 
     /// A member's profile opened from group info offers Make Admin, and after the promotion the
@@ -795,7 +726,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func groupMemberContactDetailsListNeitherTheOpenGroupNorADirectChat() async throws {
+    @Test func groupsInCommonAreNeitherTheOpenGroupNorADirectChat() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -820,63 +751,15 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let groupChat = try #require(state.activeChats.first { $0.id == "group" })
-        state.selectChat(groupChat)
-        await state.showGroupDetails(for: groupChat)
-        let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
-
-        await state.showContactDetails(for: alice)
+        let model = GroupsInCommonViewModel()
+        await model.load(contactIdHex: aliceIdHex, excludingGroupIdHex: "group", from: .workspace(state))
 
         // The open group is dropped, and the direct chat with Alice is not a group in common
         // (M-52), so nothing is listed and the lookup is complete.
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(!state.commonGroupsLoadHadFailures)
-        #expect(!state.isLoadingCommonGroups)
-    }
-
-    @MainActor
-    @Test func messageSenderContactDetailsExcludeTheHostingGroup() async throws {
-        let account = desktopAccount()
-        let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            alongside: [messageGroup()],
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceIdHex,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installGroupDetailsRecord(
-            groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-
-        let message = MessageItem(
-            id: "m1",
-            groupIdHex: "group",
-            senderAccountIdHex: aliceIdHex,
-            senderName: "Alice",
-            body: "Hello",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            timelineAt: 1_700_000_000,
-            isOutgoing: false
-        )
-        await state.showContactDetails(for: message)
-
-        // Tapping a sender inside "group" opens their card from that group, so it is not
-        // reported back as a group in common; the direct chat with them is not a group either.
-        #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
-        #expect(state.commonGroupsForContact.isEmpty)
-        #expect(!state.commonGroupsLoadHadFailures)
+        #expect(state.activeChats.count == 2)
+        #expect(model.groups.isEmpty)
+        #expect(!model.hadFailures)
+        #expect(!model.isLoading)
     }
 
     @MainActor
@@ -1162,20 +1045,9 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.bootstrap()
         state.setContactNickname("Mum", forContactAccountIdHex: strangerIdHex)
 
-        let invite = ChatItem(
-            id: "invite-group",
-            title: "Weekend",
-            subtitle: "Invite",
-            preview: "",
-            updatedAt: nil,
-            avatarSeed: "invite-group",
-            pictureURL: nil,
-            unreadCount: 0,
-            isDirect: false
-        )
         let inviter = WorkspaceState.PendingInviteInviterIdentity(
             accountIdHex: strangerIdHex, npub: "", pictureURL: nil, sanitizedPictureURL: nil)
-        await state.showContactDetails(for: inviter, named: "Mum", invitedTo: invite)
+        await state.showContactDetails(for: inviter, named: "Mum")
 
         let opened = try #require(state.contactDetailsTarget)
         #expect(opened.title == "Mum")
@@ -2413,7 +2285,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(inviter.sanitizedPictureURL == URL(string: "https://example.com/alice.png"))
 
         let name = try #require(state.inviterDisplayName(forGroupIdHex: groupChat.id))
-        await state.showContactDetails(for: inviter, named: name, invitedTo: groupChat)
+        await state.showContactDetails(for: inviter, named: name)
 
         let target = try #require(state.contactDetailsTarget)
         #expect(target.accountIdHex == aliceIdHex)

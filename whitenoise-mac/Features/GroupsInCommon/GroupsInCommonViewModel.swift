@@ -2,7 +2,7 @@
 //  GroupsInCommonViewModel.swift
 //  whitenoise-mac
 //
-//  The groups a direct chat's peer shares with the viewer, as its chat info lists them.
+//  The groups somebody shares with you, as a direct chat's info and a person's profile list them.
 //
 
 import Foundation
@@ -55,8 +55,8 @@ enum GroupsInCommon {
 struct GroupsInCommonSource {
     /// Every conversation of the active account, archived ones included.
     let conversations: @MainActor () -> [ChatItem]
-    /// The member account ids of a conversation, or nil when its roster could not be read.
-    let memberIds: @MainActor (_ groupIdHex: String) async -> [String]?
+    /// Who is in each of these groups now, by group id. A group that could not be read is missing.
+    let members: @MainActor (_ groupIdsHex: [String]) async -> [String: AppGroupMemberIdsFfi]
 }
 
 extension GroupsInCommonSource {
@@ -67,68 +67,59 @@ extension GroupsInCommonSource {
                 return (workspace.chatsByAccount[accountId] ?? [])
                     + (workspace.archivedChatsByAccount[accountId] ?? [])
             },
-            memberIds: { [weak workspace] groupIdHex in
+            members: { [weak workspace] groupIdsHex in
                 guard let workspace, let client = workspace.client, let account = workspace.activeAccount
-                else { return nil }
-                return await workspace.cachedGroupMembers(
-                    groupIdHex: groupIdHex,
-                    account: account,
-                    client: client
-                )?.map(\.memberIdHex)
+                else { return [:] }
+                return await GroupMemberIds.read(
+                    runtime: client, accountRef: account.accountRef, groupIdsHex: groupIdsHex)
             }
         )
     }
 }
 
-/// The groups a direct chat's info lists as shared with its peer.
-///
-/// Owned by the chat info rather than read from the workspace's contact-profile list: a member's
-/// profile slides in over the chat info and clears that list when it closes, which used to leave
-/// the chat info reading "No groups in common" behind it.
+/// When a pane reads its Groups in Common: when it opens for a person, and again once whatever covered the
+/// list is gone, because groups may have been joined or left there.
+struct GroupsInCommonLoadKey: Equatable {
+    let contactIdHex: String
+    /// A person's profile or a sheet is on screen over the list.
+    let isCovered: Bool
+}
+
+/// The groups shared with one person, as the pane that owns this lists them.
 @MainActor
 @Observable
 final class GroupsInCommonViewModel {
     private(set) var groups: [ChatItem] = []
-    private(set) var isLoading = false
+    /// True until somebody's groups have been read: only then may the list say there are none.
+    private(set) var isLoading = true
     private(set) var hadFailures = false
-    /// The lookup `groups` answers completely, so re-showing the same chat info does not blank
-    /// a finished list back to a spinner.
-    @ObservationIgnored private var loadedKey: String?
+    /// The lookup the list answers, so that reading it again leaves it on screen meanwhile.
+    @ObservationIgnored private var shownLookup: String?
 
-    /// Lists the conversations shared with `contactIdHex`, appending each as it is confirmed.
+    /// Lists the groups shared with `contactIdHex` now.
     ///
-    /// Driven by `.task(id:)`: a superseded load is cancelled, so it checks cancellation after
-    /// every await instead of carrying a generation counter.
+    /// Driven by `.task(id:)`: a superseded load is cancelled, so it checks cancellation after its
+    /// await instead of carrying a generation counter.
     func load(contactIdHex: String, excludingGroupIdHex: String?, from source: GroupsInCommonSource) async {
         let contactId = contactIdHex.lowercased()
-        let key = "\(contactId)|\(excludingGroupIdHex?.lowercased() ?? "")"
-        if loadedKey == key { return }
-
-        loadedKey = nil
-        groups = []
-        hadFailures = false
-        isLoading = true
-        defer {
-            if !Task.isCancelled { isLoading = false }
+        let lookup = "\(contactId)|\(excludingGroupIdHex?.lowercased() ?? "")"
+        if shownLookup != lookup {
+            shownLookup = lookup
+            groups = []
+            hadFailures = false
+            isLoading = true
         }
 
         let candidates = GroupsInCommon.candidates(
             from: source.conversations(),
             excludingGroupIdHex: excludingGroupIdHex
         )
-        for chat in candidates {
-            let memberIds = await source.memberIds(chat.id)
-            guard !Task.isCancelled else { return }
-            guard let memberIds else {
-                hadFailures = true
-                continue
-            }
-            if memberIds.contains(where: { $0.lowercased() == contactId }) {
-                groups.append(chat)
-            }
+        let members = await source.members(candidates.map(\.id))
+        guard !Task.isCancelled else { return }
+        groups = candidates.filter { chat in
+            members[chat.id]?.memberIdsHex.contains { $0.lowercased() == contactId } == true
         }
-        if !hadFailures {
-            loadedKey = key
-        }
+        hadFailures = candidates.contains { members[$0.id] == nil }
+        isLoading = false
     }
 }

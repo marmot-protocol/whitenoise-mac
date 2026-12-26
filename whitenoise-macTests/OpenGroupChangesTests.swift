@@ -156,15 +156,77 @@ struct OpenGroupChangesTests {
     /// for them just because it was opened.
     @Test func openingAGroupLooksUpNobodysProfile() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.accountIdsMissingProfiles = [Self.carol.memberIdHex]
         runtime.installGroupDetails(Self.team)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let chat = try #require(state.selectedChat)
         state.invalidateGroupMembers(for: chat.id)
+        runtime.installGroupDetails(Self.teamWithCarol)
 
         await state.refreshConversationMetadata(for: chat)
+        await state.settlePeerProfileRefreshQueue()
 
-        let members = state.groupMemberDetailsCache[chat.id]?.count
-        #expect(members == nil)
+        let carolWasLookedUp = runtime.refreshedProfileIds.contains(Self.carol.memberIdHex)
+        #expect(!carolWasLookedUp)
+    }
+
+    /// A draft that mentions someone asks for the members, and the group changes before the answer is
+    /// there: both the draft and everything after it get the members read after the change.
+    @Test func membersReadBeforeAChangeDoNotReplaceTheNewerOnes() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.installGroupDetails(Self.team)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.selectedChat)
+        let account = try #require(state.activeAccount)
+        state.invalidateGroupMembers(for: chat.id)
+        runtime.groupDetailsGateEnabled = true
+        let draft = Task {
+            await state.cachedGroupMembers(groupIdHex: chat.id, account: account, client: runtime)?.last?.memberIdHex
+        }
+        await runtime.groupDetailsGate.waitUntilReached()
+
+        runtime.installGroupDetails(Self.teamWithCarol)
+        await state.refreshConversationMetadata(for: chat)
+        runtime.releaseGroupDetailsGate()
+        let answered = await draft.value
+
+        let kept = state.groupMemberDetailsCache[chat.id]?.last?.memberIdHex
+        #expect(answered == Self.carol.memberIdHex)
+        #expect(kept == Self.carol.memberIdHex)
+    }
+
+    /// Two of your accounts can be in the same group. A draft of the one you have just left can still ask
+    /// for the members: neither account gets, or keeps, what was read for the other.
+    @Test func membersAreReadForTheAccountThatAsks() async throws {
+        let backup = AccountSummaryFfi(
+            label: "Backup Account", accountIdHex: String(repeating: "1", count: 64), localSigning: true,
+            externalSigning: false, signedOut: false, running: true, unlinked: false)
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), backup])
+        runtime.installGroupDetails(Self.team)
+        let group = Self.team.group.groupIdHex
+        runtime.groupDetailsByAccountRef = [backup.label: [group: Self.teamWithCarol]]
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let left = try #require(state.accounts.first { $0.id == desktopAccount().label })
+        let active = try #require(state.accounts.first { $0.id == backup.label })
+        state.prepareForActiveAccountSwitch(to: active)
+
+        runtime.groupDetailsGateEnabled = true
+        let draft = Task {
+            await state.cachedGroupMembers(groupIdHex: group, account: left, client: runtime)?.count
+        }
+        await runtime.groupDetailsGate.waitUntilReached()
+        let mentions = Task {
+            await state.cachedGroupMembers(groupIdHex: group, account: active, client: runtime)?.count
+        }
+        await Task.yield()
+        runtime.releaseGroupDetailsGate()
+
+        #expect(await draft.value == 3)
+        #expect(await mentions.value == 4)
+        let kept = state.groupMemberDetailsCache[group]?.count
+        #expect(kept == 4)
     }
 }
