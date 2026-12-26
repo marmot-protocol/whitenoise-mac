@@ -172,6 +172,10 @@
                 held(
                     "reviewing changes", "Review Changes was pressed and the new list is being checked.",
                     on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
+                failedReview,
+                again(
+                    "reviewing again", "Review Changes was pressed again and the earlier error is still there.",
+                    on: failedReview, pressing: "Review Changes"),
                 setup(
                     "review changes, same role", "Every relay in the new list is for reading and writing.",
                     DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
@@ -187,15 +191,27 @@
         }
 
         private static var failedSearch: DebugScreen {
-            let typed = typingRelay("wss://garden.example.org", search: true, refusal: .TransportClosed)
+            failedRelay("search failed", "The relay that was entered couldn’t be searched.", search: true)
+        }
+
+        private static var failedReview: DebugScreen {
+            failedRelay("review failed", "The new list couldn’t be checked.", search: false)
+        }
+
+        private static func failedRelay(_ title: String, _ note: String, search: Bool) -> DebugScreen {
+            let typed = typingRelay("wss://garden.example.org", search: search, refusal: .TransportClosed)
+            let button = search ? "Search Relay" : "Review Changes"
             return DebugScreen(
-                "search failed", "The relay that was entered couldn’t be searched.",
+                title, note,
                 typed.then { app in
                     await typed.act(app)
-                    await app.wait { app.canPress("Search Relay") }
-                    await app.press("Search Relay")
+                    await app.wait { app.canPress(button) }
+                    await app.press(button)
                 }
-            ).shows(in: .card) { $0.onboarding?.error != nil && $0.showsText("Couldn’t Find Your Relay Settings") }
+            ).shows(in: .card) { app in
+                guard let error = app.onboarding?.error, app.showsText(error) else { return false }
+                return app.showsText(search ? "Couldn’t Find Your Relay Settings" : "Choose Your Relay List")
+            }
         }
 
         private static func unconfirmedRelays(hold: Bool = false) -> DebugScenario {

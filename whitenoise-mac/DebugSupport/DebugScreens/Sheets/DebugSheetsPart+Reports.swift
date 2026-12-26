@@ -57,7 +57,9 @@
             }
         }
         private enum Review { case cards, more, empty, confirm, dismissing, error, loading, paging }
-        private static func review(_ title: String, _ note: String, _ state: Review) -> DebugScreen {
+        private static func review(
+            _ title: String, _ note: String, _ state: Review, hasOlder: Bool = false
+        ) -> DebugScreen {
             let scenario = DebugScenario.chat(DebugChats.all[0].messages).preparing { app in
                 let runtime = app.runtime
                 let reports = [Person.carol, .dan].enumerated().map { i, person in
@@ -70,7 +72,7 @@
                 let paging = state == .paging || state == .loading
                 runtime.contentReportPage = .init(
                     reports: state == .empty || state == .loading ? [] : state == .cards ? reports : [reports[0]],
-                    nextCursor: paging || state == .more ? "older" : nil)
+                    nextCursor: paging || hasOlder || state == .more ? "older" : nil)
                 if paging { runtime.nextReportsGate = app.holdRead() }
                 if state == .dismissing { runtime.dismissReportGate = app.holdAction() }
                 if state == .error { runtime.dismissReportFailure = .TransportClosed }
@@ -134,8 +136,18 @@
                 review(
                     "looking for open reports", "The next page is loading before any open reports appear.", .loading),
                 review("loading older reports", "Earlier reports are loading below an open one.", .paging),
-                review("dismissing", "The report is being dismissed.", .dismissing),
+                review(
+                    "dismissing", "The report is being dismissed, and older ones can’t be loaded meanwhile.",
+                    .dismissing,
+                    hasOlder: true),
                 review("couldn’t dismiss", "The report stays open and the error is partly hidden below it.", .error),
+                review("couldn’t dismiss", "", .error, hasOlder: true).askingAgain(
+                    "dismissing again", "The report is being dismissed again and the earlier error is still there.",
+                    asking: { app in
+                        app.runtime.dismissReportGate = app.holdAction()
+                        await app.press("Dismiss Report")
+                        await app.press("Dismiss")
+                    }, isAsking: { $0.runtime.dismissReportGate?.didReach == true }),
             ])
 
     }

@@ -42,10 +42,18 @@
                         await stage.app.wait { stage.app.showsText("Work phone") }
                         _ = await stage.linking.rename(slotIdHex: DebugFixtures.phoneSlot, label: "Work phone")
                     },
-                    check: { stage in
-                        guard let error = stage.linking.actionError else { return false }
-                        return stage.app.showsText(error)
-                    }),
+                    check: { $0.showsRenameError }),
+                deviceScreen(
+                    "couldn’t rename this Mac", "The new name couldn’t be saved and is still in the field.",
+                    in: .settingsSheet, report: { $0.renameError = MarmotKitError.TransportClosed },
+                    act: { await $0.renameThisMac() }, check: { $0.showsRenameError }
+                ).askingAgain(
+                    "renaming this Mac again", "Done was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        app.hold(app.runtime.deviceLinking.renameGate)
+                        await app.wait { app.canPress("Done") }
+                        await app.press("Done")
+                    }, isAsking: { $0.runtime.deviceLinking.renameGate.didReach }),
                 settings("removing a device", "Removed here, not yet everywhere.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(removalPending: true)]
                     $0.removedDeviceLeftoverChats = 3

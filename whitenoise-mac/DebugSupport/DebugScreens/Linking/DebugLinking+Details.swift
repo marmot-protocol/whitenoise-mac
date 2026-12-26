@@ -244,6 +244,20 @@
 
         func hold() { app.hold(state.deviceActionGate) }
 
+        var showsRenameError: Bool {
+            guard let error = linking.actionError else { return false }
+            return app.showsText(error)
+        }
+
+        func renameThisMac() async {
+            await openDevice("Studio Mac")
+            await app.fillDeviceName("Kitchen Mac")
+            await app.wait { app.showsText("Kitchen Mac") && app.canPress("Done") }
+            // Done closes the sheet until the sheet has taken in the new name.
+            try? await Task.sleep(for: .milliseconds(300))
+            await app.press("Done")
+        }
+
         func openDevice(_ name: String = "Alice’s iPhone") async {
             await app.waitForDeviceRow()
             await app.pressDetailsButton(containing: name)

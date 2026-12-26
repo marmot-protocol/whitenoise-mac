@@ -11,7 +11,7 @@
 
         private enum Invite {
             case contacts, query, one, many, key, empty, busy, sending, missing, several, unknown, invalid, existing,
-                blocked, failed
+                blocked, failed, resolving
         }
         private static func invite(_ title: String, _ note: String, _ state: Invite) -> DebugScreen {
             let scenario = DebugScenario.chat(DebugChats.all[0].messages).preparing { app in
@@ -49,6 +49,7 @@
                 w.composeContacts = state == .empty ? [] : people.map(contact)
                 switch state {
                 case .contacts, .empty: return
+                case .resolving: await inviteBeforeLookup(app)
                 case .query: await search(app, query: "a", results: [.longName])
                 case .key, .existing, .blocked, .invalid:
                     w.newChatQuery =
@@ -82,6 +83,9 @@
                 case .key: return w.resolvedNewChatRecipient != nil && app.canPress("Invite")
                 case .busy: return w.isSavingGroupProfile && !app.canPress("Invite")
                 case .sending: return app.runtime.didReachGroupMutationGate
+                case .resolving:
+                    return app.runtime.memberLookupGate?.didReach == true && !w.newChatQuery.isEmpty
+                        && !app.canPress("Invite") && app.canPress("Cancel")
                 case .missing, .several, .unknown: return app.shows("addMembers.notOnWhiteNoise")
                 case .invalid: return app.showsText("Enter a valid")
                 case .existing: return app.showsText("already in this group")
@@ -90,6 +94,27 @@
                 }
             }
         }
+        /// Presses Invite in the moment after pasting, before the field looks the key up by itself.
+        private static func inviteBeforeLookup(_ app: DebugApp) async {
+            let w = app.workspace
+            for _ in 0..<10 where !Task.isCancelled {
+                let gate = app.holdAction()
+                app.runtime.memberLookupGate = gate
+                w.newChatQuery = Person.farid.id
+                await app.wait { app.canPress("Invite") || gate.didReach }
+                if !gate.didReach { await app.press("Invite") }
+                await app.wait { gate.didReach }
+                // When Invite was first, the field's own look-up isn't held and soon ends.
+                for _ in 0..<20 where w.isResolvingNewChat && !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                if !w.isResolvingNewChat { return }
+                gate.release()
+                w.clearComposeSearch()
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+
         private enum Groups { case list, empty, loading, partial, failed, busy, inviting, error }
         private static func groups(_ title: String, _ note: String, _ state: Groups) -> DebugScreen {
             let scenario = DebugScenario.chat("", with: [.hana], [DebugMessage(.hana, "Could I join the walk?", 4)])
@@ -151,6 +176,9 @@
                 invite("pasted key", "A key can be invited without picking its row.", .key),
                 invite("no contacts", "There are no contacts to suggest.", .empty),
                 invite("another change", "Another change to Book Club is still saving.", .busy),
+                invite(
+                    "looking up a pasted key", "Invite was pressed right after pasting. Cancel still works.", .resolving
+                ),
                 invite("sending invitations", "The group is adding Farid.", .sending),
                 invite("one unavailable", "Farid hasn’t joined White Noise.", .missing),
                 invite("both unavailable", "Neither person can join yet.", .several),

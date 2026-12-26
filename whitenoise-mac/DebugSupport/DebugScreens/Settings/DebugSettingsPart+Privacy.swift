@@ -29,7 +29,7 @@
         }
         enum PrivacyScene {
             case normal, ready, unconfigured, unsupportedBuild, configurationRejected, confirmLogs, confirmErase,
-                erasing, loading, saving, audit, error
+                erasing, loading, saving, audit, error, choiceError
             case logs, uploaded, partlyUploaded, keptHere, uploading, clearing, retention, retentionError, retentionSave
         }
         static func privacyPage(_ title: String, _ note: String, _ scene: PrivacyScene) -> DebugScreen {
@@ -39,7 +39,9 @@
                 prepare: { app in
                     let runtime = app.runtime
                     if scene == .normal { blockPeople(app) }
-                    if [.logs, .uploaded, .partlyUploaded, .keptHere, .uploading, .clearing, .confirmLogs].contains(
+                    if [
+                        .choiceError, .logs, .uploaded, .partlyUploaded, .keptHere, .uploading, .clearing, .confirmLogs,
+                    ].contains(
                         scene)
                     {
                         logs(app)
@@ -63,6 +65,8 @@
                         app.hold(runtime.auditLogFilesGate)
                         runtime.auditLogFilesGateEnabled = true
                     case .error: runtime.usageDiagnosticsStatusError = MarmotKitError.StorageBusy(details: "busy")
+                    case .choiceError:
+                        runtime.setUsageDiagnosticsConsentError = MarmotKitError.StorageBusy(details: "busy")
                     case .saving:
                         let gate = app.holdRead()
                         runtime.beforeConsentSave = { gate.passIfArmed() }
@@ -95,7 +99,7 @@
                     case .confirmErase: await app.press("Erase App Data…")
                     case .confirmLogs: await app.press("Clear Logs…")
                     case .erasing: app.workspace.isDeletingAllData = true
-                    case .saving: await data.setEnabled(true)
+                    case .saving, .choiceError: await data.setEnabled(true)
                     case .audit: await data.setAuditEnabled(true)
                     case .uploaded, .partlyUploaded, .keptHere, .uploading: await data.uploadAuditLogs()
                     case .clearing: await data.deleteAllAuditLogs()
@@ -115,7 +119,7 @@
                     case .erasing: return app.workspace.isDeletingAllData
                     case .saving: return data.isSavingUsage
                     case .audit: return data.isSavingAudit
-                    case .error: return data.error != nil
+                    case .error, .choiceError: return data.error != nil
                     case .uploaded: return app.showsText("Audit logs sent.")
                     case .partlyUploaded: return app.showsText("Some accounts could not send their audit logs.")
                     case .keptHere: return app.showsText("No audit destination is configured")
@@ -225,6 +229,9 @@
                     }
                 })
         }
+        private static let choiceError = privacyPage(
+            "couldn’t save choice", "The usage choice could not be saved.", .choiceError)
+
         static let privacy = DebugSection(
             "Privacy Settings",
             [
@@ -240,6 +247,21 @@
                 privacyPage("saving usage choice", "A usage choice is being recorded.", .saving),
                 privacyPage("saving log choice", "The log sharing choice is being recorded.", .audit),
                 privacyPage("couldn’t load", "The sharing choices could not be read.", .error),
+                choiceError,
+                choiceError.askingAgain(
+                    "saving the choice again", "The switch was turned on again and the earlier error is still there.",
+                    asking: { app in
+                        let gate = app.holdRead()
+                        app.runtime.beforeConsentSave = { gate.passIfArmed() }
+                        await model(app)?.diagnostics.setEnabled(true)
+                    }, isAsking: { model($0)?.diagnostics.isSavingUsage == true }),
+                choiceError.askingAgain(
+                    "uploading after an error", "Logs are being shared while an earlier error is still there.",
+                    asking: { app in
+                        let gate = app.holdAction()
+                        app.runtime.beforeAuditUpload = { await gate.passIfArmed() }
+                        await model(app)?.diagnostics.uploadAuditLogs()
+                    }, isAsking: { model($0)?.diagnostics.isUploadingAuditLogs == true }),
             ])
 
         static let logSettings = DebugSection(
@@ -305,6 +327,13 @@
                         await model(app)?.diagnostics.loadAuditLogs()
                     }, isAsking: { model($0)?.diagnostics.isLoadingAuditLogs == true }),
                 developerPage("couldn’t export", "The chosen log disappeared before export.", .exportError),
+                developerPage("couldn’t export", "The chosen log disappeared before export.", .exportError).askingAgain(
+                    "exporting again", "Export was pressed again and the earlier error is still there.",
+                    asking: { app in
+                        app.hold(app.runtime.auditLogFilesGate)
+                        app.runtime.auditLogFilesGateEnabled = true
+                        await app.press("Export diagnostics-2.jsonl")
+                    }, isAsking: { $0.runtime.didReachAuditLogFilesGate }),
             ])
     }
 #endif
