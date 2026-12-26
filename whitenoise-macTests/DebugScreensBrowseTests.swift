@@ -51,16 +51,23 @@ struct DebugScreensBrowseTests {
         let browser = DebugBrowser()
         let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
         #expect(browser.ordered.sorted() == names.sorted())
-        for (loading, error) in [
+        for (earlier, later) in [
+            ("Group Member List: empty roster", "Group Member List: changing a role"),
+            ("White Noise Locked: unlocking", "White Noise Locked: canceled"),
+            ("Chat Recovery: rejoining again", "Chat Recovery: rejoining, chat still settling"),
+            ("Edit Group: saving changes", "Edit Group: picture saved"),
+            ("Edit Group: saving changes", "Edit Group: name saved"),
+            ("Message Dictation: downloading", "Message Dictation: microphone access"),
+            ("Private Key Backup: with a password", "Private Key Backup: without a password"),
             ("Older Sidebar Results: loading more", "Older Sidebar Results: try again"),
             ("Photos in Chat: loading", "Photos in Chat: damaged picture"),
             ("Shared Media Viewer: saving", "Shared Media Viewer: damaged picture"),
             ("GIF Search: searching", "GIF Search: too many words"),
             ("Translating Messages: translating", "Translating Messages: unsupported language"),
         ] {
-            let waiting = try #require(browser.ordered.firstIndex(of: loading))
-            let failed = try #require(browser.ordered.firstIndex(of: error))
-            #expect(waiting < failed)
+            let first = try #require(browser.ordered.firstIndex(of: earlier))
+            let second = try #require(browser.ordered.firstIndex(of: later))
+            #expect(first < second, "\(earlier) should appear before \(later)")
         }
         let diagnostic = try #require(names.first { $0.hasPrefix("Diagnostic Log Settings: ") })
         browser.reveal(diagnostic)
@@ -310,6 +317,21 @@ struct DebugScreensBrowseTests {
         #expect(browser.active == "Setup: first")
         browser.move(-1)
         #expect(browser.active == "Sign In: wrong key")
+    }
+
+    @Test(arguments: [true, false])
+    func movingToOrFromSettledDropsOnlyMovedRowsAndKeepsThePreview(settling: Bool) {
+        let browser = browser()
+        let first = "Sign In: key"
+        let last = "Setup: first"
+        let settled = DebugBrowserStatus(status: "settled")
+        if !settling { browser.rows[last] = settled }
+        browser.click(first, visible: browser.ordered, shift: false, command: false)
+        browser.click(last, visible: browser.ordered, shift: false, command: true)
+        #expect(browser.selected == [first, last])
+        browser.rows[last] = settling ? settled : nil
+        #expect(browser.selected == [first])
+        #expect(browser.active == last)
     }
 
     @Test func clearingSearchRevealsEveryTargetOfASelectionAcrossScreens() throws {

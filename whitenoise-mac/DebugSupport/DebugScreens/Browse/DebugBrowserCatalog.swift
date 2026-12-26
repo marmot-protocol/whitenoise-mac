@@ -141,7 +141,7 @@
         ]
 
         private static func rank(_ state: DebugScreen, in section: String) -> Int {
-            if section.hasSuffix(" Flow") { return Kind.normal.rawValue }
+            if section.hasSuffix(" Flow") || state.title.hasPrefix("confirm ") { return Kind.normal.rawValue }
             switch state.name {
             case "Launch: Keychain locked", "Launch: no storage left",
                 "Sign In: this Mac was removed", "Remote Signer: this Mac was removed",
@@ -158,16 +158,32 @@
                 "Setup Relays: reviewing again", "Setup Profile: signer connected again",
                 "Setup Secure Messaging: signer connected again":
                 return Kind.loading.rawValue
-            case "New Chat Search: own key", "Add Members: blocked person", "Add Members: already a member",
+            case "White Noise Locked: canceled", "Chat Recovery: rejoining, chat still settling",
+                "Matching Messages: only messages loaded", "Chat List Window: unsent messages",
+                "Voice Drafts: microphone access", "Voice Drafts: text in the way",
+                "Message Dictation: microphone access", "Edit Group: name cleared",
+                "Edit Group: picture saved", "Edit Group: name saved", "Ending a Group: two members",
+                "Ending a Group: you and another member", "Ending a Group: many members",
+                "Ending a Group: already ending", "Adding a Relay: already added", "Support Settings: links only",
+                "Device Details: some chats left behind", "Chats on Linked Devices: count only",
+                "New Chat Search: own key", "Add Members: blocked person", "Add Members: already a member",
                 "Chat Info Blocking: retry blocking", "Report Message: group received it",
                 "Chat List Window: some people left out", "Translation Preferences: unlisted language",
                 "Forwarding Messages: some skipped", "Forwarding Messages: all skipped":
                 return Kind.error.rawValue
-            case "Private Key Backup: with a password":
+            case "Private Key Backup: with a password", "Contact Nicknames: set nickname",
+                "First Chats on This Mac: inactive window":
                 return Kind.empty.rawValue
-            case "Devices Settings: linking this Mac":
+            case "Read-only Conversations: dismissing a missing upgrade",
+                "Devices Settings: linking this Mac", "Group Member List: changing a role",
+                "Private Key Backup: without a password", "Group Image Search: more pictures",
+                "Receiving Attachments: photo", "Receiving Attachments: video", "Receiving Attachments: voice message",
+                "Receiving Attachments: document", "Chat List Rows: leaving a group",
+                "Sidebar Profiles: choosing a profile", "Agent Questions: answer sent":
                 return Kind.loading.rawValue
-            case "Welcome: adding another profile", "Setup Relays: searching another relay",
+            case "Missing History: before rejoining", "Missing History: from around joining",
+                "Profile Security Keys: adding a member", "Agent Tools: reading and searching",
+                "Welcome: adding another profile", "Setup Relays: searching another relay",
                 "Chat List Rows: leaving a busy group", "Chat List Rows: long and missing names",
                 "First Chats on This Mac: starting a chat", "Chats After Linking: adding chats turned off",
                 "Remote Signer Settings: disconnected here", "Remote Signer Settings: disconnected",
@@ -211,11 +227,11 @@
                 "timed out", "expired", "denied", "not found", "didn’t", "too long", "too large",
                 "damaged", "unsupported", "too many words", "refused", "not responding", "no retry available",
                 "unreadable", "needs an update", "need an update", "needs update", "too old", "stopped,",
-                "dropped,", "undone,", "no connection", "invitation out of date", "not delivered", "missing",
+                "dropped,", "undone,", "no connection", "invitation out of date", "not delivered",
                 "device removed", "no longer", "timeout", "out of space",
                 "unreachable", "interrupted", "rejected", "disconnected", "couldn't", "can't", "didn't",
             ]
-            .contains(where: title.contains) {
+            .contains(where: title.contains) || words.contains("missing") {
                 return Kind.error.rawValue
             }
             if words.contains(where: busy.contains) || title.contains("signing ") || title.contains("in progress") {

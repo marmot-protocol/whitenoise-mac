@@ -64,9 +64,13 @@
                 case .saving: return model.isSaving && runtime.didReachGroupMutationGate
                 case .pick: return model.pickError != nil
                 case .failed: return model.saveError != nil
-                case .imageOnly: return model.saveError?.contains("Group image saved") == true
-                case .textOnly: return model.saveError?.contains("Name and description saved") == true
-                case .both: return model.saveError?.contains("Group image, name and description saved") == true
+                case .imageOnly, .textOnly, .both:
+                    // A failed legacy URL cleanup leaves an image edit pending even
+                    // though the encrypted replacement reached the group.
+                    guard model.saveError != nil, !model.isSaving else { return false }
+                    let sentImage = runtime.updatedEncryptedGroupImage != nil
+                    return sentImage == (state != .textOnly) && model.profileChanged == (state == .imageOnly)
+                        && (state != .both || runtime.updateGroupAvatarUrlCallCount > 0)
                 case .remove: return model.canSave && !model.showsImage
                 case .replace: return model.imageChanged && model.showsImage
                 default: return model.canSave

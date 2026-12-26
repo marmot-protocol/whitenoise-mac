@@ -72,9 +72,9 @@
         var rows: [String: DebugBrowserStatus] = [:] {
             didSet {
                 if rows != oldValue {
-                    selected = selected.filter {
-                        $0 == active || rows[$0]?.settled != true || oldValue[$0]?.settled == true
-                    }
+                    // Settling and Undo both move rows to a possibly folded parent.
+                    // Keep the live preview, but never leave a moved row in a batch.
+                    selected = selected.filter { (rows[$0]?.settled == true) == (oldValue[$0]?.settled == true) }
                     rebuild()
                 }
             }
