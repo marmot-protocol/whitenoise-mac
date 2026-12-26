@@ -36,7 +36,7 @@
                 switch windows {
                 case .chats: break
                 case .setup:
-                    // The window has to be the card first, or it may keep the card's size.
+                    // Locked before the window is the card, it goes to the chats' size.
                     await app.wait {
                         app.onboarding?.snapshot != nil && app.window?.frame.width == OnboardingLayout.cardWidth
                     }
@@ -58,8 +58,8 @@
             }
             let place: DebugPlace =
                 switch windows {
-                // The setup card's window goes to the chats' size when it locks.
-                case .chats, .setup, .mediaLibrary: .window
+                case .chats, .mediaLibrary: .window
+                case .setup: .card
                 case .settings: .settings
                 }
             return DebugScreen(title, note, scenario).shows(in: place) { app in
@@ -84,7 +84,7 @@
                 locked("canceled", "Cancel was pressed when the Mac asked.", .cancelled),
                 locked("couldn’t unlock", "The Mac couldn’t check who is there.", .failed),
                 locked(
-                    "during setup", "The Mac slept while a profile was being set up. The small window grew.",
+                    "during setup", "The Mac slept while a profile was being set up.",
                     over: .setup),
                 locked("Settings", "White Noise locked while Settings was open.", over: .settings),
                 locked(
