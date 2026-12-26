@@ -51,7 +51,7 @@
                 case .loading: return app.heldChatActions.first?.didReach == true
                 case .saving: return app.runtime.didReachGroupAvatarUpdateGate
                 case .error: return app.showsText(UserFacingError.message(for: MarmotKitError.TransportClosed))
-                case .invalid: return app.showsText("not safe to download")
+                case .invalid: return app.showsText("The selected web image URL is not safe to download.")
                 }
             }
         }

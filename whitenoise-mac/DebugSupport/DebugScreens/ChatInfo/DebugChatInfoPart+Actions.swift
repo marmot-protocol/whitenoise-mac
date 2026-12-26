@@ -61,6 +61,13 @@
                 below: app.durationPanelAnchor.view, locale: workspace.preferredLocale, currentSeconds: seconds,
                 timer: timer)
         }
+        private static func timerLabel(_ seconds: UInt64) -> String {
+            String(
+                format: L10n.string("Disappearing messages: %@"),
+                DisappearingCustomDurationUnit.durationLabel(seconds: seconds))
+        }
+        private static var allMembers: String { L10n.plural("See all %lld members", Int64(50)) }
+
         static let quick = DebugSection(
             "Chat Info Actions",
             [
@@ -69,18 +76,19 @@
                     club.with {
                         $0.isMuted = true
                         $0.changeGroup = { $0.disappearingMessageSecs = 86400 }
-                    }, see: ["Unmute", "Disappearing messages: 1 day"]),
+                    }, see: ["Unmute", timerLabel(86400)]),
                 info(
                     "custom timer", "The group chose a duration outside the usual choices.",
                     club.with { $0.changeGroup = { $0.disappearingMessageSecs = 5400 } },
-                    see: ["Disappearing messages: 90 minutes"]),
+                    see: [timerLabel(5400)]),
                 info(
                     "choose a custom timer", "You opened Custom to choose when messages disappear.",
                     club.with { $0.changeGroup = { $0.disappearingMessageSecs = 5400 } },
                     act: editTimer, check: { $0.durationPanel.isOpen && $0.shows("Set") }),
                 info(
                     "timer off", "An admin can turn on disappearing messages here.",
-                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 0 } }, hide: ["Disappearing messages: "]
+                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 0 } },
+                    check: { $0.workspace.groupDetailsSnapshot?.disappearingMessageSecs == 0 }
                 ),
                 info(
                     "following", "You already follow Carol.", direct(),
@@ -131,17 +139,17 @@
                     }, see: ["Bob", "Caz", "npub10dd00dd00dd0", "Maximiliana Theodora"]),
                 info(
                     "fifty members", "The list starts with only the first few people.", crowd,
-                    act: { await $0.scrollChatInfo(by: 320) }, check: showing("See all 50 members")),
+                    act: { await $0.scrollChatInfo(by: 320) }, check: showing(allMembers)),
                 info(
                     "everyone", "You expanded the list to see the whole group.", crowd,
                     act: { app in
-                        await app.press("See all 50 members")
+                        await app.press(allMembers)
                         await app.scrollChatInfo(by: 350)
-                    }, check: { $0.hasLoadedChat && !$0.shows("See all 50 members") && $0.shows("Search members") }),
+                    }, check: { $0.hasLoadedChat && !$0.shows(allMembers) && $0.shows("Search members") }),
                 info(
                     "matching names", "Search narrows the list to a few names.", crowd,
                     prepare: { $0.initialMemberSearch = "Ada" },
-                    check: { $0.shows("Ada") && !$0.shows("See all 50 members") && $0.shows("Ada B.") }),
+                    check: { $0.shows("Ada") && !$0.shows(allMembers) && $0.shows("Ada B.") }),
                 info(
                     "no matches", "Nobody has this name.", crowd, prepare: { $0.initialMemberSearch = "Zelda" },
                     check: showing("No members match your search.")),

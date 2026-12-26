@@ -78,7 +78,7 @@
                 info(
                     "waiting on eight members", "The names are tucked under the linked devices status.",
                     group(Person.named), bottom: true, prepare: devices(.membersNeedUpdate, many: true),
-                    check: showing("Waiting on 8 members")),
+                    check: showing(L10n.plural("Waiting on %lld members", Int64(8)))),
                 info(
                     "show names", "You expanded the list of members needing updates.", group(Person.named),
                     bottom: true,
@@ -101,13 +101,14 @@
             "Chat Info Encryption",
             [
                 info(
-                    "standard", "This group still uses standard encryption.", see: ["Not yet upgraded to quantum-safe"]),
+                    "standard", "This group still uses standard encryption.",
+                    see: ["Not yet upgraded to quantum-safe. Upgrades automatically once everyone updates."]),
                 info(
                     "quantum safe", "The group started with quantum-safe encryption.", prepare: security(false),
-                    see: ["Protected with quantum-safe"]),
+                    see: ["Protected with quantum-safe encryption."]),
                 info(
                     "upgraded", "This group switched to quantum-safe encryption.", prepare: security(true),
-                    see: ["Upgraded to quantum-safe encryption"]),
+                    see: ["Upgraded to quantum-safe encryption."]),
                 info(
                     "upgrading", "The replacement group hasn’t arrived yet.",
                     club.with {
@@ -122,7 +123,7 @@
             [
                 info(
                     "no relays", "The group has no relay addresses.", club.with { $0.changeGroup = { $0.relays = [] } },
-                    bottom: true, see: ["Relays, 0"]),
+                    bottom: true, see: [L10n.string("Relays") + ", 0"]),
                 info(
                     "relay addresses", "You expanded the list of relays.",
                     club.with { $0.changeGroup = { $0.relays = ["wss://hills.example", "wss://lake.example"] } },
@@ -141,7 +142,9 @@
                     }, act: diagnostics { await $0.scrollChatInfo(by: 250) }, check: showing("Required components")),
                 info(
                     "copied group id", "You copied the group identifier.", bottom: true, prepare: { developer($0) },
-                    act: diagnostics(press("Copy Group ID")), check: { $0.runtime.copiedInDebugWindow }),
+                    act: diagnostics { app in
+                        await press(String(format: L10n.string("Copy %@"), L10n.string("Group ID")))(app)
+                    }, check: { $0.runtime.copiedInDebugWindow }),
                 info(
                     "transcript saved", "The export finished and shows where the file went.", bottom: true,
                     prepare: { developer($0) },

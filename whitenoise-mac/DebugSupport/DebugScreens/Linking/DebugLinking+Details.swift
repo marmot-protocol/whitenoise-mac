@@ -122,7 +122,10 @@
                     "repeated requests for another profile", "Another profile received several requests in an hour.",
                     requestForOtherProfile(in: .settings, isRepeated: true)
                 ).shows(in: .settings) {
-                    !$0.session.linkRequests.pending.isEmpty && $0.showsText("repeated link requests")
+                    !$0.session.linkRequests.pending.isEmpty
+                        && $0.showsText(
+                            ProfileLinkRequestsPresentation.repeatedMessage(profileName: DebugFixtures.otherProfileName)
+                        )
                 },
                 switchedProfile,
             ]

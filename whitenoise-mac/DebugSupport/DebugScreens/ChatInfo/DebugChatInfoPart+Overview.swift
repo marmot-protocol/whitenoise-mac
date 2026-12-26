@@ -21,7 +21,12 @@
                 info(
                     "private nickname", "Your own name for Carol appears above her published name.", direct(),
                     act: { $0.workspace.setContactNickname("Caz", forContactAccountIdHex: Person.carol.id) },
-                    see: ["Caz", "Name from profile"]),
+                    see: [
+                        "Caz",
+                        String(
+                            format: L10n.string("Name from profile: %@"),
+                            PeerDisplayText.templateFragment(Person.carol.name)),
+                    ]),
                 info(
                     "blocked", "You blocked this person earlier.", direct(), bottom: true, prepare: { block($0) },
                     see: ["You blocked this user"]),
@@ -91,7 +96,8 @@
                     }, see: ["Load Photos"]),
                 info(
                     "upgraded", "The conversation has moved to a newer group.",
-                    club.with { $0.changeGroup = { $0.reinitialized = true } }, see: ["This chat was upgraded"]),
+                    club.with { $0.changeGroup = { $0.reinitialized = true } },
+                    see: ["This chat was upgraded to quantum-safe encryption"]),
                 info(
                     "saving changes", "An admin change is still going through.",
                     act: { $0.workspace.isSavingGroupProfile = true }, check: { $0.workspace.hasInFlightGroupCommit }),

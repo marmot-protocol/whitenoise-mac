@@ -122,7 +122,8 @@
                     case .error, .choiceError: return data.error != nil
                     case .uploaded: return app.showsText("Audit logs sent.")
                     case .partlyUploaded: return app.showsText("Some accounts could not send their audit logs.")
-                    case .keptHere: return app.showsText("No audit destination is configured")
+                    case .keptHere:
+                        return app.showsText("No audit destination is configured, so audit logs stay on this Mac.")
                     case .uploading: return data.isUploadingAuditLogs
                     case .clearing: return data.isDeletingAuditLogs
                     case .retention: return data.retention.isBusy && data.retention.retention != nil
@@ -211,7 +212,7 @@
                     }
                     switch scene {
                     case .refresh: await data.loadAuditLogs()
-                    case .row, .exportError: await app.press("Export diagnostics-2.jsonl")
+                    case .row, .exportError: await app.press(L10n.string("Export") + " diagnostics-2.jsonl")
                     case .latest: await app.press("Export…")
                     default: break
                     }
@@ -223,7 +224,7 @@
                     case .loading, .refresh: return data.isLoadingAuditLogs
                     case .row, .latest: return app.runtime.didReachAuditLogFilesGate
                     case .error: return data.error != nil
-                    case .exportError: return app.showsText("Couldn’t export")
+                    case .exportError: return app.showsText("Couldn’t export the log. Try again.")
                     case .empty: return data.hasLoadedAuditLogs && data.auditLogFiles.isEmpty
                     default: return !data.auditLogFiles.isEmpty
                     }
@@ -332,7 +333,7 @@
                     asking: { app in
                         app.hold(app.runtime.auditLogFilesGate)
                         app.runtime.auditLogFilesGateEnabled = true
-                        await app.press("Export diagnostics-2.jsonl")
+                        await app.press(L10n.string("Export") + " diagnostics-2.jsonl")
                     }, isAsking: { $0.runtime.didReachAuditLogFilesGate }),
             ])
     }

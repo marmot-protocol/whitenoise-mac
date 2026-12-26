@@ -42,11 +42,12 @@
                 whiteNoisePubkey: nil, marmotPubkey: nil, supportPubkey: Person.carol.id)
         }
         /// `see` and `hide` are parts of texts the window shows, and mustn’t show, in this state.
+        /// Resolve formatted names only when checking the window. The catalog lives across language changes.
         static func info(
             _ title: String, _ note: String, _ chat: DebugChat = club, bottom: Bool = false, local: Bool = false,
             prepare: @escaping @MainActor (DebugApp) -> Void = { _ in },
             act: @escaping @MainActor (DebugApp) async -> Void = { _ in }, place: DebugPlace = .window,
-            see: [String] = [], hide: [String] = [],
+            see: @autoclosure @escaping @MainActor () -> [String] = [], hide: [String] = [],
             check: @escaping @MainActor (DebugApp) -> Bool = { $0.workspace.groupDetailsSnapshot?.groupIdHex == id }
         ) -> DebugScreen {
             var scenario = DebugScenario.chats(chat).preparing(prepare)
@@ -69,7 +70,7 @@
                 }
             ).shows(in: place) { app in
                 (app.workspace.isGroupDetailsPresented || app.workspace.contactDetailsTarget != nil) && check(app)
-                    && see.allSatisfy(app.showsText) && !hide.contains(where: app.showsText)
+                    && see().allSatisfy(app.showsText) && !hide.contains(where: app.showsText)
             }
         }
 
@@ -80,8 +81,8 @@
                 await app.pressDetailsButton(containing: name)
             }
         }
-        static func showing(_ name: String) -> @MainActor (DebugApp) -> Bool {
-            { $0.shows(name) }
+        static func showing(_ name: @autoclosure @escaping @MainActor () -> String) -> @MainActor (DebugApp) -> Bool {
+            { $0.shows(name()) }
         }
         static let part = DebugPart(
             title: "Chat Info",

@@ -41,16 +41,21 @@
             [
                 info(
                     "last admin", "Choose a successor before leaving this group.", sole, bottom: true,
-                    see: ["You're the only admin"]),
+                    see: ["You're the only admin. You'll pick who takes over before you leave."]),
                 info(
                     "step down", "Dan will still be an admin after you step down.", bottom: true,
                     act: press("Step Down as Admin…"), place: .sheet, check: showing("Step Down")),
                 info(
                     "last person", "You can remove the group from this Mac.", alone, bottom: true,
-                    see: ["You're the only one left in this chat"]),
+                    see: [
+                        "You're the only one left in this chat, so there's no one to hand admin to. Remove it from this device to close it out."
+                    ]),
                 info(
                     "nobody eligible", "None of the other members can become an admin.", sole, bottom: true,
-                    prepare: { unpromotable($0) }, see: ["no one here who can take over"]),
+                    prepare: { unpromotable($0) },
+                    see: [
+                        "You're the only admin, and there's no one here who can take over. Invite someone before you leave."
+                    ]),
                 info(
                     "can’t leave", "There’s nobody eligible to take over.", sole, bottom: true,
                     prepare: { unpromotable($0) }, act: { await $0.workspace.prepareSelectedChatLeave() },

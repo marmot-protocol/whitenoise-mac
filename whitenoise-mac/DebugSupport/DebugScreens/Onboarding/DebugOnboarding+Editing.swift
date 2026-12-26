@@ -11,7 +11,8 @@
 
     extension DebugOnboarding {
         static func pressed(
-            _ title: String, _ note: String, on base: DebugScenario, _ control: String, showing text: String,
+            _ title: String, _ note: String, on base: DebugScenario, _ control: String,
+            showing text: @autoclosure @escaping @MainActor () -> String,
             in place: DebugPlace = .card
         ) -> DebugScreen {
             var scene = base
@@ -19,14 +20,14 @@
                 await base.act(app)
                 await app.wait { app.canPress(control) }
                 // A step that is still settling can miss the first press.
-                for _ in 0..<5 where !Task.isCancelled && !app.showsText(text) {
+                for _ in 0..<5 where !Task.isCancelled && !app.showsText(text()) {
                     await app.press(control)
-                    for _ in 0..<20 where !Task.isCancelled && !app.showsText(text) {
+                    for _ in 0..<20 where !Task.isCancelled && !app.showsText(text()) {
                         try? await Task.sleep(for: .milliseconds(75))
                     }
                 }
             }
-            return DebugScreen(title, note, scene).shows(in: place) { $0.showsText(text) }
+            return DebugScreen(title, note, scene).shows(in: place) { $0.showsText(text()) }
         }
 
         static var checkingLink: DebugScreen {
@@ -44,7 +45,7 @@
                         app.workspace.remoteSignerSignIn.bunkerLink = DebugFixtures.signerLink
                     }, act: { await $0.press("onboarding.bunker-continue") })
             )
-            .shows(in: .card) { $0.heldChatReads.first?.didReach == true && $0.showsText("Checking Link") }
+            .shows(in: .card) { $0.heldChatReads.first?.didReach == true && $0.showsText("Checking Link…") }
         }
 
         static var permissions: DebugScenario {

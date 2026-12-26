@@ -158,7 +158,9 @@
                 "Setup Relays: reviewing again", "Setup Profile: signer connected again",
                 "Setup Secure Messaging: signer connected again":
                 return Kind.loading.rawValue
-            case "White Noise Locked: canceled", "Chat Recovery: rejoining, chat still settling",
+            case "Broken Chat: needs to be rejoined", "Ending a Group: your devices",
+                "Approve a Device: two requests at once", "White Noise Locked: canceled",
+                "Chat Recovery: rejoining, chat still settling",
                 "Matching Messages: only messages loaded", "Chat List Window: unsent messages",
                 "Voice Drafts: microphone access", "Voice Drafts: text in the way",
                 "Message Dictation: microphone access", "Edit Group: name cleared",
@@ -174,14 +176,15 @@
             case "Private Key Backup: with a password", "Contact Nicknames: set nickname",
                 "First Chats on This Mac: inactive window":
                 return Kind.empty.rawValue
-            case "Read-only Conversations: dismissing a missing upgrade",
+            case "Group Ending Status: accepted", "Read-only Conversations: dismissing a missing upgrade",
                 "Devices Settings: linking this Mac", "Group Member List: changing a role",
                 "Private Key Backup: without a password", "Group Image Search: more pictures",
                 "Receiving Attachments: photo", "Receiving Attachments: video", "Receiving Attachments: voice message",
                 "Receiving Attachments: document", "Chat List Rows: leaving a group",
                 "Sidebar Profiles: choosing a profile", "Agent Questions: answer sent":
                 return Kind.loading.rawValue
-            case "Missing History: before rejoining", "Missing History: from around joining",
+            case "Unlink and Sign Out: deleting a profile with other devices",
+                "Missing History: before rejoining", "Missing History: from around joining",
                 "Profile Security Keys: adding a member", "Agent Tools: reading and searching",
                 "Welcome: adding another profile", "Setup Relays: searching another relay",
                 "Chat List Rows: leaving a busy group", "Chat List Rows: long and missing names",

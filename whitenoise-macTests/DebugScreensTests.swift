@@ -39,6 +39,20 @@ import Testing
         #expect(await waitFor { runtime == nil })
     }
 
+    @Test func remoteSignerWaitsForTheLocalizedCheckingLabel() async throws {
+        let screen = DebugOnboarding.checkingLink
+        let check = try #require(screen.check)
+        let app = DebugApp(screen.scenario, language: .spanish)
+        await app.open()
+        let host = HostedDebugApp(app)
+        defer { host.close() }
+        try #require(await host.settle { host.hasSettled })
+        host.begin()
+        let ready = await host.settle { host.shows(in: check.place) && check.isReached(app) }
+        #expect(ready)
+        #expect(app.showsText(L10n.string("Checking Link…", locale: app.workspace.preferredLocale)))
+    }
+
     @Test func signingInOpensOnTheCard() async {
         await openEveryState(of: ["Onboarding Flow", "Launch", "Welcome", "Sign In", "Remote Signer"])
     }

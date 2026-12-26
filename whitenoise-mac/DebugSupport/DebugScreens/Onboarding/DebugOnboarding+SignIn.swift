@@ -178,7 +178,10 @@
                     })),
                 pressed(
                     "all permissions", "The full list of signer permissions is open.", on: permissions,
-                    "onboarding.bunker-permissions-details", showing: "Permission set"),
+                    "onboarding.bunker-permissions-details",
+                    showing: String(
+                        format: L10n.string("Permission set %lld"), locale: AppLanguage.currentLocale,
+                        Int64(FakeNip46SessionHandle.defaultPermissions.version))),
                 permissionLoss,
                 DebugScreen(
                     "connecting", "Waiting for the signer to answer.",

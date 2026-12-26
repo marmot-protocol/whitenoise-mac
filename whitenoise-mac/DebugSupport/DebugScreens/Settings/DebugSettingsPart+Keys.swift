@@ -62,9 +62,20 @@
                     guard fields(app.settingsWindow?.attachedSheet).count == 2 else { return false }
                     if failed { return app.settings.lastError == failure }
                     if busy { return app.workspace.isExportingPrivateKey }
-                    if let confirm { return confirm == value ? app.canPress("Export") : app.showsText("don't match") }
+                    if let confirm {
+                        return confirm == value ? app.canPress("Export") : app.showsText("Passwords don't match.")
+                    }
                     return fields(app.settingsWindow?.attachedSheet).first?.stringValue == value
                 })
+        }
+
+        private static func showsPermissions(_ app: DebugApp, _ signer: RemoteSignerSettingsViewModel) -> Bool {
+            guard let permissions = signer.pendingPermissions else { return false }
+            let locale = app.workspace.preferredLocale
+            return app.showsText(
+                String(
+                    format: L10n.string("Permission set %lld", locale: locale), locale: locale,
+                    Int64(permissions.version)))
         }
 
         static func signerPage(
@@ -103,7 +114,7 @@
                 },
                 check: { app in
                     guard let signer = model(app)?.remoteSigner else { return false }
-                    return check(signer) && (!expanded || app.showsText("Permission set"))
+                    return check(signer) && (!expanded || showsPermissions(app, signer))
                 })
         }
         static let keys = DebugSection(
@@ -205,9 +216,9 @@
                 ) { $0.statusMessage != nil },
                 signerPage(
                     "all permissions", "Someone expanded the list of permissions.", .permissionApproval, expanded: true,
-                    act: { app, _ in
+                    act: { app, signer in
                         await bottom(app)
-                        await app.wait { app.showsText("Permission set") }
+                        await app.wait { showsPermissions(app, signer) }
                         await bottom(app)
                     }
                 ) { $0.pendingPermissions != nil },

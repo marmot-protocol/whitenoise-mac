@@ -61,17 +61,22 @@
             }
         }
 
+        private static func pocketFaces(update: Bool = false) -> String {
+            let title = "Pocket Faces, " + L10n.plural("%lld emoji", Int64(6))
+            return update ? title + ", " + L10n.string("Update available") : title
+        }
+
         static let emojiBrowser = DebugSection(
             "Browse Emoji Sets",
             [
                 DebugScreen("discover", "You’re looking for your first set of emoji.", browseSets(sets()))
-                    .shows { $0.shows("Pocket Faces, 6 emoji") && !$0.shows("Installed") },
+                    .shows { $0.shows(pocketFaces()) && !$0.shows("Installed") },
                 DebugScreen(
                     "installed and suggested", "An installed set has an update and your list suggests another.",
                     browseSets(sets(installed: true, update: true, suggestions: true))
                 )
                 .shows {
-                    $0.shows("From Your Emoji List") && $0.shows("Pocket Faces, 6 emoji, Update available")
+                    $0.shows("From Your Emoji List") && $0.shows(pocketFaces(update: true))
                         && $0.shows("Discover")
                 },
                 DebugScreen("nothing published", "Your relays have no emoji sets.", browseSets(walk))
@@ -123,7 +128,7 @@
             action: @escaping (DebugApp) async -> Void = { _ in }
         ) -> DebugScenario {
             browseSets(scenario) { app in
-                await app.press("Pocket Faces, 6 emoji" + (update ? ", Update available" : ""))
+                await app.press(pocketFaces(update: update))
                 await app.wait { app.shows("Little faces for everyday conversations.") }
                 await action(app)
             }

@@ -67,7 +67,7 @@
                     if state == .busy { w.isSavingGroupProfile = true }
                     if state == .many || state == .several { await app.press("compose.member.\(Person.priya.id)") }
                     if [.missing, .several, .unknown, .failed, .sending].contains(state) {
-                        await app.press(state == .several ? "Invite 2" : "Invite")
+                        await app.press(state == .several ? String(format: L10n.string("Invite %lld"), 2) : "Invite")
                     }
                 }
             }
@@ -79,7 +79,7 @@
                 case .query: return app.shows("People")
                 case .empty: return w.composeContacts.isEmpty && app.shows("addMembers.list")
                 case .one: return app.canPress("Invite")
-                case .many: return app.shows("Invite 2")
+                case .many: return app.shows(String(format: L10n.string("Invite %lld"), 2))
                 case .key: return w.resolvedNewChatRecipient != nil && app.canPress("Invite")
                 case .busy: return w.isSavingGroupProfile && !app.canPress("Invite")
                 case .sending: return app.runtime.didReachGroupMutationGate
@@ -88,9 +88,9 @@
                         && !w.newChatQuery.isEmpty
                         && !app.canPress("Invite") && app.canPress("Cancel")
                 case .missing, .several, .unknown: return app.shows("addMembers.notOnWhiteNoise")
-                case .invalid: return app.showsText("Enter a valid")
-                case .existing: return app.showsText("already in this group")
-                case .blocked: return app.showsText("blocked this user")
+                case .invalid: return app.showsText("Enter a valid NIP-05, npub, profile link, or hex public key.")
+                case .existing: return app.showsText("That person is already in this group.")
+                case .blocked: return app.showsText("You blocked this user")
                 case .failed: return app.showsText(UserFacingError.message(for: MarmotKitError.TransportClosed))
                 }
             }
@@ -115,6 +115,10 @@
                 w.clearComposeSearch()
                 try? await Task.sleep(for: .milliseconds(300))
             }
+        }
+
+        private static var addToGroupCaption: String {
+            String(format: L10n.string("Adds %@ to the group you pick."), Person.hana.name)
         }
 
         private enum Groups { case list, empty, loading, partial, failed, busy, inviting, error }
@@ -149,19 +153,19 @@
                     await app.wait { app.window?.attachedSheet != nil }
                     if state == .busy { app.workspace.isSavingGroupProfile = true }
                     if state == .inviting || state == .error {
-                        await app.wait { app.showsText("Adds") }
+                        await app.wait { app.showsText(addToGroupCaption) }
                         await app.pressDetailsButton(containing: "Climbing")
                     }
                 }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard app.window?.attachedSheet != nil else { return false }
                 switch state {
-                case .loading: return app.runtime.chatInfoActionGate.didReach && app.showsText("Checking your groups")
-                case .empty: return app.showsText("No groups to add")
-                case .partial: return app.showsText("Some groups could not")
-                case .busy: return app.workspace.isSavingGroupProfile && app.showsText("Adds")
+                case .loading: return app.runtime.chatInfoActionGate.didReach && app.showsText("Checking your groups…")
+                case .empty: return app.showsText("No groups to add them to")
+                case .partial: return app.showsText("Some groups could not be checked.")
+                case .busy: return app.workspace.isSavingGroupProfile && app.showsText(addToGroupCaption)
                 case .failed: return app.showsText("Couldn’t check your groups")
-                case .list: return app.showsText("Adds")
+                case .list: return app.showsText(addToGroupCaption)
                 case .inviting: return app.runtime.didReachGroupMutationGate
                 case .error: return app.showsText(UserFacingError.message(for: MarmotKitError.TransportClosed))
                 }

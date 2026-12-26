@@ -74,7 +74,9 @@
                 if rows != oldValue {
                     // Settling and Undo both move rows to a possibly folded parent.
                     // Keep the live preview, but never leave a moved row in a batch.
-                    selected = selected.filter { (rows[$0]?.settled == true) == (oldValue[$0]?.settled == true) }
+                    if selected.count != 1 || selected.first != active {
+                        selected = selected.filter { (rows[$0]?.settled == true) == (oldValue[$0]?.settled == true) }
+                    }
                     rebuild()
                 }
             }
@@ -263,11 +265,11 @@
             }
             if filtering { filterRequest = UUID() }
             let shown = Set(self.groups.flatMap(\.shown))
-            // A temporary search with no matches can hide the preview's highlight. Restore
+            // A search or a status filter can hide the preview's highlight. Restore
             // just that single selection, never a batch or a Command-deselected row.
-            if filtering, let active {
+            if let active {
                 // Clearing a narrow search brings the neighbors back before the next settlement.
-                if shown.contains(active), !activeWasMoved { priorOrder = navigationOrder }
+                if filtering, shown.contains(active), !activeWasMoved { priorOrder = navigationOrder }
                 if selected == [active], !shown.contains(active) { hiddenSelection = active }
                 if hiddenSelection == active, shown.contains(active), selected.isEmpty {
                     selected = [active]

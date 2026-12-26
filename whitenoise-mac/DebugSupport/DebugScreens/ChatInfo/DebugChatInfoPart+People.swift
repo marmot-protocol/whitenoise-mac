@@ -70,7 +70,12 @@
                 info(
                     "private nickname", "You have a private name for Carol.",
                     act: profile { $0.setContactNickname("Caz", forContactAccountIdHex: Person.carol.id) },
-                    see: ["Caz", "Name from profile"], check: { opened($0) }),
+                    see: [
+                        "Caz",
+                        String(
+                            format: L10n.string("Name from profile: %@"),
+                            PeerDisplayText.templateFragment(Person.carol.name)),
+                    ], check: { opened($0) }),
                 info(
                     "blocked member", "You can still manage this member’s role.", prepare: { block($0) },
                     act: profile(), see: ["Unblock User…", "Make Admin"], check: { opened($0) }),

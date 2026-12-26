@@ -56,16 +56,18 @@
                     act: press("End Group…"), place: .sheet, check: showing("End Group")),
                 info(
                     "your devices", "One of your devices needs an update.", bottom: true,
-                    prepare: blockers([], own: true), see: ["Update White Noise on your other devices"]),
+                    prepare: blockers([], own: true),
+                    see: ["Update White Noise on your other devices before you can end this group."]),
                 info(
                     "two members", "Two people need to update first.", bottom: true, prepare: blockers([.carol, .dan]),
-                    see: ["2 members must update White Noise"]),
+                    see: [GroupDisbandPresentation.updateRequiredMessage(count: 2)]),
                 info(
                     "you and another member", "Both you and Carol need to update.", bottom: true,
-                    prepare: blockers([.carol], own: true), see: ["2 members must update White Noise"]),
+                    prepare: blockers([.carol], own: true),
+                    see: [GroupDisbandPresentation.updateRequiredMessage(count: 2)]),
                 info(
                     "many members", "Several members need to update first.", crowd, bottom: true,
-                    prepare: blockers(Person.named), see: ["8 members must update White Noise"]),
+                    prepare: blockers(Person.named), see: [GroupDisbandPresentation.updateRequiredMessage(count: 8)]),
                 info(
                     "sending request", "Your request to end the group is being sent.", bottom: true,
                     prepare: { ending($0) }, act: end(), check: { $0.runtime.groupMutationGate.didReach }),
@@ -110,10 +112,10 @@
                     }, see: ["Group ended"]),
                 info(
                     "no longer an admin", "You lost your admin role before the group could end.",
-                    failed(.noLongerAdmin), see: ["because you're no longer an admin"]),
+                    failed(.noLongerAdmin), see: [GroupDisbandPresentation.failureMessage(.noLongerAdmin)]),
                 info(
                     "no longer a member", "You left before the group could end.", failed(.noLongerMember),
-                    see: ["because you're no longer a member"]),
+                    see: [GroupDisbandPresentation.failureMessage(.noLongerMember)]),
                 info(
                     "dismissing", "You dismissed the failed request.", failed(.noLongerAdmin),
                     act: dismissFailure(false), check: { waiting($0) }),

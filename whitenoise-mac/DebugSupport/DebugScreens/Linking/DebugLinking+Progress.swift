@@ -133,14 +133,17 @@
                 case .starting: return model.isBusy(.startLink) && model.snapshot.newDevice == nil
                 case .cancelling: return model.isBusy(.cancelLink)
                 case .confirming: return model.isBusy(.confirmMatch)
-                case .name, .own, .phone: return app.showsText("That name is too long")
+                case .name, .own, .phone: return app.showsText("That name is too long.")
                 case .rename: return model.actionError != nil
                 case .expired: return app.showsText("That link request has expired.")
                 case .report: return model.isBusy(.reportUnrecognizedLink(promptId: id))
                 case .decline: return model.isBusy(.decline(promptId: id))
                 case .submit: return model.isBusy(.link(promptId: id))
                 case .optOut:
-                    return app.shows("Add to all my chats") && !app.showsText("Chats that can’t add linked devices yet")
+                    let warning = L10n.string(
+                        "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
+                    )
+                    return app.shows("Add to all my chats") && !app.showsText(String(format: warning, 2))
                 }
             }
         }

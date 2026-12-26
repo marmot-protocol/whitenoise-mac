@@ -96,8 +96,11 @@
                     if saving { return model(app)?.relays.isSaving == true }
                     if failed { return app.showsText(UserFacingError.message(for: MarmotKitError.TransportClosed)) }
                     if url.isEmpty { return app.shows("Add Relay") }
-                    if url.hasPrefix("https") { return app.showsText("must use") }
-                    if url.contains("coast") { return app.showsText("already uses") }
+                    if url.hasPrefix("https") {
+                        return app.showsText(
+                            "Relay URLs must use wss:// (cleartext ws:// is allowed only for localhost).")
+                    }
+                    if url.contains("coast") { return app.showsText("This account already uses this relay.") }
                     return app.canPress("Add")
                 })
         }

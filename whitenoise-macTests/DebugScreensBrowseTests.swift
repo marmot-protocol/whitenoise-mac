@@ -52,6 +52,14 @@ struct DebugScreensBrowseTests {
         let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
         #expect(browser.ordered.sorted() == names.sorted())
         for (earlier, later) in [
+            ("Broken Chat: upgrade dismissed", "Broken Chat: needs to be rejoined"),
+            ("Ending a Group: sending request", "Ending a Group: your devices"),
+            ("Group Ending Status: ended", "Group Ending Status: accepted"),
+            ("Approve a Device: linking", "Approve a Device: two requests at once"),
+            (
+                "Unlink and Sign Out: deleting a profile with other devices",
+                "Unlink and Sign Out: signed out, chats handed over"
+            ),
             ("Group Member List: empty roster", "Group Member List: changing a role"),
             ("White Noise Locked: unlocking", "White Noise Locked: canceled"),
             ("Chat Recovery: rejoining again", "Chat Recovery: rejoining, chat still settling"),
@@ -261,7 +269,8 @@ struct DebugScreensBrowseTests {
         #expect(anotherBase.browserRows(current: older, included: [])[name]?.detail == "Settled in copy")
     }
 
-    @Test func aSingleUndoRestoresTheWholeSelectionAndKeepsThemeVisits() throws {
+    @Test(arguments: [true, false])
+    func aSingleUndoRestoresTheWholeSelectionAndKeepsThemeVisits(filtered: Bool) throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let build = DebugBuild(
@@ -275,10 +284,13 @@ struct DebugScreensBrowseTests {
         board.picker = window
         let manager = try #require(window.undoManager)
         let names = ["Sign In: wrong key", "Sign In: signing in"]
+        if filtered { board.browser.filter = .left }
+        board.browser.reveal(names[0])
         board.browser.onStatus(names, "settled", false)
         board.seen(names[0], theme: "dark")
         #expect(names.allSatisfy { board.browser.rows[$0]?.settled == true })
         manager.undo()
+        #expect(board.browser.selected == [names[0]])
         #expect(names.allSatisfy { board.browser.rows[$0]?.settled != true })
         #expect(board.browser.rows[names[0]]?.dark == true)
         manager.redo()

@@ -426,7 +426,7 @@
                         setup: .init(
                             snapshot: DebugSetup.snapshot(at: failedSecureMessaging), reviewing: .keyPackage),
                         script: DebugSetupScript(retriesForever: true)),
-                    "Try Again", showing: "Preparing secure messaging"),
+                    "Try Again", showing: "Preparing secure messaging…"),
                 setup("couldn’t prepare", "Publishing didn’t finish.", failedSecureMessaging),
                 setup(
                     "relay can’t be reached", "The relay it publishes to didn’t answer.",

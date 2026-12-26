@@ -102,7 +102,7 @@
                 switch state {
                 case .cards: return model.reports.count == 2
                 case .more: return app.shows("Load more")
-                case .empty: return app.showsText("No reports to review")
+                case .empty: return app.showsText("No reports to review.")
                 case .loading, .paging: return model.isLoadingReports && app.runtime.nextReportsGate?.didReach == true
                 case .dismissing: return model.isModerating && app.runtime.dismissReportGate?.didReach == true
                 case .error:

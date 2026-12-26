@@ -233,11 +233,11 @@
                     case .clear, .older, .chatAll, .chatOlder, .removing: return storage.operation != nil
                     case .clearFailed, .olderFailed, .chatFailed, .rowError: return storage.failedOperation != nil
                     case .selected: return app.shows("Remove")
-                    case .empty: return app.showsText("0 attachments")
+                    case .empty: return app.showsText(L10n.plural("%lld attachments", Int64(0)))
                     case .noChats, .emptyTable, .noUsage: return app.showsText("No downloaded attachments")
                     case .missing: return app.showsText("Conversation unavailable")
-                    case .chat: return app.showsText("Book Club, 4 attachments")
-                    case .pending: return app.showsText("Weekend walks, 4 attachments")
+                    case .chat: return app.showsText("Book Club, " + L10n.plural("%lld attachments", Int64(4)))
+                    case .pending: return app.showsText("Weekend walks, " + L10n.plural("%lld attachments", Int64(4)))
                     case .moving: return app.showsText("Updating Attachment Storage")
                     case .paused: return app.showsText("Attachment Storage Update Paused")
                     case .compacting: return app.showsText("Reclaiming Space")

@@ -187,7 +187,7 @@
                 case .failed: return w.discoveryDidFail
                 case .results: return w.discoveredPeopleForCurrentQuery.count == 3
                 case .found: return w.resolvedNewChatRecipient?.accountIdHex == Person.farid.id
-                case .invalid: return app.showsText("yourself")
+                case .invalid: return app.showsText("You can’t start a chat with yourself.")
                 case .resolving:
                     return w.isResolvingNewChat
                         && app.runtime.memberLookupGates[Person.farid.id]?.first?.didReach == true

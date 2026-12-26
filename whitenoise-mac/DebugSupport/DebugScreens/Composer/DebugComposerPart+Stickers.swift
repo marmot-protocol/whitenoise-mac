@@ -12,6 +12,11 @@
     import MarmotKit
 
     extension DebugComposerPart {
+        private static var sunnySticker: String {
+            StickerLoadPolicy.accessibilityLabel(alt: "Sunny Faces 1", emoji: nil)
+        }
+        private static var sunnyPack: String { "Sunny Faces, " + L10n.plural("%lld stickers", Int64(6)) }
+
         private static func stickers(_ count: Int = 2, installed: Int = 0) -> DebugScenario {
             walk.preparing { app in
                 for index in 0..<count {
@@ -42,7 +47,7 @@
         private static func picker(_ scenario: DebugScenario, send: Bool = false) -> DebugScenario {
             scenario.then { app in
                 await panel("stickers", in: app)
-                if send { await app.press("Sticker: Sunny Faces 1") }
+                if send { await app.press(sunnySticker) }
             }
         }
 
@@ -50,11 +55,11 @@
             "Composer Stickers",
             [
                 DebugScreen("one pack", "You have one sticker pack to choose from.", picker(stickers(1, installed: 1)))
-                    .shows { $0.shows("Sticker: Sunny Faces 1") && $0.shows("stickers.browse") },
+                    .shows { $0.shows(sunnySticker) && $0.shows("stickers.browse") },
                 DebugScreen(
                     "several packs", "You can switch between your sticker packs.", picker(stickers(2, installed: 2))
                 )
-                .shows { $0.shows("Sleepy Faces") && $0.shows("Sticker: Sunny Faces 1") },
+                .shows { $0.shows("Sleepy Faces") && $0.shows(sunnySticker) },
                 DebugScreen("no stickers", "You haven’t added any stickers yet.", picker(stickers(0)))
                     .shows { $0.shows("Browse Sticker Packs") },
                 DebugScreen(
@@ -78,7 +83,7 @@
                             $0.runtime.composerActionGate.isEnabled = true
                         }, send: true)
                 ).shows {
-                    $0.shows("Sticker: Sunny Faces 1") && $0.runtime.composerActionGate.didReach
+                    $0.shows(sunnySticker) && $0.runtime.composerActionGate.didReach
                         && $0.runtime.fetchStickerAssetRequests.count > 0
                 },
                 DebugScreen(
@@ -151,7 +156,7 @@
             "Browse Sticker Packs",
             [
                 DebugScreen("discover", "You’re looking for your first sticker pack.", browseStickers(stickers()))
-                    .shows { $0.shows("Sunny Faces, 6 stickers") },
+                    .shows { $0.shows(sunnyPack) },
                 DebugScreen(
                     "installed and available", "Your packs appear above the ones you can add.",
                     browseStickers(stickers(installed: 1))
@@ -207,7 +212,7 @@
         private static func openPack(installed: Bool = false, adding: Bool = false, fail: Bool = false) -> DebugScenario
         {
             browseStickers(stickers(1, installed: installed ? 1 : 0)) { app in
-                await app.press("Sunny Faces, 6 stickers")
+                await app.press(sunnyPack)
                 guard adding, let pack = app.runtime.stickerPackStore.first else { return }
                 await app.wait { app.shows("stickers.pack.toggleInstall") }
                 if fail {

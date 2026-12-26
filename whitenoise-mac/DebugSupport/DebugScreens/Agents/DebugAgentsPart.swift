@@ -125,15 +125,16 @@
 
         static func panel(
             _ title: String, _ note: String, _ messages: [DebugMessage], group: Bool = false, pair: Bool = false,
-            button: String = "Summit", press: String? = nil, check: String = "New Session"
+            button: String = "Summit", press: @autoclosure @escaping @MainActor () -> String? = nil,
+            check: @autoclosure @escaping @MainActor () -> String = "New Session"
         ) -> DebugScreen {
             DebugScreen(
                 title, note,
                 chat(messages, group: group, pair: pair).then { app in
                     await app.press(button)
-                    if let press { await app.press(press) }
+                    if let press = press() { await app.press(press) }
                 }
-            ).shows { $0.showsText(check) }
+            ).shows { $0.showsText(check()) }
         }
 
         static let sessions = DebugSection(
@@ -143,7 +144,7 @@
                 panel(
                     "someone else’s session", "Only Carol can change permissions in this group.",
                     [session(owner: false, high: true), DebugMessage(.carol, "Let’s try the riverside path.", 4)],
-                    group: true, check: "Only the owner"),
+                    group: true, check: "Only the owner can change chat permissions."),
                 panel(
                     "two assistants", "You can switch between two assistants in this group.",
                     [session(from: scout), session(), prompt], pair: true),
@@ -158,7 +159,9 @@
                     press: String(format: L10n.string("Slash commands: %@"), "2"), check: "/map"),
                 panel(
                     "starting again", "You’ve asked for a new session and are waiting for a reply.", idle,
-                    press: L10n.string("New Session"), check: "You sent"),
+                    press: L10n.string("New Session"),
+                    check: String(
+                        format: L10n.string("You sent “%@”. Waiting for the agent…"), L10n.string("New session"))),
             ])
     }
 #endif
