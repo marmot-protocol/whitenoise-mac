@@ -49,7 +49,7 @@ Two files put the pieces together, as `whitenoise_macApp.swift` does. When that 
 
 Where a state can't be reached by pressing something, such as a picture already chosen in a new group, the app's
 view takes a starting value: an init parameter, or an environment value that is `nil` in the app
-(`initialGroupPicture`, `accountSetupStepStart`). `DebugScenario.surround` or `DebugApp` sets it. Such a value only
+(`initialGroupPicture`, `accountSetupStepStart`, or `initialRowHover` for what the pointer is over). `DebugScenario.surround` or `DebugApp` sets it. Such a value only
 says where the view starts. It never changes how the app looks or behaves without it.
 
 The `DebugScreens…Tests` open every state in the app's own windows. They fail
@@ -63,8 +63,12 @@ TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIO
     just test-only DebugScreensPictures
 ```
 
-`TEST_RUNNER_DEBUG_SCREENS_SIZE="1180x2400"` draws a taller window, for a long chat. Glass comes out white or empty there, and a few sheets that fit themselves to the screen come out cut off, because
-nothing is on a real screen. Look at those in Debug Screens itself.
+`TEST_RUNNER_DEBUG_SCREENS_SIZE="1180x2400"` draws a taller window, for a long chat. Glass comes out white
+or empty there, and a few sheets that fit themselves to the screen come out cut off, because nothing is on a
+real screen. Look at those in Debug Screens itself.
+
+The tests and the drawing open six states at a time. Sheets and popovers that close when another window takes
+the keyboard are opened alone: add their section to `HostedDebugApp.sectionsOpenedAlone`.
 
 ## Only made-up data
 
@@ -84,7 +88,8 @@ macOS keeps the place of its windows under names of their own.
 A state is a `DebugScenario`: where the app opens, what is made up behind it, and what is pressed once
 it is on screen. `DebugScenario.chat(…)` opens the app on a chat with the messages you give it, and
 `shows(in:when:)` says where the state shows and how a test can tell that the app is in it. What a view
-keeps to itself, such as a popover, is opened by pressing its button (`app.press("Emoji")`). Something that is
+keeps to itself, such as a popover, is opened by pressing its button (`app.press("Emoji")`). Press rather than
+set a flag whenever there is a button: many buttons keep their own spinner. Something that is
 still loading or sending is kept that way with `app.holdRead()`, `app.holdAction()` or `app.hold(gate)`, which let go
 when the state is left. To add a part, make a folder with a `DebugPart` and add it to `DebugParts.all` in
 `Shared/DebugParts.swift`. To remove one, delete its folder and its entry there. Parts don't use each

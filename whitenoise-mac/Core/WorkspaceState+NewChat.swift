@@ -519,7 +519,7 @@ extension WorkspaceState {
         return prefixMatches + containedMatches
     }
 
-    /// The direct chat "Message" reuses: the newest one with this person the viewer is still in.
+    /// The direct chat "Message" reuses: the newest one with this person that can go on.
     /// Same rule as the New chat chooser (`DirectChatChoices.existing`), so the two never disagree
     /// about which chats count. It can be archived when that is the newest one, so the choice says so.
     func existingDirectChat(peerAccountIdHex: String) -> DirectChatChoice? {

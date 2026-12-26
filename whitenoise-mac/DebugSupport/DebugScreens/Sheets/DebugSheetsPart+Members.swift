@@ -108,17 +108,15 @@
                     let runtime = app.runtime
                     let groups = Set(runtime.groupDetailsById.keys).subtracting([DebugChat.id(0)])
                     switch state {
-                    case .loading: runtime.groupDetailsGateEnabled = true
+                    case .loading:
+                        app.hold(runtime.chatInfoActionGate)
+                        runtime.heldRosterGroupId = DebugChat.id(2)
                     case .partial: runtime.groupDetailsFailureGroupIds = [DebugChat.id(2)]
                     case .failed: runtime.groupDetailsFailureGroupIds = groups
                     case .inviting: runtime.groupMutationGateEnabled = true
                     case .error:
                         for id in groups { runtime.groupChangeAdvisoryRefusals[id] = .TransportClosed }
                     default: break
-                    }
-                    // Groups in Common has just cached the same rosters.
-                    if [.failed, .partial, .loading].contains(state) {
-                        for id in groups { app.workspace.invalidateGroupMembers(for: id) }
                     }
                     await app.press("Add to Group…")
                     await app.wait { app.window?.attachedSheet != nil }
@@ -131,7 +129,7 @@
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard app.window?.attachedSheet != nil else { return false }
                 switch state {
-                case .loading: return app.runtime.didReachGroupDetailsGate && app.showsText("Checking your groups")
+                case .loading: return app.runtime.chatInfoActionGate.didReach && app.showsText("Checking your groups")
                 case .empty: return app.showsText("No groups to add")
                 case .partial: return app.showsText("Some groups could not")
                 case .busy: return app.workspace.isSavingGroupProfile && app.showsText("Adds")

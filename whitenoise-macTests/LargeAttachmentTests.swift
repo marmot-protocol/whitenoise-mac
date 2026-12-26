@@ -514,9 +514,11 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
 
         let stored = try #require(runtime.storedMessageDraft(accountRef: Self.accountRef, groupIdHex: draftKey.chatId))
         #expect(stored.mediaAttachments.map(\.fileName) == ["notes.txt"])
+        // By the flush, or by the save that was already waiting when the copy landed.
         #expect(
-            runtime.savedDraftAttachmentInputs.last?.contains(
-                .removed(id: ComposerDraftStore.draftAttachmentId(for: large))) == true)
+            runtime.savedDraftAttachmentInputs.contains {
+                $0.contains(.removed(id: ComposerDraftStore.draftAttachmentId(for: large)))
+            })
     }
 
     @MainActor
@@ -629,6 +631,8 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         // Another copy can land in the draft, and then a save of what is being typed.
         runtime.stageDraftAttachmentFileConflicts = 2
         #expect(state.appendPendingMediaAttachment(large, for: draftKey))
+        // On a busy machine this save can come in between as well, and a third collision ends the attempts.
+        state.composerDraftPersistenceTasks[draftKey]?.cancel()
         let copy = state.pendingMediaUploadTasks[large.id]
         // Editing a sent message sets the composer's attachments aside until the edit ends.
         state.editingMessageContextByConversation[draftKey] = MessageEditContext(

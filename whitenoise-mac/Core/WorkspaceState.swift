@@ -460,12 +460,6 @@ final class WorkspaceState {
     var contactDetailsTarget: NewChatRecipient?
     var isLoadingContactDetails = false
     @ObservationIgnored var contactDetailsLoadGeneration: UInt64 = 0
-    /// Conversations whose current roster also contains the contact whose details are open.
-    /// This deliberately includes the direct-message group between the two accounts.
-    var commonGroupsForContact: [ChatItem] = []
-    var isLoadingCommonGroups = false
-    var commonGroupsLoadHadFailures = false
-    @ObservationIgnored var commonGroupsLoadGeneration: UInt64 = 0
     /// Kind-3 follow relationships for the *active* account, keyed by lowercased account-id
     /// hex. A key that is absent means the relationship is still unknown — not "not
     /// followed" — unless `hasCompleteFollowList` is set. Read it through
@@ -735,7 +729,8 @@ final class WorkspaceState {
     /// Per-group membership cache used by chat-list enrichment and timeline sender-name
     /// projection. Group rows already carry the latest group metadata; these call sites only
     /// need members to identify direct chats and provide member-name fallbacks, so cache just
-    /// that membership slice and invalidate it on membership-changing subscription events.
+    /// that membership slice. The open chat's is replaced when its group changes
+    /// (`FollowsGroupChanges`), any other chat's when it is opened.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's

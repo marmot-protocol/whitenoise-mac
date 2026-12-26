@@ -491,24 +491,38 @@
         }
         func groupDetails(accountRef: String, groupIdHex: String) async throws -> GroupDetailsFfi {
             recordedStateLock.withLock { _groupDetailsCallCounts[groupIdHex, default: 0] += 1 }
+            // Snapshot the value *before* the gate so a held older load captures the older details and a
+            // later mutation cannot retroactively change what it returns (issue #135 last-request-wins).
+            let result = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+            await groupDetailsGate.passIfArmed()
+            // As MarmotKit does for every async call.
+            try Task.checkCancellation()
+            return result
+        }
+        private func readableGroupDetails(accountRef: String, groupIdHex: String) throws -> GroupDetailsFfi {
             if groupDetailsFailureGroupIds.contains(groupIdHex) {
                 throw FakeMarmotRuntimeError.unused
             }
-            // Snapshot the value *before* the gate so a held older load captures the older details and a
-            // later mutation cannot retroactively change what it returns (issue #135 last-request-wins).
-            let result: GroupDetailsFfi
             if let details = groupDetailsByAccountRef[accountRef]?[groupIdHex] {
-                result = details
+                return details
             } else if let details = groupDetailsById[groupIdHex] {
-                result = details
+                return details
             } else if let group = groups.first(where: { $0.groupIdHex == groupIdHex }) {
-                result = GroupDetailsFfi(group: group, members: [])
-            } else {
-                throw FakeMarmotRuntimeError.unused
+                return GroupDetailsFfi(group: group, members: [])
             }
-            if heldRosterGroupId == groupIdHex { await chatInfoActionGate.passIfArmed() }
-            await groupDetailsGate.passIfArmed()
-            return result
+            throw FakeMarmotRuntimeError.unused
+        }
+        /// As in MarmotKit: at most 100 groups a page, and one that cannot be read fails all of it.
+        func groupMemberIdsPage(accountRef: String, groupIdsHex: [String]) async throws -> [AppGroupMemberIdsFfi] {
+            recordedStateLock.withLock { _groupMemberIdsPages.append(groupIdsHex) }
+            guard groupIdsHex.count <= 100 else { throw MarmotKitError.InvalidGroupMembershipPage(maxGroups: 100) }
+            if let heldRosterGroupId, groupIdsHex.contains(heldRosterGroupId) { await chatInfoActionGate.passIfArmed() }
+            return try groupIdsHex.map { groupIdHex in
+                let members = try readableGroupDetails(accountRef: accountRef, groupIdHex: groupIdHex).members
+                return AppGroupMemberIdsFfi(
+                    groupIdHex: groupIdHex, memberIdsHex: members.map(\.memberIdHex),
+                    adminIdsHex: members.filter(\.isAdmin).map(\.memberIdHex))
+            }
         }
         func releaseGroupDetailsGate() {
             groupDetailsGate.release()
