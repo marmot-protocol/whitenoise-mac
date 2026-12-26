@@ -36,6 +36,8 @@ struct GroupDetailsSheet: View {
     /// The account's live block list: the add-members sheet's blocked marks, and a direct chat's
     /// Block User row.
     let blockedUsersModel: BlockedUsersViewModel
+    /// The Shared Media library covers this pane, which stays mounted beneath it.
+    let isSharedMediaLibraryPresented: Bool
     /// Pushes the Shared Media library over Chat Info, inside the inspector.
     let onOpenSharedMediaLibrary: () -> Void
     /// Opens the media viewer over the whole window.
@@ -223,8 +225,10 @@ struct GroupDetailsSheet: View {
                     }
 
                     if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot) {
-                        // A person's profile is pushed over this pane, which stays mounted beneath it.
-                        let isCovered = workspace.contactDetailsTarget != nil || addToGroupModel != nil
+                        // By a page pushed over this pane or by a sheet.
+                        let isCovered =
+                            isSharedMediaLibraryPresented || workspace.contactDetailsTarget != nil
+                            || addToGroupModel != nil
                         GroupsInCommonSection(
                             groups: groupsInCommon.groups,
                             isLoading: groupsInCommon.isLoading,

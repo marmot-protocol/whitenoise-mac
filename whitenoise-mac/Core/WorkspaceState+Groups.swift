@@ -1646,23 +1646,20 @@ extension WorkspaceState {
         if let cached = groupMemberDetailsCache[groupIdHex] {
             return cached
         }
-        if let lookup = groupMemberDetailsLookups[groupIdHex] {
-            return await lookup.task.value?.members
+        let lookup: GroupMemberDetailsLookup
+        if let running = groupMemberDetailsLookups[groupIdHex] {
+            lookup = running
+        } else {
+            nextGroupMemberDetailsLookupToken += 1
+            let accountRef = account.accountRef
+            lookup = GroupMemberDetailsLookup(
+                token: nextGroupMemberDetailsLookupToken,
+                task: Task { try? await client.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex) })
+            groupMemberDetailsLookups[groupIdHex] = lookup
         }
 
-        nextGroupMemberDetailsLookupToken += 1
-        let token = nextGroupMemberDetailsLookupToken
-        let accountRef = account.accountRef
-        let task = Task { () -> GroupDetailsFfi? in
-            try? await client.groupDetails(
-                accountRef: accountRef,
-                groupIdHex: groupIdHex
-            )
-        }
-        groupMemberDetailsLookups[groupIdHex] = GroupMemberDetailsLookup(token: token, task: task)
-
-        let details = await task.value
-        if groupMemberDetailsLookups[groupIdHex]?.token == token {
+        let details = await lookup.task.value
+        if groupMemberDetailsLookups[groupIdHex]?.token == lookup.token {
             groupMemberDetailsLookups[groupIdHex] = nil
             if activeAccountId == account.id, let details {
                 storeGroupMembers(
@@ -1672,7 +1669,8 @@ extension WorkspaceState {
                 )
             }
         }
-        return details?.members
+        // Whoever stored a newer list meanwhile cancelled this lookup. Its callers get that list.
+        return (activeAccountId == account.id ? groupMemberDetailsCache[groupIdHex] : nil) ?? details?.members
     }
 
     /// The account that sent the welcome for `groupIdHex`, once the app has read that group's

@@ -171,8 +171,8 @@ struct OpenGroupChangesTests {
         #expect(!carolWasLookedUp)
     }
 
-    /// The "@" list asks for the members and the group changes before the answer is there: the
-    /// answer, from before the change, does not replace what was read after it.
+    /// A draft that mentions someone asks for the members, and the group changes before the answer is
+    /// there: both the draft and everything after it get the members read after the change.
     @Test func membersReadBeforeAChangeDoNotReplaceTheNewerOnes() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.installGroupDetails(Self.team)
@@ -182,15 +182,18 @@ struct OpenGroupChangesTests {
         let account = try #require(state.activeAccount)
         state.invalidateGroupMembers(for: chat.id)
         runtime.groupDetailsGateEnabled = true
-        let older = Task { _ = await state.cachedGroupMembers(groupIdHex: chat.id, account: account, client: runtime) }
+        let draft = Task {
+            await state.cachedGroupMembers(groupIdHex: chat.id, account: account, client: runtime)?.last?.memberIdHex
+        }
         await runtime.groupDetailsGate.waitUntilReached()
 
         runtime.installGroupDetails(Self.teamWithCarol)
         await state.refreshConversationMetadata(for: chat)
         runtime.releaseGroupDetailsGate()
-        await older.value
+        let answered = await draft.value
 
-        let latest = state.groupMemberDetailsCache[chat.id]?.last?.memberIdHex
-        #expect(latest == Self.carol.memberIdHex)
+        let kept = state.groupMemberDetailsCache[chat.id]?.last?.memberIdHex
+        #expect(answered == Self.carol.memberIdHex)
+        #expect(kept == Self.carol.memberIdHex)
     }
 }

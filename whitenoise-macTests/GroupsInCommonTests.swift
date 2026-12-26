@@ -10,6 +10,12 @@ import Testing
 
 @testable import whitenoise_mac
 
+/// What the toolbar and the pages of the inspector share: whether Shared Media is on top.
+@MainActor @Observable
+final class InspectorPages {
+    var showsSharedMedia = false
+}
+
 /// Groups in Common and Add to Group answer from who is in each group now. Nothing tells the app that
 /// a group has changed whose chat is not open, so what it read about one earlier can be out of date.
 @MainActor
@@ -222,7 +228,7 @@ struct GroupsInCommonTests {
         #expect(!DrawnText.contains("Book Club", in: page))
     }
 
-    /// The list is read again once the profile over it is gone: groups may have changed there.
+    /// The list is read again once the page over it is gone: groups may have changed meanwhile.
     @Test func aDirectChatsInfoListsTheGroupsSharedNow() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -241,30 +247,46 @@ struct GroupsInCommonTests {
         let active = try #require(state.activeAccount)
         await session.activate(account: active, runtime: runtime, connectivityAvailable: true)
         let scope = try #require(session.accountScope)
+        let inspector = InspectorPages()
         let host = HostedViewWindow(
-            GroupDetailsSheet(
+            GroupDetailsPane(
                 chat: chat, conversationModel: scope.selectConversation(groupIdHex: chat.id),
                 attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
                 safetyModel: scope.safetyModel(groupIdHex: chat.id),
                 disbandModel: scope.disbandModel(groupIdHex: chat.id),
                 accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
-                blockedUsersModel: scope.blockedUsers, onOpenSharedMediaLibrary: {},
-                onOpenSharedMediaViewer: { _ in }
+                blockedUsersModel: scope.blockedUsers,
+                isSharedMediaLibraryPresented: Binding(
+                    get: { inspector.showsSharedMedia }, set: { inspector.showsSharedMedia = $0 }),
+                libraryEscapeAction: nil, viewerOrigin: nil, allowsEntryFocus: false,
+                sharedMediaCategory: .constant(.media), onOpenSharedMediaViewer: { _ in }
             )
             .environment(state)
             .environment(session),
             size: CGSize(width: 340, height: 1100))
         defer { host.close() }
-        let opened = await host.settleDrawing(timeout: .seconds(20)) { DrawnText.contains("Book Club", in: $0) }
-        #expect(opened.map { DrawnText.contains("Trail Crew", in: $0) } == false)
+        func drawing(with shown: String, without hidden: String) async -> Bool {
+            await host.settleDrawing(timeout: .seconds(20)) {
+                DrawnText.contains(shown, in: $0) && !DrawnText.contains(hidden, in: $0)
+            } != nil
+        }
+        #expect(await drawing(with: "Book Club", without: "Trail Crew"))
 
+        // Alice moves to the other group while a member's profile covers the list, ...
         let alice = try #require(state.groupDetailsSnapshot?.members.first { !$0.isSelf })
         await state.showContactDetails(for: alice)
+        runtime.installGroupDetailsRecord(Self.group("Book Club", with: [Self.bob]))
         runtime.installGroupDetailsRecord(Self.group("Trail Crew", with: [Self.alice, Self.bob]))
         state.closeContactDetails()
+        #expect(await drawing(with: "Trail Crew", without: "Book Club"))
 
-        let returned = await host.settleDrawing(timeout: .seconds(20)) { DrawnText.contains("Trail Crew", in: $0) }
-        #expect(returned.map { DrawnText.contains("Book Club", in: $0) } == true)
+        // ... and back while Shared Media does.
+        inspector.showsSharedMedia = true
+        #expect(await host.settleDrawing(timeout: .seconds(20)) { !DrawnText.contains("Trail Crew", in: $0) } != nil)
+        runtime.installGroupDetailsRecord(Self.group("Book Club", with: [Self.alice, Self.bob]))
+        runtime.installGroupDetailsRecord(Self.group("Trail Crew", with: [Self.bob]))
+        inspector.showsSharedMedia = false
+        #expect(await drawing(with: "Book Club", without: "Trail Crew"))
         await session.deactivate()
     }
 }

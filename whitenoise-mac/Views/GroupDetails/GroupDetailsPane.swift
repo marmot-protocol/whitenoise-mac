@@ -31,6 +31,7 @@ struct GroupDetailsPane: View {
                 disbandModel: disbandModel,
                 accountDevicesModel: accountDevicesModel,
                 blockedUsersModel: blockedUsersModel,
+                isSharedMediaLibraryPresented: isPushed,
                 onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
                 onOpenSharedMediaViewer: onOpenSharedMediaViewer
             )

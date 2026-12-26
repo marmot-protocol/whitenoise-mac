@@ -20,7 +20,7 @@ nonisolated enum GroupMemberIds {
         runtime: any MarmotRuntime, accountRef: String, groupIdsHex: [String]
     ) async -> [String: AppGroupMemberIdsFfi] {
         var found: [String: AppGroupMemberIdsFfi] = [:]
-        for start in stride(from: 0, to: groupIdsHex.count, by: maxPageGroups) {
+        for start in stride(from: 0, to: groupIdsHex.count, by: maxPageGroups) where !Task.isCancelled {
             let page = Array(groupIdsHex[start..<min(start + maxPageGroups, groupIdsHex.count)])
             if let answers = try? await runtime.groupMemberIdsPage(accountRef: accountRef, groupIdsHex: page) {
                 for (groupIdHex, members) in zip(page, answers) { found[groupIdHex] = members }
