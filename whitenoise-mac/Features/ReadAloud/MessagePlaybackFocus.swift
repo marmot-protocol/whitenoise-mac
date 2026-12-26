@@ -30,6 +30,13 @@ final class MessagePlaybackFocus {
         guard let id, holder?.id == id else { return }
         holder = nil
     }
+
+    /// Tells whatever currently holds playback focus to stop or pause immediately.
+    func yieldAll() {
+        let previous = holder
+        holder = nil
+        previous?.yield()
+    }
 }
 
 extension EnvironmentValues {

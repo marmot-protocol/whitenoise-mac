@@ -15,6 +15,7 @@ struct SettingsPanelView: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: SettingsViewModel
     let deviceLinking: DeviceLinkingViewModel
+    var appLock: (any AppLockPresenting)?
 
     var page: SettingsPage = .profile
     @State private var loadedLegacyAccountID: String?
@@ -72,7 +73,8 @@ struct SettingsPanelView: View {
                     blockedUsers: model.blockedUsersModel,
                     gifPreference: workspace.preferences.remoteGIFLoading,
                     stickerPreference: workspace.preferences.stickerLoading,
-                    linkPreviewPreference: workspace.preferences.linkPreview
+                    linkPreviewPreference: workspace.preferences.linkPreview,
+                    appLock: appLock
                 )
             case .blockedUsers:
                 BlockedUsersSettingsView(model: model.blockedUsersModel)

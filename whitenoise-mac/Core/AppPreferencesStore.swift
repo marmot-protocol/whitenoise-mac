@@ -73,6 +73,7 @@ final class AppPreferencesStore {
     let dictation: DictationPreference
     let linkPreview: LinkPreviewPreference
     let doubleClickReaction: DoubleClickReactionPreference
+    let appLock: AppLockPreference
 
     var developerMode: Bool {
         didSet {
@@ -121,6 +122,7 @@ final class AppPreferencesStore {
         self.dictation = DictationPreference(defaults: defaults)
         self.linkPreview = LinkPreviewPreference(defaults: defaults, onDisable: onLinkPreviewsDisabled)
         self.doubleClickReaction = DoubleClickReactionPreference(defaults: defaults)
+        self.appLock = AppLockPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
         let storedAppearance = defaults.string(forKey: Key.appearancePreference)
@@ -220,5 +222,6 @@ final class AppPreferencesStore {
         DeviceLinkRequestLedger(defaults: defaults).reset()
         linkPreview.reset()
         doubleClickReaction.reset()
+        appLock.reset()
     }
 }
