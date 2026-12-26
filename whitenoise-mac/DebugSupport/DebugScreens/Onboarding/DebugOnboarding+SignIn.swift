@@ -44,6 +44,17 @@
                         }
                     )),
                 DebugScreen(
+                    "choose a profile, still signing out", "The profile that was open is still being signed out.",
+                    DebugScenario(
+                        profiles: [DebugFixtures.account, DebugFixtures.otherAccount, DebugFixtures.thirdAccount],
+                        arrange: { app in
+                            guard let account = app.workspace.activeAccount else { return }
+                            await app.workspace.signOutAccount(account)
+                        }, act: { $0.workspace.isSigningOutAccount = true })
+                ).shows(in: .window) {
+                    $0.workspace.isAccountMutationInProgress && $0.shows("Add Profile") && !$0.canPress("Add Profile")
+                },
+                DebugScreen(
                     "with an error", "The app’s data couldn’t be opened before signing in.",
                     scenario(prepare: {
                         $0.workspace.lastError = UserFacingError.message(

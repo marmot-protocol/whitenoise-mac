@@ -111,9 +111,14 @@
         }
 
         /// Scrolls the page in Settings to its end.
-        func scrollSettingsToEnd() async {
+        func scrollSettingsToEnd() async { await scrollToEnd { $0.settingsWindow } }
+
+        /// Scrolls the onboarding card to its end.
+        func scrollCardToEnd() async { await scrollToEnd { $0.window } }
+
+        private func scrollToEnd(of window: (DebugApp) -> NSWindow?) async {
             try? await Task.sleep(for: .milliseconds(350))
-            guard let root = settingsWindow?.contentView else { return }
+            guard let root = window(self)?.contentView else { return }
             var views = [root]
             while let view = views.popLast() {
                 views += view.subviews

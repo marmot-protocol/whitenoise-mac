@@ -42,6 +42,13 @@
         static var workingRelayButtons: [DebugScreen] {
             [
                 held(
+                    "using the default relays", "Use Default Relays was pressed and the list is being put together.",
+                    on: stopped(at: DebugSetup.relayDefaults), pressing: ["Use Default Relays"]),
+                editingProposal("editing several relays", "Each relay can be removed.", count: 3),
+                editingProposal(
+                    "editing the longest list", "With 16 relays, Add Relay can’t be pressed.",
+                    count: AccountSetupRelayDraft.selectionLimit),
+                held(
                     "discarding changes", "Discard Changes was pressed on the new list.",
                     on: unconfirmedRelays(hold: true), pressing: ["Discard Changes"]),
                 again(
@@ -62,6 +69,26 @@
                         proposal: DebugSetup.relayProposal(.relays)),
                     pressing: ["Try Again"]),
             ]
+        }
+
+        /// Edit Relays, pressed on a list that was about to be shared.
+        private static func editingProposal(_ title: String, _ note: String, count: Int) -> DebugScreen {
+            let relays = (1...count).map { "wss://relay\($0).example.com" }
+            let review = setup(
+                title, note, DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
+                proposal: DebugSetup.relayProposal(.relays, reads: relays, writes: Array(relays.prefix(2))))
+            return DebugScreen(
+                title, note,
+                review.scenario.then { app in
+                    await app.wait { app.canPress("Edit Relays") }
+                    await app.press("Edit Relays")
+                    await app.wait { app.shows("Add Relay") }
+                    if count == AccountSetupRelayDraft.selectionLimit { await app.scrollCardToEnd() }
+                }
+            ).shows(in: .card) { app in
+                app.showsText("Choose Your Relay List") && app.canPress("Remove")
+                    && app.canPress("Add Relay") == (count < AccountSetupRelayDraft.selectionLimit)
+            }
         }
 
         static var checkingDevicesAgain: DebugScreen {
