@@ -441,11 +441,11 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
         self.popover == popover && self.messageID == messageID
     }
 
-    /// The setter behind a popover's `isPresented` binding. A `false` only closes that popover for
-    /// that message, so SwiftUI resetting one binding cannot close the other popover.
     /// The `initialRowHover` of a message that starts out pressed and held, with its reactions open.
     static let initiallyHeld = "held"
 
+    /// The setter behind a popover's `isPresented` binding. A `false` only closes that popover for
+    /// that message, so SwiftUI resetting one binding cannot close the other popover.
     mutating func setPresented(_ isPresented: Bool, _ popover: Popover, for messageID: String) {
         if isPresented {
             guard eligibility?.permitsPicker(for: messageID) != false else { return }
