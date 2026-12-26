@@ -36,7 +36,7 @@
                 switch windows {
                 case .chats: break
                 case .setup:
-                    // Locked before the window is the card, it goes to the chats' size.
+                    // The lock takes the card's place, so the card has to be there first.
                     await app.wait {
                         app.onboarding?.snapshot != nil && app.window?.frame.width == OnboardingLayout.cardWidth
                     }
@@ -59,7 +59,7 @@
             let place: DebugPlace =
                 switch windows {
                 case .chats, .mediaLibrary: .window
-                case .setup: .card
+                case .setup: .windowOfAnySize
                 case .settings: .settings
                 }
             return DebugScreen(title, note, scenario).shows(in: place) { app in

@@ -181,6 +181,7 @@ extension HostedDebugApp {
         case .card: isCard && !showsSheet
         case .cardWithAlert: isCard && showsSheet
         case .window: !isCard && !showsSheet
+        case .windowOfAnySize: !showsSheet
         case .sheet: !isCard && showsSheet
         case .settings: showsSettings && settings?.attachedSheet == nil
         case .settingsSheet: showsSettings && settings?.attachedSheet != nil

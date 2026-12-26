@@ -48,6 +48,8 @@
         case cardWithAlert
         /// The app's main window, with nothing over it but popovers and menus.
         case window
+        /// The same, at the chats' size or the card's: going from one to the other takes the real window.
+        case windowOfAnySize
         /// A sheet or an alert over the main window.
         case sheet
         /// The Settings window.
