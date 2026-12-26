@@ -219,6 +219,9 @@ jobs:
             -destination "$DESTINATION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            ENABLE_CODE_COVERAGE=NO \
+            CLANG_COVERAGE_MAPPING=NO \
             CODE_SIGNING_ALLOWED=NO
 
       # The DMG that ships is the Direct target, whose updater code no other step
@@ -235,6 +238,9 @@ jobs:
             -destination "$DESTINATION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            ENABLE_CODE_COVERAGE=NO \
+            CLANG_COVERAGE_MAPPING=NO \
             CODE_SIGNING_ALLOWED=NO
 
   # Single required status for branch protection on both develop and master.

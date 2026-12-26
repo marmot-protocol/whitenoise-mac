@@ -104,6 +104,7 @@ test-only +TARGETS:
         -scheme "{{SCHEME}}" \
         -testPlan PR \
         -destination "{{DESTINATION}}" \
+        -enableCodeCoverage NO \
         {{LOCAL_SIGNING}} \
         "${args[@]}" 2>&1 | tee "$log"
     if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
@@ -111,8 +112,20 @@ test-only +TARGETS:
         exit 1
     fi
 
-# CI step: Unit tests (PR test plan, full suite)
+# CI step: Unit tests (PR test plan, full suite; matches CI's -enableCodeCoverage NO)
 test:
+    rm -rf TestResults.xcresult
+    xcodebuild test \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        -resultBundlePath TestResults.xcresult \
+        -enableCodeCoverage NO \
+        {{LOCAL_SIGNING}}
+
+# Optional local diagnostic: run full unit tests with coverage instrumentation for `just coverage`
+test-coverage:
     rm -rf TestResults.xcresult
     xcodebuild test \
         -project "{{PROJECT}}" \
@@ -123,7 +136,7 @@ test:
         -enableCodeCoverage YES \
         {{LOCAL_SIGNING}}
 
-# CI step: Release build smoke (arm64)
+# CI step: Release build smoke (arm64; skips unused dSYM & coverage mapping)
 build-release:
     xcodebuild build \
         -project "{{PROJECT}}" \
@@ -132,6 +145,9 @@ build-release:
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
         ONLY_ACTIVE_ARCH=NO \
+        DEBUG_INFORMATION_FORMAT=dwarf \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
         CODE_SIGNING_ALLOWED=NO
 
 # CI step: Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned; daily and PRs into master)
@@ -143,10 +159,13 @@ build-direct:
         -destination "{{DESTINATION}}" \
         ARCHS=arm64 \
         ONLY_ACTIVE_ARCH=NO \
+        DEBUG_INFORMATION_FORMAT=dwarf \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
         CODE_SIGNING_ALLOWED=NO
 
 # Optional local diagnostic (not part of precommit or CI): reads the
-# TestResults.xcresult bundle `just test` leaves behind.
+# TestResults.xcresult bundle `just test-coverage` leaves behind.
 # Report line coverage of the app target
 coverage *ARGS:
     scripts/ci/coverage.sh {{ARGS}}
@@ -167,6 +186,8 @@ run *ARGS:
         -configuration Debug \
         -destination "{{DESTINATION}}" \
         -derivedDataPath build \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Dev" >/dev/null; then
@@ -210,6 +231,8 @@ run-staging *ARGS:
         -configuration Debug-Staging \
         -destination "{{DESTINATION}}" \
         -derivedDataPath build \
+        ENABLE_CODE_COVERAGE=NO \
+        CLANG_COVERAGE_MAPPING=NO \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Staging" >/dev/null; then
