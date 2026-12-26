@@ -81,7 +81,7 @@ extension WorkspaceState {
             else { return }
             // Only a chat whose members something has asked for: storing them looks up everyone's
             // profile on the relays.
-            if groupMemberDetailsCache[chat.id] != nil {
+            if groupMemberDetailsCache[chat.id] != nil || groupMemberDetailsLookups[chat.id] != nil {
                 storeGroupMembers(
                     resolvedDetails.members,
                     welcomerAccountIdHex: resolvedDetails.group.welcomerAccountIdHex,
