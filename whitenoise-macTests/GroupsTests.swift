@@ -1835,8 +1835,10 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Wait for the profiles requested at bootstrap before advancing past the cache TTL, so
-        // Bob's picture always comes from the fill pass's gated `userProfile` lookup.
+        // The first refresh reads the group's members, which also looks up their profiles in the
+        // background. Once those lookups are done and out of date, only the next refresh's fill pass
+        // looks profiles up, so that is what the gate holds.
+        await state.refreshComposeContacts()
         await state.settlePeerProfileRefreshQueue()
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true

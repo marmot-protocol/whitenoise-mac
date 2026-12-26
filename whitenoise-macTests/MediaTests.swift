@@ -2190,17 +2190,15 @@ struct MediaTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
 
-        let keyProviderGate = OneShotKeyProviderGate()
-        let directoryResolutionCount = AtomicCounter()
-        let purgeResolvedDirectory = DispatchSemaphore(value: 0)
+        // Holds the store, which has begun but written nothing yet, until the whole purge is over.
+        let storeGate = BlockingFfiGate()
+        storeGate.isEnabled = true
         let cache = MessageMediaDiskCache(
             directoryResolver: {
-                if directoryResolutionCount.increment() == 2 {
-                    purgeResolvedDirectory.signal()
-                }
+                storeGate.passIfArmed()
                 return root
             },
-            keyProvider: keyProviderGate.symmetricKey,
+            keyProvider: { SymmetricKey(data: Data(repeating: 0x42, count: 32)) },
             keyDeleter: {}
         )
         let plaintext = Data("matching account store should be discarded".utf8)
@@ -2220,16 +2218,12 @@ struct MediaTests: WorkspaceTestSupport {
         let storeTask = Task {
             await cache.store(download, for: key)
         }
-        await Task.detached {
-            keyProviderGate.waitUntilReached()
-        }.value
-
-        let purgeTask = Task {
-            await cache.purgeAccount("account-b")
+        while !storeGate.didReach {
+            await Task.yield()
         }
-        #expect(await waitForSemaphore(purgeResolvedDirectory) == .success)
-        keyProviderGate.releaseGate()
-        await purgeTask.value
+
+        await cache.purgeAccount("account-b")
+        storeGate.release()
         await storeTask.value
 
         #expect(await cache.cachedDownload(for: key) == nil)
