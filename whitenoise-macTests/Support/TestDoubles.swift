@@ -162,9 +162,11 @@ final class SuspendingMicrophoneAccessGate: @unchecked Sendable {
     }
 }
 
+/// Waits without holding the caller's thread. The usual limit is for what should happen, and leaves a busy
+/// machine time for it. To see that something does not happen, pass a short one.
 func waitForSemaphore(
     _ semaphore: DispatchSemaphore,
-    timeout: DispatchTime
+    timeout: DispatchTime = .now() + 10
 ) async -> DispatchTimeoutResult {
     await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {

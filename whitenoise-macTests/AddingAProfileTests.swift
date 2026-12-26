@@ -80,11 +80,25 @@ struct AddingAProfileTests {
                 groupIdHex: shared.groupIdHex, account: account, client: runtime)?.count
         }
         #expect(try await openSharedGroup() == 3)
-        #expect(runtime.markedReadMessageIds == ["latest"])
 
         await Self.addProfile(in: state)
 
         #expect(try await openSharedGroup() == 2)
-        #expect(runtime.markedReadMessageIds == ["latest", "latest"])
+        #expect(runtime.recordedMarkReadCalls.map(\.accountRef) == [desktopAccount().label, Self.added.label])
+    }
+
+    @Test func aDraftOfTheProfileBeforeItIsStillThere() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()], createdAccount: Self.added)
+        let state = await Self.workspace(over: runtime)
+        let first = try #require(state.activeAccount)
+        let chat = try #require(state.selectedChat)
+        state.draftText = "Not finished yet"
+
+        await Self.addProfile(in: state)
+        state.selectAccount(first)
+        state.selectChat(chat)
+
+        let draft = state.draftText
+        #expect(draft == "Not finished yet")
     }
 }

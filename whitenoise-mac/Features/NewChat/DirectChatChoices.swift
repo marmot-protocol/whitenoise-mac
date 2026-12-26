@@ -47,12 +47,7 @@ nonisolated enum DirectChatChoices {
         var seen: Set<String> = []
         return (active.map { ($0, false) } + archived.map { ($0, true) })
             .filter { chat, _ in
-                chat.isDirect
-                    && chat.directPeerAccountIdHex?.lowercased() == peer
-                    // MDK counts an unnamed chat as a group once the other person has left it.
-                    && !chat.isAuthoritativeGroup
-                    && !chat.belongsToLeft
-                    && !chat.leaveRequestPending
+                chat.isDirect && chat.directPeerAccountIdHex?.lowercased() == peer && canGoOn(chat)
             }
             .filter { chat, _ in seen.insert(chat.id).inserted }
             .map { DirectChatChoice(chat: $0, isArchived: $1) }
@@ -62,5 +57,11 @@ nonisolated enum DirectChatChoices {
                 if lhsDate != rhsDate { return lhsDate > rhsDate }
                 return $0.chat.id < $1.chat.id
             }
+    }
+
+    /// Whether a direct chat can go on: nobody has left it, the viewer is not leaving it and it has not ended.
+    static func canGoOn(_ chat: ChatItem) -> Bool {
+        // MDK counts an unnamed chat as a group once the other person has left it.
+        !chat.isAuthoritativeGroup && !chat.belongsToLeft && !chat.leaveRequestPending
     }
 }

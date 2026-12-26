@@ -268,6 +268,27 @@ struct SupportChatTests {
         #expect(model.supportChatId(from: source) == nil)
     }
 
+    /// Until its row names the support account, the page knows the new chat by its id alone. That must not
+    /// bring back one that is being left or has ended, which Start Chat then replaces.
+    @Test(arguments: [(isBeingLeft: true, lifecycle: GroupLifecycle.active), (isBeingLeft: false, lifecycle: .ended)])
+    func aNewChatThatCannotGoOnIsNotTheSupportChat(isBeingLeft: Bool, lifecycle: GroupLifecycle) async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+        await model.start(from: source)
+        #expect(model.supportChatId(from: source) == "created-group")
+
+        state.upsertChat(
+            ChatItem(
+                id: "created-group", title: "Unnamed group", subtitle: "", preview: "", updatedAt: .now,
+                avatarSeed: "created-group", pictureURL: nil, unreadCount: 0, isDirect: true,
+                leaveRequestPending: isBeingLeft, lifecycle: lifecycle),
+            forAccountId: accountId)
+
+        #expect(model.supportChatId(from: source) == nil)
+    }
+
     @Test func aFailedStartFromAnEarlierVisitDoesNotShowAnAlertAfterReturning() async throws {
         let (state, runtime, _) = try await Self.workspace()
         let source = SupportChatSource.workspace(state)

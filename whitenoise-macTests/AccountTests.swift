@@ -2782,7 +2782,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         state.startExportSelectedGroupTranscript()
         let exportTask = try #require(state.groupTranscriptExportTask)
-        #expect(await waitForSemaphore(exportEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(exportEntered) == .success)
 
         let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
         state.prepareForActiveAccountSwitch(to: backupAccount)

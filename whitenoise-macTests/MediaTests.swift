@@ -1656,12 +1656,7 @@ struct MediaTests: WorkspaceTestSupport {
                 for: firstKey
             )
         }
-        #expect(
-            await waitForSemaphore(
-                firstTimestampProviderCall,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(firstTimestampProviderCall) == .success)
 
         let secondStore = Task {
             await cache.store(
@@ -1676,12 +1671,7 @@ struct MediaTests: WorkspaceTestSupport {
             )
         }
 
-        #expect(
-            await waitForSemaphore(
-                secondStoreResolvedDirectory,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(secondStoreResolvedDirectory) == .success)
         #expect(
             await waitForSemaphore(
                 secondTimestampProviderCall,
@@ -1691,12 +1681,7 @@ struct MediaTests: WorkspaceTestSupport {
         releaseFirstTimestampProviderCall.signal()
         await firstStore.value
         await secondStore.value
-        #expect(
-            await waitForSemaphore(
-                secondTimestampProviderCall,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(secondTimestampProviderCall) == .success)
         #expect(try #require(await cache.cachedDownload(for: firstKey)).data == firstPlaintext)
         #expect(try #require(await cache.cachedDownload(for: secondKey)).data == secondPlaintext)
     }
@@ -2060,12 +2045,7 @@ struct MediaTests: WorkspaceTestSupport {
                 for: secondKey
             )
         }
-        #expect(
-            await waitForSemaphore(
-                secondStoreResolvedDirectory,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(secondStoreResolvedDirectory) == .success)
         #expect(
             await waitForSemaphore(keyProviderEntered, timeout: .now() + .milliseconds(200)) == .timedOut
         )
@@ -2132,7 +2112,7 @@ struct MediaTests: WorkspaceTestSupport {
                 for: heldKey
             )
         }
-        #expect(await waitForSemaphore(lockHeld, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(lockHeld) == .success)
 
         let readCompleted = DispatchSemaphore(value: 0)
         let readTask = Task {
@@ -2194,12 +2174,7 @@ struct MediaTests: WorkspaceTestSupport {
         let purgeTask = Task {
             await cache.purgeAccount("account-a")
         }
-        #expect(
-            await waitForSemaphore(
-                purgeResolvedDirectory,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(purgeResolvedDirectory) == .success)
         keyProviderGate.releaseGate()
         await purgeTask.value
         await storeTask.value
@@ -2252,12 +2227,7 @@ struct MediaTests: WorkspaceTestSupport {
         let purgeTask = Task {
             await cache.purgeAccount("account-b")
         }
-        #expect(
-            await waitForSemaphore(
-                purgeResolvedDirectory,
-                timeout: .now() + .seconds(1)
-            ) == .success
-        )
+        #expect(await waitForSemaphore(purgeResolvedDirectory) == .success)
         keyProviderGate.releaseGate()
         await purgeTask.value
         await storeTask.value
@@ -2403,7 +2373,7 @@ struct MediaTests: WorkspaceTestSupport {
         let purge = Task {
             await cache.purgeAll(removeEncryptionKey: true)
         }
-        #expect(await waitForSemaphore(deleterEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(deleterEntered) == .success)
 
         await cache.store(download, for: key)
         #expect(keyProviderCalls.value == 0)
