@@ -40,6 +40,29 @@ import Testing
         #expect(Set(names).count == names.count)
     }
 
+    /// The tests name the sections they open, a few at a time to stay within their time. A new section that
+    /// none of them names would never be opened.
+    @Test func everySectionIsOpenedByATest() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let tests = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("DebugScreens") && $0.lastPathComponent.hasSuffix("Tests.swift") }
+            .map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+        let forgotten = DebugParts.all.flatMap(\.sections).map(\.title).filter { !tests.contains("\"\($0)\"") }
+        #expect(forgotten.isEmpty)
+    }
+
+    /// Leaving a state lets go of its made-up runtime, with the pictures and films in it.
+    @Test func aStateThatWasLeftIsLetGo() async {
+        weak var runtime: FakeMarmotRuntime?
+        do {
+            let app = DebugApp(DebugScenario())
+            runtime = app.runtime
+            await app.open()
+            app.finish()
+        }
+        #expect(await waitFor { runtime == nil })
+    }
+
     @Test func signingInOpensOnTheCard() async {
         await openEveryState(of: ["Onboarding Flow", "Launch", "Welcome", "Sign In", "Remote Signer"])
     }
@@ -115,22 +138,21 @@ import Testing
         #expect(app.session.accountScope == nil)
     }
 
-    /// The relay editor is shown by itself, so the app has to take over once its sign-in is cancelled. It
-    /// goes back to Welcome, with the profile signed out as MarmotKit leaves it.
+    /// Cancelling sign-in from the relay editor goes back to Welcome, with the profile signed out as
+    /// MarmotKit leaves it.
     @Test func cancellingSetupFromARelayStepGoesBackToTheApp() async throws {
         let app = DebugApp(try screen(named: "Setup Relays: editing the list").scenario)
         await app.open()
         let window = HostedDebugApp(app)
         defer { window.close() }
         #expect(await window.settle { window.hasSettled })
-        #expect(app.content == .standIn)
 
         await app.onboarding?.cancel()
 
-        #expect(await window.settle { app.content == .app })
+        #expect(await window.settle { app.workspace.authenticationMode == .landing })
         #expect(app.runtime.storedAccounts.map(\.signedOut) == [true])
-        #expect(!OnboardingView.showsAccountSetup(app.onboarding))
-        #expect(app.workspace.authenticationMode == .landing)
+        // Setup reads what is left of it once more before it goes.
+        #expect(await window.settle { !OnboardingView.showsAccountSetup(app.onboarding) })
     }
 
     @Test func recoveringSetupSignsOut() async throws {
@@ -246,29 +268,21 @@ import Testing
         try #require(DebugParts.all.flatMap(\.sections).flatMap(\.screens).first { $0.name == name })
     }
 
-    /// Several at a time: most of each is waiting for the app to settle.
     private func openEveryState(of sections: [String]) async {
         let found = DebugParts.all.flatMap(\.sections).filter { sections.contains($0.title) }
         #expect(found.map(\.title) == sections)
-        var waiting = found.flatMap { section in section.screens.map { ($0, section.title) } }[...]
-        await withTaskGroup(of: Void.self) { group in
-            func openNext() {
-                guard let (screen, section) = waiting.popFirst() else { return }
-                group.addTask { @MainActor in await open(screen, in: section) }
-            }
-            for _ in 0..<6 { openNext() }
-            while await group.next() != nil { openNext() }
-        }
+        await HostedDebugApp.openEvery(
+            found.flatMap { section in
+                section.screens.map { screen in
+                    (screen, Self.check(for: screen, in: section.title))
+                }
+            })
     }
 
-    private func open(_ screen: DebugScreen, in section: String) async {
-        if let check = screen.check {
-            await HostedDebugApp.open(screen, checking: check)
-            return
-        }
-        let place = Self.place(of: screen, in: section)
-        await HostedDebugApp.open(
-            screen, checking: DebugCheck(place: place) { Self.isReached(screen, in: section, by: $0) })
+    /// The state's own check, or the one these tests have for the older sections.
+    static func check(for screen: DebugScreen, in section: String) -> DebugCheck {
+        screen.check
+            ?? DebugCheck(place: place(of: screen, in: section)) { isReached(screen, in: section, by: $0) }
     }
 
     /// Whether the app itself is in the state, which the right window alone doesn't tell.

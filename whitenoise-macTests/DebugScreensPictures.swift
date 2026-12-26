@@ -10,7 +10,7 @@ import Testing
 /// Not a check: draws every state of Debug Screens to a file, to look through many at once. It runs only
 /// when asked, with a folder to put the pictures in and, for a few parts or sections only, their titles:
 ///
-///     TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIONS="Photos,Polls" \\
+///     TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIONS="Photos,Polls" \
 ///         just test-only DebugScreensPictures
 ///
 /// `TEST_RUNNER_DEBUG_SCREENS_SIZE="1180x2400"` draws a taller window, for long chats.
@@ -27,26 +27,36 @@ struct DebugScreensPictures {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let wanted = ProcessInfo.processInfo.environment["DEBUG_SCREENS_SECTIONS"]?.split(separator: ",").map(
             String.init)
-        var waiting = DebugParts.all.flatMap { part in
+        let sections = DebugParts.all.flatMap { part in
             part.sections.filter { section in
                 wanted.map { $0.contains(part.title) || $0.contains(section.title) } ?? true
             }
         }
-        .flatMap(\.screens)[...]
+        let alone = sections.filter { HostedDebugApp.sectionsOpenedAlone.contains($0.title) }
+        var waiting = sections.filter { section in !alone.contains { $0.title == section.title } }
+            .flatMap(\.screens)[...]
         // People's pictures come through one loader for the whole app.
         ProfileImageLoader.shared.install(runtime: DebugFixtures.makeRuntime(), accountRef: "pictures")
         defer { ProfileImageLoader.shared.install(runtime: nil, accountRef: nil) }
+        // A sheet or a popover can close when another of these windows takes the keyboard.
+        var slippedAway: [DebugScreen] = []
         await withTaskGroup(of: Void.self) { group in
             func drawNext() {
                 guard let screen = waiting.popFirst() else { return }
-                group.addTask { @MainActor in await draw(screen, in: folder) }
+                group.addTask { @MainActor in
+                    if await !draw(screen, in: folder) { slippedAway.append(screen) }
+                }
             }
-            for _ in 0..<6 { drawNext() }
+            for _ in 0..<HostedDebugApp.windowsAtOnce { drawNext() }
             while await group.next() != nil { drawNext() }
+        }
+        for screen in alone.flatMap(\.screens) + slippedAway where await !draw(screen, in: folder) {
+            Issue.record("\(screen.name) went away again before it was drawn")
         }
     }
 
-    private func draw(_ screen: DebugScreen, in folder: URL) async {
+    /// False when the state was reached, but was gone again by the time it was drawn.
+    private func draw(_ screen: DebugScreen, in folder: URL) async -> Bool {
         let app = DebugApp(screen.scenario)
         await app.open()
         let size = ProcessInfo.processInfo.environment["DEBUG_SCREENS_SIZE"]?.split(separator: "x").compactMap {
@@ -58,21 +68,24 @@ struct DebugScreensPictures {
         defer { window.close() }
         guard await window.settle(until: { window.hasSettled }) else {
             Issue.record("\(screen.name) never appeared")
-            return
+            return true
         }
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
-        app.begin()
-        if let check = screen.check,
-            await !window.settle(until: { check.isReached(app) && window.shows(in: check.place) })
-        {
+        window.begin()
+        let section = screen.name.components(separatedBy: ": ")[0]
+        let check = DebugScreensTests.check(for: screen, in: section)
+        let wasReached = await window.settle { check.isReached(app) && window.shows(in: check.place) }
+        if !wasReached {
             Issue.record("\(screen.name) was drawn before it was reached")
         }
         // Its pictures and files, and whatever still moves.
         try? await Task.sleep(for: .seconds(2.5))
         let name = screen.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: " -")
-        // Settings is a window of its own, and then it is the one to look at.
-        guard let picture = Self.picture(of: window.settings ?? window.main) else { return }
+        // Settings and Media & Files are windows of their own, and then the ones to look at.
+        guard let picture = Self.picture(of: window.mediaLibrary ?? window.settings ?? window.main) else { return true }
         try? picture.write(to: folder.appendingPathComponent(name + ".png"))
+        guard wasReached else { return true }
+        return check.isReached(app) && window.shows(in: check.place)
     }
 
     /// A window with the sheets and popovers over it, each in its place.

@@ -22,7 +22,7 @@
                     let model = app.session.accountScope?.disbandModel(groupIdHex: id)
                 else { return }
                 app.runtime.disbandGroupError = failure
-                if failure == nil { hold(app, app.runtime.groupMutationGate) }
+                if failure == nil { app.hold(app.runtime.groupMutationGate) }
                 _ = await model.endGroup(state, advisory: nil)
             }
         }
@@ -56,15 +56,16 @@
                     act: press("End Group…"), place: .sheet, check: showing("End Group")),
                 info(
                     "your devices", "One of your devices needs an update.", bottom: true,
-                    prepare: blockers([], own: true)),
+                    prepare: blockers([], own: true), see: ["Update White Noise on your other devices"]),
                 info(
-                    "two members", "Two people need to update first.", bottom: true, prepare: blockers([.carol, .dan])),
+                    "two members", "Two people need to update first.", bottom: true, prepare: blockers([.carol, .dan]),
+                    see: ["2 members must update White Noise"]),
                 info(
                     "you and another member", "Both you and Carol need to update.", bottom: true,
-                    prepare: blockers([.carol], own: true)),
+                    prepare: blockers([.carol], own: true), see: ["2 members must update White Noise"]),
                 info(
                     "many members", "Several members need to update first.", crowd, bottom: true,
-                    prepare: blockers(Person.named)),
+                    prepare: blockers(Person.named), see: ["8 members must update White Noise"]),
                 info(
                     "sending request", "Your request to end the group is being sent.", bottom: true,
                     prepare: { ending($0) }, act: end(), check: { $0.runtime.groupMutationGate.didReach }),
@@ -97,7 +98,7 @@
                             $0.header.disbanding = true
                             $0.header.capabilities.canSend = false
                         }
-                    }),
+                    }, see: ["Ending Group…"]),
                 info(
                     "ended", "Nobody can send new messages.",
                     club.with {
@@ -106,11 +107,13 @@
                             $0.header.lifecycle = .disbanded
                             $0.header.capabilities.canSend = false
                         }
-                    }),
+                    }, see: ["Group ended"]),
                 info(
-                    "no longer an admin", "You lost your admin role before the group could end.", failed(.noLongerAdmin)
-                ),
-                info("no longer a member", "You left before the group could end.", failed(.noLongerMember)),
+                    "no longer an admin", "You lost your admin role before the group could end.",
+                    failed(.noLongerAdmin), see: ["because you're no longer an admin"]),
+                info(
+                    "no longer a member", "You left before the group could end.", failed(.noLongerMember),
+                    see: ["because you're no longer a member"]),
                 info(
                     "dismissing", "You dismissed the failed request.", failed(.noLongerAdmin),
                     act: dismissFailure(false), check: { waiting($0) }),

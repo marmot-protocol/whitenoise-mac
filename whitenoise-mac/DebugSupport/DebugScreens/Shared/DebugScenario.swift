@@ -27,7 +27,8 @@
 
         var start: Start = .chats
         var imageLoader: (() -> any GroupImageSourceLoading)?
-        var savesInTemporaryFolder = false
+        /// The app's language, instead of the one chosen last. It goes back for the next state.
+        var language: AppLanguage?
         /// The profiles on this Mac, the open one first. The usual one, or none when signed out.
         var profiles: [AccountSummaryFfi]?
         var isOffline = false
@@ -35,9 +36,9 @@
         var settingsPage: SettingsPage?
         /// Answers the Mac’s Touch ID question.
         var ownerAuthenticator = DebugOwnerAuthenticator(.approve)
-        /// Shows in place of the main window’s content until `DebugApp.closeStandIn()`, for a pane the
-        /// app opens only on a press.
-        var standIn: (@MainActor (DebugApp) -> AnyView)?
+        /// Gives the main window's content a starting value it reads from its environment, for what the app
+        /// keeps to one view.
+        var surround: (@MainActor (DebugApp, ContentView) -> AnyView)?
         /// Fills in what stands behind the state, before the app reads any of it. When signed out, on
         /// Welcome or in setup, it runs once the app is there instead, and can go on to another card.
         var prepare: @MainActor (DebugApp) -> Void = { _ in }

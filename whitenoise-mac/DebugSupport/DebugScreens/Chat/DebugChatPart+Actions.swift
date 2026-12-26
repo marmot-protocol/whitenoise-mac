@@ -19,6 +19,17 @@
                         if let message = await app.lastMessage() { app.workspace.showMessageInfo(message) }
                     }
                 ).shows(in: .sheet) { $0.workspace.messageInfoTarget != nil },
+                info(
+                    "edited message info", "The details show that Carol corrected the time.",
+                    DebugMessage(.carol, "The train leaves at ten.", 20).edited(), check: { $0.isEdited }),
+                info(
+                    "expiring message info", "The details show when this message disappears.",
+                    DebugMessage(.dan, "The code for the gate is 4527.", 15).disappearing(after: 86_400),
+                    check: { $0.hasFiniteRetentionExpiry }),
+                info(
+                    "photo info", "The photo has no caption.",
+                    DebugMessage(.dan, "", 10).carrying(.photo(.sea)),
+                    check: { $0.trimmedBody.isEmpty && !$0.mediaAttachments.isEmpty }),
                 DebugScreen(
                     "read more", "The reader has expanded a long message.",
                     .chat([DebugMessage(.carol, readingList, 12)]).then { app in
@@ -32,6 +43,10 @@
                         await app.pressInMessage("Show Event Data")
                     }
                 ).shows { $0.messageControl(named: "Hide Event Data") != nil },
+                event(
+                    "event with a title", "The app names what it doesn’t recognise, and shows the start of its text.",
+                    from: .carol),
+                event("own event", "The reader sent it from another app.", from: .me),
                 singleDelete(mine: false), singleDelete(mine: true),
                 blocking(reports: true), blocking(reports: false),
                 DebugScreen(
@@ -43,6 +58,32 @@
                         }
                 ).shows { $0.chatModel?.actionFailure != nil },
             ])
+
+        private static func info(
+            _ title: String, _ note: String, _ message: DebugMessage, check: @escaping (MessageItem) -> Bool
+        ) -> DebugScreen {
+            DebugScreen(
+                title, note,
+                .chat([message]).then { app in
+                    if let item = await app.lastMessage() { app.workspace.showMessageInfo(item) }
+                }
+            ).shows(in: .sheet) { $0.workspace.messageInfoTarget.map(check) == true }
+        }
+
+        private static func event(_ title: String, _ note: String, from person: DebugChats.Person) -> DebugScreen {
+            let summary = """
+                We meet at the quay at nine and walk around the lake, with a stop for lunch at the mill. Bring good \
+                shoes, something warm and a bottle of water. If it rains we go to the museum instead and walk the \
+                week after. Tell Dan if you need a ride home.
+                """
+            return DebugScreen(
+                title, note,
+                .chat([
+                    DebugMessage(person, "", 18).ofKind(
+                        3456, tags: [["title", "Walk Around the Lake"], ["alt", summary]])
+                ])
+            ).shows { $0.hasLoadedChat && $0.messageShows("Walk Around the Lake") }
+        }
 
         private static func blocking(reports: Bool) -> DebugScreen {
             DebugScreen(
@@ -127,6 +168,10 @@
                 selection(
                     "delete for everyone", "The sender wants to remove two messages.",
                     club, indices: [2, 5], delete: true),
+                selection(
+                    "delete sent and unsent", "Only one of the two messages reached the group.",
+                    [DebugMessage(.me, "I’ll be late.", 10), DebugMessage(.me, "Start without me.", 8).failed],
+                    indices: [0, 1], delete: true),
                 selection(
                     "remove unsent", "Neither message reached the group.",
                     [DebugMessage(.me, "I’ll be late.", 10).failed, DebugMessage(.me, "Start without me.", 8).failed],
@@ -257,14 +302,6 @@
     }
 
     extension DebugApp {
-        func lastMessage() async -> MessageItem? {
-            await wait {
-                self.hasLoadedChat && self.chatModel?.visibleMessageIds.isEmpty == false
-                    && !self.workspace.transcript.messages.isEmpty
-            }
-            return Task.isCancelled ? nil : workspace.transcript.messages.last
-        }
-
         func removeLastMessage() {
             guard var snapshot = chatModel?.snapshot, var last = snapshot.messages.popLast() else { return }
             last.timeline.deleted = true
@@ -284,7 +321,7 @@
 
         func holdSend() {
             runtime.messageActionGateEnabled = true
-            heldChatActions.append(runtime.messageActionGate)
+            hold(runtime.messageActionGate)
         }
     }
 #endif

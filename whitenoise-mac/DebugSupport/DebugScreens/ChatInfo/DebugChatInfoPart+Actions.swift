@@ -45,6 +45,22 @@
             await app.session.accountScope?.blockedUsers.setBlocked(true, accountID: Person.carol.id)
         }
         static func waiting(_ app: DebugApp) -> Bool { app.runtime.chatInfoActionGate.didReach }
+        static func editTimer(_ app: DebugApp) async {
+            let workspace = app.workspace
+            let model = app.session.accountScope?.selectedConversationModel
+            let timer = ChatInfoTimerAction(
+                workspace: workspace, session: app.session, accountID: workspace.activeAccountId,
+                groupID: id, capabilities: { model?.snapshot?.header.capabilities })
+            await app.wait { timer.canSet && app.durationPanelAnchor.view?.window != nil }
+            // The panel takes its position once, after the inspector has slid into place.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, timer.canSet,
+                let seconds = workspace.groupDetailsSnapshot?.disappearingMessageSecs
+            else { return }
+            app.durationPanel.openCustomDuration(
+                below: app.durationPanelAnchor.view, locale: workspace.preferredLocale, currentSeconds: seconds,
+                timer: timer)
+        }
         static let quick = DebugSection(
             "Chat Info Actions",
             [
@@ -53,13 +69,19 @@
                     club.with {
                         $0.isMuted = true
                         $0.changeGroup = { $0.disappearingMessageSecs = 86400 }
-                    }),
+                    }, see: ["Unmute", "Disappearing messages: 1 day"]),
                 info(
                     "custom timer", "The group chose a duration outside the usual choices.",
-                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 5400 } }),
+                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 5400 } },
+                    see: ["Disappearing messages: 90 minutes"]),
+                info(
+                    "choose a custom timer", "You opened Custom to choose when messages disappear.",
+                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 5400 } },
+                    act: editTimer, check: { $0.durationPanel.isOpen && $0.shows("Set") }),
                 info(
                     "timer off", "An admin can turn on disappearing messages here.",
-                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 0 } }),
+                    club.with { $0.changeGroup = { $0.disappearingMessageSecs = 0 } }, hide: ["Disappearing messages: "]
+                ),
                 info(
                     "following", "You already follow Carol.", direct(),
                     act: { $0.workspace.followStateByAccountIdHex[Person.carol.id] = true },
@@ -89,7 +111,9 @@
                 info(
                     "restore group", "You chose to restore this group.", club.with { $0.isArchived = true },
                     act: press("Unarchive Group…"), place: .sheet, check: showing("Unarchive Group")),
-                info("archived", "This group is already in the archive.", club.with { $0.isArchived = true }),
+                info(
+                    "archived", "This group is already in the archive.", club.with { $0.isArchived = true },
+                    see: ["Unarchive Group…"]),
                 info(
                     "archiving", "The group is moving into the archive.", act: { $0.workspace.isArchivingGroup = true },
                     check: { $0.workspace.isArchivingGroup }),
@@ -104,7 +128,7 @@
                     act: {
                         await $0.scrollChatInfo(by: 320)
                         $0.workspace.setContactNickname("Caz", forContactAccountIdHex: Person.carol.id)
-                    }),
+                    }, see: ["Bob", "Caz", "npub10dd00dd00dd0", "Maximiliana Theodora"]),
                 info(
                     "fifty members", "The list starts with only the first few people.", crowd,
                     act: { await $0.scrollChatInfo(by: 320) }, check: showing("See all 50 members")),

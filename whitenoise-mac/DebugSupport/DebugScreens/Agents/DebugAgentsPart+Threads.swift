@@ -56,7 +56,9 @@
                     ]),
             ])
 
-        static func thread(_ title: String, _ note: String, _ state: AgentItemState, _ rows: [DebugMessage])
+        static func thread(
+            _ title: String, _ note: String, _ state: AgentItemState, _ rows: [DebugMessage], find: String? = nil
+        )
             -> DebugScreen
         {
             let name = "Bridge survey"
@@ -73,8 +75,15 @@
                             .timeline.messageIdHex
                     else { return }
                     model.agents.openThread(id)
+                    if let find { model.search.activate(withQuery: find) }
                 }
-            ).shows { $0.shows(rows.isEmpty ? L10n.string("Nothing in this thread yet.") : L10n.string("Subagent")) }
+            ).shows { app in
+                guard app.shows(rows.isEmpty ? L10n.string("Nothing in this thread yet.") : L10n.string("Subagent"))
+                else { return false }
+                guard let find else { return true }
+                let search = app.session.accountScope?.selectedConversationModel?.search
+                return search?.isActive == true && search?.query == find
+            }
         }
 
         static let threads = DebugSection(
@@ -91,6 +100,13 @@
                 thread(
                     "connection history", "The assistant went quiet, stopped and came back online.", .running,
                     [status(49), status(23, stopped: true), status(2)]),
+                thread(
+                    "find in a thread", "The reader is looking for a crossing by the mill.",
+                    .running,
+                    [
+                        item("message", "Crossing found", 20, text: "The footbridge at the mill is open."),
+                        item("message", "Alternative route", 15, text: "The ferry is closed for the winter."),
+                    ], find: "mill"),
                 thread("empty", "The assistant hasn’t posted in this thread yet.", .running, []),
                 thread(
                     "working", "You’re following the bridge survey as it happens.", .running,

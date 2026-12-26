@@ -768,7 +768,7 @@
             try beforeKeyRead?()
             revealNsecCallCount += 1
             if let revealNsecError { throw revealNsecError }
-            return "nsec1fake"
+            return revealedPrivateKey
         }
         func exportEncryptedSecretKey(accountRef: String, passphrase: String) throws -> String {
             exportEncryptedSecretKeyCallCount += 1

@@ -113,14 +113,15 @@
 
         private func installRow(on runtime: FakeMarmotRuntime, latest: TimelineMessageRecordFfi?) {
             let latestMedia = messages.last?.media ?? []
-            runtime.chatListRowChanges[id] = { [self] row in
+            // The runtime keeps this, so it must not keep the runtime.
+            runtime.chatListRowChanges[id] = { [self, weak runtime] row in
                 row.unreadCount = unread
                 row.hasUnread = unread > 0
                 row.unreadMentionCount = unreadMentions
                 row.unreadMention = unreadMentions > 0
                 row.manuallyMarkedUnread = isMarkedUnread
                 row.muted = isMuted
-                if let latest {
+                if let latest, let runtime {
                     row.lastMessage = Self.preview(of: latest, media: latestMedia, on: runtime)
                     row.activitySortAt = latest.timelineAt
                     row.updatedAt = latest.timelineAt

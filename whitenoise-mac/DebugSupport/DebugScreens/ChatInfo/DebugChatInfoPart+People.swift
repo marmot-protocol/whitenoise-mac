@@ -60,59 +60,85 @@
             [
                 info(
                     "fellow member", "You opened Carol’s profile from the group.", club.with { $0.isMine = false },
-                    act: profile(), check: { opened($0) }),
+                    act: profile(), see: ["Carol"], hide: ["Make Admin"], check: { opened($0) }),
                 info(
                     "from a message", "The profile opens straight from a message.",
                     act: { app in
                         app.workspace.isGroupDetailsPresented = false
                         await profile()(app)
-                    }, check: { opened($0) }),
+                    }, see: ["Carol", "Hide Chat Info"], check: { opened($0) }),
                 info(
                     "private nickname", "You have a private name for Carol.",
                     act: profile { $0.setContactNickname("Caz", forContactAccountIdHex: Person.carol.id) },
-                    check: { opened($0) }),
+                    see: ["Caz", "Name from profile"], check: { opened($0) }),
                 info(
                     "blocked member", "You can still manage this member’s role.", prepare: { block($0) },
-                    act: profile(), check: { opened($0) }),
+                    act: profile(), see: ["Unblock User…", "Make Admin"], check: { opened($0) }),
                 info(
                     "manage member", "You can promote Carol or remove her from the group.", act: profile(),
-                    check: { opened($0) }),
+                    see: ["Make Admin", "Remove from Group…"], check: { opened($0) }),
                 info(
                     "another admin", "Dan can step down or be removed by another admin.", act: profile(.dan),
-                    check: { opened($0) }),
+                    see: ["Remove Admin"], check: { opened($0) }),
                 info(
                     "official account", "A badge appears beside the name.", prepare: { official($0) }, act: profile(),
-                    check: { opened($0) }),
+                    see: ["Official verified account"], check: { opened($0) }),
                 info(
                     "your profile", "You opened your own entry in the list.",
                     act: profile(Person(id: DebugFixtures.accountIdHex, name: DebugFixtures.profileName)),
-                    check: { opened($0) }),
+                    see: ["Alice"], hide: ["Block User…"], check: { opened($0) }),
                 info(
                     "another local profile", "Bob is signed in on this Mac too.", group([bob, .dan]), local: true,
-                    act: profile(bob), check: { opened($0) }),
+                    act: profile(bob), see: ["Bob"], hide: ["Block User…"], check: { opened($0) }),
                 info(
                     "invited by another profile", "Bob invited your current profile to join.",
                     group([bob, .dan]).with {
                         $0.isInvitation = true
                         $0.isMine = false
                         $0.admins = [bob]
-                    }, local: true, act: profile(bob), check: { opened($0) }),
-                info("name only", "Dan has no photo or introduction.", act: profile(.dan), check: { opened($0) }),
+                    }, local: true, act: profile(bob), see: ["Bob", "Load Photos"], check: { opened($0) }),
+                info(
+                    "name only", "Dan has no photo or introduction.", act: profile(.dan), see: ["Dan"], hide: ["About"],
+                    check: { opened($0) }),
                 info(
                     "public key only", "This member hasn’t published a name.", group([.nameless, .dan]),
-                    act: profile(.nameless), check: { opened($0) }),
+                    act: profile(.nameless), see: ["0dd00dd0...d00dd0"], check: { opened($0) }),
                 info(
                     "long name and nickname", "A bilingual introduction follows two long names.", group([poet, .dan]),
                     act: profile(poet) {
                         $0.setContactNickname(
                             "Layla from the Thursday evening reading circle", forContactAccountIdHex: poet.id)
-                    }, check: { opened($0) }),
+                    }, see: ["Layla from the Thursday evening", "ليلى حداد"], check: { opened($0) }),
                 info(
                     "unnamed group", "The group has no name to put above the admin actions.",
-                    group([.carol, .dan], name: ""), act: profile(), check: { opened($0) }),
+                    group([.carol, .dan], name: ""), act: profile(), see: ["Unnamed group", "Make Admin"],
+                    check: { opened($0) }),
                 info(
                     "changing role", "You just made Carol an admin.",
-                    act: profile { $0.mutatingGroupMemberId = Person.carol.id }, check: { opened($0) }),
+                    act: { app in
+                        await profile()(app)
+                        app.hold(app.runtime.groupMutationGate)
+                        await app.press("Make Admin")
+                        await app.scrollChatInfo(by: 280)
+                    },
+                    check: {
+                        opened($0) && $0.runtime.groupMutationGate.didReach && $0.shows("Make Admin")
+                            && !$0.canPress("Make Admin")
+                    }),
+                info(
+                    "removing from the group", "You confirmed and Carol is being removed.",
+                    act: { app in
+                        await profile()(app)
+                        app.hold(app.runtime.groupMutationGate)
+                        await app.press("Remove from Group…")
+                        await app.wait { app.window?.attachedSheet != nil }
+                        await app.press("Remove from Group")
+                        await app.wait { app.window?.attachedSheet == nil }
+                        await app.scrollChatInfo(by: 280)
+                    },
+                    check: {
+                        opened($0) && $0.runtime.groupMutationGate.didReach && !$0.canPress("Remove from Group…")
+                    }),
                 info(
                     "refreshing", "The latest profile is still loading.",
                     act: profile { $0.isLoadingContactDetails = true }, check: { opened($0) }),
@@ -121,11 +147,12 @@
                     check: { opened($0) }),
                 info(
                     "saving group changes", "Role changes wait until the group finishes saving.",
-                    act: profile { $0.isSavingGroupProfile = true }, check: { opened($0) }),
+                    act: profile { $0.isSavingGroupProfile = true },
+                    check: { opened($0) && $0.shows("Make Admin") && !$0.canPress("Make Admin") }),
                 info(
                     "couldn’t open chat", "Starting a conversation failed.",
                     act: profile { $0.lastError = UserFacingError.message(for: MarmotKitError.TransportClosed) },
-                    check: { opened($0) }),
+                    see: [UserFacingError.message(for: MarmotKitError.TransportClosed)], check: { opened($0) }),
             ])
         static let nicknames = DebugSection(
             "Contact Nicknames",

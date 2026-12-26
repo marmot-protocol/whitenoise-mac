@@ -23,6 +23,7 @@ struct ProfileImageResultTile: View {
     let result: GroupImageSearchResult
     let isSelected: Bool
 
+    @Environment(\.initialControlHover) private var initialControlHover
     @State private var isHovering = false
 
     /// Large enough for the tile at 2x on the sheet's fixed width — see
@@ -65,6 +66,7 @@ struct ProfileImageResultTile: View {
             }
             .contentShape(.rect)
             .onHover { isHovering = $0 }
+            .onAppear { if initialControlHover == result.id { isHovering = true } }
     }
 
     /// What a result without a usable thumbnail draws — see `GroupImageSearchResult.previewURL`,

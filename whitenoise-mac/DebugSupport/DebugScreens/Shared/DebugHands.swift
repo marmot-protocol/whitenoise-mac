@@ -35,9 +35,10 @@
 
         /// Address the field in this window even when a different window has the keyboard.
         func replaceField(prompt: String, with value: String) async {
+            let prompts = wordings(of: prompt)
             func input(in view: NSView) -> NSTextField? {
-                if let text = view as? NSTextField, text.isEditable,
-                    text.placeholderString == prompt
+                if let text = view as? NSTextField, text.isEditable, let placeholder = text.placeholderString,
+                    prompts.contains(placeholder)
                 {
                     return text
                 }
@@ -61,18 +62,21 @@
 
         /// Descriptions in an empty state share one label with the title.
         func showsText(_ text: String) -> Bool {
+            let texts = wordings(of: text)
             var found = false
             visitElements { _, names in
-                if names.contains(where: { $0.contains(text) }) { found = true }
+                if names.contains(where: { name in texts.contains { name.contains($0) } }) { found = true }
             }
             return found
         }
 
         /// A form button can include its value or caption in its name.
         func pressDetailsButton(containing text: String) async {
+            let texts = wordings(of: text)
             var target: AnyObject?
             visitElements { element, names in
-                if target == nil, element.accessibilityRole?() == .button, names.contains(where: { $0.contains(text) })
+                if target == nil, element.accessibilityRole?() == .button,
+                    names.contains(where: { name in texts.contains { name.contains($0) } })
                 {
                     target = element
                 }
@@ -83,10 +87,12 @@
 
         /// A disclosure or checkbox can have a count or an explanation in its label.
         func pressOption(containing text: String) async {
+            let texts = wordings(of: text)
             await wait {
                 var pressed = false
                 self.visitElements { element, names in
-                    guard !pressed, names.contains(where: { $0.contains(text) }) else { return }
+                    guard !pressed, names.contains(where: { name in texts.contains { name.contains($0) } })
+                    else { return }
                     pressed = element.accessibilityPerformPress?() == true
                 }
                 return pressed
@@ -104,6 +110,19 @@
             table.scroll(NSPoint(x: 0, y: max(0, table.bounds.height - clip.bounds.height) * part))
         }
 
+        /// Scrolls the page in Settings to its end.
+        func scrollSettingsToEnd() async {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let root = settingsWindow?.contentView else { return }
+            var views = [root]
+            while let view = views.popLast() {
+                views += view.subviews
+                if let scroll = view as? NSScrollView, scroll.bounds.width > 300, let doc = scroll.documentView {
+                    doc.scroll(NSPoint(x: 0, y: max(0, doc.bounds.height - scroll.contentView.bounds.height)))
+                }
+            }
+        }
+
         /// The table exposes its rows but not the controls inside each hosted message. Start at
         /// the visible cells themselves, so a chip named “More” can never open the toolbar menu.
         @discardableResult
@@ -119,16 +138,26 @@
         }
 
         func messageControl(named name: String, includingDetail: Bool = false) -> AnyObject? {
+            let wanted = wordings(of: name)
+            return findInMessages { element, names in
+                guard includingDetail else { return !wanted.isDisjoint(with: names) }
+                return element.accessibilityRole?() == .button
+                    && names.contains { own in wanted.contains { own.contains($0) } }
+            }
+        }
+
+        /// Whether a message on screen shows this text, whatever else is around it.
+        func messageShows(_ text: String) -> Bool {
+            let wanted = wordings(of: text)
+            return findInMessages { _, names in
+                names.contains { own in wanted.contains { own.contains($0) } }
+            } != nil
+        }
+
+        private func findInMessages(_ matches: (AnyObject, [String]) -> Bool) -> AnyObject? {
             Self.wakeAccessibility
             func control(in element: AnyObject) -> AnyObject? {
-                let names = Self.names.compactMap { Self.text($0, of: element) }
-                if includingDetail {
-                    if element.accessibilityRole?() == .button && names.contains(where: { $0.contains(name) }) {
-                        return element
-                    }
-                } else if names.contains(name) {
-                    return element
-                }
+                if matches(element, Self.names.compactMap { Self.text($0, of: element) }) { return element }
                 for child in Self.list(NSSelectorFromString("accessibilityChildren"), of: element) {
                     if let match = control(in: child) { return match }
                 }
@@ -143,9 +172,10 @@
             return nil
         }
 
-        /// The last row is the footer, and paging or a pending send can follow the last message.
+        /// The last message, or the last one still to be sent. A footer or a loading row can follow it.
         var lastChatCell: TranscriptHostingCell? {
-            guard let id = workspace.transcript.messages.last?.id, let table = transcript,
+            let pending = workspace.selectedPendingOutgoingMessageRows.last.map { TranscriptRow.pending($0).id }
+            guard let id = pending ?? workspace.transcript.messages.last?.id, let table = transcript,
                 let rows = Range(table.rows(in: table.visibleRect))
             else { return nil }
             for index in rows.reversed() {
@@ -192,9 +222,15 @@
         }
 
         private func elements(named name: String) -> [AnyObject] {
+            let names = wordings(of: name)
             var found: [AnyObject] = []
-            visitElements { if $1.contains(name) { found.append($0) } }
+            visitElements { if !names.isDisjoint(with: $1) { found.append($0) } }
             return found
+        }
+
+        /// The states name controls in English. The app may be in another language.
+        private func wordings(of name: String) -> Set<String> {
+            [name, L10n.string(name, locale: workspace.preferredLocale)]
         }
 
         /// Goes through what the app tells assistive apps, from the front window to the back.
@@ -238,7 +274,7 @@
 
         /// The app window and everything open over it: sheets, popovers, and Settings.
         private var openWindows: [NSWindow] {
-            var windows = [window, settingsWindow].compactMap(\.self)
+            var windows = [window, settingsWindow, mediaLibraryWindow].compactMap(\.self)
             var next = 0
             while next < windows.count {
                 let more = [windows[next].attachedSheet].compactMap(\.self) + (windows[next].childWindows ?? [])

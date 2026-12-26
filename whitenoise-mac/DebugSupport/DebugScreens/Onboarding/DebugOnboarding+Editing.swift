@@ -18,7 +18,13 @@
             scene.act = { app in
                 await base.act(app)
                 await app.wait { app.canPress(control) }
-                await app.press(control)
+                // A step that is still settling can miss the first press.
+                for _ in 0..<5 where !Task.isCancelled && !app.showsText(text) {
+                    await app.press(control)
+                    for _ in 0..<20 where !Task.isCancelled && !app.showsText(text) {
+                        try? await Task.sleep(for: .milliseconds(75))
+                    }
+                }
             }
             return DebugScreen(title, note, scene).shows(in: place) { $0.showsText(text) }
         }
@@ -29,8 +35,7 @@
                 scenario(
                     prepare: { app in
                         let gate = BlockingFfiGate()
-                        gate.isEnabled = true
-                        app.heldChatReads.append(gate)
+                        app.hold(gate)
                         app.runtime.nip46SessionFactory = { _ in
                             gate.passIfArmed()
                             return DebugFixtures.signer(answersAfter: .seconds(1))
@@ -76,7 +81,7 @@
             pressed(
                 skip ? "skip with edits" : "back with edits",
                 skip ? "Not Now asks before dropping the new photo." : "Back asks before discarding the new photo.",
-                on: profilePhoto(failed: false).scenario, skip ? "Not Now" : "onboarding.account-setup.back",
+                on: profilePhoto(failed: false).scenario, skip ? "Not Now" : "Back to Setup",
                 showing: skip ? "Discard and Skip" : "Discard", in: .cardWithAlert)
         }
 

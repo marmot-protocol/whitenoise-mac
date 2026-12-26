@@ -61,7 +61,7 @@
                         memberRef: person.id, accountIdHex: person.id, npub: "npub1support")
                     if scene == .links { runtime.invalidMemberRefs.insert(key) }
                     if scene == .resolving {
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         runtime.beforeMemberDecode = { value in if value == key { gate.passIfArmed() } }
                     }
                     if scene == .starting { runtime.createGroupGate.isEnabled = true }

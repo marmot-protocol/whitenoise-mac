@@ -35,6 +35,15 @@
                     }
                 ).shows { $0.hasLoadedChat },
                 DebugScreen(
+                    "several disappearing in a row",
+                    "Each keeps its own countdown, though only the last shows its time.",
+                    .chat([
+                        DebugMessage(.dan, "The gate has a new code.", 15).disappearing(after: 3_600),
+                        DebugMessage(.dan, "It’s 4527.", 14).disappearing(after: 3_600),
+                        DebugMessage(.dan, "Close it behind you, please.", 13).disappearing(after: 3_600),
+                    ]) { $0.changeGroup = { $0.disappearingMessageSecs = 3_600 } }
+                ).shows { $0.hasLoadedChat },
+                DebugScreen(
                     "disappearing one to one", "Both people keep messages for a week.",
                     .chat("", with: [.erin], DebugChats.all[1].messages.map { $0.disappearing(after: 604_800) }) {
                         $0.changeGroup = { $0.disappearingMessageSecs = 604_800 }
@@ -51,11 +60,28 @@
                     return app.hasLoadedChat && app.sidebarOfficials.isOfficialDirectChat(chat)
                 },
                 DebugScreen(
+                    "long official name beside chat info", "The badge and the timer stay whole when the name is cut.",
+                    .chat("", with: [.erin], [DebugMessage(.erin, "How can I help?", 7)]) {
+                        $0.changeGroup = { $0.disappearingMessageSecs = 604_800 }
+                    }.preparing { app in
+                        app.sidebarOfficials = OfficialAccounts(
+                            whiteNoisePubkey: nil, marmotPubkey: nil, supportPubkey: DebugChats.Person.erin.id)
+                    }.then { app in
+                        app.workspace.setContactNickname(
+                            "Erin from the White Noise support desk, weekdays and Saturday mornings",
+                            forContactAccountIdHex: DebugChats.Person.erin.id)
+                        await app.openChatInfo()
+                    }
+                ).shows {
+                    $0.workspace.groupDetailsSnapshot != nil && $0.showsText("Erin from the White Noise support desk")
+                        && $0.shows("officialAccount.badge")
+                },
+                DebugScreen(
                     "chat info", "The group details are open beside the messages.",
                     .chat(club).then { await $0.openChatInfo() }
                 ).shows { $0.workspace.groupDetailsSnapshot != nil },
                 DebugScreen(
-                    "shared media", "The group’s photos and videos are open inside Chat Info.",
+                    "shared media", "Nobody has sent a photo or video to the group yet.",
                     .chat(club).then { app in
                         await app.openChatInfo()
                         await app.press("View Shared Media")
@@ -70,6 +96,18 @@
                         }
                     }
                 ).shows { $0.workspace.isGroupDetailsPresented && $0.workspace.contactDetailsTarget != nil },
+                DebugScreen(
+                    "floating date", "The date stays above the messages while you scroll.",
+                    bigGroup.then { app in
+                        guard await app.lastMessage() != nil,
+                            let scroll = app.lastChatCell?.enclosingScrollView
+                        else { return }
+                        await app.scrollChat(to: 0.45)
+                        // Hold the same live gesture until the reader scrolls again or closes this chat.
+                        NotificationCenter.default.post(
+                            name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+                    }
+                ).shows { $0.shows("Today") || $0.shows("Yesterday") },
                 DebugScreen(
                     "older messages", "The reader has scrolled away from the newest message.",
                     bigGroup.then { app in
@@ -160,6 +198,10 @@
                     find("place", withInfo: true)
                 ).shows { $0.workspace.groupDetailsSnapshot != nil && $0.chatModel?.search.currentIndex != nil },
                 DebugScreen(
+                    "while offline", "The connection notice sits above the search.",
+                    find("Thursday", offline: true)
+                ).shows { $0.workspace.isOffline && $0.chatModel?.search.currentIndex != nil },
+                DebugScreen(
                     "matches after deletion", "The current match disappeared while Find was open.",
                     .chat(club).then { app in
                         guard let model = await app.openConversation() else { return }
@@ -195,30 +237,14 @@
                 ).shows { $0.chatModel?.search.didFail == true },
             ])
 
-        private static func find(_ text: String, withInfo: Bool = false) -> DebugScenario {
-            .chat(club).then { app in
+        private static func find(_ text: String, withInfo: Bool = false, offline: Bool = false) -> DebugScenario {
+            var scenario = DebugScenario.chat(club).then { app in
                 if withInfo { await app.openChatInfo() }
                 let model = await app.openConversation()
                 model?.search.activate(withQuery: text)
             }
-        }
-    }
-
-    extension DebugApp {
-        var chatModel: ConversationViewModel? { session.accountScope?.selectedConversationModel }
-
-        func holdRead() -> BlockingFfiGate {
-            let gate = BlockingFfiGate()
-            gate.isEnabled = true
-            heldChatReads.append(gate)
-            return gate
-        }
-
-        func holdAction() -> AsyncFfiGate {
-            let gate = AsyncFfiGate()
-            gate.isEnabled = true
-            heldChatActions.append(gate)
-            return gate
+            scenario.isOffline = offline
+            return scenario
         }
     }
 #endif

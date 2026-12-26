@@ -23,11 +23,27 @@
                     failed: true),
                 send("files didn’t send", "Neither document could be sent.", [.pdf(), .text()], failed: true),
                 send("voice message didn’t send", "The recording couldn’t be sent.", [.voice()], failed: true),
+                send(
+                    "sending photos in a reply", "The quoted message and a caption go with the pictures.",
+                    [.photo(.night), .photo(.city)], replying: true),
+                send(
+                    "photos in a reply didn’t send", "The quoted message and the caption stay with the album.",
+                    [.photo(.night), .photo(.city)], failed: true, replying: true),
+                send(
+                    "files in a reply didn’t send", "The quoted message sits above both documents.",
+                    [.pdf(), .text()], failed: true, replying: true),
+                send(
+                    "over text that didn’t send", "Retry and Remove appear beside the message.", [], failed: true,
+                    hovering: true),
+                send(
+                    "over photos that didn’t send", "Retry and Remove appear beside the album.",
+                    [.photo(.night), .photo(.city)], failed: true, hovering: true),
             ])
 
-        private static func send(_ title: String, _ note: String, _ media: [DebugMedia], failed: Bool = false)
-            -> DebugScreen
-        {
+        private static func send(
+            _ title: String, _ note: String, _ media: [DebugMedia], failed: Bool = false, hovering: Bool = false,
+            replying: Bool = false
+        ) -> DebugScreen {
             let scenario = DebugScenario.chat([DebugMessage(.dan, "How did it go last night?", 9)])
                 .preparing { app in
                     if failed {
@@ -37,10 +53,11 @@
                         app.holdSend()
                     }
                 }.then { app in
-                    guard await app.lastMessage() != nil, let key = app.workspace.selectedComposerDraftKey else {
+                    guard let message = await app.lastMessage(), let key = app.workspace.selectedComposerDraftKey else {
                         return
                     }
-                    if media.isEmpty { app.workspace.draftText = "It went well! We stayed until ten." }
+                    if replying { app.workspace.startReply(to: message) }
+                    if media.isEmpty || replying { app.workspace.draftText = "It went well! We stayed until ten." }
                     for file in media {
                         let voice = file.mediaType.hasPrefix("audio/")
                         let attachment = PendingMediaAttachment(
@@ -51,14 +68,23 @@
                         _ = app.workspace.appendPendingMediaAttachment(attachment, for: key)
                     }
                     _ = await app.workspace.sendDraft()
+                    guard hovering else { return }
+                    await app.wait {
+                        app.workspace.selectedPendingOutgoingMessageRows.last != nil && app.lastChatCell != nil
+                    }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    app.hoverLastBubble()
                 }
             return DebugScreen(title, note, scenario).shows { app in
                 if !failed && !app.runtime.didReachMessageActionGate { return false }
+                if hovering, app.messageControl(named: "Remove") == nil { return false }
                 if media.isEmpty {
                     guard let item = app.workspace.selectedPendingOutgoingTextMessages.first else { return false }
                     return (item.state == .failed) == failed
                 }
-                guard let item = app.workspace.selectedPendingOutgoingMediaMessages.first else { return false }
+                guard let item = app.workspace.selectedPendingOutgoingMediaMessages.first,
+                    (item.replyContext != nil) == replying
+                else { return false }
                 return (item.state == .failed) == failed
             }
         }
@@ -89,7 +115,12 @@
                 DebugScreen(
                     "damaged picture", "The picture arrived but can’t be drawn.",
                     .chat([DebugMessage(.dan, "", 5).carrying(damaged)])
-                ).shows { $0.hasLoadedChat },
+                ).shows { app in
+                    guard let item = app.workspace.transcript.messages.last, let file = item.mediaAttachments.first,
+                        case .loaded = app.workspace.mediaDownloadState(for: item, attachment: file)
+                    else { return false }
+                    return true
+                },
             ])
 
         private static let damaged = DebugMedia.file(
@@ -111,6 +142,19 @@
                 download("saved", "Both photos were saved.", saved: 2),
                 download("partly saved", "Only one photo could be saved.", saved: 1),
                 download("couldn’t save", "Neither photo could be saved.", saved: 0),
+                DebugScreen(
+                    "not saved, and a message refused", "Two notices share the corner of the window.",
+                    .chat(club).then { app in
+                        _ = await app.openConversation()
+                        app.session.accountScope?.mediaDownloadNotices.report(
+                            MediaDownloadResult(savedFileURLs: [], failedCount: 1),
+                            chatId: DebugFixtures.groupIdHex, chat: .namedGroup("Book Club"))
+                        refuse(app)
+                    }
+                ).shows {
+                    $0.session.accountScope?.mediaDownloadNotices.notice != nil
+                        && $0.session.accountScope?.refusedIntents.notice != nil
+                },
                 DebugScreen(
                     "missing chat", "Show in Chat can’t find the conversation.",
                     .chat(club).then { app in
@@ -203,7 +247,7 @@
     extension DebugApp {
         func holdDownload() {
             runtime.mediaDownloadGateEnabled = true
-            heldChatActions.append(runtime.mediaDownloadGate)
+            hold(runtime.mediaDownloadGate)
         }
     }
 #endif

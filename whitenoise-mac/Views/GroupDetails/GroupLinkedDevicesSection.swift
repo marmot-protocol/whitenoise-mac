@@ -95,7 +95,7 @@ struct GroupLinkedDevicesStatusSection: View {
 private struct GroupLinkedDevicesBlockersList: View {
     private static let inlineLimit = 5
     let blockers: [ResolvedAccountDevicesBlocker]
-    @State var isExpanded = false
+    let isExpanded: Bool
 
     var body: some View {
         if blockers.count <= Self.inlineLimit {
@@ -106,13 +106,22 @@ private struct GroupLinkedDevicesBlockersList: View {
                 GroupLinkedDevicesBlockerRow(blocker: blocker)
             }
         } else {
-            DisclosureGroup(isExpanded: $isExpanded) {
-                ForEach(blockers) { blocker in
-                    GroupLinkedDevicesBlockerRow(blocker: blocker)
-                }
-            } label: {
-                Text(L10n.plural("Waiting on %lld members", Int64(blockers.count)))
+            GroupLinkedDevicesBlockersDisclosure(blockers: blockers, isExpanded: isExpanded)
+        }
+    }
+}
+
+private struct GroupLinkedDevicesBlockersDisclosure: View {
+    let blockers: [ResolvedAccountDevicesBlocker]
+    @State var isExpanded: Bool
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            ForEach(blockers) { blocker in
+                GroupLinkedDevicesBlockerRow(blocker: blocker)
             }
+        } label: {
+            Text(L10n.plural("Waiting on %lld members", Int64(blockers.count)))
         }
     }
 }

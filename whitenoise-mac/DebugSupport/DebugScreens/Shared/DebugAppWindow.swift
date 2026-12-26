@@ -36,7 +36,7 @@
             // window it is put in.
             Group {
                 if let app = controller.app, app.settings.isPresented {
-                    SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
+                    DebugSettingsContent(app: app)
                         .background { DebugWindowReader { [weak app] in app?.settingsWindow = $0 } }
                         .id(ObjectIdentifier(app))
                 } else {
@@ -50,6 +50,16 @@
         }
     }
 
+    /// Settings, as `whitenoise_macApp` shows it.
+    struct DebugSettingsContent: View {
+        let app: DebugApp
+
+        var body: some View {
+            SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
+                .environment(\.copyConfirmationDuration, DebugApp.copyConfirmationDuration)
+        }
+    }
+
     struct DebugMediaLibraryWindow: View {
         let controller: DebugScreensController
 
@@ -59,6 +69,7 @@
                     workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary
                 )
                 .environment(\.locale, app.workspace.preferredLocale)
+                .background { DebugWindowReader { [weak app] in app?.mediaLibraryWindow = $0 } }
                 .id(ObjectIdentifier(app))
             } else {
                 Color.clear
@@ -97,6 +108,10 @@
 
     #Preview("Settings window") {
         DebugSettingsWindow(controller: DebugScreensController())
+    }
+
+    #Preview("Settings") {
+        DebugSettingsContent(app: DebugApp(DebugScenario()))
     }
 
     #Preview("Media & Files window") {

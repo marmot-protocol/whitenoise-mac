@@ -106,7 +106,7 @@
                     act: { await $0.pointAt("Copy npub") }, check: showing("Copy npub")),
                 info(
                     "public key copied", "You copied Carol’s public key.", direct(), act: press("Copy npub"),
-                    check: showing("Copy npub")),
+                    check: { $0.runtime.copiedInDebugWindow }),
                 info(
                     "left the chat", "The person’s name remains after they leave.", direct(),
                     prepare: { $0.runtime.groupDetailsById[id]?.members.removeLast() },

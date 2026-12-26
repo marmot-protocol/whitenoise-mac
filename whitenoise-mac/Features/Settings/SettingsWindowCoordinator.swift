@@ -58,6 +58,7 @@ struct SettingsSearchReveal: Equatable {
 @MainActor
 @Observable
 final class SettingsWindowCoordinator {
+    // Replacements for what the Mac answers, and where a page starts. The app sets none of them.
     var loginController: LaunchAtLoginController?
     var speechModelStatus: DictationModelStatus?
     var qrInput: ((String) async -> String)?
@@ -67,6 +68,7 @@ final class SettingsWindowCoordinator {
     var initialChatRemoval: ManageStoragePresentation.RemovalCutoff?
     var requestedStorageLimitMiB: Int?
     var expandsSignerPermissions = false
+
     private(set) var page: SettingsPage = .profile
     /// The step open inside `page`, if any. Always one of `page`'s own steps.
     private(set) var step: SettingsStep?

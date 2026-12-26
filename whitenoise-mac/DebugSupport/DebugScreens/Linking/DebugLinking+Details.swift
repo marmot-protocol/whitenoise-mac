@@ -56,7 +56,7 @@
                         await stage.openDevice()
                         await stage.app.fillDeviceName("Work phone")
                         await stage.app.wait { stage.app.showsText("Work phone") }
-                        stage.app.holdDeviceAction(stage.state.renameGate)
+                        stage.app.hold(stage.state.renameGate)
                         _ = await stage.linking.rename(slotIdHex: DebugFixtures.phoneSlot, label: "Work phone")
                     }, check: { $0.state.renameGate.didReach }),
                 deviceScreen(
@@ -226,12 +226,13 @@
                 rootView: Color.clear.sheet(isPresented: $presentation.isPresented) { [weak app] in
                     if let app {
                         sheet.environment(app.workspace).environment(app.session).environment(app.settings)
+                            .environment(\.locale, app.workspace.preferredLocale)
                     }
                 })
             root.addSubview(anchor)
         }
 
-        func hold() { app.holdDeviceAction(state.deviceActionGate) }
+        func hold() { app.hold(state.deviceActionGate) }
 
         func openDevice(_ name: String = "Alice’s iPhone") async {
             await app.waitForDeviceRow()
@@ -242,11 +243,6 @@
 
     extension DebugApp {
         func waitForDeviceRow() async { await wait { self.showsText("Studio Mac") } }
-
-        func holdDeviceAction(_ gate: AsyncFfiGate) {
-            heldChatActions.append(gate)
-            gate.isEnabled = true
-        }
 
         func fillDeviceName(_ name: String, field: String = "Device Name") async {
             await replaceField(prompt: field == "Device Name" ? "e.g. iPhone" : "Mac", with: name)

@@ -371,7 +371,7 @@ final class AccountScope {
         groupIdHex: String,
         mode: ConversationOpenModeFfi = .automatic,
         messageIdHex: String? = nil,
-        dictationEngine: DictationEngine = .live,
+        dictationEngine: DictationEngine? = nil,
         audioTranscriptions: AudioTranscriptionsViewModel? = nil,
         makeReadAloudSpeaker: @escaping @MainActor () -> any ReadAloudSpeaking = { SystemReadAloudSpeaker() },
         readAloudVoices: @escaping @MainActor () -> [ReadAloudVoice] = { ReadAloudVoice.installed() }
@@ -389,7 +389,7 @@ final class AccountScope {
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
             mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests,
-            dictationEngine: dictationEngine,
+            dictationEngine: dictationEngine ?? .live,
             dictationSettlements: dictationSettlements,
             translationSettings: translationSettings,
             audioTranscriptions: audioTranscriptions, makeReadAloudSpeaker: makeReadAloudSpeaker,

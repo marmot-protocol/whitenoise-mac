@@ -39,7 +39,7 @@
 
         static func notificationsPage(
             _ title: String, _ note: String, _ status: LocalNotificationAuthorizationStatus,
-            _ preview: NotificationPreviewMode, enabled: Bool = true, saving: Bool = false, failed: Bool = false
+            _ preview: NotificationPreviewMode, enabled: Bool = true, saving: Bool = false, error: String? = nil
         ) -> DebugScreen {
             page(
                 .notifications, title, note,
@@ -50,14 +50,15 @@
                     workspace.notificationSettings.localNotificationsEnabled = enabled
                     workspace.notificationPreviewMode = preview
                     workspace.isSavingNotifications = saving
-                    if failed { workspace.setSettingsError(failure) }
+                    if let error { workspace.setSettingsError(error) }
                 },
                 check: { app in
                     let workspace = app.workspace
                     return workspace.publishedProfile != nil && workspace.notificationAuthorizationStatus == status
                         && workspace.notificationPreviewMode == preview
                         && workspace.notificationSettings.localNotificationsEnabled == enabled
-                        && workspace.isSavingNotifications == saving && (!failed || app.settings.lastError == failure)
+                        && workspace.isSavingNotifications == saving
+                        && (error == nil || app.settings.lastError == error)
                 })
         }
         static let window = DebugSection(
@@ -100,7 +101,7 @@
                 ) { $0.workspace.isAccountMutationInProgress },
                 page(
                     .appearance, "in German", "Longer labels share the same space.",
-                    arrange: { $0.workspace.languagePreference = .german }
+                    language: .german
                 ) { $0.workspace.languagePreference == .german },
             ])
 
@@ -169,13 +170,16 @@
                     if case .failed = $0.workspace.profileReading { return true }
                     return false
                 },
-                edit(
-                    "couldn’t save", "The edits remain after saving failed.",
-                    {
-                        $0.profileDraft.about = "Back on Sunday"
-                        $0.setSettingsError(failure)
+                page(
+                    .profile, "couldn’t save", "The edits remain after saving failed.",
+                    act: { app in
+                        let workspace = app.workspace
+                        await app.wait { workspace.publishedProfile != nil && !workspace.isLoadingSettings }
+                        workspace.profileDraft.about = "Back on Sunday"
+                        workspace.setSettingsError(failure)
+                        await bottom(app)
                     }
-                ) { $0.profileDraft.about == "Back on Sunday" && !$0.isSavingProfile },
+                ) { $0.workspace.profileDraft.about == "Back on Sunday" && $0.showsText(failure) },
             ])
 
         static let addresses = DebugSection(
@@ -221,11 +225,18 @@
                     "switched off", "Notifications are switched off in the app.", .authorized, .full, enabled: false),
                 notificationsPage(
                     "permission needed", "This Mac has yet to ask for permission.", .notDetermined, .full),
+                notificationsPage(
+                    "permission refused", "Allow Notifications was pressed, but this Mac said no.", .notDetermined,
+                    .full, error: WorkspaceState.notificationPermissionGuidance),
                 notificationsPage("permission denied", "Notifications are off in System Settings.", .denied, .full),
+                notificationsPage(
+                    "still denied", "A switch was turned on while System Settings has notifications off.", .denied,
+                    .full, error: WorkspaceState.notificationPermissionGuidance),
                 notificationsPage(
                     "saving", "The notification choice is being saved.", .authorized, .full, saving: true),
                 notificationsPage(
-                    "couldn’t save", "The last change could not be saved.", .authorized, .full, failed: true),
+                    "couldn’t save", "The last change could not be saved.", .authorized, .full,
+                    error: failure),
             ])
     }
 #endif

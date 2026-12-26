@@ -108,7 +108,7 @@
                         case .expired: model.showPrompt(id)
                         case .report, .decline:
                             model.showPrompt(id)
-                            app.holdDeviceAction(stage.state.declineGate)
+                            app.hold(stage.state.declineGate)
                             if step == .report {
                                 await model.reportUnrecognizedLinkRequest(promptId: id)
                             } else {

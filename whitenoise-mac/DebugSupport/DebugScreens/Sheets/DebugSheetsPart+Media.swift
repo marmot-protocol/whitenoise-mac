@@ -11,7 +11,7 @@
 
         private enum Library {
             case grid, files, more, empty, noFiles, loading, paging, failed, banner, saving, alert, filtered, newer,
-                noChats, viewer, signedOut, switched
+                noChats, viewer, switched, switching
         }
         private nonisolated final class NewPictures: AccountAttachmentVersion, @unchecked Sendable {
             override func changeSince(previous: AccountAttachmentVersion) -> AttachmentHistoryChangeFfi { .additions }
@@ -70,8 +70,15 @@
                     }
                 }
                 let items = entries.enumerated().map { index, entry in
-                    AccountAttachmentEntryFfi(
-                        metadataLimited: false, groupIdHex: DebugChat.id(index < split ? 0 : 3), entry: entry)
+                    let chat = DebugChat.id(index < split ? 0 : 3)
+                    var entry = entry
+                    // Show in Chat goes to a message that is there.
+                    let messages = runtime.timelinePagesByGroupId[chat]?.messages ?? []
+                    if messages.indices.contains(index) {
+                        entry.messageIdHex = messages[index].messageIdHex
+                        entry.sourceMessageIdHex = messages[index].messageIdHex
+                    }
+                    return AccountAttachmentEntryFfi(metadataLimited: false, groupIdHex: chat, entry: entry)
                 }
                 runtime.accountAttachmentHistoryPageResult = .page(
                     page: .init(
@@ -90,7 +97,8 @@
             let more = [Library.more, .paging, .banner].contains(state)
             var scenario = DebugScenario(
                 start: state == .noChats ? .noChats : .chats,
-                profiles: state == .switched ? [DebugFixtures.account, DebugFixtures.otherAccount] : nil,
+                profiles: [.switched, .switching].contains(state)
+                    ? [DebugFixtures.account, DebugFixtures.otherAccount] : nil,
                 prepare: { app in
                     let media: [DebugMedia]
                     switch state {
@@ -111,28 +119,21 @@
                                 details: "Locked")
                         }
                         if state == .loading {
-                            let gate = hold(app)
+                            let gate = app.holdAction()
                             app.runtime.accountAttachmentHistoryPageHook = { await gate.passIfArmed() }
                         }
                         if state == .newer {
                             app.runtime.accountAttachmentHistoryVersionResult = NewPictures(noPointer: .init())
                         }
                     }
-                    if state == .saving { _ = hold(app) }
+                    if state == .saving { _ = app.holdAction() }
                 })
-            if account {
-                scenario.standIn = { app in
-                    AnyView(
-                        AccountMediaLibraryWindowView(
-                            workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary))
-                }
-                if state == .signedOut { scenario.start = .signedOut }
-            } else if state == .saving || state == .alert {
+            if !account, state == .saving || state == .alert {
                 injectSave(&scenario, failed: state == .alert)
             }
             scenario.act = { app in
                 if account {
-                    app.window?.setContentSize(NSSize(width: 720, height: 780))
+                    app.mediaLibrary.open()
                     guard let model = app.session.accountScope?.attachmentLibrary else { return }
                     await app.wait { !model.isLoading && !app.runtime.accountAttachmentHistoryPageCalls.isEmpty }
                     switch state {
@@ -142,23 +143,22 @@
                     case .newer: await model.refreshIfVersionChanged()
                     case .paging, .banner:
                         if state == .paging {
-                            let gate = hold(app)
+                            let gate = app.holdAction()
                             app.runtime.accountAttachmentHistoryPageHook = { await gate.passIfArmed() }
                         } else {
                             app.runtime.accountAttachmentHistoryPageError = MarmotKitError.StorageBusy(
                                 details: "Locked")
                         }
                         await model.loadMore()
+                    case .switching:
+                        app.holdsNextProfile = true
+                        switchProfile(in: app)
                     case .viewer, .switched:
                         if let name = model.items.first?.reference?.fileName { await app.press(name) }
                         if state == .switched {
                             await app.wait { app.shows("Show in Chat") && app.shows("Close") }
                             install([.photo(.dawn), .photo(.snow)], in: app, account: true)
-                            if let other = app.workspace.accounts.first(where: {
-                                $0.accountIdHex == DebugFixtures.otherAccountIdHex
-                            }) {
-                                app.workspace.selectAccount(other)
-                            }
+                            switchProfile(in: app)
                         }
                     default: break
                     }
@@ -169,7 +169,7 @@
                     }
                     await app.wait { app.showsText("View Shared Media") && !model.isLoading }
                     if state == .loading || state == .paging {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.attachmentHistoryPageHook = { await gate.passIfArmed() }
                     }
                     if state == .failed || state == .banner {
@@ -185,8 +185,9 @@
                 }
             }
             return DebugScreen(title, note, scenario).shows(in: state == .alert ? .sheet : .window) { app in
-                if state == .signedOut { return app.showsText("Media & Files") }
-                guard let scope = app.session.accountScope else { return false }
+                guard let scope = app.session.accountScope, !account || app.mediaLibraryWindow != nil else {
+                    return false
+                }
                 let library = scope.attachmentLibrary
                 let chat = scope.attachmentModel(groupIdHex: DebugChat.id(0))
                 let items = account ? library.items : chat.items
@@ -208,17 +209,27 @@
                 case .noChats:
                     return app.showsText("No photos or videos") && !app.shows("account.mediaLibrary.chatFilter")
                 case .viewer: return app.shows("Show in Chat") && app.shows("Close")
+                case .switching:
+                    return app.workspace.activeAccountId != scope.account.id && app.showsText("Media & Files")
+                        && !app.shows("account.mediaLibrary.chatFilter")
                 case .switched:
                     return scope.account.accountIdHex == DebugFixtures.otherAccountIdHex && !app.shows("Close")
                         && items.count == 2
-                case .signedOut: return false
                 }
             }
         }
+        private static func switchProfile(in app: DebugApp) {
+            guard
+                let other = app.workspace.accounts.first(where: {
+                    $0.accountIdHex == DebugFixtures.otherAccountIdHex
+                })
+            else { return }
+            app.workspace.selectAccount(other)
+        }
         static func injectSave(_ scenario: inout DebugScenario, failed: Bool) {
-            scenario.standIn = { app in
+            scenario.surround = { app, content in
                 AnyView(
-                    content(app).environment(
+                    content.environment(
                         \.attachmentSave,
                         AttachmentSaveAction { [weak app] _, _ in
                             if failed { throw MarmotKitError.StorageBusy(details: "Locked") }
@@ -259,10 +270,10 @@
                 account("new pictures available", "New pictures have arrived since the library opened.", .newer),
                 account("open a picture", "A picture can be traced back to its chat.", .viewer),
                 account("profile changed", "Switching profile closes the open picture.", .switched),
+                account("switching profiles", "The next profile is still opening.", .switching),
                 account("no pictures", "The library has no photos or videos.", .empty),
                 account("no files", "There are no files in any chat.", .noFiles),
                 account("no chats", "A new profile has no chats to filter.", .noChats),
-                account("signed out", "The library has no active profile.", .signedOut),
                 account("loading", "The first page is loading.", .loading),
                 account("loading more", "Older pictures are loading below the first row.", .paging),
                 account("couldn’t load", "The library couldn’t be read.", .failed),

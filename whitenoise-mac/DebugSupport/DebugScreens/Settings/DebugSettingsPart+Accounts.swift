@@ -27,7 +27,7 @@
                         portrait(app)
                     }
                     if scene == .loading {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.settings.qrInput = { _ in
                             await gate.passIfArmed()
                             return ""
@@ -65,7 +65,7 @@
                             accountIdHex: app.owner.accountIdHex, profile: DebugFixtures.profile(""))
                     }
                     if scene == .deleting {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.onRemoveAccountMidFlight = { _ in await gate.passIfArmed() }
                     }
                     if scene == .failed { app.runtime.removeAccountError = MarmotKitError.TransportClosed }
@@ -111,7 +111,7 @@
                 .profile, title, note, place: .settingsSheet,
                 prepare: { app in
                     if scene == .signing || scene == .wiping {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.onSignOutAccountMidFlight = { _ in await gate.passIfArmed() }
                         app.runtime.onRemoveAccountMidFlight = { _ in await gate.passIfArmed() }
                     }

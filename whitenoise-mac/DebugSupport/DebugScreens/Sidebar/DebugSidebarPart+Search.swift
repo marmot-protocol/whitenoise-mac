@@ -155,8 +155,7 @@
             rows(market, filter: filter).preparing { app in
                 let wait = AsyncFfiGate()
                 if chats == .hold {
-                    wait.isEnabled = true
-                    app.heldChatActions.append(wait)
+                    app.hold(wait)
                 }
                 app.runtime.chatListQueryIdsHandler = { _ in
                     if chats == .fail { throw MarmotKitError.StorageBusy(details: "search") }
@@ -166,8 +165,7 @@
                 guard messages != .normal else { return }
                 let gate = BlockingFfiGate()
                 if [.hold, .updating, .older].contains(messages) {
-                    gate.isEnabled = true
-                    app.heldChatReads.append(gate)
+                    app.hold(gate)
                 }
                 let records = app.runtime.timelinePagesByGroupId.values.flatMap(\.messages)
                 app.runtime.timelineMessagesHandler = { query in

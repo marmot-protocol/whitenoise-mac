@@ -102,36 +102,31 @@
                 + people.map {
                     DebugFixtures.makeAccount(label: "debug-\($0.id.prefix(8))", id: $0.id)
                 }
-            return DebugScreen(
-                title, note,
-                DebugScenario(
-                    profiles: profiles,
-                    prepare: { app in
-                        for person in people {
-                            app.runtime.installProfile(accountIdHex: person.id, profile: person.profile)
-                        }
-                        let entries = profiles.enumerated().map { index, profile in
-                            let unread: UInt64 = index == 1 ? 7 : index == 2 ? 124 : 0
-                            return AccountAttentionEntryFfi(
-                                accountIdHex: profile.accountIdHex,
-                                state: .ready(
-                                    total: .init(
-                                        unreadCount: unread, unreadMentionCount: 0,
-                                        unreadConversations: unread > 0 ? 1 : 0, attentionOnlyConversations: 0)))
-                        }
-                        app.runtime.accountAttentionInitialSnapshot = .init(
-                            subscriptionGeneration: "profiles", sequence: 1, accounts: entries)
-                    },
-                    act: { app in
-                        await app.press("sidebar.profileSwitcher")
-                        await app.wait { app.shows("sidebar.profileSwitcher.panel") }
-                        if busy { app.workspace.isSigningOutAccount = true }
-                        if hover {
-                            try? await Task.sleep(for: .milliseconds(400))
-                            await app.hover("Add Profile…")
-                        }
-                    })
-            ).shows { app in
+            var scenario = DebugScenario(
+                profiles: profiles,
+                prepare: { app in
+                    for person in people {
+                        app.runtime.installProfile(accountIdHex: person.id, profile: person.profile)
+                    }
+                    let entries = profiles.enumerated().map { index, profile in
+                        let unread: UInt64 = index == 1 ? 7 : index == 2 ? 124 : 0
+                        return AccountAttentionEntryFfi(
+                            accountIdHex: profile.accountIdHex,
+                            state: .ready(
+                                total: .init(
+                                    unreadCount: unread, unreadMentionCount: 0,
+                                    unreadConversations: unread > 0 ? 1 : 0, attentionOnlyConversations: 0)))
+                    }
+                    app.runtime.accountAttentionInitialSnapshot = .init(
+                        subscriptionGeneration: "profiles", sequence: 1, accounts: entries)
+                },
+                act: { app in
+                    await app.press("sidebar.profileSwitcher")
+                    await app.wait { app.shows("sidebar.profileSwitcher.panel") }
+                    if busy { app.workspace.isSigningOutAccount = true }
+                })
+            if hover { scenario.surround = { AnyView($1.environment(\.initialControlHover, "sidebar.addProfile")) } }
+            return DebugScreen(title, note, scenario).shows { app in
                 app.workspace.signedInAccounts.count == count && app.shows("sidebar.profileSwitcher.panel")
                     && app.workspace.isAccountMutationInProgress == busy && (!busy || !app.canPress("Add Profile…"))
                     && (count < 3

@@ -7,15 +7,19 @@
 
 #if DEBUG
     import Foundation
+    import MarmotKit
 
     extension DebugChatPart {
-        private enum Reading { case playing, paused, fallback, missing, deleted }
+        private enum Reading { case playing, assistant, paused, selecting, left, fallback, missing, deleted }
 
         static let reading = DebugSection(
             "Reading Messages Aloud",
             [
                 read("playing", "The Mac is reading a message aloud.", .playing),
+                read("beside an assistant", "The voice controls sit above the assistant’s own bar.", .assistant),
                 read("paused", "The reader has paused between sentences.", .paused),
+                read("selecting messages", "The voice controls stay above the selection bar.", .selecting),
+                read("after leaving", "You can still listen to messages after leaving a group.", .left),
                 read("another voice", "The Mac is using a different voice for this language.", .fallback),
                 read("no voices", "The Mac has no voices installed.", .missing),
                 read("message gone", "The message was removed while it was being read.", .deleted),
@@ -26,28 +30,47 @@
             let voices =
                 state == .missing
                 ? [] : [ReadAloudVoice(identifier: "river", language: state == .fallback ? "fr-FR" : "en-GB")]
+            let chat =
+                state == .assistant
+                ? DebugAgentsPart.chat([
+                    DebugAgentsPart.session(), DebugAgentsPart.prompt, DebugMessage(DebugAgentsPart.guide, text, 6),
+                    DebugAgentsPart.running,
+                ])
+                : .chat([DebugMessage(.carol, text, 14)]) {
+                    if state == .left {
+                        $0.membership = .left
+                        $0.isMine = false
+                        $0.admins = [.carol]
+                    }
+                }
             return DebugScreen(
                 title, note,
-                .chat([DebugMessage(.carol, text, 14)])
-                    .preparing { app in
-                        app.prepareConversation = { scope, id in
-                            _ = scope.conversationModel(
-                                groupIdHex: id, makeReadAloudSpeaker: { QuietChatSpeaker() },
-                                readAloudVoices: { voices })
-                        }
-                    }.then { app in
-                        guard let item = await app.lastMessage(), let reader = app.chatModel?.readAloud else { return }
-                        reader.start(
-                            ReadAloudRequest(
-                                messageId: item.id, text: text,
-                                sourceDigest: MessageTranslationSource.digest(of: item.body), language: "en"))
-                        if state == .paused { reader.pause() }
-                        if state == .deleted { app.removeLastMessage() }
+                chat.preparing { app in
+                    app.prepareConversation = { scope, id in
+                        _ = scope.conversationModel(
+                            groupIdHex: id, makeReadAloudSpeaker: { QuietChatSpeaker() },
+                            readAloudVoices: { voices })
                     }
+                }.then { app in
+                    guard await app.lastMessage() != nil,
+                        let item = app.workspace.transcript.messages.last(where: { $0.body.contains("The bridge is") }),
+                        let reader = app.chatModel?.readAloud
+                    else { return }
+                    reader.start(
+                        ReadAloudRequest(
+                            messageId: item.id, text: text,
+                            sourceDigest: MessageTranslationSource.digest(of: item.body), language: "en"))
+                    if state == .selecting { app.workspace.beginMessageSelection(item) }
+                    if state == .paused { reader.pause() }
+                    if state == .deleted { app.removeLastMessage() }
+                }
             ).shows { app in
                 guard let reader = app.chatModel?.readAloud else { return false }
                 switch state {
                 case .playing: return reader.isPlaying && reader.notice == nil
+                case .assistant: return reader.isPlaying && app.canPress("Stop") && app.shows("Summit")
+                case .selecting: return reader.isPlaying && app.workspace.isTimelineSelectionMode
+                case .left: return reader.isPlaying && app.workspace.selectedChat?.isNoLongerMember == true
                 case .paused: return reader.canResume
                 case .fallback: return reader.isPlaying && reader.notice == .fallbackVoice
                 case .missing: return reader.notice == .noVoice

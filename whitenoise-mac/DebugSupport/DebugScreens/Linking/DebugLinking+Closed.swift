@@ -43,7 +43,7 @@
                     if state == .loading || state == .fallback {
                         stage.state.chatsClosedToLinkedDevices = closedChatRecords
                         await stage.linking.refreshDevices()
-                        if state == .loading { app.holdDeviceAction(stage.state.closedReadGate) }
+                        if state == .loading { app.hold(stage.state.closedReadGate) }
                         if state == .fallback { stage.state.closedReadError = MarmotKitError.TransportClosed }
                         await closed.load()
                         return
@@ -65,7 +65,7 @@
                         if state == .advisory { await app.press("Turn On Now") }
                     case .enabling, .failure:
                         if state == .enabling {
-                            app.holdDeviceAction(app.runtime.chatInfoActionGate)
+                            app.hold(app.runtime.chatInfoActionGate)
                         } else {
                             app.runtime.enableDevicesError = MarmotKitError.TransportClosed
                         }

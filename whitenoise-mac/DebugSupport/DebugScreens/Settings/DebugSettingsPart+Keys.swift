@@ -9,7 +9,7 @@
     import SwiftUI
 
     extension DebugSettingsPart {
-        /// Keep the permission request open while the ordinary fake continues answering status polls.
+        /// Leaves an approval or a connection check unanswered while status is still reported.
         nonisolated final class WaitingSigner: Nip46SessionHandle {
             let session: FakeNip46SessionHandle
             let gate: AsyncFfiGate
@@ -30,7 +30,10 @@
             func pairingOffer() async throws -> String { try await session.pairingOffer() }
             func uri() throws -> String { try session.uri() }
             func status() -> Nip46StatusFfi { session.status() }
-            func ping() async throws { try await session.ping() }
+            func ping() async throws {
+                await gate.passIfArmed()
+                try await session.ping()
+            }
             func disconnect() { session.disconnect() }
             func cancel() { session.cancel() }
             func cancelRequest(requestId: String) throws { try session.cancelRequest(requestId: requestId) }
@@ -66,7 +69,7 @@
 
         static func signerPage(
             _ title: String, _ note: String, _ state: Nip46StateFfi, place: DebugPlace = .settings,
-            loading: Bool = false, failed: Bool = false, approving: Bool = false, expanded: Bool = false,
+            loading: Bool = false, failed: Bool = false, waiting: Bool = false, expanded: Bool = false,
             act: @escaping @MainActor (DebugApp, RemoteSignerSettingsViewModel) async -> Void = { _, _ in },
             check: @escaping @MainActor (RemoteSignerSettingsViewModel) -> Bool
         ) -> DebugScreen {
@@ -82,14 +85,14 @@
                             requestId: state == .approval ? "request-1" : nil, generation: 1),
                         connectedPublicKeyHex: app.owner.accountIdHex)
                     if failed { handle.pingError = MarmotKitError.TransportClosed }
-                    if approving {
+                    if waiting {
                         app.runtime.nip46SessionsByAccountRef[signer.accountRef] = WaitingSigner(
-                            session: handle, gate: hold(app))
+                            session: handle, gate: app.holdAction())
                     } else {
                         app.runtime.nip46SessionsByAccountRef[signer.accountRef] = handle
                     }
                     if loading {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.beforeSignerResume = { await gate.passIfArmed() }
                     }
                 },
@@ -127,17 +130,12 @@
                 ) { model($0)?.profileKeys.isRevealed == true },
                 page(
                     .identityKeys, "copy confirmed", "The checkmark confirms a private key copy.",
-                    act: { app in
-                        while !Task.isCancelled {
-                            model(app)?.profileKeys.copyConfirmation.confirm()
-                            try? await Task.sleep(for: .milliseconds(850))
-                        }
-                    }
+                    act: { model($0)?.profileKeys.copyConfirmation.confirm(for: DebugApp.copyConfirmationDuration) }
                 ) { model($0)?.profileKeys.copyConfirmation.isConfirming == true },
                 page(
                     .identityKeys, "revealing", "The private key is still being read.",
                     arrange: { app in
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         app.runtime.beforeKeyRead = {
                             gate.passIfArmed()
                             throw CancellationError()
@@ -147,7 +145,7 @@
                 page(
                     .identityKeys, "copying", "The private key is still being read.",
                     arrange: { app in
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         app.runtime.beforeKeyRead = {
                             gate.passIfArmed()
                             throw CancellationError()
@@ -236,7 +234,7 @@
                 ) { $0.hasAcknowledgedAuth },
                 signerPage(
                     "approving permissions", "The signer is accepting the new permissions.", .permissionApproval,
-                    approving: true,
+                    waiting: true,
                     act: { app, signer in
                         await bottom(app)
                         await signer.approvePendingPermissions()
@@ -246,9 +244,24 @@
                     $0.isLoading
                 },
                 signerPage(
+                    "checking the connection", "The signer has yet to answer the check.", .ready, waiting: true,
+                    act: { _, signer in await signer.checkConnection() }
+                ) { $0.isCheckingConnection },
+                signerPage(
+                    "disconnected here", "Someone just disconnected the signer from this Mac.", .ready,
+                    act: { _, signer in await signer.disconnectRemoteSigner() }
+                ) { $0.status == .disconnected && !$0.canDisconnect && $0.statusMessage != nil },
+                signerPage(
+                    "no saved connection", "This Mac no longer has a connection to the signer.", .ready,
+                    act: { app, signer in
+                        app.runtime.nip46SessionsByAccountRef[signer.accountRef] = nil
+                        await signer.load()
+                    }
+                ) { $0.status == .disconnected && !$0.canDisconnect && $0.statusMessage == nil },
+                signerPage(
                     "disconnecting", "The local signer session is being removed.", .ready,
                     act: { app, signer in
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.beforeSignerRemoval = { await gate.passIfArmed() }
                         await signer.disconnectRemoteSigner()
                     }

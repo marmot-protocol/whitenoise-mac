@@ -11,10 +11,6 @@
     import MarmotKit
 
     nonisolated extension DebugFixtures {
-        static let privateKey = "nsec1faketestkeyfaketestkeyfaketestkeyfaketestkeyfaketest"
-        static let publicKey = "npub1faketestkeyfaketestkeyfaketestkeyfaketestkeyfaketest"
-        static let signerLink =
-            "bunker://\(String(repeating: "5e", count: 32))?relay=wss%3A%2F%2Frelay.example.com&secret=token"
         static let invalidSignerLink = "bunker://5e5e?relay=wss%3A%2F%2Frelay.example.com"
 
         // MARK: - Remote signer

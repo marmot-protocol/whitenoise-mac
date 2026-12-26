@@ -18,34 +18,51 @@
         let runtime: FakeMarmotRuntime
         let workspace: WorkspaceState
         let session = SessionState()
-        let durationPanelAnchor = ChatInfoPanelAnchorBox()
-        let durationPanel = ChatInfoFloatingPanel()
-        var initialMemberSearch: String?
-        var initiallyShowsDeviceBlockers = false
-        var initialPollDraft: PollDraft?
-        var imageSearchModel: WebImageSearchViewModel?
-        var initialDraftPicture: GroupDraftPicture?
-        var reportDraft: ReportMessageViewModel?
-        var groupDraft: GroupInfoEditViewModel?
-        var initialImageZoom: ImageZoomState?
-        var prepareConversation: ((AccountScope, String) -> Void)?
-        var dictationEngine: DictationEngine?
-        var translationSettingsStore: (any MessageTranslationSettingsStoring)?
-        var translationCatalog: MessageTranslationLanguageCatalog?
-        @ObservationIgnored var fileDrag: DebugDrop?
-        var gifKey: String? = "debug-screens"
-        let linkConfirmation = ExternalLinkConfirmationController()
-        var windowAppearsActive: Bool?
-        var sidebarSearchKey: SidebarSearchKey?
-        var sidebarMediaPolicy: MediaAutoDownloadPolicy?
-        var sidebarOfficials = OfficialAccounts.current
         let settings: SettingsWindowCoordinator
         let mediaLibrary: MediaLibraryWindowCoordinator
         let addProfile = AddProfileSheetModel()
+        let linkConfirmation = ExternalLinkConfirmationController()
+        /// Custom…, dropped from Chat Info's timer button. The app opens it from a menu.
+        let durationPanel = ChatInfoFloatingPanel()
+        let durationPanelAnchor = ChatInfoPanelAnchorBox()
+
+        // What a view starts with, where the app starts it empty or closed. The app's own views read these
+        // from the environment.
+        var initialMemberSearch: String?
+        var initialComposeHighlight: String?
+        var initialDraftPicture: GroupDraftPicture?
+        var initiallyShowsDeviceBlockers = false
+        var initialPollDraft: PollDraft?
+        var initialImageZoom: ImageZoomState?
+        var setupStepStart: AccountSetupStepStart?
+
+        // Models a sheet would make for itself, made here so the state can go on using them.
+        var imageSearchModel: WebImageSearchViewModel?
+        var reportDraft: ReportMessageViewModel?
+        var groupDraft: GroupInfoEditViewModel?
+
+        // What the app gets from the Mac, or from its build.
+        var dictationEngine: DictationEngine?
+        var translationSettingsStore: (any MessageTranslationSettingsStoring)?
+        var translationCatalog: MessageTranslationLanguageCatalog?
+        var gifKey: String? = "debug-screens"
+        var sidebarOfficials = OfficialAccounts.current
+        var windowAppearsActive: Bool?
+        var sidebarSearchKey: SidebarSearchKey?
+        var sidebarMediaPolicy: MediaAutoDownloadPolicy?
+
+        /// Makes the open chat's model with the state's own parts, before the app makes it with the usual ones.
+        var prepareConversation: ((AccountScope, String) -> Void)?
+        /// The files being dragged over the chat.
+        @ObservationIgnored var fileDrag: DebugDrop?
+        /// How large the window was before `resizeWindow`.
+        @ObservationIgnored private(set) var sizeBefore: NSSize?
         /// The window it shows in, for what is found by scrolling.
         @ObservationIgnored weak var window: NSWindow?
         /// Its Settings window, when it is open.
         @ObservationIgnored weak var settingsWindow: NSWindow?
+        /// Its Media & Files window, when it is open.
+        @ObservationIgnored weak var mediaLibraryWindow: NSWindow?
         /// Leaves the next profile signed in to waiting for its setup to load.
         @ObservationIgnored var holdsNextProfile = false
         /// Reads and sends kept in progress until the chat closes.
@@ -56,15 +73,11 @@
         @ObservationIgnored private var accountUpdate: Task<Void, Never>?
         @ObservationIgnored private var acting: Task<Void, Never>?
         private(set) var isFinished = false
-        private(set) var content: Content
-
-        enum Content { case standIn, nothing, app }
 
         init(
             _ scenario: DebugScenario, appearance: AppearancePreference = .system, language: AppLanguage = .system
         ) {
             self.scenario = scenario
-            content = scenario.standIn == nil ? .app : .standIn
             let profiles: [AccountSummaryFfi]
             if case .signedOut = scenario.start {
                 profiles = scenario.profiles ?? []
@@ -78,8 +91,8 @@
             var failure: MarmotKitError?
             if case .launching(let reason) = scenario.start { failure = reason }
             workspace = DebugFixtures.makeWorkspace(
-                runtime: runtime, failure: failure, appearance: appearance, language: language,
-                savesInTemporaryFolder: scenario.savesInTemporaryFolder, imageLoader: scenario.imageLoader?())
+                runtime: runtime, failure: failure, appearance: appearance, language: scenario.language ?? language,
+                imageLoader: scenario.imageLoader?())
             workspace.isOffline = scenario.isOffline
             settings = SettingsWindowCoordinator(workspace: workspace)
             settings.loginController = LaunchAtLoginController(service: DebugLaunchAtLoginService())
@@ -133,19 +146,10 @@
         /// The window is on screen: do what the user would.
         func begin() {
             guard !isFinished, acting == nil else { return }
+            // Opening the step again starts it as the app does.
+            setupStepStart = nil
             acting = Task { [weak self, act = scenario.act] in
                 if let self { await act(self) }
-            }
-        }
-
-        /// Goes on to the app’s own content. Nothing shows for a moment in between: each onboarding card
-        /// shapes the window and puts it back, so two must never share it.
-        func closeStandIn() {
-            guard content == .standIn else { return }
-            content = .nothing
-            Task {
-                try? await Task.sleep(for: .milliseconds(100))
-                content = .app
             }
         }
 
@@ -298,6 +302,54 @@
 
         // MARK: - For the states
 
+        /// Something the app reads, kept waiting until the state is left.
+        func holdRead() -> BlockingFfiGate {
+            let gate = BlockingFfiGate()
+            hold(gate)
+            return gate
+        }
+
+        /// Something the app does, kept waiting until the state is left.
+        func holdAction() -> AsyncFfiGate {
+            let gate = AsyncFfiGate()
+            hold(gate)
+            return gate
+        }
+
+        /// Always this way: a gate held as the state is being left has to open at once, or it never does.
+        func hold(_ gate: BlockingFfiGate) {
+            gate.isEnabled = true
+            heldChatReads.append(gate)
+            if isFinished { gate.release() }
+        }
+
+        func hold(_ gate: AsyncFfiGate) {
+            gate.isEnabled = true
+            heldChatActions.append(gate)
+            if isFinished { gate.release() }
+        }
+
+        /// The open chat's model, once it has one.
+        var chatModel: ConversationViewModel? { session.accountScope?.selectedConversationModel }
+
+        /// The newest message, once the chat shows its messages.
+        func lastMessage() async -> MessageItem? {
+            await wait {
+                self.hasLoadedChat && self.chatModel?.visibleMessageIds.isEmpty == false
+                    && !self.workspace.transcript.messages.isEmpty
+            }
+            return Task.isCancelled ? nil : workspace.transcript.messages.last
+        }
+
+        /// A copied mark stays for as long as its state is open.
+        static let copyConfirmationDuration = Duration.seconds(86_400)
+
+        /// Gives the app window another size until the state is left.
+        func resizeWindow(width: CGFloat, height: CGFloat) {
+            if sizeBefore == nil { sizeBefore = window?.contentView?.frame.size }
+            window?.setContentSize(NSSize(width: width, height: height))
+        }
+
         var onboarding: OnboardingCoordinator? { session.accountScope?.onboarding }
 
         func wait(until condition: () -> Bool) async {
@@ -404,35 +456,26 @@
         let app: DebugApp
 
         var body: some View {
+            let content = ContentView(
+                externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
+                addProfile: app.addProfile, mediaLibrary: app.mediaLibrary, mediaPolicy: app.sidebarMediaPolicy)
             Group {
-                switch app.content {
-                case .standIn:
-                    app.scenario.standIn?(app)
-                        .textSelection(.enabled)
-                        .environment(\.locale, app.workspace.preferredLocale)
-                        .preferredColorScheme(app.workspace.preferredColorScheme)
-                        .onChange(of: app.workspace.appearancePreference, initial: true) { _, preference in
-                            NativeAppearanceController.apply(preference)
-                        }
-                case .nothing:
-                    DebugEmptyWindow()
-                case .app:
-                    ContentView(
-                        externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
-                        addProfile: app.addProfile, mediaLibrary: app.mediaLibrary, mediaPolicy: app.sidebarMediaPolicy)
-                }
+                if let surround = app.scenario.surround { surround(app, content) } else { content }
             }
             .transformEnvironment(\.appearsActive) { active in
                 if let override = app.windowAppearsActive { active = override }
             }
             .environment(\.durationPanelAnchor, app.durationPanelAnchor)
             .environment(\.initialMemberSearch, app.initialMemberSearch)
+            .environment(\.initialComposeHighlight, app.initialComposeHighlight)
+            .environment(\.accountSetupStepStart, app.setupStepStart)
             .environment(\.initiallyShowsDeviceBlockers, app.initiallyShowsDeviceBlockers)
             .environment(\.initialPollDraft, app.initialPollDraft)
             .environment(\.initialImageZoom, app.initialImageZoom)
             .environment(\.sidebarSearchKey, app.sidebarSearchKey)
             .environment(\.officialAccounts, app.sidebarOfficials)
             .environment(\.composerGIFKey, app.gifKey)
+            .environment(\.copyConfirmationDuration, DebugApp.copyConfirmationDuration)
             .environment(app.workspace)
             .environment(app.session)
             .modifier(DebugAppUpdates(app: app))

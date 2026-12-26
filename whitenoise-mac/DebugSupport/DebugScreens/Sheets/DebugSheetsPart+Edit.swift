@@ -49,9 +49,9 @@
                 }
                 if [.failed, .imageOnly, .textOnly, .both, .saving].contains(state) { _ = await model.save() }
             }
-            scenario.standIn = { app in
+            scenario.surround = { app, content in
                 @Bindable var app = app
-                return AnyView(content(app).environment(\.groupEditDraft, $app.groupDraft))
+                return AnyView(content.environment(\.groupEditDraft, $app.groupDraft))
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard let model = app.groupDraft else { return false }

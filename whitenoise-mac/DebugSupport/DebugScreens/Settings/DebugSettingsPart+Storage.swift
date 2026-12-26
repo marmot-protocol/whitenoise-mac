@@ -22,7 +22,7 @@
                     case .readError:
                         app.runtime.attachmentDownloadPolicyError = MarmotKitError.StorageBusy(details: "busy")
                     case .picking, .saving:
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.beforeStorageSave = { await gate.passIfArmed() }
                     case .failed: app.runtime.beforeStorageSave = { throw MarmotKitError.StorageBusy(details: "busy") }
                     default: break
@@ -32,8 +32,7 @@
                     app.workspace.mediaDownloadDestinationPath = "/Users/alice/Downloads"
                     guard let limits = model(app)?.storage, scene != .readError else { return }
                     if scene == .loading {
-                        app.heldChatActions.append(app.runtime.settingsReadGate)
-                        app.runtime.settingsReadGate.isEnabled = true
+                        app.hold(app.runtime.settingsReadGate)
                         return
                     }
                     await app.wait { limits.policy != nil }
@@ -140,13 +139,13 @@
                 cacheBytes: count == 0 ? 0 : 18 << 20)
             switch scene {
             case .loading:
-                let gate = hold(app)
+                let gate = app.holdAction()
                 runtime.beforeUsageRead = { await gate.passIfArmed() }
             case .usageError: runtime.attachmentStorageUsageError = MarmotKitError.StorageBusy(details: "busy")
             case .chatError: runtime.beforeChatSizes = { _ in throw MarmotKitError.StorageBusy(details: "busy") }
             case .paging, .moreError:
                 runtime.chatSizePageLength = 1
-                let gate = hold(app)
+                let gate = app.holdAction()
                 runtime.beforeChatSizes = { more in
                     if more {
                         if scene == .moreError { throw MarmotKitError.StorageBusy(details: "busy") }
@@ -154,23 +153,22 @@
                     }
                 }
             case .clear:
-                app.heldChatActions.append(runtime.clearAvatarCacheGate)
-                runtime.clearAvatarCacheGate.isEnabled = true
+                app.hold(runtime.clearAvatarCacheGate)
             case .clearFailed: runtime.clearAvatarCacheError = MarmotKitError.StorageBusy(details: "busy")
             case .older, .chatAll, .chatOlder:
-                let gate = hold(app)
+                let gate = app.holdAction()
                 runtime.beforeBulkRemoval = { await gate.passIfArmed() }
             case .olderFailed, .chatFailed:
                 runtime.bulkAttachmentRemovalError = MarmotKitError.StorageBusy(details: "busy")
             case .tableLoading, .moreFiles:
-                let gate = hold(app)
+                let gate = app.holdAction()
                 runtime.beforeLargestFiles = { more in if more == (scene == .moreFiles) { await gate.passIfArmed() } }
             case .tableError, .filesFailed:
                 runtime.beforeLargestFiles = { more in
                     if more == (scene == .filesFailed) { throw MarmotKitError.StorageBusy(details: "busy") }
                 }
             case .removing:
-                let gate = hold(app)
+                let gate = app.holdAction()
                 runtime.attachmentLocalAssetsHook = { await gate.passIfArmed() }
             default: break
             }
@@ -235,6 +233,14 @@
                     case .clear, .older, .chatAll, .chatOlder, .removing: return storage.operation != nil
                     case .clearFailed, .olderFailed, .chatFailed, .rowError: return storage.failedOperation != nil
                     case .selected: return app.shows("Remove")
+                    case .empty: return app.showsText("0 attachments")
+                    case .noChats, .emptyTable, .noUsage: return app.showsText("No downloaded attachments")
+                    case .missing: return app.showsText("Conversation unavailable")
+                    case .chat: return app.showsText("Book Club, 4 attachments")
+                    case .pending: return app.showsText("Weekend walks, 4 attachments")
+                    case .moving: return app.showsText("Updating Attachment Storage")
+                    case .paused: return app.showsText("Attachment Storage Update Paused")
+                    case .compacting: return app.showsText("Reclaiming Space")
                     default:
                         return scene.inTable
                             ? storage.attachmentPages(.account).pageCount > 0 : storage.chats.pageCount > 0
@@ -292,7 +298,7 @@
                 storagePage("couldn’t load", "The file list could not be read.", .tableError),
                 storagePage("couldn’t load more", "Only the first page could be read.", .filesFailed),
                 storagePage("removing a file", "One file is being removed.", .removing),
-                storagePage("couldn’t remove", "The selected file is no longer available.", .rowError),
+                storagePage("couldn’t remove", "The largest file couldn’t be removed.", .rowError),
             ])
 
         static let removeFiles = DebugSection(

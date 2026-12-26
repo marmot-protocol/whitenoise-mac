@@ -39,14 +39,18 @@
         static let roles = DebugSection(
             "Leaving as Admin",
             [
-                info("last admin", "Choose a successor before leaving this group.", sole, bottom: true),
+                info(
+                    "last admin", "Choose a successor before leaving this group.", sole, bottom: true,
+                    see: ["You're the only admin"]),
                 info(
                     "step down", "Dan will still be an admin after you step down.", bottom: true,
                     act: press("Step Down as Admin…"), place: .sheet, check: showing("Step Down")),
-                info("last person", "You can remove the group from this Mac.", alone, bottom: true),
+                info(
+                    "last person", "You can remove the group from this Mac.", alone, bottom: true,
+                    see: ["You're the only one left in this chat"]),
                 info(
                     "nobody eligible", "None of the other members can become an admin.", sole, bottom: true,
-                    prepare: { unpromotable($0) }),
+                    prepare: { unpromotable($0) }, see: ["no one here who can take over"]),
                 info(
                     "can’t leave", "There’s nobody eligible to take over.", sole, bottom: true,
                     prepare: { unpromotable($0) }, act: { await $0.workspace.prepareSelectedChatLeave() },
@@ -95,7 +99,8 @@
                     prepare: blockedLeave(cancel: false)),
                 info(
                     "request sent", "The group hasn’t processed your request yet.", bottom: true,
-                    prepare: { $0.runtime.groupManagementStateById[id]?.leaveRequestPending = true }),
+                    prepare: { $0.runtime.groupManagementStateById[id]?.leaveRequestPending = true },
+                    hide: ["Leave Group…"]),
                 info(
                     "leaving", "Your request to leave is being sent.", bottom: true,
                     act: {
@@ -105,7 +110,7 @@
                 info(
                     "cancelling", "You chose to withdraw your request.", sole, bottom: true, prepare: blockedLeave(),
                     act: { app in
-                        hold(app, app.runtime.composerActionGate)
+                        app.hold(app.runtime.composerActionGate)
                         await app.session.accountScope?.selectedConversationModel?.cancelBlockedLeave()
                     }, check: { $0.session.accountScope?.selectedConversationModel?.isCancellingLeave == true }),
                 info(
@@ -123,19 +128,19 @@
                     club.with {
                         $0.membership = .left
                         $0.isMine = false
-                    }),
+                    }, see: ["You left this group"]),
                 info(
                     "removed", "An admin removed you from this group.",
                     club.with {
                         $0.membership = .removed
                         $0.isMine = false
-                    }),
+                    }, see: ["You were removed from this group"]),
                 info(
                     "device removed", "This Mac no longer belongs to the group.",
                     club.with {
                         $0.membership = .deviceRemoved
                         $0.isMine = false
-                    }),
+                    }, see: ["This device is no longer in this chat"]),
                 info(
                     "remove from this mac", "You chose to remove a group you left.",
                     club.with {

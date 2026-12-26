@@ -17,7 +17,7 @@
                 [DebugMessage(.carol, "Last chance to claim your prize!", 8)]
             ).preparing { app in
                 app.runtime.isModerationReportingAvailable = state != .groupOnly
-                if state == .sending { app.runtime.reportGate = hold(app) }
+                if state == .sending { app.runtime.reportGate = app.holdAction() }
                 if state == .failed { app.runtime.reportFailure = .TransportClosed }
                 if state == .partial { app.runtime.moderationReportError = MarmotKitError.TransportClosed }
             }.then { app in
@@ -56,12 +56,6 @@
                 }
             }
         }
-        static func holdRead(_ app: DebugApp) -> BlockingFfiGate {
-            let gate = BlockingFfiGate()
-            gate.isEnabled = true
-            app.heldChatReads.append(gate)
-            return gate
-        }
         private enum Review { case cards, more, empty, confirm, dismissing, error, loading, paging }
         private static func review(_ title: String, _ note: String, _ state: Review) -> DebugScreen {
             let scenario = DebugScenario.chat(DebugChats.all[0].messages).preparing { app in
@@ -77,11 +71,11 @@
                 runtime.contentReportPage = .init(
                     reports: state == .empty || state == .loading ? [] : state == .cards ? reports : [reports[0]],
                     nextCursor: paging || state == .more ? "older" : nil)
-                if paging { runtime.nextReportsGate = holdRead(app) }
-                if state == .dismissing { runtime.dismissReportGate = hold(app) }
+                if paging { runtime.nextReportsGate = app.holdRead() }
+                if state == .dismissing { runtime.dismissReportGate = app.holdAction() }
                 if state == .error { runtime.dismissReportFailure = .TransportClosed }
             }.then { app in
-                app.window?.setContentSize(NSSize(width: 1180, height: 1100))
+                app.resizeWindow(width: 1180, height: 1100)
                 await app.openChatInfo(scrollingToEnd: true)
                 guard let model = app.session.accountScope?.safetyModel(groupIdHex: DebugChat.id(0)) else { return }
                 await app.wait { app.showsText("Reports") }

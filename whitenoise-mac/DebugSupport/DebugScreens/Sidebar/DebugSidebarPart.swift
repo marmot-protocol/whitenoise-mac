@@ -44,6 +44,23 @@
                     }
                 ).shows { $0.hasLoadedChat && $0.sidebarRows.count == 11 },
                 DebugScreen(
+                    "leaving a busy group", "A muted group still has a mention and over a hundred unread messages.",
+                    .chats(
+                        DebugChat(
+                            4, "North Harbour Community Garden Volunteers", [.dan, .erin],
+                            [DebugMessage(.dan, "@Alice can you bring the seeds?", 4).mentioning(.me)]
+                        ).with {
+                            $0.isMuted = true
+                            $0.unread = 126
+                            $0.unreadMentions = 1
+                            $0.changeRow = { $0.leaveRequestPending = true }
+                        })
+                ).shows { app in
+                    app.sidebarRows.contains {
+                        $0.row.leaveRequestPending && $0.row.muted && $0.row.unreadMention && $0.row.unreadCount > 99
+                    }
+                },
+                DebugScreen(
                     "long and missing names", "Some names fill the row and others are missing altogether.",
                     rows([
                         DebugChat(
@@ -125,8 +142,7 @@
                         app.runtime.openPresentedChatListErrors = [MarmotKitError.StorageFull(details: "chat list")]
                     }
                     let gate = app.runtime.openPresentedChatListGate
-                    gate.isEnabled = true
-                    app.heldChatActions.append(gate)
+                    app.hold(gate)
                 })
         }
 

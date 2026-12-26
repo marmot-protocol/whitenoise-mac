@@ -19,8 +19,7 @@
                     },
                 DebugScreen(
                     "longer labels", "German labels share the smallest window with a long conversation name.",
-                    smallWindow.preparing { app in
-                        app.workspace.languagePreference = .german
+                    smallWindow.speaking(.german).preparing { app in
                         app.add(
                             DebugChat(
                                 0, "North Harbour Community Garden and Allotment Association", [.dan, .carol, .erin],
@@ -97,19 +96,22 @@
                 ).shows { $0.hasLoadedChat && $0.workspace.backgroundStatus != nil },
                 DebugScreen(
                     "unsent messages", "Quitting would lose a message that hasn’t been sent.",
-                    .chat([DebugMessage(.me, "I’ll bring the books.", 1).failed]).then { app in
+                    DebugScenario(act: { app in
                         await app.wait { app.hasLoadedChat }
-                        guard let window = app.window, !Task.isCancelled else { return }
-                        // Present the same alert as a sheet so the picker can move on without quitting.
-                        NoDefaultConfirmationContent(
-                            title: L10n.string("Quit with Unsent Messages?"),
-                            message: L10n.string("Messages that haven’t been sent yet will be lost if you quit now."),
-                            choices: [.init(title: L10n.string("Quit")) {}], cancelTitle: L10n.string("Cancel")
-                        ).runModal { alert in
+                        guard let window = app.window, let chat = app.workspace.selectedComposerDraftKey,
+                            !Task.isCancelled
+                        else { return }
+                        app.workspace.pendingOutgoingTextMessagesByConversation[chat] = [
+                            PendingOutgoingTextMessage(text: "I’ll bring the books.", state: .failed)
+                        ]
+                        guard !QuitConfirmation(workspace: app.workspace, ask: { false }).mayQuit() else { return }
+                        // The app's own question, as a sheet: a modal alert would stop the list of states too.
+                        // Quit only closes it.
+                        QuitConfirmation.question {}.runModal { alert in
                             alert.beginSheetModal(for: window)
                             return .cancel
                         }
-                    }
+                    })
                 ).shows(in: .sheet) { $0.hasLoadedChat && $0.window?.attachedSheet != nil },
                 DebugScreen(
                     "check a link", "A link points somewhere different from its label.",
@@ -131,7 +133,7 @@
 
         private static var smallWindow: DebugScenario {
             DebugScenario(act: { app in
-                app.window?.setContentSize(NSSize(width: ChatInfoWindowMinimum.fullWidth, height: 620))
+                app.resizeWindow(width: ChatInfoWindowMinimum.fullWidth, height: 620)
             })
         }
 

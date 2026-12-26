@@ -30,6 +30,24 @@
                 ))
         }
 
+        /// Try Again was pressed on a step that failed, and it is still looking.
+        private static func tryingAgain(_ step: OnboardingStepFfi) -> DebugScreen {
+            DebugScreen(
+                "trying again", "Try Again was pressed and the step is being checked.",
+                scenario(
+                    setup: .init(
+                        snapshot: DebugSetup.snapshot(
+                            at: DebugSetup.step(
+                                step, .retryableFailure, issues: [.timedOut], actions: [.retry, .continueWithout])),
+                        reviewing: step),
+                    script: DebugSetupScript(retriesForever: true),
+                    act: { app in
+                        await app.wait { app.canPress("Try Again") }
+                        await app.press("Try Again")
+                    })
+            ).shows(in: .card) { $0.onboarding?.isBusy == true && $0.shows("Try Again") }
+        }
+
         private static func showsSetupError(_ app: DebugApp) -> Bool {
             guard let error = app.onboarding?.error else { return false }
             return app.showsText(error)
@@ -120,6 +138,16 @@
                     scenario(setup: .init(snapshot: lastStepWaiting))
                 )
                 .council("onb-setup-done"),
+                DebugScreen(
+                    "opening chats", "Open Chats was pressed and the chats are on their way.",
+                    scenario(
+                        setup: .init(snapshot: lastStepWaiting),
+                        act: { app in
+                            await app.wait { app.canPress("Open Chats") }
+                            app.hold(app.runtime.listAccountsGate)
+                            await app.press("Open Chats")
+                        })
+                ).shows(in: .card) { $0.showsText("Opening Chats…") },
             ]
         }
 
@@ -134,14 +162,7 @@
 
         private static var hoveredStep: DebugScreen {
             var scene = scenario(setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.addProfile)))
-            scene.standIn = { app in
-                AnyView(
-                    ContentView(
-                        externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
-                        addProfile: app.addProfile, mediaLibrary: app.mediaLibrary,
-                        mediaPolicy: app.sidebarMediaPolicy
-                    ).environment(\.initiallyHoveredSetupStep, .profile))
-            }
+            scene.surround = { AnyView($1.environment(\.initiallyHoveredSetupStep, .profile)) }
             return DebugScreen("reviewable row", "The pointer is over the profile step.", scene)
                 .shows(in: .card) { $0.onboarding?.currentStep?.step == .profile && $0.canPress("Review and Continue") }
         }
@@ -216,6 +237,7 @@
                 lookup("service can’t be reached", .unreachable),
                 lookup("profile can’t be read", .malformed),
                 lookup("couldn’t load, other reason", .accessRestricted),
+                tryingAgain(.profile),
                 setup(
                     "couldn’t load, no way to skip", "Only Try Again is offered.",
                     DebugSetup.step(.profile, .retryableFailure, issues: [.timedOut], actions: [.retry])),
@@ -266,6 +288,7 @@
                     "only Try Again", "Nothing else is offered.",
                     DebugSetup.step(
                         step, .retryableFailure, issues: [.unreachable], endpoint: endpoint, actions: [.retry])),
+                tryingAgain(step),
                 setup("editing the list", "Opened with Edit.", defaults, mode: .editing),
                 setup("searching another relay", "Opened with Find My Relays.", defaults, mode: .searching),
                 setup(
@@ -314,14 +337,13 @@
 
         static var secureMessaging: [DebugScreen] {
             [
-                DebugScreen(
+                pressed(
                     "preparing", "Try Again was pressed and it’s being set up.",
-                    scenario(
+                    on: scenario(
                         setup: .init(
                             snapshot: DebugSetup.snapshot(at: failedSecureMessaging), reviewing: .keyPackage),
-                        script: DebugSetupScript(retriesForever: true),
-                        act: { await $0.onboarding?.retry(.keyPackage) }
-                    )),
+                        script: DebugSetupScript(retriesForever: true)),
+                    "Try Again", showing: "Preparing secure messaging"),
                 setup("couldn’t prepare", "Publishing didn’t finish.", failedSecureMessaging),
                 setup(
                     "relay can’t be reached", "The relay it publishes to didn’t answer.",

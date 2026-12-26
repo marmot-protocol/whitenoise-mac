@@ -11,12 +11,27 @@
     import SwiftUI
 
     extension DebugChatPart {
+        private static func warning(_ title: String, _ note: String, _ media: DebugMedia) -> DebugScreen {
+            DebugScreen(
+                title, note,
+                .chat([DebugMessage(.dan, "", 10).carrying(media)]).then { app in
+                    guard let item = await app.lastMessage(), let file = item.mediaAttachments.first else { return }
+                    await app.wait {
+                        if case .loaded = app.workspace.mediaDownloadState(for: item, attachment: file) { return true }
+                        return false
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    await app.pressInMessage(media.fileName, includingDetail: true)
+                }
+            ).shows(in: .sheet) { $0.shows("Open Anyway") }
+        }
+
         static let playback = DebugSection(
             "Playback in Chat",
             [
                 DebugScreen(
                     "playing a voice message", "A voice message is playing.",
-                    .chat([DebugMessage(.dan, "", 10).carrying(quiet(30))]).then { app in
+                    .chat([DebugMessage(.dan, "", 10).carrying(.silence(seconds: 30))]).then { app in
                         await app.pressInMessage("Play")
                     }
                 ).shows { $0.chatModel?.voicePlayback.isPlaying == true },
@@ -37,27 +52,19 @@
                         await app.pressInMessage("Play video")
                     }
                 ).shows { $0.messageControl(named: "Retry video") != nil },
-                DebugScreen(
+                warning(
                     "file warning", "A file called a PDF could run a program.",
-                    .chat([
-                        DebugMessage(.dan, "", 10).carrying(
-                            .file("Installer.app.pdf", "application/pdf", kind: .executable, openClass: .runsCode))
-                    ]).then { app in
-                        guard let item = await app.lastMessage(), let file = item.mediaAttachments.first else { return }
-                        await app.wait {
-                            if case .loaded = app.workspace.mediaDownloadState(for: item, attachment: file) {
-                                return true
-                            }
-                            return false
-                        }
-                        try? await Task.sleep(for: .milliseconds(250))
-                        await app.pressInMessage("Installer.app.pdf", includingDetail: true)
-                    }
-                ).shows(in: .sheet) { $0.shows("Open Anyway") },
+                    .file("Installer.app.pdf", "application/pdf", kind: .executable, openClass: .runsCode)),
+                warning("archive warning", "Opening the archive would extract its contents.", .zip()),
+                warning(
+                    "wrong file type", "A document sent as plain text turns out to be a PDF.",
+                    DebugMedia(
+                        fileName: "Notes.pdf", mediaType: "text/plain", data: DebugMedia.pdf().data,
+                        kind: .pdf, openClass: .document, declaredMatch: .differs)),
                 DebugScreen(
                     "waiting for the next recording", "The next voice message is still downloading.",
                     .chat([
-                        DebugMessage(.dan, "", 12).carrying(quiet(1)),
+                        DebugMessage(.dan, "", 12).carrying(.silence(seconds: 1)),
                         DebugMessage(.dan, "", 10).carrying(.voice(seconds: 8)),
                     ]).preparing { $0.holdDownload() }.then { app in
                         guard await app.lastMessage() != nil, let item = app.workspace.transcript.messages.first,
@@ -74,7 +81,8 @@
                             })
                         app.chatModel?.voicePlayback.play(
                             itemID: VoicePlaybackItemID(messageId: item.id, attachmentId: audio.id),
-                            payload: VoicePlaybackPayload(payloadID: audio.id, data: quiet(1).data))
+                            payload: VoicePlaybackPayload(
+                                payloadID: audio.id, data: DebugMedia.silence(seconds: 1).data))
                     }
                 ).shows { app in
                     guard let playback = app.chatModel?.voicePlayback else { return false }
@@ -96,30 +104,17 @@
                 save("saving a photo", "A photo is still being saved.", .saving, viewer: true),
                 save("saved a photo", "The photo has been saved.", .saved, viewer: true),
             ])
-        private static func quiet(_ seconds: Double) -> DebugMedia {
-            let voice = DebugMedia.voice(seconds: seconds)
-            var bytes = voice.data
-            bytes.resetBytes(in: 44..<bytes.count)
-            return .file(voice.fileName, "audio/wav", kind: .wave, openClass: .media, data: bytes)
-        }
         private enum Save { case saving, saved, failed }
         private static func save(_ title: String, _ note: String, _ state: Save, viewer: Bool = false) -> DebugScreen {
             let picture = DebugMedia.photo(.sea)
-            var scene = DebugScenario.chat([
+            let scene = DebugScenario.chat([
                 DebugMessage(.dan, "", 10).carrying(state == .failed ? picture.unavailable : picture)
             ])
-            scene.savesInTemporaryFolder = true
             return DebugScreen(
                 title, note,
                 scene.preparing { app in
                     if state == .saving { app.holdDownload() }
                 }.then { app in
-                    let root = URL(fileURLWithPath: app.runtime.storageRootPath)
-                    let store = app.workspace.mediaDownloadDestinationStore
-                    guard store.defaultFolderURL?.path == root.path, !store.alwaysAsksWhereToSave else { return }
-                    do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) } catch {
-                        return
-                    }
                     if viewer {
                         await app.pressInMessage("Open image")
                         await app.press("Download")
@@ -140,7 +135,18 @@
             [
                 hover("received message", "The pointer is over a friend’s message.", .received),
                 hover("own message", "The pointer is over a sent message.", .own),
+                hover("message that didn’t send", "Retry and Delete appear beside it.", .undelivered),
+                hover("message that never left", "The Mac can only remove it.", .unsent),
                 hover("quick reactions", "The reader can pick a quick reaction.", .quick),
+                hover(
+                    "reacted already", "The heart was the reader’s own pick.", .quick,
+                    on: DebugMessage(.dan, "See you at the lake!", 10).reacted("❤️", by: [.me, .carol])),
+                hover(
+                    "reacting to own message", "The bubble stays marked while the reactions are open.", .quick,
+                    on: DebugMessage(.me, "See you at the lake!", 10)),
+                hover(
+                    "reacting to a lone emoji", "Without a bubble, the space around it is marked.", .quick,
+                    on: DebugMessage(.dan, "🎉", 10)),
                 hover("all emoji", "The reader can choose any reaction.", .full),
                 hover("selecting", "The pointer is over the next message to select.", .selecting),
                 hover("poll choice", "The reader is considering Thursday.", .poll),
@@ -148,15 +154,20 @@
                 save("saved", "The photo was saved.", .saved),
                 save("failed", "The photo couldn’t be saved.", .failed),
             ])
-        private enum Hover { case own, received, quick, full, selecting, poll }
-        private static func hover(_ title: String, _ note: String, _ state: Hover) -> DebugScreen {
+        private enum Hover { case own, received, undelivered, unsent, quick, full, selecting, poll }
+        private static func hover(_ title: String, _ note: String, _ state: Hover, on message: DebugMessage? = nil)
+            -> DebugScreen
+        {
             let item =
-                state == .poll
-                ? DebugMessage(.carol, "Which day?", 10).poll([("Thursday", 0), ("Friday", 0)])
-                : DebugMessage(state == .own ? .me : .dan, "See you at the lake!", 10)
+                message
+                ?? (state == .poll
+                    ? DebugMessage(.carol, "Which day?", 10).poll([("Thursday", 0), ("Friday", 0)])
+                    : DebugMessage(
+                        [.own, .undelivered, .unsent].contains(state) ? .me : .dan, "See you at the lake!", 10))
+            let shown = state == .undelivered ? item.sending : state == .unsent ? item.failed : item
             return DebugScreen(
                 title, note,
-                .chat([DebugMessage(.carol, "I’ll bring a picnic.", 15), item]).then { app in
+                .chat([DebugMessage(.carol, "I’ll bring a picnic.", 15), shown]).then { app in
                     guard await app.lastMessage() != nil else { return }
                     if state == .selecting, let first = app.workspace.transcript.messages.first {
                         app.workspace.beginMessageSelection(first)
@@ -168,6 +179,11 @@
                 }
             ).shows { app in
                 if state == .selecting { return app.workspace.isTimelineSelectionMode }
+                if state == .undelivered || state == .unsent {
+                    return (app.messageControl(named: "Retry") != nil) == (state == .undelivered)
+                        && app.messageControl(named: state == .unsent ? "Remove" : "Delete…") != nil
+                        && app.messageControl(named: "React") == nil
+                }
                 if state == .poll { return app.messageControl(named: "Thursday") != nil }
                 if state == .quick { return app.shows("More Emoji") }
                 if state == .full { return app.shows("Smileys & People") || app.shows("Custom Emoji") }
@@ -184,7 +200,7 @@
             }
             return false
         }
-        fileprivate func hoverLastBubble(_ option: String = "") {
+        func hoverLastBubble(_ option: String = "") {
             guard let cell = lastChatCell else { return }
             cell.host.rootView = AnyView(cell.host.rootView.environment(\.initialRowHover, option))
         }

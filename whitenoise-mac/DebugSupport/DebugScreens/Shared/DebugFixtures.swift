@@ -19,6 +19,11 @@
         /// The chat that is open in the app window.
         static var groupIdHex: String { DebugChats.all[0].id }
 
+        static let privateKey = "nsec1faketestkeyfaketestkeyfaketestkeyfaketestkeyfaketestkeyfak"
+        static let publicKey = "npub1faketestkeyfaketestkeyfaketestkeyfaketestkeyfaketest"
+        static let signerLink =
+            "bunker://\(String(repeating: "5e", count: 32))?relay=wss%3A%2F%2Frelay.example.com&secret=token"
+
         static let account = makeAccount()
         static let otherAccount = makeAccount(label: "debug-bob", id: otherAccountIdHex)
         static let thirdAccount = makeAccount(label: "debug-gina", id: String(repeating: "61a0", count: 16))
@@ -75,6 +80,7 @@
             // As every released MarmotKit is.
             runtime.deviceGroupsEnabled = true
             runtime.keepsPublishedProfiles = true
+            runtime.revealedPrivateKey = privateKey
             runtime.deviceLinking.announcesLinkChanges = true
             return runtime
         }
@@ -113,11 +119,12 @@
         @MainActor
         static func makeWorkspace(
             runtime: FakeMarmotRuntime, failure: MarmotKitError?, appearance: AppearancePreference,
-            language: AppLanguage, savesInTemporaryFolder: Bool = false,
-            imageLoader: (any GroupImageSourceLoading)? = nil
+            language: AppLanguage, imageLoader: (any GroupImageSourceLoading)? = nil
         ) -> WorkspaceState {
             let cacheRoot = URL(fileURLWithPath: runtime.storageRootPath)
                 .appendingPathComponent("media-cache", isDirectory: true)
+            let downloads = cacheRoot.deletingLastPathComponent().appendingPathComponent("Downloads", isDirectory: true)
+            try? FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
             let cacheKey = SymmetricKey(size: .bits256)
             let preferences = AppPreferencesStore.makeEphemeral()
             preferences.languagePreference = language
@@ -128,15 +135,15 @@
                     clipboardScrubber: RemoteSignerClipboardScrubber(pasteboard: DebugSignerPasteboard())),
                 copyTextHandler: { _, _ in runtime.copiedInDebugWindow = true },
                 privateKeyExportDestinationPicker: { _, _ in nil },
+                groupImageSearchClient: DebugImageSearch(),
                 groupImageSourceLoader: imageLoader,
+                nip05Resolver: DebugAddressResolver(),
                 mediaDiskCache: MessageMediaDiskCache(
                     directoryResolver: { cacheRoot }, keyProvider: { cacheKey }, keyDeleter: {}
                 ),
                 preferences: preferences,
-                mediaDownloadDestinationStore: savesInTemporaryFolder
-                    ? UserDefaultsMediaDownloadDestinationStore(
-                        defaults: EphemeralUserDefaults(), downloadsFolder: cacheRoot.deletingLastPathComponent())
-                    : nil,
+                mediaDownloadDestinationStore: UserDefaultsMediaDownloadDestinationStore(
+                    defaults: preferences.defaults, downloadsFolder: downloads),
                 clientFactory: {
                     if let failure { throw failure }
                     return runtime
@@ -166,9 +173,30 @@
         func unregister() { status = .notRegistered }
         func openSystemSettings() {}
     }
+
+    /// Pastes the made-up signer link, whatever is on the real clipboard.
     @MainActor private final class DebugSignerPasteboard: RemoteSignerPasteboard {
         let changeCount = 0
-        func readString() -> String? { nil }
+        func readString() -> String? { DebugFixtures.signerLink }
         func clearContents() {}
+    }
+
+    /// Finds the made-up pictures, whatever is searched for.
+    nonisolated struct DebugImageSearch: GroupImageSearchClient {
+        func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
+            let results = DebugPictures.Scene.allCases.map { scene in
+                let url = "https://pictures.invalid/debug-screens/\(scene.rawValue).jpg"
+                return GroupImageSearchResult(
+                    id: scene.rawValue, title: scene.rawValue.capitalized, imageURL: url, thumbnailURL: url,
+                    creator: "Priya", license: "by", attribution: nil, sourceURL: url, width: 480, height: 360,
+                    licenseVersion: "4.0", licenseURL: "https://pictures.invalid/debug-screens/licence")
+            }
+            return GroupImageSearchPage(results: results, page: page, hasMorePages: false)
+        }
+    }
+
+    /// Knows nobody, and asks no server.
+    private struct DebugAddressResolver: NIP05Resolving {
+        func accountReference(for identifier: String) async throws -> String { throw NIP05ResolutionError.notFound }
     }
 #endif

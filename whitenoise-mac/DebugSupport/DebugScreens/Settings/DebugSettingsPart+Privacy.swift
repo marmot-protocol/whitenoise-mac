@@ -30,7 +30,7 @@
         enum PrivacyScene {
             case normal, ready, unconfigured, unsupportedBuild, configurationRejected, confirmLogs, confirmErase,
                 erasing, loading, saving, audit, error
-            case logs, uploaded, uploading, clearing, retention, retentionError, retentionSave
+            case logs, uploaded, partlyUploaded, keptHere, uploading, clearing, retention, retentionError, retentionSave
         }
         static func privacyPage(_ title: String, _ note: String, _ scene: PrivacyScene) -> DebugScreen {
             page(
@@ -39,7 +39,11 @@
                 prepare: { app in
                     let runtime = app.runtime
                     if scene == .normal { blockPeople(app) }
-                    if [.logs, .uploaded, .uploading, .clearing, .confirmLogs].contains(scene) { logs(app) }
+                    if [.logs, .uploaded, .partlyUploaded, .keptHere, .uploading, .clearing, .confirmLogs].contains(
+                        scene)
+                    {
+                        logs(app)
+                    }
                     let status: DiagnosticsExporterStatusFfi? =
                         switch scene {
                         case .ready: .ready
@@ -56,20 +60,27 @@
                     }
                     switch scene {
                     case .loading:
-                        app.heldChatReads.append(runtime.auditLogFilesGate)
+                        app.hold(runtime.auditLogFilesGate)
                         runtime.auditLogFilesGateEnabled = true
                     case .error: runtime.usageDiagnosticsStatusError = MarmotKitError.StorageBusy(details: "busy")
                     case .saving:
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         runtime.beforeConsentSave = { gate.passIfArmed() }
                     case .audit:
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         runtime.beforeAuditSave = { await gate.passIfArmed() }
+                    case .uploaded, .partlyUploaded:
+                        let left: UInt64 = scene == .uploaded ? 0 : 1
+                        runtime.nextAuditLogTrackerUpdate = .init(
+                            enabled: true,
+                            v5: .init(
+                                acceptedBatches: 3, pendingAccounts: left, blockedAccounts: left, idleAccounts: 0,
+                                skippedReason: nil))
                     case .uploading:
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         runtime.beforeAuditUpload = { await gate.passIfArmed() }
                     case .clearing:
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         runtime.beforeAuditDeletion = { await gate.passIfArmed() }
                     case .retentionError: runtime.auditLogRetentionError = MarmotKitError.StorageBusy(details: "busy")
                     default: break
@@ -86,11 +97,10 @@
                     case .erasing: app.workspace.isDeletingAllData = true
                     case .saving: await data.setEnabled(true)
                     case .audit: await data.setAuditEnabled(true)
-                    case .uploaded, .uploading: await data.uploadAuditLogs()
+                    case .uploaded, .partlyUploaded, .keptHere, .uploading: await data.uploadAuditLogs()
                     case .clearing: await data.deleteAllAuditLogs()
                     case .retention:
-                        app.heldChatReads.append(app.runtime.auditLogRetentionGate)
-                        app.runtime.auditLogRetentionGate.isEnabled = true
+                        app.hold(app.runtime.auditLogRetentionGate)
                         await data.retention.load()
                     case .retentionSave:
                         app.runtime.auditLogRetentionError = MarmotKitError.StorageBusy(details: "busy")
@@ -106,12 +116,18 @@
                     case .saving: return data.isSavingUsage
                     case .audit: return data.isSavingAudit
                     case .error: return data.error != nil
-                    case .uploaded: return data.auditUploadStatus != nil
+                    case .uploaded: return app.showsText("Audit logs sent.")
+                    case .partlyUploaded: return app.showsText("Some accounts could not send their audit logs.")
+                    case .keptHere: return app.showsText("No audit destination is configured")
                     case .uploading: return data.isUploadingAuditLogs
                     case .clearing: return data.isDeletingAuditLogs
                     case .retention: return data.retention.isBusy && data.retention.retention != nil
                     case .retentionError, .retentionSave: return data.retention.error != nil
                     case .logs, .confirmLogs: return !data.auditLogFiles.isEmpty
+                    case .ready: return app.showsText("Ready to share")
+                    case .unconfigured: return app.showsText("Not configured")
+                    case .unsupportedBuild: return app.showsText("Unavailable in this build")
+                    case .configurationRejected: return app.showsText("Configuration rejected")
                     default: return data.hasLoadedAuditLogs && data.showsRetention
                     }
                 })
@@ -127,7 +143,7 @@
                         app.runtime.usageSettings.policyRevision = ""
                         app.runtime.usageSettings.previouslyEnabled = scene == .again
                         if scene == .saving {
-                            let gate = pause(app)
+                            let gate = app.holdRead()
                             app.runtime.beforeConsentSave = { gate.passIfArmed() }
                         }
                         if scene == .toggle || scene == .done {
@@ -166,7 +182,7 @@
                     app.workspace.developerMode = scene != .off
                     if scene != .empty { logs(app, empty: scene == .zero) }
                     if scene == .loading {
-                        app.heldChatReads.append(app.runtime.auditLogFilesGate)
+                        app.hold(app.runtime.auditLogFilesGate)
                         app.runtime.auditLogFilesGateEnabled = true
                     }
                     if scene == .error { app.runtime.auditFilesError = .StorageBusy(details: "busy") }
@@ -176,7 +192,7 @@
                     await bottom(app)
                     if scene == .refresh || scene == .row || scene == .latest {
                         await app.wait { data.hasLoadedAuditLogs && !data.isLoadingAuditLogs }
-                        app.heldChatReads.append(app.runtime.auditLogFilesGate)
+                        app.hold(app.runtime.auditLogFilesGate)
                         app.runtime.auditLogFilesGateEnabled = true
                     }
                     switch scene {
@@ -221,6 +237,8 @@
             [
                 privacyPage("stored logs", "Several diagnostic logs are stored on this Mac.", .logs),
                 privacyPage("upload complete", "The last upload has finished.", .uploaded),
+                privacyPage("partly uploaded", "Some accounts still have logs to send.", .partlyUploaded),
+                privacyPage("nowhere to upload", "This build has nowhere to send the logs.", .keptHere),
                 privacyPage("uploading", "The stored logs are being shared.", .uploading),
                 privacyPage("clearing", "Old logs are being removed.", .clearing),
                 privacyPage("reading retention", "The retention period is being checked again.", .retention),

@@ -38,13 +38,16 @@ struct QuitConfirmation {
         var quits = false
         // Quitting from the Dock does not bring the app forward.
         NSApp.activate()
+        question { quits = true }.runModal()
+        return quits
+    }
+
+    static func question(quit: @escaping () -> Void) -> NoDefaultConfirmationContent {
         NoDefaultConfirmationContent(
             title: L10n.string("Quit with Unsent Messages?"),
             message: L10n.string("Messages that haven’t been sent yet will be lost if you quit now."),
-            choices: [.init(title: L10n.string("Quit")) { quits = true }],
+            choices: [.init(title: L10n.string("Quit"), action: quit)],
             cancelTitle: L10n.string("Cancel")
         )
-        .runModal()
-        return quits
     }
 }

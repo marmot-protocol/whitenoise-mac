@@ -26,11 +26,11 @@
                 nip65: .init(kind: 10002, relays: urls), inbox: .init(kind: 10050, relays: missing ? [] : urls))
             if scene == .readError { runtime.relayListsError = MarmotKitError.TransportClosed }
             if scene == .loading {
-                let gate = pause(app)
+                let gate = app.holdRead()
                 runtime.beforeRelayRead = { gate.passIfArmed() }
             }
             if scene == .saving || scene == .changing {
-                app.heldChatActions.append(runtime.setAccountRelaysGate)
+                app.hold(runtime.setAccountRelaysGate)
                 runtime.setAccountRelaysGateEnabled = true
             }
             if scene == .failed || scene == .changeFailed {

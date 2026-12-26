@@ -39,7 +39,8 @@
 
         static func keepPickerOpen(_ name: String, in app: DebugApp) async {
             try? await Task.sleep(for: .milliseconds(450))
-            while !Task.isCancelled {
+            // Its popover can close again while Settings is still opening.
+            for _ in 0..<12 where !Task.isCancelled {
                 if !hasPopover(app) { await app.press(name) }
                 try? await Task.sleep(for: .milliseconds(350))
             }

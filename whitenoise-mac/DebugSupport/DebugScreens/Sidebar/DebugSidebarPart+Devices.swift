@@ -115,8 +115,7 @@
                     history.then { app in
                         guard let notices = app.session.accountScope?.historyNotices else { return }
                         let gate = app.runtime.dismissHistoryGate
-                        gate.isEnabled = true
-                        app.heldChatActions.append(gate)
+                        app.hold(gate)
                         await app.wait { !notices.notices.isEmpty }
                         await notices.dismiss(["missing"])
                     }
@@ -141,8 +140,7 @@
                                     promptId: "request-1", slotIdHex: DebugChat.id(42),
                                     requestedAt: DebugFixtures.minutesAgo(10), state: .comparing(code: []))
                             ]
-                            state.declineGate.isEnabled = true
-                            app.heldChatActions.append(state.declineGate)
+                            app.hold(state.declineGate)
                         },
                         act: { app in
                             guard let linking = app.session.accountScope?.deviceLinking else { return }

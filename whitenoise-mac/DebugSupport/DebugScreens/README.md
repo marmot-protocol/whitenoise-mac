@@ -7,7 +7,7 @@ White Noise Dev can show any state of a part of the app, over made-up data. Open
   see it, and copies its name.
 - The White Noise window beside it shows the chosen state. It is the app's own main window, with made-up
   profiles and chats, and everything in it can be used. Sheets open over the chats, Welcome is the
-  small card, and Devices opens in the Settings window.
+  small card, Settings opens its own window, and so does Media & Files.
 
 ⌥⌘↓ and ⌥⌘↑ go to the next and the previous state, and ⌥⌘R starts the chosen one over. The arrow keys
 work in the list too. In Onboarding, **Copy Test Value** has a key and a signer link to paste.
@@ -47,7 +47,12 @@ Two files put the pieces together, as `whitenoise_macApp.swift` does. When that 
 - `Shared/DebugApp.swift`: the workspace, the session, and what keeps them up to date.
 - `Shared/DebugScreensApp.swift`: the windows and the menus.
 
-The `DebugScreens…Tests` open every state in the main window, and in Settings where it shows there. They fail
+Where a state can't be reached by pressing something, such as a picture already chosen in a new group, the app's
+view takes a starting value: an init parameter, or an environment value that is `nil` in the app
+(`initialGroupPicture`, `accountSetupStepStart`). `DebugScenario.surround` or `DebugApp` sets it. Such a value only
+says where the view starts. It never changes how the app looks or behaves without it.
+
+The `DebugScreens…Tests` open every state in the app's own windows. They fail
 when the app doesn't get to the state, or shows it somewhere else. They don't look at the wording or the
 layout, and they don't cover `DebugScreensApp.swift`.
 
@@ -58,11 +63,15 @@ TEST_RUNNER_DEBUG_SCREENS_PICTURES=/some/folder TEST_RUNNER_DEBUG_SCREENS_SECTIO
     just test-only DebugScreensPictures
 ```
 
+`TEST_RUNNER_DEBUG_SCREENS_SIZE="1180x2400"` draws a taller window, for a long chat. Glass comes out white or empty there, and a few sheets that fit themselves to the screen come out cut off, because
+nothing is on a real screen. Look at those in Debug Screens itself.
+
 ## Only made-up data
 
 The repository is public: no real names, keys, chats or screenshots of them. Debug Screens counts as a test
 run (`AppLaunchConfiguration.isRunningUnderTest`), so its files go to temporary folders, its preferences and
-its keys stay in memory, it posts no notifications, and Launch at Login changes nothing. Translate To lists
+its keys stay in memory, it posts no notifications, and Launch at Login changes nothing. Downloads go to a
+temporary folder too. It never goes online: `DebugWeb` answers for GIFs and link previews, and anything else fails. Translate To lists
 only English and Spanish. From White Noise Dev it only reads the language and the appearance it starts in.
 macOS keeps the place of its windows under names of their own.
 
@@ -75,12 +84,14 @@ macOS keeps the place of its windows under names of their own.
 A state is a `DebugScenario`: where the app opens, what is made up behind it, and what is pressed once
 it is on screen. `DebugScenario.chat(…)` opens the app on a chat with the messages you give it, and
 `shows(in:when:)` says where the state shows and how a test can tell that the app is in it. What a view
-keeps to itself, such as a popover, is opened by pressing its button (`app.press("Emoji")`). To add a part, make a folder with a `DebugPart` and add it to `DebugParts.all` in
+keeps to itself, such as a popover, is opened by pressing its button (`app.press("Emoji")`). Something that is
+still loading or sending is kept that way with `app.holdRead()`, `app.holdAction()` or `app.hold(gate)`, which let go
+when the state is left. To add a part, make a folder with a `DebugPart` and add it to `DebugParts.all` in
 `Shared/DebugParts.swift`. To remove one, delete its folder and its entry there. Parts don't use each
 other's code.
 
-Some things aren't states here, because the window is the app itself: right-click a message for its menu,
-hover over it for its buttons, or drag a file in.
+Some things aren't states here, because the window is the app itself: right-click a message for its menu, or open
+one in the menu bar. System panels, notifications and the Dock badge belong to macOS.
 
 ## Names
 

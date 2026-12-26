@@ -42,10 +42,12 @@
         let signInsReadGate = AsyncFfiGate()
         /// Thrown by every `renameLinkedDevice` while set.
         var renameError: Error?
-        /// Parks `renameLinkedDevice` before it takes effect.
+        /// Parks whatever is done with a device: linking, unlinking, checking, resetting.
         let deviceActionGate = AsyncFfiGate()
+        /// Parks reading the chats closed to linked devices, and what that throws.
         let closedReadGate = AsyncFfiGate()
         var closedReadError: Error?
+        /// Parks `renameLinkedDevice` before it takes effect.
         let renameGate = AsyncFfiGate()
         /// Parks `linkDevice`'s reply after the link went through, so the reply lands late.
         let linkReplyGate = AsyncFfiGate()

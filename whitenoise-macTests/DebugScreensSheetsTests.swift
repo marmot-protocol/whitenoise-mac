@@ -14,12 +14,7 @@ import Testing
     @Test func editGroup() async { await HostedDebugApp.openEveryState(of: DebugSheetsPart.part, in: ["Edit Group"]) }
     @Test func report() async { await HostedDebugApp.openEveryState(of: DebugSheetsPart.part, in: ["Report Message"]) }
     @Test func reviewReports() async {
-        // A dismissal confirmation can shield the controls in the other hosted windows.
-        let reports = DebugSheetsPart.reviewReports
-        for screen in reports.screens {
-            let section = DebugSection(reports.title, [screen])
-            await HostedDebugApp.openEveryState(of: DebugPart(title: DebugSheetsPart.part.title, sections: [section]))
-        }
+        await HostedDebugApp.openEveryState(of: DebugSheetsPart.part, in: ["Group Reports"])
     }
     @Test func web() async { await HostedDebugApp.openEveryState(of: DebugSheetsPart.part, in: ["Group Image Search"]) }
     @Test func crop() async { await HostedDebugApp.openEveryState(of: DebugSheetsPart.part, in: ["Crop Image"]) }

@@ -27,11 +27,16 @@
         }
 
         private static func translation(
+            replying: Bool = false,
             _ action: @escaping (DebugApp, ComposerTranslationViewModel, ComposerTranslationDraft) async -> Void
         ) -> DebugScenario {
             walk.then { app in
                 guard let model = await app.openConversation(), let key = app.workspace.selectedComposerDraftKey else {
                     return
+                }
+                if replying {
+                    await reply(app)
+                    stage([.photo(.forest), .photo(.meadow)], in: app)
                 }
                 let text = "See you on Sunday morning by the mill."
                 app.workspace.draftText = text
@@ -139,6 +144,16 @@
                     $0.shows("composer.translation.text")
                         && $0.session.accountScope?.selectedConversationModel?.composerTranslation.reviewedText.isEmpty
                             == false
+                },
+                DebugScreen(
+                    "in a reply with photos", "The translation sits above the reply and its pictures.",
+                    translation(replying: true) { _, model, draft in
+                        model.selectTarget(.init(identifier: "es"), for: draft)
+                        await model.run(using: WalkTranslator(fails: false))
+                    }
+                ).shows {
+                    $0.shows("composer.translation.text") && $0.workspace.replyDraftContext != nil
+                        && $0.workspace.pendingMediaAttachments.count == 2
                 },
                 DebugScreen(
                     "cleared", "You’ve deleted the translated words.",

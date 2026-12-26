@@ -144,7 +144,7 @@
                         act: {
                             $0.state.nextActionError = MarmotKitError.TransportClosed
                             await $0.linking.dismissCompromiseWarning()
-                            await DebugSettingsPart.bottom($0.app)
+                            await $0.app.scrollSettingsToEnd()
                         }
                     )
                 ).shows(in: .settings) { app in

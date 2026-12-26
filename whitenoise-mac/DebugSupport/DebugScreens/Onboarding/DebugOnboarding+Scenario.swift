@@ -45,10 +45,9 @@
             guard let step = setup.reviewing else { return scenario }
             scenario.arrange = { app in
                 await app.wait { app.onboarding?.snapshot != nil }
+                app.setupStepStart = .init(
+                    relayMode: setup.relayMode, photo: setup.photo, photoError: setup.photoError)
                 app.onboarding?.review(step)
-            }
-            if setup.relayMode != .overview || setup.photo != nil || setup.photoError != nil {
-                scenario.standIn = { AnyView(DebugReviewStep(app: $0, step: step, setup: setup)) }
             }
             return scenario
         }
@@ -95,60 +94,5 @@
                 onAccountUnlinked: { [session] in session.deviceUnlinks.present($0) }
             )
         }
-    }
-
-    /// The setup card opened after picking a photo or opening a relay editor with a
-    /// press.
-    private struct DebugReviewStep: View {
-        let app: DebugApp
-        let step: OnboardingStepFfi
-        let setup: DebugOnboarding.Setup
-        /// Once the step is left, everything is as the app shows it, also when it is opened again.
-        @State private var isFirstVisit = true
-
-        /// Setup finished, or its sign-in was cancelled: the app goes on by itself from there.
-        private var isOver: Bool {
-            app.onboarding?.snapshot == nil || app.onboarding?.canEnterChats == true
-        }
-
-        var body: some View {
-            OnboardingCard {
-                if let coordinator = app.onboarding, coordinator.snapshot != nil {
-                    if !isFirstVisit || coordinator.reviewingStep != step {
-                        AccountSetupView(model: coordinator)
-                            .onAppear { isFirstVisit = false }
-                    } else {
-                        Group {
-                            if step == .profile {
-                                AccountSetupProfileStep(
-                                    model: coordinator, avatar: setup.photo, photoError: setup.photoError)
-                            } else {
-                                AccountSetupRelayStep(model: coordinator, step: step, initialMode: setup.relayMode)
-                            }
-                        }
-                        .environment(
-                            \.accountSetupStepProgress,
-                            AccountSetupStepProgressContext(
-                                guide: AccountSetupGuide(
-                                    snapshot: coordinator.settledSnapshot, recoveryRequired: false,
-                                    acknowledgesSingleDeviceAutomatically: true),
-                                step: step)
-                        )
-                    }
-                } else {
-                    OnboardingLoadingPane()
-                }
-            }
-            .onboardingCardWindow()
-            .wnInputFocusStyle(.halo)
-            .onChange(of: isOver) { if isOver { app.closeStandIn() } }
-        }
-    }
-
-    #Preview("Relay step, loading") {
-        let app = DebugApp(DebugScenario(start: .setup))
-        DebugReviewStep(app: app, step: .relays, setup: .init(snapshot: DebugSetup.untouched, relayMode: .editing))
-            .environment(app.workspace)
-            .environment(app.session)
     }
 #endif

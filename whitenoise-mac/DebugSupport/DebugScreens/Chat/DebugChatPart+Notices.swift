@@ -21,51 +21,79 @@
                 },
                 DebugScreen(
                     "earlier messages", "A linked device is sending older messages to this Mac.",
-                    .chat(club).preparing { app in
-                        app.runtime.deviceLinking.historyImports = [
-                            ChatHistoryImportFfi(
-                                groupIdHex: DebugFixtures.groupIdHex, state: .receiving(retrying: false))
-                        ]
-                    }
+                    .chat(club).preparing(importHistory)
                 ).shows {
                     $0.session.accountScope?.deviceLinking.historyImportState(groupIdHex: DebugFixtures.groupIdHex)
                         != nil
                 },
                 DebugScreen(
                     "changed keys", "One member has a new security key and another has none.",
-                    .chat(club).preparing { app in
-                        app.runtime.peerPqKeyAlertsList = [DebugChats.Person.carol, .dan].enumerated().map {
-                            index, member in
-                            PeerPqKeyAlertFfi(
-                                accountIdHex: member.id,
-                                observedPqKeyHashHex: index == 0 ? String(repeating: "e1", count: 32) : nil,
-                                pinnedPqKeyHashHex: String(repeating: "a4", count: 32),
-                                groupIdHex: DebugFixtures.groupIdHex, leafIndex: UInt32(index + 1), source: .welcome,
-                                firstSeenAt: DebugFixtures.minutesAgo(5))
-                        }
-                    }
+                    .chat(club).preparing(changeKeys)
                 ).shows {
-                    $0.session.accountScope?.peerPqKeyAlerts.alerts(forGroupIdHex: DebugFixtures.groupIdHex).count == 2
+                    hasChangedKeys($0)
                 },
                 DebugScreen(
                     "message refused", "The group changed while a message was waiting to send.",
                     .chat(club).then { app in
                         _ = await app.openConversation()
-                        app.session.accountScope?.refusedIntents.announce(
-                            intentIdHex: DebugChat.id(60),
-                            title: RefusedIntentPresentation.title(intentKind: "app_message"),
-                            message: RefusedIntentPresentation.message(reason: "new_members"))
+                        refuse(app)
                     }
                 ).shows { $0.session.accountScope?.refusedIntents.notice != nil },
+                DebugScreen(
+                    "changed keys and earlier messages", "Both notices sit above the message field.",
+                    .chat(club).preparing { app in
+                        changeKeys(app)
+                        importHistory(app)
+                    }
+                ).shows {
+                    hasChangedKeys($0)
+                        && $0.session.accountScope?.deviceLinking.historyImportState(
+                            groupIdHex: DebugFixtures.groupIdHex) != nil
+                },
+                DebugScreen(
+                    "changed keys while selecting", "The notice stays above the selection bar.",
+                    .chat(club).preparing(changeKeys).then { app in
+                        guard let item = await app.lastMessage() else { return }
+                        app.workspace.beginMessageSelection(item)
+                    }
+                ).shows { hasChangedKeys($0) && $0.workspace.isTimelineSelectionMode },
             ])
+
+        /// One member has a new security key and another has none.
+        private static func changeKeys(_ app: DebugApp) {
+            app.runtime.peerPqKeyAlertsList = [DebugChats.Person.carol, .dan].enumerated().map { index, member in
+                PeerPqKeyAlertFfi(
+                    accountIdHex: member.id,
+                    observedPqKeyHashHex: index == 0 ? String(repeating: "e1", count: 32) : nil,
+                    pinnedPqKeyHashHex: String(repeating: "a4", count: 32),
+                    groupIdHex: DebugFixtures.groupIdHex, leafIndex: UInt32(index + 1), source: .welcome,
+                    firstSeenAt: DebugFixtures.minutesAgo(5))
+            }
+        }
+
+        private static func hasChangedKeys(_ app: DebugApp) -> Bool {
+            app.session.accountScope?.peerPqKeyAlerts.alerts(forGroupIdHex: DebugFixtures.groupIdHex).count == 2
+        }
+
+        private static func importHistory(_ app: DebugApp) {
+            app.runtime.deviceLinking.historyImports = [
+                ChatHistoryImportFfi(groupIdHex: DebugFixtures.groupIdHex, state: .receiving(retrying: false))
+            ]
+        }
+
+        static func refuse(_ app: DebugApp) {
+            app.session.accountScope?.refusedIntents.announce(
+                intentIdHex: DebugChat.id(60), title: RefusedIntentPresentation.title(intentKind: "app_message"),
+                message: RefusedIntentPresentation.message(reason: "new_members"))
+        }
 
         static let previews = DebugSection(
             "Links in Chat",
             [
                 DebugScreen("web pages", "Two pictures have arrived and a third is still loading.", pages)
-                    .shows { $0.hasLoadedChat },
+                    .shows { $0.messageShows("Sunday bus timetable") && $0.messageShows("A day in the valley") },
                 DebugScreen("public posts", "People share a short note, an article and an event.", posts)
-                    .shows { $0.hasLoadedChat },
+                    .shows { $0.messageShows("At the old mill") && $0.messageShows("The lake path") },
                 DebugScreen(
                     "unanswered invitation", "A link in an invitation stays plain until the reader accepts.",
                     .chat([
@@ -92,7 +120,10 @@
                                 createdAtMs: Int64(DebugFixtures.minutesAgo(20)) * 1_000)
                         ]
                     }
-                ).shows { $0.hasLoadedChat },
+                ).shows { app in
+                    let isHidden = !app.messageShows("Can we start at six?")
+                    return app.messageShows("Six is a bit early for me.") && isHidden
+                },
             ])
 
         private static var pages: DebugScenario {

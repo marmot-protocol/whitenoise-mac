@@ -286,6 +286,7 @@ struct SidebarProfileSwitcherPanel: View {
     let isAccountMutationInProgress: Bool
     /// Opened from the keyboard: start with the first row highlighted, as a menu does.
     var highlightsFirstRow = false
+    @Environment(\.initialControlHover) private var initialControlHover
     /// The tallest the panel may be (the space above the bar, below the toolbar). Past it the
     /// profile rows scroll and Add Profile… and Settings… stay pinned at the panel's foot.
     var maxHeight: CGFloat?
@@ -411,6 +412,7 @@ struct SidebarProfileSwitcherPanel: View {
             // The active profile is already marked by its checkmark; a highlight on it as well
             // would read as a third signal for the same thing.
             highlighted = highlightsFirstRow ? orderedItems.first(where: isEnabled) : nil
+            if initialControlHover == "sidebar.addProfile" { highlighted = .addProfile }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

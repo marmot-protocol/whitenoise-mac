@@ -220,8 +220,8 @@ struct RelayEndpointRow: View {
     /// The row's only hover feedback. A grouped `Form` row cannot be given a hover fill without
     /// fighting its own insets, and the chevron is the part that says "this goes somewhere" —
     /// so the chevron is what answers the pointer.
-    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @State private var isHovering = false
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
 
     var body: some View {
         Button(action: action) {

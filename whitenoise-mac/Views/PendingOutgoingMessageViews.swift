@@ -36,6 +36,7 @@ struct PendingOutgoingMessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.transcriptCellVisibility) private var cellVisibility
     @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
+    @Environment(\.initialRowHover) private var initialRowHover
     @State private var isHovering = false
     let message: PendingOutgoingMediaMessage
     let timestampReferenceDate: Date
@@ -66,6 +67,7 @@ struct PendingOutgoingMessageBubble: View {
             // pointer is anywhere on the message, not only over the media itself.
             .contentShape(.rect)
             .onHover { isHovering = $0 }
+            .onAppear { if initialRowHover != nil { isHovering = true } }
     }
 
     /// Retry on hover for a send that never reached the core, as a committed failed row has it;
@@ -537,6 +539,7 @@ struct PendingOutgoingTextBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.transcriptCellVisibility) private var cellVisibility
     @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
+    @Environment(\.initialRowHover) private var initialRowHover
     @State private var isHovering = false
     let message: PendingOutgoingTextMessage
     let timestampReferenceDate: Date
@@ -576,6 +579,7 @@ struct PendingOutgoingTextBubble: View {
         .accessibilityLabel(accessibilityLabel)
         .contentShape(.rect)
         .onHover { isHovering = $0 }
+        .onAppear { if initialRowHover != nil { isHovering = true } }
     }
 
     /// The sentence on the sent-bubble fill.

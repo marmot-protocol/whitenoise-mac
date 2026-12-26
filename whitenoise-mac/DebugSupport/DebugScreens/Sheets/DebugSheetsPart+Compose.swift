@@ -15,12 +15,6 @@
                 accountIdHex: person.id, npub: "", displayName: person.name, pictureURL: person.pictureURL,
                 lastActivity: nil)
         }
-        static func content(_ app: DebugApp) -> some View {
-            ContentView(
-                externalLinkConfirmation: app.linkConfirmation, settings: app.settings,
-                addProfile: app.addProfile, mediaLibrary: app.mediaLibrary, mediaPolicy: app.sidebarMediaPolicy)
-        }
-
         static func identify(_ person: Person, in app: DebugApp) {
             app.runtime.normalizedMembersByRef[person.id] = .init(
                 memberRef: person.id, accountIdHex: person.id, npub: "")
@@ -82,6 +76,8 @@
                         w.newChatRecipients = [Person.carol, .dan, .priya].map { contact($0).recipient }
                         w.composeShowNameGroup()
                         await app.wait { app.shows("compose.create") }
+                        // Chosen once: removing it, or going back to the members, is up to whoever tries it.
+                        app.initialDraftPicture = nil
                         if state != .setup { w.newChatName = "Sunday walks" }
                         switch state {
                         case .source:
@@ -105,7 +101,10 @@
                     w.composeContacts = people.map(contact)
                     switch state {
                     case .empty, .blank: w.composeContacts = []
-                    case .outlined: w.toggleComposeMember(contact(.carol).recipient)
+                    case .keyboard: app.initialComposeHighlight = "compose.newGroup"
+                    case .outlined:
+                        w.toggleComposeMember(contact(.carol).recipient)
+                        app.initialComposeHighlight = Person.carol.id
                     case .many, .chips:
                         w.composeContacts = Person.crowd(40).map(contact)
                         if state == .chips {
@@ -128,19 +127,13 @@
                         w.isSearchingPeople = state == .searching
                     case .none, .absent: await search(app, query: "Isobel")
                     case .found, .resolving, .invalid:
-                        if state == .resolving { app.runtime.memberLookupGate = hold(app) }
+                        if state == .resolving { app.runtime.memberLookupGate = app.holdAction() }
                         w.newChatQuery = state == .invalid ? app.owner.accountIdHex : Person.farid.id
                     default: break
                     }
                 })
-            if [.hover, .keyboard, .outlined].contains(state) {
-                scenario.standIn = { app in
-                    let row = state == .outlined ? Person.carol.id : "compose.newGroup"
-                    return AnyView(
-                        content(app)
-                            .environment(\.composeKeyboardHighlightID, state == .hover ? nil : row)
-                            .environment(\.initialControlHover, state == .hover ? row : nil))
-                }
+            if state == .hover {
+                scenario.surround = { AnyView($1.environment(\.initialControlHover, "compose.newGroup")) }
             }
             if state == .photo || state == .pickError {
                 scenario.arrange = { app in
@@ -154,8 +147,8 @@
                     if state == .pickError { draft.reportPickError("The image couldn’t be read.") }
                     app.initialDraftPicture = draft
                 }
-                scenario.standIn = { app in
-                    AnyView(content(app).environment(\.initialGroupPicture, app.initialDraftPicture))
+                scenario.surround = { app, content in
+                    AnyView(content.environment(\.initialGroupPicture, app.initialDraftPicture))
                 }
             }
             return DebugScreen(title, note, scenario).shows(in: choosing ? .sheet : .window) { app in

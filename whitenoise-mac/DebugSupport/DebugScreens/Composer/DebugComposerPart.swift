@@ -216,16 +216,7 @@
                     "playing", "You’re listening back to a voice message.",
                     walk.then { app in
                         _ = await app.openConversation()
-                        // Keep the WAV header and silence the samples so opening the screen is quiet.
-                        let clip = DebugMedia.voice()
-                        var data = clip.data
-                        data.resetBytes(in: 44..<data.count)
-                        stage(
-                            [
-                                DebugMedia(
-                                    fileName: clip.fileName, mediaType: clip.mediaType, data: data,
-                                    kind: clip.kind, openClass: clip.openClass)
-                            ], in: app, voice: true)
+                        stage([.silence()], in: app, voice: true)
                         await app.press("Play")
                     }
                 ).shows { $0.workspace.stagedVoiceMessage != nil && $0.shows("Stop") },

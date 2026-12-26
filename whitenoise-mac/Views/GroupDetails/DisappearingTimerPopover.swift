@@ -85,13 +85,21 @@ struct DisappearingMenuItems: View {
         // After the menu has closed, so the panel takes key from the window, not from the menu.
         DispatchQueue.main.async { [weak customDurationPanel, timer, disappearingAnchor, currentSeconds, locale] in
             guard timer.canSet else { return }
-            customDurationPanel?.open(below: disappearingAnchor.view, locale: locale) {
-                DisappearingCustomDurationPanel(currentSeconds: currentSeconds) { [weak customDurationPanel] in
-                    customDurationPanel?.close()
-                } onSet: { [weak customDurationPanel, timer] seconds in
-                    customDurationPanel?.close()
-                    timer.set(seconds)
-                }
+            customDurationPanel?.openCustomDuration(
+                below: disappearingAnchor.view, locale: locale, currentSeconds: currentSeconds, timer: timer)
+        }
+    }
+}
+
+extension ChatInfoFloatingPanel {
+    /// Custom…, dropped from the Disappearing circle. Cancel and Set both close it.
+    func openCustomDuration(below anchor: NSView?, locale: Locale, currentSeconds: UInt64, timer: ChatInfoTimerAction) {
+        open(below: anchor, locale: locale) {
+            DisappearingCustomDurationPanel(currentSeconds: currentSeconds) { [weak self] in
+                self?.close()
+            } onSet: { [weak self] seconds in
+                self?.close()
+                timer.set(seconds)
             }
         }
     }

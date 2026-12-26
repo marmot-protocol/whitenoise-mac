@@ -10,7 +10,11 @@
 
     nonisolated enum DebugWeb {
         static func answer(_ url: URL) async throws -> RemoteMediaFetchResult? {
-            guard url.absoluteString.contains("debug-screens") else { return nil }
+            guard url.absoluteString.contains("debug-screens") else {
+                // The debug windows never go online. The tests of the real thing do their own.
+                if AppLaunchConfiguration.isDebugScreens { throw URLError(.cannotConnectToHost) }
+                return nil
+            }
             let data: Data
             let type: String
             if url.host == "pictures.invalid", url.path.hasPrefix("/debug-screens/"),

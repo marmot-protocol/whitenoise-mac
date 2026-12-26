@@ -50,7 +50,7 @@
                 },
                 arrange: { app in
                     if scene == .loading {
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         app.runtime.beforeInventoryRead = { gate.passIfArmed() }
                     }
                     if scene == .failed { app.runtime.beforeInventoryRead = { throw MarmotKitError.TransportClosed } }
@@ -60,7 +60,7 @@
                     await app.wait { keys.hasLoadedInventory }
                     if scene == .refresh {
                         await bottom(app)
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         app.runtime.beforeRelayRead = { gate.passIfArmed() }
                     }
                     if scene == .refreshError { app.runtime.relayListsError = MarmotKitError.TransportClosed }
@@ -101,11 +101,10 @@
                 },
                 arrange: { app in
                     if scene == .loading {
-                        app.heldChatActions.append(app.runtime.recoveryListGate)
-                        app.runtime.recoveryListGate.isEnabled = true
+                        app.hold(app.runtime.recoveryListGate)
                     }
                     if scene == .retry {
-                        let gate = hold(app)
+                        let gate = app.holdAction()
                         app.runtime.beforeRecoveryRetry = { await gate.passIfArmed() }
                     }
                 },
@@ -136,7 +135,7 @@
                 prepare: { app in
                     switch scene {
                     case .loading:
-                        let gate = pause(app)
+                        let gate = app.holdRead()
                         app.runtime.subscribeBlockedUsersHandler = { _ in
                             gate.passIfArmed()
                             throw CancellationError()
@@ -149,8 +148,7 @@
                     default: blockPeople(app, count: scene == .many ? 22 : 3)
                     }
                     if scene == .changing {
-                        app.runtime.chatInfoActionGate.isEnabled = true
-                        app.heldChatActions.append(app.runtime.chatInfoActionGate)
+                        app.hold(app.runtime.chatInfoActionGate)
                     }
                     if scene == .failed { app.runtime.unblockUserError = MarmotKitError.TransportClosed }
                 },

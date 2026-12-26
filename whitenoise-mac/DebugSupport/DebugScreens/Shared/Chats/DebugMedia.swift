@@ -13,7 +13,9 @@
     nonisolated struct DebugMedia {
         let fileName: String
         let mediaType: String
-        let data: Data
+        /// Made when a chat first needs it: the list of states names every one of them.
+        private let bytes: Bytes
+        var data: Data { bytes.value }
         /// What MarmotKit finds the bytes to be, whatever the sender said.
         let kind: AttachmentKindFfi
         let openClass: AttachmentOpenClassFfi
@@ -22,6 +24,7 @@
         var copy = 0
         /// Whether its download works.
         var isAvailable = true
+        var declaredMatch: AttachmentDeclaredMatchFfi?
 
         /// A picture, video or sound that can't be downloaded any more.
         var unavailable: DebugMedia {
@@ -29,6 +32,38 @@
             media.isAvailable = false
             media.copy += 1_000
             return media
+        }
+
+        init(
+            fileName: String, mediaType: String, data: @autoclosure @escaping () -> Data, kind: AttachmentKindFfi,
+            openClass: AttachmentOpenClassFfi, size: (width: Int, height: Int)? = nil,
+            declaredMatch: AttachmentDeclaredMatchFfi? = nil
+        ) {
+            self.fileName = fileName
+            self.mediaType = mediaType
+            bytes = Bytes(make: data)
+            self.kind = kind
+            self.openClass = openClass
+            self.size = size
+            self.declaredMatch = declaredMatch
+        }
+
+        private final class Bytes: @unchecked Sendable {
+            private let lock = NSLock()
+            private var make: (() -> Data)?
+            private var made = Data()
+
+            init(make: @escaping () -> Data) { self.make = make }
+
+            var value: Data {
+                lock.withLock {
+                    if let make {
+                        made = make()
+                        self.make = nil
+                    }
+                    return made
+                }
+            }
         }
 
         // MARK: - Kinds
@@ -64,6 +99,20 @@
                 openClass: .media)
         }
 
+        /// A voice message without a sound, for a state that plays it as it opens.
+        static func silence(seconds: Double = 8) -> DebugMedia {
+            let voice = voice(seconds: seconds)
+            func quiet() -> Data {
+                var data = voice.data
+                // After the WAV header.
+                data.resetBytes(in: 44..<data.count)
+                return data
+            }
+            return DebugMedia(
+                fileName: voice.fileName, mediaType: voice.mediaType, data: quiet(), kind: voice.kind,
+                openClass: voice.openClass)
+        }
+
         static func song(_ name: String = "Morning Tape 04.wav", seconds: Double = 63) -> DebugMedia {
             DebugMedia(
                 fileName: name, mediaType: "audio/wav",
@@ -93,9 +142,10 @@
         /// Any other file: the name, the type its sender gave it, and what it really is.
         static func file(
             _ name: String, _ mediaType: String, kind: AttachmentKindFfi = .unknown,
-            openClass: AttachmentOpenClassFfi = .document, data: Data = Data("White Noise".utf8)
+            openClass: AttachmentOpenClassFfi = .document,
+            data: @autoclosure @escaping () -> Data = Data("White Noise".utf8)
         ) -> DebugMedia {
-            DebugMedia(fileName: name, mediaType: mediaType, data: data, kind: kind, openClass: openClass)
+            DebugMedia(fileName: name, mediaType: mediaType, data: data(), kind: kind, openClass: openClass)
         }
 
         // MARK: - For the runtime
@@ -122,7 +172,7 @@
                 plaintext: data, fileName: fileName, mediaType: mediaType, sizeBytes: UInt64(data.count),
                 verification: AttachmentVerificationFfi(
                     kind: kind, declaredMediaType: mediaType,
-                    declaredMatch: kind == .unknown ? .unrecognized : .matches, openClass: openClass,
+                    declaredMatch: declaredMatch ?? (kind == .unknown ? .unrecognized : .matches), openClass: openClass,
                     fileName: fileName))
         }
 

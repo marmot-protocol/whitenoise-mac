@@ -8,7 +8,7 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// A debug app's two windows, offscreen.
+/// A debug app's windows, offscreen.
 @MainActor
 final class HostedDebugApp {
     static let cardSize = NSSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
@@ -16,6 +16,7 @@ final class HostedDebugApp {
     let app: DebugApp
     let main: NSWindow
     private(set) var settings: NSWindow?
+    private(set) var mediaLibrary: NSWindow?
     private(set) var settingsHasAppeared = false
     private var hasAppeared = false
     private var lastFrame = NSRect.null
@@ -47,14 +48,29 @@ final class HostedDebugApp {
         let window = Self.makeWindow(size: MessagesLayout.settingsWindowSize)
         settings = window
         app.settingsWindow = window
+        show(DebugSettingsContent(app: app), in: window) { [weak self] in self?.settingsHasAppeared = true }
+    }
+
+    /// Starts what the user does, with Media & Files opening here instead of in the test host.
+    func begin() {
+        app.mediaLibrary.installPresentationActions(
+            showLibrary: { [weak self] in self?.showMediaLibrary() }, showMain: {})
+        app.begin()
+    }
+
+    private func showMediaLibrary() {
+        guard mediaLibrary == nil else { return }
+        let window = Self.makeWindow(size: NSSize(width: 720, height: 560))
+        mediaLibrary = window
+        app.mediaLibraryWindow = window
         show(
-            SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session), in: window
-        ) { [weak self] in self?.settingsHasAppeared = true }
+            AccountMediaLibraryWindowView(
+                workspace: app.workspace, session: app.session, coordinator: app.mediaLibrary), in: window)
     }
 
     func close() {
         app.finish()
-        for window in [settings, main].compactMap(\.self) {
+        for window in [mediaLibrary, settings, main].compactMap(\.self) {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
         }
@@ -66,6 +82,7 @@ final class HostedDebugApp {
         for _ in 0..<500 {
             main.contentView?.layoutSubtreeIfNeeded()
             settings?.contentView?.layoutSubtreeIfNeeded()
+            mediaLibrary?.contentView?.layoutSubtreeIfNeeded()
             if predicate() { return true }
             try? await Task.sleep(for: .milliseconds(30))
         }
@@ -82,7 +99,7 @@ final class HostedDebugApp {
         return window
     }
 
-    private func show(_ view: some View, in window: NSWindow, onAppear: @escaping () -> Void) {
+    private func show(_ view: some View, in window: NSWindow, onAppear: @escaping () -> Void = {}) {
         // The app names its main and Settings windows as they are put on screen, which happens before this
         // returns. Other tests rely on theirs.
         let identities = (ConversationWindowIdentity.window, SettingsWindowIdentity.window)
@@ -97,22 +114,36 @@ final class HostedDebugApp {
 }
 
 extension HostedDebugApp {
+    /// How many windows are open at the same time. Most of each is waiting for the app to settle.
+    static let windowsAtOnce = 6
+    /// Sections whose sheets need the keyboard, or put up a confirmation that would cover the other windows.
+    static let sectionsOpenedAlone: Set<String> = ["Contact Nicknames", "Group Reports"]
+
     /// Opens every state of these sections and checks that the app gets there, as each one says. All of
     /// a part's sections when none are named.
     static func openEveryState(of part: DebugPart, in sections: [String]? = nil) async {
         let found = part.sections.filter { sections?.contains($0.title) ?? true }
         if let sections { #expect(found.map(\.title).sorted() == sections.sorted()) }
-        var waiting = found.flatMap(\.screens)[...]
+        for (isAlone, sections) in Dictionary(grouping: found, by: { sectionsOpenedAlone.contains($0.title) }) {
+            await openEvery(
+                sections.flatMap(\.screens).compactMap { screen in
+                    guard let check = screen.check else {
+                        Issue.record("\(screen.name) doesn’t say when it is reached")
+                        return nil
+                    }
+                    return (screen, check)
+                }, atOnce: isAlone ? 1 : windowsAtOnce)
+        }
+    }
+
+    static func openEvery(_ states: [(DebugScreen, DebugCheck)], atOnce: Int = windowsAtOnce) async {
+        var waiting = states[...]
         await withTaskGroup(of: Void.self) { group in
             func openNext() {
-                guard let screen = waiting.popFirst() else { return }
-                guard let check = screen.check else {
-                    Issue.record("\(screen.name) doesn’t say when it is reached")
-                    return openNext()
-                }
+                guard let (screen, check) = waiting.popFirst() else { return }
                 group.addTask { @MainActor in await open(screen, checking: check) }
             }
-            for _ in 0..<6 { openNext() }
+            for _ in 0..<atOnce { openNext() }
             while await group.next() != nil { openNext() }
         }
     }
@@ -127,7 +158,7 @@ extension HostedDebugApp {
             return
         }
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
-        app.begin()
+        window.begin()
         var isInPlace = false
         var isReached = false
         // Both at once, and for a while: a state the app only passes through isn't one to look at.

@@ -18,6 +18,7 @@ struct NewChatPanelView: View {
     /// The row ↑ / ↓ from the field reached; Return runs its action. Cleared when the query changes
     /// or the field loses focus, so the outline shows only while the field has the keyboard.
     @State private var keyboardHighlightID: String?
+    @Environment(\.initialComposeHighlight) private var initialHighlight
     @State private var lookupError: String?
 
     private var chooserSource: DirectChatChooserSource { .workspace(workspace) }
@@ -123,7 +124,10 @@ struct NewChatPanelView: View {
                     .padding(.vertical, 8)
                 }
                 .accessibilityIdentifier("compose.list")
-                .transformEnvironment(\.composeKeyboardHighlightID) { $0 = keyboardHighlightID ?? $0 }
+                .environment(\.composeKeyboardHighlightID, keyboardHighlightID)
+                .onChange(of: initialHighlight, initial: true) { _, id in
+                    if let id { keyboardHighlightID = id }
+                }
                 .onChange(of: keyboardHighlightID) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
@@ -420,6 +424,7 @@ struct MemberSearchField: View {
 // TODO(arch): reads WorkspaceState from the environment (extracted from ChooseMembersPanelView in
 // #951). First candidate to take its inputs through `init` once the compose search gets a view model.
 struct MemberSearchResults: View {
+    @Environment(\.initialComposeHighlight) private var initialHighlight
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
 
@@ -487,7 +492,10 @@ struct MemberSearchResults: View {
             .contentMargins(.bottom, fadesAboveFooter ? footerFadeHeight : 0, for: .scrollContent)
             .composeFooterFade(height: fadesAboveFooter ? footerFadeHeight : nil)
             .accessibilityIdentifier(listAccessibilityIdentifier)
-            .transformEnvironment(\.composeKeyboardHighlightID) { $0 = keyboard.highlightedID ?? $0 }
+            .environment(\.composeKeyboardHighlightID, keyboard.highlightedID)
+            .onChange(of: initialHighlight, initial: true) { _, id in
+                if let id { keyboard.highlightedID = id }
+            }
             .onChange(of: keyboard.highlightedID) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
@@ -669,6 +677,8 @@ private struct SelectedMemberChipFlow: View {
 extension EnvironmentValues {
     @Entry var initialGroupPicture: GroupDraftPicture? = nil
     @Entry var initialControlHover: String? = nil
+    /// The row the field's arrow keys have reached already.
+    @Entry var initialComposeHighlight: String? = nil
 }
 
 struct NameGroupPanelView: View {

@@ -42,6 +42,13 @@
             return scenario
         }
 
+        /// The same, in this language.
+        func speaking(_ language: AppLanguage) -> DebugScenario {
+            var scenario = self
+            scenario.language = language
+            return scenario
+        }
+
         /// The same, with something else changed before the app reads it.
         func preparing(_ prepare: @escaping @MainActor (DebugApp) -> Void) -> DebugScenario {
             var scenario = self

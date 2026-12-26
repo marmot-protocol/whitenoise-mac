@@ -86,7 +86,7 @@
                     }, check: { $0.showsText("Needs update") }),
                 info(
                     "waiting as a member", "Only admins see who needs to update.", club.with { $0.isMine = false },
-                    bottom: true, prepare: devices(.membersNeedUpdate)),
+                    bottom: true, prepare: devices(.membersNeedUpdate), see: ["Waiting for updates"]),
                 info(
                     "turning on now", "The group is enabling linked devices.", bottom: true,
                     prepare: devices(.eligible), act: enable(false), check: { waiting($0) }),
@@ -98,9 +98,14 @@
         static let encryption = DebugSection(
             "Chat Info Encryption",
             [
-                info("standard", "This group still uses standard encryption."),
-                info("quantum safe", "The group started with quantum-safe encryption.", prepare: security(false)),
-                info("upgraded", "This group switched to quantum-safe encryption.", prepare: security(true)),
+                info(
+                    "standard", "This group still uses standard encryption.", see: ["Not yet upgraded to quantum-safe"]),
+                info(
+                    "quantum safe", "The group started with quantum-safe encryption.", prepare: security(false),
+                    see: ["Protected with quantum-safe"]),
+                info(
+                    "upgraded", "This group switched to quantum-safe encryption.", prepare: security(true),
+                    see: ["Upgraded to quantum-safe encryption"]),
                 info(
                     "upgrading", "The replacement group hasn’t arrived yet.",
                     club.with {
@@ -108,21 +113,21 @@
                             $0.reinitialized = true
                             $0.successorStatus = .awaiting
                         }
-                    }),
+                    }, see: ["Upgrading to quantum-safe…"]),
             ])
         static let diagnostics = DebugSection(
             "Chat Info Diagnostics",
             [
                 info(
                     "no relays", "The group has no relay addresses.", club.with { $0.changeGroup = { $0.relays = [] } },
-                    bottom: true),
+                    bottom: true, see: ["Relays, 0"]),
                 info(
                     "relay addresses", "You expanded the list of relays.",
                     club.with { $0.changeGroup = { $0.relays = ["wss://hills.example", "wss://lake.example"] } },
                     bottom: true, act: press("Relays"), check: showing("wss://hills.example")),
                 info(
                     "developer tools", "Developer mode adds a disclosure below the relays.", bottom: true,
-                    prepare: { developer($0) }),
+                    prepare: { developer($0) }, see: ["Developer"]),
                 info(
                     "group details", "You expanded the group identifiers and permissions.", bottom: true,
                     prepare: { developer($0) }, act: diagnostics(), check: showing("Copy Member List")),
@@ -134,7 +139,7 @@
                     }, act: diagnostics { await $0.scrollChatInfo(by: 250) }, check: showing("Required components")),
                 info(
                     "copied group id", "You copied the group identifier.", bottom: true, prepare: { developer($0) },
-                    act: diagnostics(press("Copy Group ID")), check: showing("Copy Group ID")),
+                    act: diagnostics(press("Copy Group ID")), check: { $0.runtime.copiedInDebugWindow }),
                 info(
                     "transcript saved", "The export finished and shows where the file went.", bottom: true,
                     prepare: { developer($0) },
@@ -155,7 +160,7 @@
                     prepare: { developer($0) },
                     act: diagnostics { app in
                         app.runtime.userProfileGateEnabled = true
-                        app.heldChatReads.append(app.runtime.userProfileGate)
+                        app.hold(app.runtime.userProfileGate)
                         await copyMembers(app)
                     }, check: { $0.runtime.didReachUserProfileGate }),
                 info(

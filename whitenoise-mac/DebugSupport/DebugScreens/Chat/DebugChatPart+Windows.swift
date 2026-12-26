@@ -17,7 +17,7 @@
                     "narrow with chat info", "Chat Info is open at the smallest window size.",
                     ChatInfoWindowMinimum.fullWidth, info: true),
                 resize("very wide", "The chat stretches across a large display.", 2040),
-                drag(false), drag(true),
+                dragOverEdit,
             ])
         private static func resize(_ title: String, _ note: String, _ width: CGFloat, info: Bool = false) -> DebugScreen
         {
@@ -25,26 +25,25 @@
                 title, note,
                 .chat(club).then { app in
                     if info { await app.openChatInfo() }
-                    app.window?.setContentSize(NSSize(width: width, height: width > 1200 ? 900 : 620))
+                    // A pane that is still sliding in can hold the window wider for a moment.
+                    for _ in 0..<20 where !Task.isCancelled && app.window?.contentView?.bounds.width != width {
+                        app.resizeWindow(width: width, height: width > 1200 ? 900 : 620)
+                        try? await Task.sleep(for: .milliseconds(150))
+                    }
                 }
             ).shows {
                 $0.hasLoadedChat && $0.window?.contentView?.bounds.width == width
                     && $0.workspace.isGroupDetailsPresented == info
             }
         }
-        private static func drag(_ editing: Bool) -> DebugScreen {
+        private static var dragOverEdit: DebugScreen {
             DebugScreen(
-                editing ? "over an edit" : "holding a file",
-                editing
-                    ? "A file can’t be added while editing a message."
-                    : "The reader is holding a picture over the chat.",
+                "over an edit", "A file can’t be added while editing a message.",
                 .chat(club + [DebugMessage(.me, "I’ll bring the map.", 2)]).then { app in
                     guard let item = await app.lastMessage() else { return }
-                    if editing {
-                        app.workspace.startEditingMessage(item)
-                        await app.wait { app.workspace.editingMessageContext != nil }
-                        try? await Task.sleep(for: .milliseconds(300))
-                    }
+                    app.workspace.startEditingMessage(item)
+                    await app.wait { app.workspace.editingMessageContext != nil }
+                    try? await Task.sleep(for: .milliseconds(300))
                     let root = URL(fileURLWithPath: app.runtime.storageRootPath)
                     let photo = root.appendingPathComponent("Walk.jpg")
                     do {
@@ -54,7 +53,7 @@
                     } catch { return }
                 }
             ).shows {
-                $0.hasLoadedChat && ($0.workspace.editingMessageContext != nil) == editing
+                $0.hasLoadedChat && $0.workspace.editingMessageContext != nil
                     && $0.fileDrag != nil && $0.workspace.pendingMediaAttachments.isEmpty
             }
         }
@@ -82,7 +81,10 @@
                 else { return false }
                 if name == "sea" { return GiphyPlaybackCache.shared.playback(for: url) != nil }
                 if name == "unsupported" { return GiphyPlaybackCache.shared.isUnsupported(url) }
-                return app.workspace.preferences.remoteGIFLoading.automaticallyLoads != held
+                // Whatever its state, the message goes by one name.
+                return GiphyPlaybackCache.shared.playback(for: url) == nil
+                    && !GiphyPlaybackCache.shared.isUnsupported(url)
+                    && app.workspace.preferences.remoteGIFLoading.automaticallyLoads != held
             }
         }
     }

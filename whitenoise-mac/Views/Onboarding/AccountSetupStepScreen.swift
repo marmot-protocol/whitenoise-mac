@@ -20,6 +20,7 @@ import SwiftUI
 /// `OnboardingCoordinator.settledSnapshot`, never `snapshot`, so the states MarmotKit passes
 /// through while a command runs are not shown as the step's outcome.
 struct AccountSetupStepScreen: View {
+    @Environment(\.accountSetupStepStart) private var start
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
 
@@ -37,9 +38,9 @@ struct AccountSetupStepScreen: View {
         Group {
             switch step {
             case .profile:
-                AccountSetupProfileStep(model: model)
+                AccountSetupProfileStep(model: model, avatar: start?.photo, photoError: start?.photoError)
             case .relays, .inboxRelays:
-                AccountSetupRelayStep(model: model, step: step)
+                AccountSetupRelayStep(model: model, step: step, initialMode: start?.relayMode ?? .overview)
             case .singleDevice:
                 AccountSetupDeviceStep(model: model)
                     .accountSetupStepBack(.backToSetup { model.endReview() }, isEnabled: !model.isBusy)
@@ -54,6 +55,13 @@ struct AccountSetupStepScreen: View {
         .environment(\.accountSetupStepProgress, AccountSetupStepProgressContext(guide: guide, step: step))
         .accessibilityIdentifier("onboarding.account-setup.step")
     }
+}
+
+/// What a step's screen opens with, instead of its beginning. Nothing in the app sets it.
+struct AccountSetupStepStart {
+    var relayMode: AccountSetupRelayStep.Mode = .overview
+    var photo: SignUpProfileImage?
+    var photoError: String?
 }
 
 /// A step screen's way back: the card header's ‹, ⌘[ and Escape, all running the one action, and
@@ -127,6 +135,7 @@ struct AccountSetupStepProgressContext: Equatable {
 }
 
 extension EnvironmentValues {
+    @Entry var accountSetupStepStart: AccountSetupStepStart? = nil
     /// Set by `AccountSetupStepScreen`; nil for a column drawn on its own, as in a preview.
     @Entry var accountSetupStepProgress: AccountSetupStepProgressContext?
 }

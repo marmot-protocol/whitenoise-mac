@@ -16,17 +16,20 @@
             "Message Edit History",
             [
                 history("all versions", "The sender changed the meeting time twice.", .full),
+                history("own message", "You changed the meeting time twice.", .full, own: true),
                 history("earlier versions", "There are more changes to read.", .more),
                 history("no versions", "This Mac doesn’t have the older versions.", .empty),
                 history("loading versions", "The changes are still loading.", .loading),
                 history("couldn’t load versions", "The earlier messages couldn’t be read.", .failed),
             ])
 
-        private static func history(_ title: String, _ note: String, _ page: Page) -> DebugScreen {
+        private static func history(_ title: String, _ note: String, _ page: Page, own: Bool = false)
+            -> DebugScreen
+        {
             let current = "Meet by the library at half past six."
             let scenario = DebugScenario.chat([
                 DebugMessage(.dan, "Where shall we meet?", 45),
-                DebugMessage(.carol, current, 38).edited(times: 2),
+                DebugMessage(own ? .me : .carol, current, 38).edited(times: 2),
             ]).preparing { app in
                 guard let record = app.runtime.timelinePagesByGroupId[DebugFixtures.groupIdHex]?.messages.last else {
                     return
@@ -48,7 +51,7 @@
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 switch page {
-                case .full: app.shows("Current") || app.shows("Meet at five.")
+                case .full: app.showsText("Meet at five.") && app.showsText("You") == own
                 case .more: app.shows("Load More")
                 case .loading: app.runtime.editHistoryReadGate?.didReach == true
                 case .failed: app.shows("Retry")
@@ -61,6 +64,7 @@
             "Chat Poll Votes",
             [
                 votes("by option", "The group can see who chose each day.", .full),
+                votes("blocked voter", "Dan’s vote still counts after you block him.", .full, blocked: true),
                 votes("more votes", "The list continues on another page.", .more),
                 votes("no votes", "Nobody has chosen a day yet.", .empty),
                 votes("loading votes", "The list of voters is still loading.", .loading),
@@ -70,9 +74,16 @@
         private static let meeting = DebugMessage(.carol, "When can you meet?", 30)
             .poll([("Thursday", 2), ("Friday", 1)], endsAt: DebugFixtures.daysAgo(-2))
 
-        private static func votes(_ title: String, _ note: String, _ page: Page) -> DebugScreen {
+        private static func votes(_ title: String, _ note: String, _ page: Page, blocked: Bool = false) -> DebugScreen {
             let empty = DebugMessage(.carol, "When can you meet?", 30).poll([("Thursday", 0), ("Friday", 0)])
             let scenario = DebugScenario.chat([page == .empty ? empty : meeting]).preparing { app in
+                if blocked {
+                    app.runtime.blockedUsers = [
+                        .init(
+                            publicKey: DebugChats.Person.dan.id, isPrivate: true,
+                            createdAtMs: Int64(DebugFixtures.minutesAgo(10)) * 1000)
+                    ]
+                }
                 let votes = [DebugChats.Person.carol, .dan, .erin].enumerated().map { i, person in
                     PollVoteFfi(
                         voterAccountIdHex: person.id, optionIds: [i == 1 ? "option-1" : "option-0"],
@@ -96,7 +107,7 @@
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard let model = app.chatModel?.pollVotes else { return false }
                 switch page {
-                case .full: return model.votes.count == 3
+                case .full: return model.votes.count == 3 && (!blocked || app.showsText("Blocked"))
                 case .more: return model.hasMoreAfter
                 case .empty: return model.showsNoVotes
                 case .loading: return model.isLoading && app.heldChatReads.first?.didReach == true

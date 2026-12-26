@@ -13,12 +13,7 @@ import Testing
         await HostedDebugApp.openEveryState(of: DebugChatInfoPart.part, in: ["Member Profiles"])
     }
     @Test func nicknames() async {
-        // Each nickname sheet needs its own turn with the field editor.
-        let section = DebugChatInfoPart.nicknames
-        for screen in section.screens {
-            let one = DebugPart(title: DebugChatInfoPart.part.title, sections: [DebugSection(section.title, [screen])])
-            await HostedDebugApp.openEveryState(of: one, in: [section.title])
-        }
+        await HostedDebugApp.openEveryState(of: DebugChatInfoPart.part, in: ["Contact Nicknames"])
     }
     @Test func keys() async {
         await HostedDebugApp.openEveryState(of: DebugChatInfoPart.part, in: ["Profile Security Keys"])

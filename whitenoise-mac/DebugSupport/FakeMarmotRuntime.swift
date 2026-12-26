@@ -235,7 +235,9 @@
         var subscribeBlockedUsersHandler: (@Sendable (Int) throws -> BlockListSubscription)?
         var subscribeBlockedUsersCallCount: Int { recordedStateLock.withLock { _subscribeBlockedUsersCallCount } }
         var _subscribeBlockedUsersCallCount = 0
+        /// The group whose roster read waits on `chatInfoActionGate`.
         var heldRosterGroupId: String?
+        /// Parks what Chat Info does to a group or a person.
         let chatInfoActionGate = AsyncFfiGate()
         var forgetLocalError: Error?
         var enableDevicesError: Error?
@@ -250,9 +252,10 @@
         var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
+        /// Parks `dismissHistoryNotice`.
+        let dismissHistoryGate = AsyncFfiGate()
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
-        let dismissHistoryGate = AsyncFfiGate()
         var historyNoticeRecords: [HistoryNoticeFfi] = []
         /// Thrown by reading what recovery left behind: a chat's status or the quarantined groups.
         var recoveryReadError: MarmotKitError?
@@ -277,9 +280,11 @@
         var _accountRecoveryStatusHandler: (@Sendable (Int) async throws -> AccountRecoveryStatusFfi)?
         /// `cancelLeave`: the groups it was called for, and an optional refusal.
         var cancelLeaveGroupIds: [String] = []
-        let stickerSyncGate = AsyncFfiGate()
-        let composerActionGate = AsyncFfiGate()
         var cancelLeaveError: Error?
+        /// Parks reading the sticker packs on this account's devices.
+        let stickerSyncGate = AsyncFfiGate()
+        /// Parks sending a sticker, finding or removing an emoji set, and leaving a chat.
+        let composerActionGate = AsyncFfiGate()
         /// `reactionAttachment`, keyed by reaction message id.
         var reactionAttachments: [String: AttachmentEntryFfi] = [:]
         var reactionAttachmentRequests: [String] = []
@@ -1507,6 +1512,7 @@
         var auditFilesError: MarmotKitError?
         @MainActor var copiedInDebugWindow = false
         var revealNsecCallCount = 0
+        var revealedPrivateKey = "nsec1fake"
         var revealNsecError: (any Error)?
         var exportEncryptedSecretKeyCallCount = 0
         var deleteGroupLocalCallCount = 0

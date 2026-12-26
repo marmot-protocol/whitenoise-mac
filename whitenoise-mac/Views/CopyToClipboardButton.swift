@@ -20,14 +20,15 @@ final class CopyConfirmation {
 
     /// Shows the confirmation and schedules its reset. A repeated copy restarts the window rather
     /// than letting the earlier call's pending reset clear it out from under the new copy.
-    func confirm(reduceMotion: Bool = false) {
+    /// `duration` replaces the confirmation's own window.
+    func confirm(reduceMotion: Bool = false, for duration: Duration? = nil) {
         resetTask?.cancel()
         if reduceMotion {
             isConfirming = true
         } else {
             withAnimation(.smooth(duration: 0.15)) { isConfirming = true }
         }
-        resetTask = Task { [duration] in
+        resetTask = Task { [duration = duration ?? self.duration] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             if reduceMotion {
@@ -45,6 +46,11 @@ final class CopyConfirmation {
     }
 }
 
+extension EnvironmentValues {
+    /// How long a copy button says so; nil keeps the usual time.
+    @Entry var copyConfirmationDuration: Duration? = nil
+}
+
 /// A copy-to-clipboard button that confirms the copy in place: the glyph flips to a green
 /// checkmark for ~1.5s, matching the iOS client.
 ///
@@ -55,6 +61,7 @@ final class CopyConfirmation {
 struct CopyToClipboardButton<Label: View>: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.copyConfirmationDuration) private var confirmationDuration
 
     /// The full value written to the pasteboard.
     let value: String
@@ -70,7 +77,7 @@ struct CopyToClipboardButton<Label: View>: View {
     var body: some View {
         Button {
             workspace.copyText(value, concealed: concealed)
-            confirmation.confirm(reduceMotion: reduceMotion)
+            confirmation.confirm(reduceMotion: reduceMotion, for: confirmationDuration)
             // The checkmark is invisible to VoiceOver, so announce the same result it conveys.
             AccessibilityNotification.Announcement(L10n.string("Copied")).post()
         } label: {

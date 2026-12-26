@@ -20,8 +20,7 @@
         private static func crop(_ title: String, _ note: String, _ state: Crop) -> DebugScreen {
             var scenario = DebugScenario.chat(DebugChats.all[0].messages).preparing { app in
                 if state == .loading, let source = app.workspace.groupImageSourceLoader as? Source {
-                    source.gate.isEnabled = true
-                    app.heldChatActions.append(source.gate)
+                    app.hold(source.gate)
                 }
                 if state == .saving { app.runtime.groupAvatarUpdateGateEnabled = true }
                 if state == .error { app.runtime.groupImageChangeError = MarmotKitError.TransportClosed }
@@ -43,7 +42,8 @@
                 }
             }
             scenario.imageLoader = { Source() }
-            scenario.standIn = { app in AnyView(content(app).environment(\.groupImageSearchModel, app.imageSearchModel))
+            scenario.surround = { app, content in
+                AnyView(content.environment(\.groupImageSearchModel, app.imageSearchModel))
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 switch state {
@@ -58,8 +58,7 @@
 
         private nonisolated enum Pictures: Sendable {
             case unsafe, plain, current, searching, results, selected, empty, failed, paging, moreError, committing,
-                hostError,
-                busy
+                hostError, busy, missing, hover
         }
         private nonisolated struct Search: GroupImageSearchClient {
             let state: Pictures
@@ -73,7 +72,8 @@
                     let url = "https://pictures.invalid/debug-screens/\(scene.rawValue).jpg"
                     return GroupImageSearchResult(
                         id: scene.rawValue, title: scene.rawValue.capitalized,
-                        imageURL: state == .unsafe ? "file:///invalid" : url, thumbnailURL: url,
+                        imageURL: state == .unsafe ? "file:///invalid" : url,
+                        thumbnailURL: state == .missing && scene != scenes.first ? nil : url,
                         creator: Person.priya.name, license: "by", attribution: nil, sourceURL: url, width: 480,
                         height: 360, licenseVersion: "4.0", licenseURL: "https://pictures.invalid/debug-screens/licence"
                     )
@@ -89,7 +89,7 @@
                     chat.changeGroup = { $0.imageHashHex = String(repeating: "ab", count: 32) }
                 }
             }.preparing { app in
-                let gate = state == .searching || state == .paging ? hold(app) : nil
+                let gate = state == .searching || state == .paging ? app.holdAction() : nil
                 app.imageSearchModel = WebImageSearchViewModel(client: Search(state: state, gate: gate))
                 if state == .hostError { app.runtime.groupImageChangeError = MarmotKitError.TransportClosed }
             }.then { app in
@@ -111,14 +111,20 @@
                     if state == .paging || state == .moreError { await model.loadNextPage() }
                 }
             }
-            scenario.standIn = { app in AnyView(content(app).environment(\.groupImageSearchModel, app.imageSearchModel))
+            scenario.surround = { app, content in
+                AnyView(
+                    content.environment(\.groupImageSearchModel, app.imageSearchModel)
+                        .environment(
+                            \.initialControlHover,
+                            state == .hover ? DebugPictures.Scene.allCases.first?.rawValue : nil))
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard let model = app.imageSearchModel else { return false }
                 switch state {
                 case .plain: return app.shows("Choose from Files") && !app.shows("Remove photo")
                 case .current: return app.shows("Remove photo")
-                case .unsafe, .results: return model.results.count == 8
+                case .unsafe, .results, .hover: return model.results.count == 8
+                case .missing: return model.results.contains { $0.previewURL == nil }
                 case .selected: return model.selection != nil
                 case .empty: return model.phase == .loaded && model.results.isEmpty
                 case .searching: return model.isSearching
@@ -138,6 +144,8 @@
                 pictures("first picture", "The group has no picture yet.", .plain),
                 pictures("replace a picture", "The current picture can also be removed.", .current),
                 pictures("landscapes", "Several pictures match the search.", .results),
+                pictures("pointing at a picture", "The pointer is over the first picture.", .hover),
+                pictures("pictures missing", "Only the first picture has a preview.", .missing),
                 pictures("picture chosen", "The selected picture has a credit and licence.", .selected),
                 pictures("nothing found", "No pictures match the search.", .empty),
                 pictures("searching", "The first pictures are still loading.", .searching),

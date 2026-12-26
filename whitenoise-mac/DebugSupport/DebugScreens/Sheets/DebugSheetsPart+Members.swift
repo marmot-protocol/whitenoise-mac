@@ -9,13 +9,6 @@
 
     extension DebugSheetsPart {
 
-        static func hold(_ app: DebugApp) -> AsyncFfiGate {
-            let gate = AsyncFfiGate()
-            gate.isEnabled = true
-            app.heldChatActions.append(gate)
-            return gate
-        }
-
         private enum Invite {
             case contacts, query, one, many, key, empty, busy, sending, missing, several, unknown, invalid, existing,
                 blocked, failed

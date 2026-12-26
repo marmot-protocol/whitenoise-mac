@@ -125,7 +125,10 @@
                 setVisible(false)
                 closeOtherWindows(of: app)
                 chosenAppearance = app.workspace.appearancePreference
-                language = app.workspace.languagePreference
+                // A state in a language of its own doesn't choose it for the next one.
+                if app.workspace.languagePreference != app.scenario.language {
+                    language = app.workspace.languagePreference
+                }
                 self.app = nil
                 // The next state's sheet can't open while this one's is still there.
                 for _ in 0..<40 {
@@ -133,6 +136,11 @@
                     if window?.attachedSheet == nil { break }
                 }
                 if let window, let sheet = window.attachedSheet { window.endSheet(sheet) }
+                if let window, let size = app.sizeBefore {
+                    let top = window.frame.maxY
+                    window.setContentSize(size)
+                    window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+                }
                 app.finish()
             }.value
         }
