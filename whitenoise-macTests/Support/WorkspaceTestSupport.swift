@@ -169,6 +169,13 @@ extension WorkspaceState {
             runtime.makePresentedChatListSnapshot(rows: rows, includeArchived: true), account: account)
     }
 
+    /// Puts `chat` among the account's chats, in place of the one with its id.
+    @MainActor
+    func setChat(_ chat: ChatItem, forAccountId accountId: String) {
+        let others = (chatsByAccount[accountId] ?? []).filter { $0.id != chat.id }
+        setChats(sortedActiveChatItems(others + [chat], forAccountId: accountId), forAccountId: accountId)
+    }
+
     /// Settles every queued relay profile refresh, including a drain already in flight, by
     /// awaiting the drain task the workspace keeps — never by starting a second drain, which would
     /// race the live one: that pass may already have popped the ids under test and still be

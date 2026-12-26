@@ -532,29 +532,6 @@ func chatListOrderingTestItem(
     )
 }
 
-func performanceChatItems(count: Int) -> [ChatItem] {
-    (0..<count).map { index in
-        let id = "perf-chat-\(index)"
-        let preview = index.isMultiple(of: 100) ? "launch planning \(index)" : "ordinary preview \(index)"
-        let updatedAt = Date(timeIntervalSince1970: Double(2_000_000_000 - index))
-        let unreadCount = index % 5
-        let unreadMentionCount = index % 2
-        return ChatItem(
-            id: id,
-            title: "Performance Chat \(index)",
-            subtitle: "npub\(index)",
-            preview: preview,
-            updatedAt: updatedAt,
-            avatarSeed: id,
-            pictureURL: nil,
-            unreadCount: unreadCount,
-            unreadMentionCount: unreadMentionCount,
-            isDirect: index.isMultiple(of: 3),
-            pendingConfirmation: false
-        )
-    }
-}
-
 @MainActor
 func waitFor(attempts: Int = 100, _ predicate: @MainActor () -> Bool) async -> Bool {
     for _ in 0..<attempts {

@@ -226,10 +226,11 @@ extension WorkspaceState {
             unreadCount: 0,
             isDirect: isDirect
         )
+        // Without any activity it comes behind the others, until the next list places it.
         if isArchived {
-            upsertArchivedChat(chat, forAccountId: activeAccountId)
+            setArchivedChats(archivedChats + [chat], forAccountId: activeAccountId)
         } else {
-            upsertChat(chat, forAccountId: activeAccountId)
+            setChats(activeChats + [chat], forAccountId: activeAccountId)
         }
     }
 
