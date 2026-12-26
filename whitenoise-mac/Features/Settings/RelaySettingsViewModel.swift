@@ -150,34 +150,42 @@ final class RelaySettingsViewModel {
         await publish(lists)
     }
 
-    /// Publishes a fix the reader confirmed. MDK refuses one that no longer matches the lists or the
-    /// relays' health.
-    func applyRepair(_ repair: RelayRepairProposalFfi) async {
+    /// Publishes a fix the reader confirmed, and returns why that failed or nil. MDK refuses one that no
+    /// longer matches the lists or the relays' health.
+    func applyRepair(_ repair: RelayRepairProposalFfi) async -> RelaySettingsError? {
+        let incomplete = RelaySettingsError.unavailable(L10n.string("Relay update failed"))
         // Not while the lists are being read: that answer could land last and bring the old ones back.
-        guard isActive, settings != nil, let runtime, !isLoading, !isSaving else { return }
+        guard isActive, settings != nil, let runtime, !isLoading, !isSaving else { return incomplete }
         error = nil
         isSaving = true
         defer { isSaving = false }
 
+        var failure: RelaySettingsError?
+        var isPublished = false
         do {
-            _ = try await runtime.applyRelayRepair(accountRef: accountRef, proposal: repair)
+            let outcome = try await runtime.applyRelayRepair(accountRef: accountRef, proposal: repair)
+            isPublished = outcome.inboxPublished || outcome.nip65Published
+            // MDK throws only when it could publish neither list.
+            if outcome.inboxError != nil || outcome.nip65Error != nil { failure = incomplete }
         } catch {
-            self.error = .unavailable(UserFacingError.message(for: error))
+            failure = .unavailable(UserFacingError.message(for: error))
         }
+        guard isActive else { return failure }
         // Read again after a refusal too, since that can mean another device changed the lists. An edit
         // publishes a whole list, so lists that may be out of date are not left to edit.
         do {
             let lists = try await FFIExecutor.run { [accountRef] in
                 try runtime.accountRelayLists(accountRef: accountRef)
             }
-            guard isActive else { return }
+            guard isActive else { return failure }
             settings = RelaySettingsSnapshot(lists: lists)
         } catch {
-            guard isActive else { return }
+            guard isActive else { return failure }
             settings = nil
             self.error = .unavailable(UserFacingError.message(for: error))
         }
-        relayListsDidChange()
+        if isPublished || settings != nil { relayListsDidChange() }
+        return failure
     }
 
     /// True when every list was published.

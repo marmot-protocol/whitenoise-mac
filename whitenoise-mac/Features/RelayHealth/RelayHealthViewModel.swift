@@ -25,6 +25,7 @@ final class RelayHealthViewModel {
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
+    @ObservationIgnored private var isActive = true
 
     init(accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?) {
         self.accountRef = accountRef
@@ -62,27 +63,34 @@ final class RelayHealthViewModel {
     }
 
     func stop() {
+        isActive = false
         eventsTask?.cancel()
         eventsTask = nil
         readTask?.cancel()
     }
 
-    /// Re-reads MDK's answer. A newer read cancels an older one, whose answer could land last.
+    /// Re-reads MDK's answer. A newer read cancels an older one, whose answer could land last. Every
+    /// caller waits for the newest, so none goes on with the answer from before it asked.
     func refresh() async {
+        guard isActive else { return }
         readTask?.cancel()
-        let task = Task { await read() }
-        readTask = task
-        await task.value
+        readTask = Task { await read() }
+        var awaited: Task<Void, Never>?
+        while let newest = readTask, newest != awaited {
+            await newest.value
+            awaited = newest
+        }
     }
 
     /// A failed read keeps the last answer: it is no evidence that a problem went away.
     private func read() async {
         guard let runtime, let next = try? await runtime.accountRelayHealth(accountRef: accountRef) else { return }
         // Worked out on this Mac from what MDK already holds: nothing is sent or published.
-        var repair = inboxRepair
-        if next.warnings.isEmpty {
-            repair = nil
-        } else if let proposal = try? await runtime.proposeRelayRepair(accountRef: accountRef, scope: .inboxOnly) {
+        // An older fix is kept only while the health it was worked out from still holds.
+        var repair = next == health ? inboxRepair : nil
+        if !next.warnings.isEmpty,
+            let proposal = try? await runtime.proposeRelayRepair(accountRef: accountRef, scope: .inboxOnly)
+        {
             repair = proposal.mode == .applicable ? proposal : nil
         }
         guard !Task.isCancelled else { return }

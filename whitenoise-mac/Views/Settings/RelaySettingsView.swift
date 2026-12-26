@@ -74,7 +74,7 @@ struct RelayListSettingsView: View {
     var relayHealth: RelayHealthViewModel?
     @State private var isAddRelayPresented = false
     @State private var isRestoreDefaultsPresented = false
-    @State private var repairToConfirm: RelayRepairProposalFfi?
+    @State private var isRepairPresented = false
     let openRelay: (RelayEndpointItem) -> Void
 
     private var endpoints: [RelayEndpointItem] {
@@ -103,7 +103,7 @@ struct RelayListSettingsView: View {
                     }
                 } footerActions: {
                     Button {
-                        repairToConfirm = relayHealth.inboxRepair
+                        isRepairPresented = true
                     } label: {
                         Text(L10n.string("Suggest a Fix…", locale: locale))
                     }
@@ -179,22 +179,11 @@ struct RelayListSettingsView: View {
             AddRelaySheet(model: model)
                 .id(ObjectIdentifier(model))
         }
-        .confirmationDialog(
-            L10n.string("Proposed Inbox Relays", locale: locale),
-            isPresented: Binding(get: { repairToConfirm != nil }, set: { if !$0 { repairToConfirm = nil } }),
-            titleVisibility: .visible,
-            presenting: repairToConfirm
-        ) { repair in
-            Button(L10n.string("Save Relay Changes", locale: locale)) {
-                Task {
-                    await model.applyRepair(repair)
-                    // A refused fix leaves the lists as they were, but MDK may propose another now.
-                    await relayHealth?.refresh()
-                }
+        .sheet(isPresented: $isRepairPresented) {
+            if let relayHealth {
+                RelayRepairSheet(model: model, relayHealth: relayHealth, repair: relayHealth.inboxRepair)
+                    .id(ObjectIdentifier(model))
             }
-            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-        } message: { repair in
-            Text(RelayWarningPresentation.summary(of: repair, locale: locale))
         }
         .confirmationDialog(
             L10n.string("Restore default relays?"),

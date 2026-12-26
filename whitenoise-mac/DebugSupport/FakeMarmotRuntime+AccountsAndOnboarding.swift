@@ -376,6 +376,7 @@
         func applyRelayRepair(accountRef: String, proposal: RelayRepairProposalFfi) async throws
             -> RelayRepairApplyOutcomeFfi
         {
+            let nip65Error = await applyRelayRepairHandler?()
             guard proposal == relayRepair else { throw MarmotKitError.StaleRelayRepairProposal }
             relayLists.inbox = RelayListFfi(
                 kind: relayLists.inbox.kind, relays: (proposal.retaining + proposal.adding).map(\.url))
@@ -383,7 +384,7 @@
             relayRepair = nil
             return RelayRepairApplyOutcomeFfi(
                 inboxPublished: true, nip65Published: false, inboxEventId: nil, nip65EventId: nil, inboxError: nil,
-                nip65Error: nil, health: relayHealthRecord)
+                nip65Error: nip65Error, health: relayHealthRecord)
         }
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
             localAccountKeyPackagesCallCount += 1

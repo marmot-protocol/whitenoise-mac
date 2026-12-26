@@ -252,6 +252,8 @@
         var _relayRepairScopes: [RelayRepairScopeFfi] = []
         /// Thrown by `proposeRelayRepair`.
         var relayRepairError: Error?
+        /// Runs before `applyRelayRepair` answers, to hold it; what it returns is the answer's `nip65Error`.
+        var applyRelayRepairHandler: (@Sendable () async -> String?)?
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
         /// answers `false` for an id it no longer holds, as the core does for a re-armed occurrence.
         var historyNoticeRecords: [HistoryNoticeFfi] = []

@@ -85,21 +85,8 @@ nonisolated enum RelayWarningPresentation {
         }
     }
 
-    /// What a proposed fix removes, adds and keeps, with each address in full: this is what the reader
-    /// confirms.
-    static func summary(of repair: RelayRepairProposalFfi, locale: Locale) -> String {
-        [("Remove", repair.removing), ("Add", repair.adding), ("Keep", repair.retaining)]
-            .filter { !$0.1.isEmpty }
-            .map { title, relays in
-                let lines = relays.map { relay in
-                    ["• " + relay.url, relay.reason.map { reason($0, locale: locale) }].compactMap(\.self)
-                }
-                return ([L10n.string(title, locale: locale)] + lines.joined()).joined(separator: "\n")
-            }
-            .joined(separator: "\n\n")
-    }
-
-    private static func reason(_ reason: RelayRepairReasonFfi, locale: Locale) -> String {
+    /// Why a proposed fix removes or adds a relay.
+    static func reason(_ reason: RelayRepairReasonFfi, locale: Locale) -> String {
         switch reason {
         case .retired: L10n.string("A relay is no longer supported.", locale: locale)
         case .invalid: L10n.string("A relay address is invalid.", locale: locale)
