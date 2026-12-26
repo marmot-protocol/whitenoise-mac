@@ -1453,12 +1453,8 @@ struct GroupAccountDevicesTests {
         runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
 
         let enabling = Task { await model.enable() }
-        var prompt: GroupChangeAdvisoryPrompter.Prompt?
-        for _ in 0..<10_000 where prompt == nil {
-            prompt = prompter.prompt
-            await Task.yield()
-        }
-        let shown = try #require(prompt)
+        #expect(await waitFor { prompter.prompt != nil })
+        let shown = try #require(prompter.prompt)
         prompter.resolve(id: shown.id, approved: true)
 
         #expect(await enabling.value)
@@ -1472,12 +1468,8 @@ struct GroupAccountDevicesTests {
         runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCommitUndelivered(groupIdHex: groupIdHex)
 
         let enabling = Task { await model.enable() }
-        var prompt: GroupChangeAdvisoryPrompter.Prompt?
-        for _ in 0..<10_000 where prompt == nil {
-            prompt = prompter.prompt
-            await Task.yield()
-        }
-        prompter.resolve(id: try #require(prompt).id, approved: false)
+        #expect(await waitFor { prompter.prompt != nil })
+        prompter.resolve(id: try #require(prompter.prompt).id, approved: false)
 
         #expect(await enabling.value == false)
         #expect(model.error == nil)

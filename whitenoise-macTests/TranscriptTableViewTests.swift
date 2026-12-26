@@ -237,6 +237,8 @@ struct TranscriptTableViewTests {
 
             chat.workspace.selection = nil
             chat.workspace.selection = .chat("group")
+            // The chat keeps its model. Forget what the transcript reported before it was emptied.
+            chat.model.setVisibleMessageIds([], isAtBottom: false)
 
             #expect(await chat.host.settle(until: { chat.workspace.transcript.messages.count == 60 }))
             #expect(await chat.host.settle(until: { chat.model.visibleMessageIds.contains("message-31") }))
