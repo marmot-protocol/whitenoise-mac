@@ -683,7 +683,8 @@ extension WorkspaceState {
     }
 
     /// Sends `markTimelineMessageRead` for `marker` and reconciles the account's confirmed marker
-    /// state if `account` is still active when the FFI returns.
+    /// state if `account` is still active when the FFI returns. Once nothing in the chat is unread, its
+    /// notifications leave Notification Center, whichever account is active.
     func commitReadMarker(
         _ marker: ReadMarker,
         groupIdHex: String,
@@ -692,7 +693,7 @@ extension WorkspaceState {
     ) async throws {
         let accountRef = account.accountRef
         let messageId = marker.messageId
-        _ = try await FFIExecutor.run {
+        let row = try await FFIExecutor.run {
             try client.markTimelineMessageRead(
                 accountRef: accountRef,
                 groupIdHex: groupIdHex,
@@ -702,14 +703,23 @@ extension WorkspaceState {
         // Read-marker bookkeeping belongs to the account/group, not to the currently
         // selected conversation. Navigating to another chat while the FFI is in flight
         // must not discard a successful commit or leave the confirmed marker stale.
-        guard activeAccountId == account.id else { return }
-        let committedState = ReadMarker.afterSuccessfulCommit(
-            current: lastMarkedReadMarkers[groupIdHex],
-            confirmed: lastConfirmedReadMarkers[groupIdHex],
-            attempted: marker
-        )
-        lastMarkedReadMarkers[groupIdHex] = committedState.current
-        lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
+        if activeAccountId == account.id {
+            let committedState = ReadMarker.afterSuccessfulCommit(
+                current: lastMarkedReadMarkers[groupIdHex],
+                confirmed: lastConfirmedReadMarkers[groupIdHex],
+                attempted: marker
+            )
+            lastMarkedReadMarkers[groupIdHex] = committedState.current
+            lastConfirmedReadMarkers[groupIdHex] = committedState.confirmed
+        }
+        if let row, !row.hasUnread {
+            // For a chat MarmotKit has replaced, the row is its successor's.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [account.accountIdHex],
+                groupIdHexes: [groupIdHex, row.groupIdHex],
+                includingIdentifiers: []
+            )
+        }
     }
 
     /// Flush any read-marking that was deferred while the conversation was not visible.

@@ -294,11 +294,14 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.append(notification)
     }
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {
         removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
         let matching = Set(
             MacLocalNotificationCenter.notificationIdentifiers(
                 matchingAccountIdHexes: accountIdHexes,
+                groupIdHexes: groupIdHexes,
                 in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
                 includingIdentifiers: includingIdentifiers
             )
@@ -372,7 +375,9 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {}
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) async {}
 

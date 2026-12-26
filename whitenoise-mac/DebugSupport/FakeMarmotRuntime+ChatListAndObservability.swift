@@ -701,8 +701,8 @@
                         deleted: message.deleted
                     )
                 },
-                unreadCount: 0,
-                hasUnread: false,
+                unreadCount: unreadGroupIds.contains(group.groupIdHex) ? 1 : 0,
+                hasUnread: unreadGroupIds.contains(group.groupIdHex),
                 unreadMentionCount: 0,
                 unreadMention: false,
                 firstUnreadMessageIdHex: nil,

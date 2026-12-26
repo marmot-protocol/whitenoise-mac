@@ -132,6 +132,7 @@ extension WorkspaceState {
             ) {
                 await localNotificationCenter.removeNotifications(
                     forAccountIdHexes: [update.accountIdHex],
+                    groupIdHexes: nil,
                     includingIdentifiers: [request.identifier]
                 )
                 return

@@ -983,6 +983,8 @@
             markTimelineMessageReadGate.didReach
         }
         var markTimelineMessageReadError: Error?
+        /// Groups whose chat rows report unread messages, also the row a read returns.
+        var unreadGroupIds: Set<String> = []
         /// Issue #134 reentrancy-test support: when armed, the first group-avatar update FFI call
         /// suspends until `releaseGroupAvatarUpdateGate()` is invoked, holding the first invocation
         /// in-flight so a test can issue an overlapping clear/set action and assert the guard dropped it.

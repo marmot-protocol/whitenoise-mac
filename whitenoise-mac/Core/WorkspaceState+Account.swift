@@ -699,7 +699,7 @@ extension WorkspaceState {
         if account.unlinked {
             // Once removed it is out of the list every later sweep reads.
             await localNotificationCenter.removeNotifications(
-                forAccountIdHexes: [removedAccountIdHex.lowercased()], includingIdentifiers: [])
+                forAccountIdHexes: [removedAccountIdHex.lowercased()], groupIdHexes: nil, includingIdentifiers: [])
         }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
