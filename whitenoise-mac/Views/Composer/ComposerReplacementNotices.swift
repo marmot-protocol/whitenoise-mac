@@ -147,8 +147,8 @@ struct PendingGroupInviteComposerNotice: View {
     private var openInviterProfile: (() -> Void)? {
         guard let inviter = workspace.pendingInviteInviterIdentity(for: chat) else { return nil }
         let name = inviterName
-        return { [workspace, chat] in
-            Task { await workspace.showContactDetails(for: inviter, named: name, invitedTo: chat) }
+        return { [workspace] in
+            Task { await workspace.showContactDetails(for: inviter, named: name) }
         }
     }
 

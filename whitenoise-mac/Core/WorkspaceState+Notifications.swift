@@ -68,26 +68,17 @@ extension WorkspaceState {
         // The preview is the message's plaintext, where a mention is still `@npub1…`. Name the
         // people it mentions from the group's roster, read only when a full preview may show them;
         // anyone the roster does not name still reads as a shortened key, not the whole one. Read
-        // before the visibility and archive checks below, so the read adds no wait between those
+        // each time, because nothing tells the app that a group has changed whose chat is not open,
+        // and before the visibility and archive checks below, so the read adds no wait between those
         // checks and the post: a chat opened or archived during the read still stays quiet.
         var mentionNames = MarkdownMentionNames()
         if notificationPreviewMode == .full, update.trigger == .newMessage,
             update.previewText?.contains("npub1") == true, let client
         {
-            let members: [GroupMemberDetailsFfi]?
-            if let activeAccount, activeAccount.accountIdHex == update.accountIdHex {
-                members = await cachedGroupMembers(
-                    groupIdHex: update.groupIdHex,
-                    account: activeAccount,
-                    client: client
-                )
-            } else {
-                // A background account's roster stays out of the active account's cache.
-                members = try? await client.groupDetails(
-                    accountRef: update.accountRef,
-                    groupIdHex: update.groupIdHex
-                ).members
-            }
+            let members = try? await client.groupDetails(
+                accountRef: update.accountRef,
+                groupIdHex: update.groupIdHex
+            ).members
             mentionNames = Self.mentionNames(
                 from: members ?? [],
                 nicknames: contactNicknames(forOwnerAccountIdHex: update.accountIdHex)

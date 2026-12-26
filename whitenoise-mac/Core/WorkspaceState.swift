@@ -460,12 +460,6 @@ final class WorkspaceState {
     var contactDetailsTarget: NewChatRecipient?
     var isLoadingContactDetails = false
     @ObservationIgnored var contactDetailsLoadGeneration: UInt64 = 0
-    /// Conversations whose current roster also contains the contact whose details are open.
-    /// This deliberately includes the direct-message group between the two accounts.
-    var commonGroupsForContact: [ChatItem] = []
-    var isLoadingCommonGroups = false
-    var commonGroupsLoadHadFailures = false
-    @ObservationIgnored var commonGroupsLoadGeneration: UInt64 = 0
     /// Kind-3 follow relationships for the *active* account, keyed by lowercased account-id
     /// hex. A key that is absent means the relationship is still unknown — not "not
     /// followed" — unless `hasCompleteFollowList` is set. Read it through

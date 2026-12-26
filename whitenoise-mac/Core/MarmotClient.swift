@@ -388,6 +388,9 @@ nonisolated protocol MarmotRuntime: Sendable {
     func acceptGroupInvite(accountRef: String, groupIdHex: String) async throws -> AppGroupRecordFfi
     func declineGroupInvite(accountRef: String, groupIdHex: String) async throws -> GroupInviteDeclineResultFfi
     func groupDetails(accountRef: String, groupIdHex: String) async throws -> GroupDetailsFfi
+    /// Who is in each of these groups and who their admins are, in the order asked. All of them or none; the app
+    /// reads through `GroupMemberIds`, which knows the limits.
+    func groupMemberIdsPage(accountRef: String, groupIdsHex: [String]) async throws -> [AppGroupMemberIdsFfi]
     func groupManagementState(accountRef: String, groupIdHex: String) async throws -> GroupManagementStateFfi
     func groupMlsState(accountRef: String, groupIdHex: String) async throws -> AppGroupMlsStateFfi
     /// Invites the members MDK can reach (MarmotKit 0.17.0). `invite.summary` is nil when nobody was

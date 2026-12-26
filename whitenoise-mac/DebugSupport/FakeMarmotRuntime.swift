@@ -885,6 +885,12 @@
             recordedStateLock.withLock { _groupDetailsCallCounts }
         }
         var _groupDetailsCallCounts: [String: Int] = [:]
+        /// The groups each `groupMemberIdsPage` call asked for.
+        var groupMemberIdsPages: [[String]] {
+            recordedStateLock.withLock { _groupMemberIdsPages }
+        }
+        var _groupMemberIdsPages: [[String]] = []
+        /// Groups neither `groupDetails` nor `groupMemberIdsPage` can read.
         var groupDetailsFailureGroupIds = Set<String>()
         /// Details `groupDetails` answers for one account only, keyed by account ref then group id.
         /// Everything else in this fake is account-agnostic, so a test that needs two accounts to
