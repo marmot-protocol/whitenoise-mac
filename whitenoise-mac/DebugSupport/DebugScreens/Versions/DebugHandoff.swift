@@ -1,0 +1,113 @@
+// coverage:ignore-file
+#if DEBUG
+    import AppKit
+
+    /// Version switches always leave the original White Noise Dev and its windows alone.
+    struct DebugHandoff: Codable {
+        let token: UUID
+        let version: String
+        let state: String?
+        let appearance: String
+        let opener: pid_t?
+        let sender: pid_t
+
+        private struct Receipt: Codable {
+            let pid: pid_t
+            let token: UUID
+            let version: String
+        }
+
+        private static let prefix = "--design-switch="
+        private static let mixID = "dev.ipf.whitenoise.mac.debugscreens"
+
+        private func file(in root: URL, suffix: String) -> URL {
+            root.appending(path: "\(token.uuidString).\(suffix)")
+        }
+
+        private static func active(in root: URL, opener: pid_t) -> URL {
+            root.appending(path: "active-\(opener).json")
+        }
+
+        static func runningMix(for opener: pid_t) -> NSRunningApplication? {
+            let root = DebugDesignFiles.location
+            guard let data = try? Data(contentsOf: active(in: root, opener: opener)),
+                let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
+                let app = NSRunningApplication(processIdentifier: receipt.pid), !app.isTerminated,
+                app.bundleIdentifier == mixID, let url = app.bundleURL,
+                url.lastPathComponent == "Debug Screens.app",
+                url.deletingLastPathComponent().lastPathComponent == receipt.version
+            else { return nil }
+            return app
+        }
+
+        static func incoming() -> Self? {
+            guard let root = DebugDesignFiles.root,
+                let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }),
+                let token = UUID(uuidString: String(argument.dropFirst(prefix.count))),
+                let data = try? Data(contentsOf: root.appending(path: "\(token.uuidString).request")),
+                let request = try? JSONDecoder().decode(Self.self, from: data),
+                request.token == token, request.version == DebugBuild.read(.main)?.id,
+                request.opener == DebugScreensLauncher.opener,
+                NSRunningApplication(processIdentifier: request.sender)?.isTerminated == false
+            else { return nil }
+            return request
+        }
+
+        /// Called only once a fixture is on screen. A timed-out launch must not leave a second picker.
+        func acknowledge() {
+            guard let root = DebugDesignFiles.root else { return }
+            do {
+                guard Self.incoming()?.token == token else { throw CancellationError() }
+                let receipt = Receipt(pid: getpid(), token: token, version: version)
+                let data = try JSONEncoder().encode(receipt)
+                if let opener { try data.write(to: Self.active(in: root, opener: opener), options: .atomic) }
+                try data.write(to: file(in: root, suffix: "ready"), options: .atomic)
+            } catch { NSApp.terminate(nil) }
+        }
+
+        static func open(_ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference)
+            async throws
+        {
+            let url = URL(fileURLWithPath: build.app, isDirectory: true)
+            guard build.matches(root), let bundle = Bundle(url: url), bundle.bundleIdentifier == mixID,
+                DebugBuild.read(bundle) == build
+            else { throw DebugBuildError(message: "Rebuild this version before opening it.") }
+            let opener = DebugScreensLauncher.opener
+            let request = Self(
+                token: UUID(), version: build.id, state: state, appearance: appearance.rawValue,
+                opener: opener, sender: getpid())
+            let input = request.file(in: root, suffix: "request")
+            let output = request.file(in: root, suffix: "ready")
+            try JSONEncoder().encode(request).write(to: input, options: .withoutOverwriting)
+            defer {
+                try? FileManager.default.removeItem(at: input)
+                try? FileManager.default.removeItem(at: output)
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            configuration.addsToRecentItems = false
+            configuration.arguments = [
+                "-ApplePersistenceIgnoreState", "YES",
+                DebugScreensLauncher.argument + (opener.map { "=\($0)" } ?? ""),
+                prefix + request.token.uuidString,
+            ]
+            let child = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            guard child.bundleIdentifier == mixID,
+                child.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path,
+                child.processIdentifier != getpid()
+            else { throw DebugBuildError(message: "Couldn’t open the selected version.") }
+            for _ in 0..<300 {
+                if child.isTerminated { break }
+                if let data = try? Data(contentsOf: output),
+                    let ack = try? JSONDecoder().decode(Receipt.self, from: data),
+                    ack.token == request.token, ack.pid == child.processIdentifier, ack.version == build.id
+                {
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            if !child.isTerminated { child.terminate() }
+            throw DebugBuildError(message: "The new version didn’t open. You’re still on the previous version.")
+        }
+    }
+#endif

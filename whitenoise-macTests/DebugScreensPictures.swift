@@ -73,7 +73,7 @@ struct DebugScreensPictures {
         if let page = screen.scenario.settingsPage { window.openSettings(at: page) }
         window.begin()
         let section = screen.name.components(separatedBy: ": ")[0]
-        let check = DebugScreensTests.check(for: screen, in: section)
+        let check = DebugReadiness.check(for: screen, in: section)
         let wasReached = await window.settle { check.isReached(app) && window.shows(in: check.place) }
         if !wasReached {
             Issue.record("\(screen.name) was drawn before it was reached")

@@ -10,11 +10,14 @@
     import SwiftUI
 
     enum DebugParts {
-        static let all: [DebugPart] = [
+        static let baseParts: [DebugPart] = [
             DebugOnboarding.part, DebugSidebarPart.part, DebugChatPart.part, DebugAgentsPart.part,
             DebugComposerPart.part, DebugChatInfoPart.part, DebugSheetsPart.part, DebugSettingsPart.part,
             DebugRecovery.part, DebugLinking.part, DebugLockPart.part,
         ]
+        #if !DEBUG_SCREENS_MIX
+            static let all = baseParts
+        #endif
     }
 
     struct DebugPart {

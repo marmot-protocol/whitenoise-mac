@@ -11,12 +11,17 @@
 
     struct DebugPickerView: View {
         static let id = "debug-screens"
-        static let width: CGFloat = 300
+        static let width: CGFloat = 380
 
         @Bindable var controller: DebugScreensController
 
         var body: some View {
             VStack(spacing: 0) {
+                DebugVersionHeader(
+                    versions: controller.versions, state: controller.selection,
+                    appearance: controller.appearance, locked: false
+                )
+                .padding([.horizontal, .top], 12)
                 TextField(text: $controller.search, prompt: Text(verbatim: "Find a state")) {
                     Text(verbatim: "Find a state")
                 }
@@ -27,7 +32,13 @@
                 Divider()
                 DebugPickerDetails(controller: controller)
             }
-            .frame(minWidth: 260, idealWidth: Self.width, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
+            .frame(minWidth: 340, idealWidth: Self.width, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
+            .task {
+                while !Task.isCancelled {
+                    await controller.versions.refresh()
+                    try? await Task.sleep(for: .seconds(8))
+                }
+            }
             // Escape would close the list, also while typing in its field.
             .onExitCommand { controller.search = "" }
             .background {

@@ -13,12 +13,22 @@
 
     @main
     enum DebugLaunch {
+        #if DEBUG_SCREENS_MIX
+            static let isMix = true
+        #endif
+
         static func main() {
-            if AppLaunchConfiguration.isDebugScreens {
+            #if DEBUG_SCREENS_MIX
+                // A cached build opened from Finder must never bootstrap the development workspace.
+                guard AppLaunchConfiguration.isDebugScreens, DebugHandoff.incoming() != nil else { return }
                 DebugScreensApp.main()
-            } else {
-                whitenoise_macApp.main()
-            }
+            #else
+                if AppLaunchConfiguration.isDebugScreens {
+                    DebugScreensApp.main()
+                } else {
+                    whitenoise_macApp.main()
+                }
+            #endif
         }
     }
 
@@ -51,7 +61,7 @@
         /// Opens Debug Screens, or brings it forward when it already is.
         static func open() {
             guard isAvailable, !isOpening else { return }
-            if let debugScreens, !debugScreens.isTerminated {
+            if let debugScreens = DebugHandoff.runningMix(for: getpid()) ?? debugScreens, !debugScreens.isTerminated {
                 NSApp.yieldActivation(to: debugScreens)
                 debugScreens.activate(from: .current)
                 return

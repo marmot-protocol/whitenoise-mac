@@ -102,3 +102,35 @@ one in the menu bar. System panels, notifications and the Dock badge belong to m
 
 Every state has one name, such as "Sign In: wrong key". Use it in screenshots and issues; **Copy
 Name** copies it. The small id under some names is the design council's id for the same state.
+
+## Local versions
+
+### Build a version
+
+Start fixes in their own worktrees from a freshly fetched `origin/develop`. Keep Debug Screens code and fixtures out of task branches. With approval to build, commit the fix and run the installed tool from any directory.
+
+```sh
+versions="$HOME/Library/Application Support/White Noise Debug Notes/bin/versions.py"
+/usr/bin/python3 "$versions" list
+/usr/bin/python3 "$versions" build sign-in-spacing
+/usr/bin/python3 "$versions" build develop
+/usr/bin/python3 "$versions" build @all
+```
+
+`list` reads local commits, including the last fetched `origin/develop`. It never fetches. The menu shows unmerged local branches and branches with pending edits. It excludes master, release and automation branches and the two Debug Screens branches. Reserve `@all`, `@fixtures` and `wn-debug-mix` for this tool.
+
+`build` fetches origin, checks develop and master before advancing either with fast-forward only, and refuses dirty inputs. It combines pinned commits in a fresh private checkout with no remotes and a hook that rejects pushes. Builds run one at a time and never open an app. Conflicts stop the build and leave the previous version available. Each finished app has its own folder under `Versions`. The compiler log is in `~/Library/Caches/White Noise Debug Builds/build.log`. Choose Reload to see a new build.
+
+The changed-screens filter matches changed file paths against area names and feature keywords. It can include unchanged states in an area and miss effects of shared controls, copy, or files with unexpected names. To include specific states, run `/usr/bin/python3 "$versions" fixtures sign-in-spacing` and put a JSON array of full state names in `screens.json` in the returned folder.
+
+For new states, put a Swift expression of type `[DebugPart]` in that folder's `Fixtures.swift`. Use only trusted local fixture code with made-up data. Matching area and section titles extend the existing lists. Rebuild the branch to include these states there and in subsequent All current work builds. After the branch merges and origin is up to date, run `/usr/bin/python3 "$versions" promote sign-in-spacing FULL_TASK_SHA` and rebuild Current app. Promotion freezes the exact code previously built with that commit for inclusion in every future mix. Use a fresh task name for later changes.
+
+Regular merges are detected by ancestry. For a squash merge, run `/usr/bin/python3 "$versions" record-squash sign-in-spacing FULL_TASK_SHA FULL_SQUASH_SHA`. The tool checks the result against the squash commit's tree. A missing branch alone never proves a merge. Only after Vladimir agrees, close the merged branch's app and run `/usr/bin/python3 "$versions" cleanup sign-in-spacing --approved`. This removes that branch's cached builds and keeps notes and merge evidence.
+
+### Set up the tools
+
+From the Debug Screens worktree, run `/usr/bin/python3 scripts/debug-screens/versions.py install` to install the version tool and a copy of this guide. Run `/usr/bin/python3 scripts/debug-screens/versions.py install-hook` once for the repository. It leaves existing hooks and custom hooks paths alone. The guard checks every pushed destination and its history for Debug Screens files. It allows normal branches, deletions and the ui-debug-views tip pushed to ui-debug-views.
+
+To identify the initial Dev build, sync the bases and merge the latest develop into the tool before running `/usr/bin/python3 "$versions" stamp "$temporary/Dev.plist"` from a clean tool revision. Pass that new plist as `INFOPLIST_FILE` to the Debug build. After promoting local fixtures, build a Current app mix to include them.
+
+Run the tooling tests with `/usr/bin/python3 -B -m unittest discover -s scripts/debug-screens -p test_versions.py`. They use disposable repositories and stand-ins for the app.

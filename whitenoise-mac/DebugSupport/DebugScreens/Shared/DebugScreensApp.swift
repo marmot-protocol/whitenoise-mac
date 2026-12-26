@@ -83,6 +83,7 @@
             exit.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
             exit.resume()
             openerExit = exit
+            if NSRunningApplication(processIdentifier: opener)?.isTerminated != false { NSApp.terminate(nil) }
         }
 
         /// `DebugScreensController` quits once the list is closed too.

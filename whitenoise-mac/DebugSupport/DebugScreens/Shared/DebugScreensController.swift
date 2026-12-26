@@ -13,6 +13,9 @@
     @Observable
     final class DebugScreensController {
         private(set) var selection: String?
+        let versions = DebugVersions()
+        private var handoff = DebugHandoff.incoming()
+        private(set) var visibleState: String?
         var search = ""
         /// The app on screen. None in between two states.
         private(set) var app: DebugApp?
@@ -40,6 +43,9 @@
                 defaults.string(forKey: AppPreferencesStore.Key.appearancePreference)
                 .flatMap(AppearancePreference.init(rawValue:)) ?? .system
             language = AppLanguage.resolved(rawValue: defaults.string(forKey: AppLanguage.storageKey))
+            if let raw = handoff?.appearance, let choice = AppearancePreference(rawValue: raw) {
+                chosenAppearance = choice
+            }
         }
 
         var appearance: AppearancePreference {
@@ -81,7 +87,7 @@
         // MARK: - Choosing a state
 
         func select(_ id: String?) {
-            guard let id, id != selection else { return }
+            guard !versions.switching, handoff == nil || selection == nil, let id, id != selection else { return }
             selection = id
             position = id
             startOver()
@@ -96,9 +102,16 @@
 
         /// Opens the chosen state from its beginning.
         func startOver() {
-            guard let scenario = selectedScreen?.scenario else { return }
+            guard !versions.switching, let scenario = selectedScreen?.scenario else { return }
+            // A fresh click must not acknowledge a handoff for a state that never appeared.
+            if let target = handoff?.state, target != selection,
+                DebugParts.all.flatMap(\.sections).flatMap(\.screens).contains(where: { $0.id == target })
+            {
+                return
+            }
             // Moving through the list with the arrow keys: they go on moving through it.
             let keepsPickerKey = picker?.isKeyWindow == true && NSApp.currentEvent?.type == .keyDown
+            visibleState = nil
             let previous = opening
             previous?.cancel()
             opening = Task {
@@ -163,6 +176,10 @@
             }
             if let page = next.scenario.settingsPage { next.settings.open(at: page) }
             next.begin()
+            Task { [weak self, weak next] in
+                guard let self, let next else { return }
+                await self.waitForFixture(next)
+            }
             // A sheet or Settings takes the keys as it opens, some a moment later than others.
             for _ in 0..<8 where keepingPickerKey {
                 try? await Task.sleep(for: .milliseconds(150))
@@ -170,6 +187,34 @@
                 guard !Task.isCancelled, NSApp.isActive, !wasClicked else { return }
                 picker?.makeKey()
             }
+        }
+
+        /// Some fixtures deliberately hold an operation forever. Wait for its visible result once,
+        /// then let the designer use the window freely.
+        private func waitForFixture(_ next: DebugApp) async {
+            guard let screen = selectedScreen else { return }
+            let section = String(screen.name.prefix { $0 != ":" })
+            let check = DebugReadiness.check(for: screen, in: section)
+            var steady = 0
+            for _ in 0..<400 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard app === next, screen.name == selection, isVisible, !next.isFinished else { return }
+                let presented =
+                    switch check.place {
+                    case .card, .window, .windowOfAnySize: window?.attachedSheet == nil
+                    case .sheet, .cardWithAlert: window?.attachedSheet != nil
+                    case .settings: next.settingsWindow?.isVisible == true && next.settingsWindow?.attachedSheet == nil
+                    case .settingsSheet: next.settingsWindow?.attachedSheet != nil
+                    }
+                steady = window?.isVisible == true && presented && check.isReached(next) ? steady + 1 : 0
+                if steady >= 6 {
+                    visibleState = screen.name
+                    handoff?.acknowledge()
+                    handoff = nil
+                    return
+                }
+            }
+            versions.notice = "This state didn’t finish opening. Try Start Over."
         }
 
         /// The window takes the card's size, or gets the chats' back, over a few layout passes.
@@ -198,6 +243,24 @@
             tidying = Task { await keepWindowsTidy() }
             closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
                 .sink { [weak self] in self?.windowWillClose($0.object as? NSWindow) }
+            let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
+            var known = Set<String>()
+            if let duplicate = names.first(where: { !known.insert($0).inserted }) {
+                versions.notice = "Two states have the same name: \(duplicate). Check the branch fixtures."
+                return
+            }
+            if let target = handoff?.state {
+                if known.contains(target) {
+                    select(target)
+                    return
+                }
+                versions.notice = "“\(target)” isn’t in this version."
+                let section = target.prefix { $0 != ":" } + ": "
+                if let nearby = names.first(where: { $0.hasPrefix(section) }) {
+                    select(nearby)
+                    return
+                }
+            }
             move(0)
         }
 
@@ -216,6 +279,7 @@
                 app?.finish()
                 app = nil
                 selection = nil
+                visibleState = nil
             }
             guard closed === window || closed === picker else { return }
             Task {
