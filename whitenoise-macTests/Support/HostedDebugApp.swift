@@ -74,6 +74,9 @@ final class HostedDebugApp {
         for window in [mediaLibrary, settings, main].compactMap(\.self) {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
+            // AppKit can keep closed test windows alive. Release the SwiftUI tree here
+            // so a run through the catalog doesn't exhaust AttributeGraph's storage.
+            window.contentView = nil
         }
     }
 
