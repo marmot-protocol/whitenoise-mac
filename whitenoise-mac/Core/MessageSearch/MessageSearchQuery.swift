@@ -26,6 +26,168 @@ nonisolated struct MessageSearchCursor: Equatable, Hashable, Sendable {
     }
 }
 
+/// Inclusive calendar-day date bounds for message search. Converted to MDK's half-open Unix-second
+/// bounds (`[since, until)`) using the caller's calendar so local timezone offsets and DST transitions
+/// land on exact local day boundaries.
+nonisolated struct MessageSearchDateRange: Equatable, Hashable, Sendable {
+    struct UnixBounds: Equatable, Sendable {
+        let since: UInt64?
+        let until: UInt64?
+        /// True when both bounds are set and the interval is empty (`since >= until`), or when the
+        /// exclusive upper bound falls at or before the Unix epoch.
+        let isEmptyWindow: Bool
+    }
+
+    var startDate: Date?
+    var endDate: Date?
+
+    init(startDate: Date? = nil, endDate: Date? = nil) {
+        self.startDate = startDate
+        self.endDate = endDate
+    }
+
+    var isEmpty: Bool {
+        startDate == nil && endDate == nil
+    }
+
+    /// Normalizes both endpoints to local start-of-day so time-of-day jitter from a date picker
+    /// never triggers duplicate searches.
+    func normalized(calendar: Calendar = .autoupdatingCurrent) -> MessageSearchDateRange {
+        MessageSearchDateRange(
+            startDate: startDate.map { calendar.startOfDay(for: $0) },
+            endDate: endDate.map { calendar.startOfDay(for: $0) }
+        )
+    }
+
+    func unixBounds(calendar: Calendar = .autoupdatingCurrent) -> UnixBounds {
+        let since: UInt64? = startDate.map { date in
+            let dayStart = calendar.startOfDay(for: date)
+            return UInt64(max(0, floor(dayStart.timeIntervalSince1970)))
+        }
+        var upperBeforeEpoch = false
+        let until: UInt64? = endDate.map { date in
+            let dayStart = calendar.startOfDay(for: date)
+            let rawNextDay =
+                calendar.date(byAdding: .day, value: 1, to: dayStart)
+                ?? dayStart.addingTimeInterval(86_400)
+            // Snap back to local start-of-day so timezones where DST spring-forward skips midnight
+            // (e.g. America/Havana, America/Santiago) keep `until` on exact local midnight.
+            let nextDayStart = calendar.startOfDay(for: rawNextDay)
+            let seconds = floor(nextDayStart.timeIntervalSince1970)
+            if seconds <= 0 {
+                upperBeforeEpoch = true
+                return 0
+            }
+            return UInt64(seconds)
+        }
+        let inverted = if let since, let until { since >= until } else { false }
+        return UnixBounds(since: since, until: until, isEmptyWindow: upperBeforeEpoch || inverted)
+    }
+
+    static func today(now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> MessageSearchDateRange {
+        let day = calendar.startOfDay(for: now)
+        return MessageSearchDateRange(startDate: day, endDate: day)
+    }
+
+    /// An inclusive range covering `count` calendar days ending on `now` (e.g. `7` for the last
+    /// seven days including today).
+    static func lastDays(
+        _ count: Int,
+        now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> MessageSearchDateRange {
+        let clampedCount = max(1, count)
+        let today = calendar.startOfDay(for: now)
+        let rawStart = calendar.date(byAdding: .day, value: -(clampedCount - 1), to: today) ?? today
+        let start = calendar.startOfDay(for: rawStart)
+        return MessageSearchDateRange(startDate: start, endDate: today)
+    }
+}
+
+/// Narrowing filters applied natively by MDK before pagination `limit`.
+nonisolated struct MessageSearchFilters: Equatable, Hashable, Sendable {
+    static let none = MessageSearchFilters()
+
+    var groupIdHex: String?
+    var senderAccountIdHex: String?
+    var dateRange: MessageSearchDateRange?
+
+    init(
+        groupIdHex: String? = nil,
+        senderAccountIdHex: String? = nil,
+        dateRange: MessageSearchDateRange? = nil
+    ) {
+        self.groupIdHex = groupIdHex
+        self.senderAccountIdHex = senderAccountIdHex
+        self.dateRange = dateRange
+    }
+
+    var normalizedGroupIdHex: String? {
+        guard let trimmed = groupIdHex?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    var normalizedSenderAccountIdHex: String? {
+        guard let trimmed = senderAccountIdHex?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed.lowercased()
+    }
+
+    var normalizedDateRange: MessageSearchDateRange? {
+        guard let dateRange, !dateRange.isEmpty else { return nil }
+        return dateRange
+    }
+
+    var isEmpty: Bool {
+        normalizedGroupIdHex == nil && normalizedSenderAccountIdHex == nil && normalizedDateRange == nil
+    }
+
+    func normalized(calendar: Calendar = .autoupdatingCurrent) -> MessageSearchFilters {
+        MessageSearchFilters(
+            groupIdHex: normalizedGroupIdHex,
+            senderAccountIdHex: normalizedSenderAccountIdHex,
+            dateRange: normalizedDateRange?.normalized(calendar: calendar)
+        )
+    }
+}
+
+/// Complete search criteria (optional text needle plus optional chat, sender, and date filters).
+nonisolated struct MessageSearchRequest: Equatable, Hashable, Sendable {
+    let query: String
+    let filters: MessageSearchFilters
+
+    init(query: String = "", filters: MessageSearchFilters = .none) {
+        self.query = query
+        self.filters = filters
+    }
+
+    var needle: String? {
+        MessageSearchQuery.needle(from: query)
+    }
+
+    var isEmpty: Bool {
+        needle == nil && filters.isEmpty
+    }
+}
+
+nonisolated struct MessageSearchChatOption: Identifiable, Equatable, Hashable, Sendable {
+    let groupIdHex: String
+    let title: String
+
+    var id: String { groupIdHex }
+}
+
+nonisolated struct MessageSearchSenderOption: Identifiable, Equatable, Hashable, Sendable {
+    let accountIdHex: String
+    let displayName: String
+    let isSelf: Bool
+
+    var id: String { accountIdHex }
+}
+
 /// MDK filters and pages message search: the text is a literal substring of the message after MDK
 /// lowercases both by Unicode rules (`timelineMessages`' `search`, mdk `text_contains`), so
 /// `привет` finds `Привет` and `école` finds `ÉCOLE`. The comparison is code unit for code unit with
@@ -45,20 +207,24 @@ nonisolated enum MessageSearchQuery {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// One MDK search page. `groupIdHex` narrows it to one chat; `nil` searches the whole account,
-    /// where the cursor's group is MDK's final tie-breaker.
+    /// One MDK search page. `groupIdHex`, `sender`, inclusive `since`, and exclusive `until` are
+    /// applied natively by MDK before `limit`; when `groupIdHex` is `nil`, the cursor's group is
+    /// MDK's final tie-breaker.
     static func ffiQuery(
         needle: String?,
         groupIdHex: String? = nil,
+        sender: String? = nil,
+        since: UInt64? = nil,
+        until: UInt64? = nil,
         cursor: MessageSearchCursor? = nil,
         limit: UInt32 = pageLimit
     ) -> TimelineMessageQueryFfi {
         TimelineMessageQueryFfi(
             groupIdHex: groupIdHex,
             search: needle,
-            sender: nil,
-            since: nil,
-            until: nil,
+            sender: sender,
+            since: since,
+            until: until,
             searchWallClock: true,
             cursorGroupId: groupIdHex == nil ? cursor?.groupIdHex : nil,
             before: cursor?.timelineAt,
@@ -72,7 +238,11 @@ nonisolated enum MessageSearchQuery {
     /// The message disappeared under its chat's retention but the sweep has not removed it yet.
     /// The same deadline the open conversation schedules its sweep from.
     static func isRetentionExpired(_ record: TimelineMessageRecordFfi, now: Date) -> Bool {
-        guard let expiresAt = record.retentionExpiresAt, expiresAt > 0 else { return false }
+        isRetentionExpired(expiresAt: record.retentionExpiresAt, now: now)
+    }
+
+    static func isRetentionExpired(expiresAt: UInt64?, now: Date) -> Bool {
+        guard let expiresAt, expiresAt > 0 else { return false }
         let nowSeconds = UInt64(max(0, now.timeIntervalSince1970))
         return expiresAt <= nowSeconds
     }

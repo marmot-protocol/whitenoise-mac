@@ -28,6 +28,15 @@ struct SidebarMessageResultsSection: View {
                     .listRowSeparator(.hidden)
                     .selectionDisabled()
             } else {
+                if let openError = model.openResultError, let failedResult = model.failedOpenResult {
+                    SidebarMessageSearchFailedRow(
+                        message: openError,
+                        retry: { model.retryFailedOpen(failedResult, open: onOpenResult) }
+                    )
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
+                }
+
                 ForEach(model.visibleResults) { result in
                     let isSelected = showsReachedResult && result.id == model.selectedResultID
                     // No separators between matches, as between chat rows (M-36).
