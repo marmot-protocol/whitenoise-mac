@@ -133,6 +133,21 @@
             ).with { $0.isArchived = true },
         ]
 
+        /// An empty field closes when another window takes the keyboard, so this asks until it stays.
+        private static func openEmptySearch(in app: DebugApp) async {
+            var steadyLooks = 0
+            for _ in 0..<100 where steadyLooks < 10 && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(150))
+                if app.shows("chat.list.search") {
+                    steadyLooks += 1
+                } else {
+                    steadyLooks = 0
+                    app.window?.makeKey()
+                    SidebarGlobalSearchViewModel.open(in: app.workspace, globalSearch: app.messageMatches)
+                }
+            }
+        }
+
         private static func find(
             _ text: String, ids: [Int] = [], filter: ChatListFilter = .active,
             draft: Bool = false, chats: Read = .normal, messages: Read = .normal
@@ -182,16 +197,7 @@
                     // Let the drawer finish replacing its list with the draft before asking it back.
                     try? await Task.sleep(for: .milliseconds(350))
                 }
-                if text.isEmpty {
-                    try? await Task.sleep(for: .milliseconds(700))
-                    app.window?.makeKey()
-                    if !app.shows("chat.list.search.open") {
-                        SidebarGlobalSearchViewModel.open(in: app.workspace, globalSearch: app.messageMatches)
-                    } else {
-                        await app.press("chat.list.search.open")
-                    }
-                    return
-                }
+                if text.isEmpty { return await openEmptySearch(in: app) }
                 if draft {
                     app.window?.makeKey()
                     SidebarGlobalSearchViewModel.open(in: app.workspace, globalSearch: app.messageMatches)
