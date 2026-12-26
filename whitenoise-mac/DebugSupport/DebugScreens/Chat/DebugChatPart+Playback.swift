@@ -66,23 +66,13 @@
                     .chat([
                         DebugMessage(.dan, "", 12).carrying(.silence(seconds: 1)),
                         DebugMessage(.dan, "", 10).carrying(.voice(seconds: 8)),
-                    ]).preparing { $0.holdDownload() }.then { app in
-                        guard await app.lastMessage() != nil, let item = app.workspace.transcript.messages.first,
-                            let audio = item.mediaAttachments.first
-                        else { return }
-                        await app.wait { app.runtime.didReachMediaDownloadGate }
-                        let entries = VoiceNoteAutoplayPolicy.entries(from: app.workspace.transcript.messages)
-                        let gate = app.holdAction()
-                        app.chatModel?.voicePlayback.configure(
-                            entriesProvider: { entries },
-                            payloadLoader: { _ in
-                                await gate.passIfArmed()
-                                return nil
-                            })
-                        app.chatModel?.voicePlayback.play(
-                            itemID: VoicePlaybackItemID(messageId: item.id, attachmentId: audio.id),
-                            payload: VoicePlaybackPayload(
-                                payloadID: audio.id, data: DebugMedia.silence(seconds: 1).data))
+                    ]).preparing { app in
+                        app.runtime.heldDownloadMessageId =
+                            app.runtime.timelinePagesByGroupId[DebugFixtures.groupIdHex]?.messages.last?.messageIdHex
+                        app.holdDownload()
+                    }.then { app in
+                        // The first recording is a second long, and the next one follows by itself.
+                        await app.pressInMessage("Play")
                     }
                 ).shows { app in
                     guard let playback = app.chatModel?.voicePlayback else { return false }

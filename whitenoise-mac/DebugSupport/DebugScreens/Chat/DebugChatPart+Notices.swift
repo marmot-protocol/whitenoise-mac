@@ -66,7 +66,7 @@
                     accountIdHex: member.id,
                     observedPqKeyHashHex: index == 0 ? String(repeating: "e1", count: 32) : nil,
                     pinnedPqKeyHashHex: String(repeating: "a4", count: 32),
-                    groupIdHex: DebugFixtures.groupIdHex, leafIndex: UInt32(index + 1), source: .welcome,
+                    groupIdHex: DebugFixtures.groupIdHex, leafIndex: UInt32(index + 1), source: .commit,
                     firstSeenAt: DebugFixtures.minutesAgo(5))
             }
         }

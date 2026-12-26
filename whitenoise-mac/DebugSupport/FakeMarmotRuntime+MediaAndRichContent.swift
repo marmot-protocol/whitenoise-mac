@@ -543,7 +543,9 @@
                 _downloadedMediaReferences.append(reference)
                 _downloadedMediaMessageIds.append(messageIdHex)
             }
-            await mediaDownloadGate.passIfArmed()
+            if heldDownloadMessageId == nil || heldDownloadMessageId == messageIdHex {
+                await mediaDownloadGate.passIfArmed()
+            }
             try Task.checkCancellation()
             if blockedMediaMessageIds.contains(messageIdHex.lowercased()) {
                 throw MarmotKitError.HeldForBlockedAccount

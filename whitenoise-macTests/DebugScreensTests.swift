@@ -350,7 +350,6 @@ import Testing
             return workspace.authenticationMode == .signUp
                 && workspace.signUpDraft.isSubmittable == (title != "empty")
                 && (workspace.signUpDraft.image != nil) == (title == "with a photo")
-                && workspace.isUploadingProfileImage == (title == "preparing the photo")
         case (_, "link refused"):
             return signer.entryError != nil
         case (_, "permissions"):

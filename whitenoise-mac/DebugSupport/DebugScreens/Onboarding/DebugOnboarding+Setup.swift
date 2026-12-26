@@ -11,7 +11,7 @@
 
     extension DebugOnboarding {
         /// A setup state that stays as it is until a button is pressed.
-        private static func setup(
+        static func setup(
             _ title: String, _ note: String, _ step: OnboardingStepStateFfi,
             proposal: OnboardingRepairProposalFfi? = nil, opensStep: Bool = true,
             mode: AccountSetupRelayStep.Mode = .overview, refusal: MarmotKitError? = nil,

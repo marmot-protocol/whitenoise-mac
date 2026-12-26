@@ -84,10 +84,6 @@
                     "official account", "A badge appears beside the name.", prepare: { official($0) }, act: profile(),
                     see: ["Official verified account"], check: { opened($0) }),
                 info(
-                    "your profile", "You opened your own entry in the list.",
-                    act: profile(Person(id: DebugFixtures.accountIdHex, name: DebugFixtures.profileName)),
-                    see: ["Alice"], hide: ["Block User…"], check: { opened($0) }),
-                info(
                     "another local profile", "Bob is signed in on this Mac too.", group([bob, .dan]), local: true,
                     act: profile(bob), see: ["Bob"], hide: ["Block User…"], check: { opened($0) }),
                 info(

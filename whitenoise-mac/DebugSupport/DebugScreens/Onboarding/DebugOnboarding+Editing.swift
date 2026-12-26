@@ -154,6 +154,11 @@
                 held(
                     "reviewing changes", "Review Changes was pressed and the new list is being checked.",
                     on: typingRelay("wss://garden.example.org"), pressing: ["Review Changes"]),
+                setup(
+                    "review changes, same role", "Every relay in the new list is for reading and writing.",
+                    DebugSetup.step(.relays, .needsInput, actions: [.approveRepair, .cancelRepair]),
+                    proposal: DebugSetup.relayProposal(
+                        .relays, writes: ["wss://relay.example.com", "wss://nos.example.net"])),
                 pressed(
                     "save anyway", "The latest relay list couldn’t be confirmed.", on: unconfirmedRelays(),
                     "Save Relay Changes", showing: "Save Anyway", in: .cardWithAlert),

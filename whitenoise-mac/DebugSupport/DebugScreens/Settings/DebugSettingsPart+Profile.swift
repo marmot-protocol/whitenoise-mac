@@ -171,9 +171,6 @@
                         $0.isSavingProfile = true
                     }
                 ) { $0.isSavingProfile },
-                edit(
-                    "uploading a photo", "The chosen picture is still uploading.", { $0.isUploadingProfileImage = true }
-                ) { $0.isUploadingProfileImage },
                 page(
                     .profile, "couldn’t load", "The saved profile could not be read.",
                     arrange: { $0.runtime.userProfileError = MarmotKitError.TransportClosed }

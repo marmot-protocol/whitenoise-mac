@@ -267,10 +267,6 @@
                     fill($0)
                     $0.workspace.signUpDraft.image = DebugFixtures.photo()
                 },
-                signUpPane("preparing the photo", "A chosen photo is still being prepared.") {
-                    fill($0)
-                    $0.workspace.isUploadingProfileImage = true
-                },
                 DebugScreen(
                     "creating", "The profile is being created.",
                     scenario(

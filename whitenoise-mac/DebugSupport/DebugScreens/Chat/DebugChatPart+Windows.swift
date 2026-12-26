@@ -26,7 +26,7 @@
                 .chat(club).then { app in
                     if info { await app.openChatInfo() }
                     // A pane that is still sliding in can hold the window wider for a moment.
-                    for _ in 0..<20 where !Task.isCancelled && app.window?.contentView?.bounds.width != width {
+                    for _ in 0..<60 where !Task.isCancelled && app.window?.contentView?.bounds.width != width {
                         app.resizeWindow(width: width, height: width > 1200 ? 900 : 620)
                         try? await Task.sleep(for: .milliseconds(150))
                     }

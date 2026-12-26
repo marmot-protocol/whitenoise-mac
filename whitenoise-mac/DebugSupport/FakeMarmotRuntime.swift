@@ -1023,6 +1023,8 @@
             set { recordedStateLock.withLock { _mediaDownloadGate = newValue } }
         }
         var _mediaDownloadGate = AsyncFfiGate()
+        /// The only message whose download waits on `mediaDownloadGate`. Nil holds the first one.
+        var heldDownloadMessageId: String?
         var mediaDownloadGateEnabled: Bool {
             get { mediaDownloadGate.isEnabled }
             set { mediaDownloadGate.isEnabled = newValue }

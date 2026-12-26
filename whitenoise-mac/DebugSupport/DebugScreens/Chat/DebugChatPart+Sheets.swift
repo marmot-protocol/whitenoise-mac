@@ -10,7 +10,9 @@
     import SwiftUI
 
     extension DebugChatPart {
-        private enum Page { case full, more, moreLoading, moreFailed, empty, loading, failed, deleted }
+        private enum Page {
+            case full, more, moreLoading, moreFailed, empty, loading, failed, deleted, retrying, moreRetrying
+        }
 
         static let history = DebugSection(
             "Message Edit History",
@@ -23,6 +25,9 @@
                 history("no versions", "This Mac doesn’t have the older versions.", .empty),
                 history("loading versions", "The changes are still loading.", .loading),
                 history("couldn’t load versions", "The earlier messages couldn’t be read.", .failed),
+                history("trying again", "Retry was pressed after the versions couldn’t be read.", .retrying),
+                history(
+                    "trying again for earlier versions", "Retry was pressed below the versions read.", .moreRetrying),
             ])
 
         private static func history(_ title: String, _ note: String, _ page: Page, own: Bool = false)
@@ -43,14 +48,21 @@
                 }
                 switch page {
                 case .loading: app.runtime.editHistoryReadGate = app.holdRead()
-                case .failed: app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
+                case .failed, .retrying:
+                    app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
                 case .empty, .deleted: break
-                case .full, .more, .moreLoading, .moreFailed:
+                case .full, .more, .moreLoading, .moreFailed, .moreRetrying:
                     app.runtime.messageEditHistoryPages[record.messageIdHex] = versions.splitPages(more: page != .full)
                 }
             }.then { app in
+                func retry() async {
+                    await app.wait { app.canPress("Retry") }
+                    app.runtime.editHistoryReadGate = app.holdRead()
+                    await app.press("Retry")
+                }
                 app.workspace.messagePendingEditHistory = await app.lastMessage()
-                guard page == .moreLoading || page == .moreFailed else { return }
+                if page == .retrying { await retry() }
+                guard [.moreLoading, .moreFailed, .moreRetrying].contains(page) else { return }
                 await app.wait { app.canPress("Load More") }
                 if page == .moreLoading {
                     app.runtime.editHistoryReadGate = app.holdRead()
@@ -58,9 +70,13 @@
                     app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
                 }
                 await app.press("Load More")
+                if page == .moreRetrying { await retry() }
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 switch page {
+                case .retrying, .moreRetrying:
+                    app.runtime.editHistoryReadGate?.didReach == true && app.shows("Retry")
+                        && app.showsText("Meet by the library at six.") == (page == .moreRetrying)
                 case .full: app.showsText("Meet at five.") && app.showsText("You") == own
                 case .more: app.shows("Load More")
                 case .loading: app.runtime.editHistoryReadGate?.didReach == true
@@ -84,6 +100,8 @@
                 votes("poll deleted", "The poll was deleted while you were reading the votes.", .deleted),
                 votes("loading votes", "The list of voters is still loading.", .loading),
                 votes("couldn’t load votes", "The list couldn’t be read.", .failed),
+                votes("trying again", "Retry was pressed after the list couldn’t be read.", .retrying),
+                votes("trying again for more votes", "Retry was pressed below the votes read.", .moreRetrying),
             ])
 
         private static let meeting = DebugMessage(.carol, "When can you meet?", 30)
@@ -106,28 +124,39 @@
                 }
                 switch page {
                 case .loading: app.runtime.pollVotesGates = [app.holdRead()]
-                case .failed: app.runtime.pollVotesError = MarmotKitError.NoUsableRelay
+                case .failed, .retrying:
+                    if page == .retrying { app.runtime.pollVotesGates = [BlockingFfiGate(), app.holdRead()] }
+                    app.runtime.pollVotesError = MarmotKitError.NoUsableRelay
                 case .empty: break
                 case .full, .deleted: app.runtime.pollVotePages = [.init(votes: votes, hasMoreAfter: false)]
-                case .more, .moreLoading, .moreFailed:
+                case .more, .moreLoading, .moreFailed, .moreRetrying:
                     // The first page comes through, the next one waits.
                     if page == .moreLoading { app.runtime.pollVotesGates = [BlockingFfiGate(), app.holdRead()] }
+                    if page == .moreRetrying {
+                        app.runtime.pollVotesGates = [BlockingFfiGate(), BlockingFfiGate(), app.holdRead()]
+                    }
                     app.runtime.pollVotePages = [
                         .init(votes: Array(votes.prefix(2)), hasMoreAfter: true),
                         .init(votes: Array(votes.suffix(1)), hasMoreAfter: false),
                     ]
                 }
             }.then { app in
+                func retry() async {
+                    await app.wait { app.canPress("Retry") }
+                    await app.press("Retry")
+                }
                 guard let item = await app.lastMessage(), let poll = item.poll else { return }
                 app.chatModel?.showPollVotes(messageIdHex: item.id, poll: poll)
                 if page == .deleted {
                     await app.wait { app.chatModel?.pollVotes?.votes.isEmpty == false }
                     app.removeLastMessage()
                 }
-                guard page == .moreLoading || page == .moreFailed else { return }
+                if page == .retrying { await retry() }
+                guard [.moreLoading, .moreFailed, .moreRetrying].contains(page) else { return }
                 await app.wait { app.canPress("Load More") }
-                if page == .moreFailed { app.runtime.pollVotesError = MarmotKitError.NoUsableRelay }
+                if page != .moreLoading { app.runtime.pollVotesError = MarmotKitError.NoUsableRelay }
                 await app.press("Load More")
+                if page == .moreRetrying { await retry() }
             }
             return DebugScreen(title, note, scenario).shows(in: .sheet) { app in
                 guard let model = app.chatModel?.pollVotes else { return false }
@@ -139,7 +168,10 @@
                 case .loading: return model.isLoading && app.heldChatReads.first?.didReach == true
                 case .moreLoading:
                     return model.isLoading && model.votes.count == 2 && app.heldChatReads.first?.didReach == true
-                case .failed: return model.failed && model.votes.isEmpty
+                case .failed: return model.failed && !model.isLoading && model.votes.isEmpty
+                case .retrying, .moreRetrying:
+                    return model.failed && model.isLoading && model.votes.isEmpty == (page == .retrying)
+                        && app.heldChatReads.first?.didReach == true
                 case .moreFailed: return model.failed && model.votes.count == 2
                 }
             }
