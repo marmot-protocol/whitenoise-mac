@@ -154,6 +154,12 @@ or sandboxed local test runs drop TCC grants on every rebuild and hit Seatbelt e
 `CODE_SIGNING_ALLOWED=NO` for headless CI runners and Release smoke builds (`just build-release`,
 `just build-direct`).
 
+Local `just` build/test recipes also pass `BUILD_CACHE_ARGS` (automatically skipped on CI):
+Xcode compilation caching (`COMPILATION_CACHE_ENABLE_CACHING=YES`) plus a shared SwiftPM
+`SourcePackages` cache (`~/Library/Caches/whitenoise-mac/SourcePackages`) so fresh git worktrees
+reuse the downloaded MarmotKit/Sparkle artifacts and rebuilds hit Xcode's CAS cache. Opt out
+with `WN_COMPILATION_CACHE=0` or `WN_SOURCE_PACKAGES_DIR=""`.
+
 Each test gets two minutes (`defaultTestExecutionTimeAllowance` in `TestPlans/PR.xctestplan`); the
 slowest takes about 25 seconds on CI. One that waits forever is then named and stopped, instead of
 holding the run for Xcode's default of ten.
