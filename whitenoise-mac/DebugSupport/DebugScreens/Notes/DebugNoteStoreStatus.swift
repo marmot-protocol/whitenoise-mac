@@ -13,6 +13,8 @@
 
         fileprivate let before: [String: Row]
         fileprivate let after: [String: Row]
+
+        var isEmpty: Bool { before.isEmpty }
     }
 
     nonisolated extension DebugNotes {
@@ -61,7 +63,8 @@
                     if count > 0 { throw DebugNoteError.confirm(count) }
                 }
 
-                let after = before.mapValues { row in
+                let after: [String: DebugNoteUndo.Row] = before.mapValues { row in
+                    if row.status == status, status == .ready || status == .settled { return row }
                     var next = row
                     next.status = status
                     next.version = status == nil ? nil : version
@@ -69,15 +72,16 @@
                         guard target.status != .closed else { return target }
                         switch status {
                         case .settled: return DebugNoteTarget(status: .closed, version: version)
-                        case .ready: return DebugNoteTarget(status: .ready, version: version)
+                        case .ready:
+                            return target.status == .ready ? target : DebugNoteTarget(status: .ready, version: version)
                         case .needsWork: return DebugNoteTarget()
                         case nil: return target
                         }
                     }
                     return next
-                }
+                }.filter { before[$0.key] != $0.value }
                 notes.apply(after)
-                return DebugNoteUndo(before: before, after: after)
+                return DebugNoteUndo(before: before.filter { after[$0.key] != nil }, after: after)
             }
         }
 
@@ -94,8 +98,9 @@
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DebugNoteError.invalid }
             try transaction { notes in
                 guard let index = notes.comments.firstIndex(where: { $0.id == id }) else {
-                    throw DebugNoteError.missing
+                    throw DebugNoteError.unknownComment
                 }
+                notes.comments[index].revision = UUID()
                 notes.comments[index].replies.append(
                     DebugNoteReply(
                         text: text, date: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))))
@@ -105,9 +110,10 @@
         /// The agent can only advance an open item. Never turn a stale reply into a status change.
         func ready(id: UUID, revision: UUID, version: DebugNoteVersion, names: Set<String> = []) throws {
             try transaction { notes in
-                guard let index = notes.comments.firstIndex(where: { $0.id == id }),
-                    notes.comments[index].revision == revision
-                else { throw DebugNoteError.changed }
+                guard let index = notes.comments.firstIndex(where: { $0.id == id }) else {
+                    throw DebugNoteError.unknownComment
+                }
+                guard notes.comments[index].revision == revision else { throw DebugNoteError.changed }
                 let open = Set(notes.comments[index].targets.filter { $0.value.status == .open }.keys)
                 let selected = names.isEmpty ? open : names
                 guard !selected.isEmpty, selected.isSubset(of: open) else { throw DebugNoteError.changed }

@@ -32,8 +32,10 @@
         func setScope(_ scope: String, id: UUID, expected: DebugNotes) throws {
             guard ["light", "dark", "both"].contains(scope) else { throw DebugNoteError.invalid }
             try transaction { notes in
-                guard let index = notes.comments.firstIndex(where: { $0.id == id }),
-                    notes.comments[index].revision == expected.comments.first(where: { $0.id == id })?.revision
+                guard let index = notes.comments.firstIndex(where: { $0.id == id }) else {
+                    throw DebugNoteError.unknownComment
+                }
+                guard notes.comments[index].revision == expected.comments.first(where: { $0.id == id })?.revision
                 else { throw DebugNoteError.changed }
                 notes.comments[index].scope = scope
                 notes.comments[index].revision = UUID()
@@ -48,9 +50,15 @@
         func draft() throws -> DebugNoteDraft? {
             try transaction { notes in
                 guard let note = try pending(in: notes) else { return nil }
-                return try DebugNoteDraft(
-                    note: note, picture: Data(contentsOf: url(for: note.picture)),
-                    images: note.images.map { try Data(contentsOf: url(for: $0)) })
+                // Keep the slot and ID of a missing image so the draft can still be edited or discarded.
+                func picture(_ id: UUID) throws -> Data {
+                    do {
+                        return try Data(contentsOf: url(for: id))
+                    } catch CocoaError.fileReadNoSuchFile {
+                        return Data()
+                    }
+                }
+                return try DebugNoteDraft(note: note, picture: picture(note.picture), images: note.images.map(picture))
             }
         }
 
@@ -97,10 +105,15 @@
                 else {
                     throw DebugNoteError.invalid
                 }
+                guard !draft.picture.isEmpty else { throw DebugNoteError.missingOriginal }
+                guard !draft.images.contains(where: \.isEmpty) else { throw DebugNoteError.missingPaste }
                 _ = try stage(draft, in: notes)
                 var comment = draft.note
                 comment.revision = UUID()
-                comment.number = 1 + (notes.comments.last { $0.captured == draft.captured }?.number ?? 0)
+                if comment.mark != nil {
+                    let previous = notes.comments.last { $0.captured == draft.captured && $0.mark != nil }
+                    comment.number = 1 + (previous?.number ?? 0)
+                }
                 for name in comment.names {
                     comment.targets[name] = DebugNoteTarget()
                     notes.states[name, default: DebugNoteState()].status = .needsWork
@@ -132,7 +145,7 @@
             let old = Set((prior?.images ?? []) + [prior?.picture].compactMap(\.self))
             for (id, data) in zip([draft.note.picture] + draft.note.images, [draft.picture] + draft.images) {
                 let file = url(for: id)
-                if old.contains(id), FileManager.default.fileExists(atPath: file.path) { continue }
+                if old.contains(id), data.isEmpty || FileManager.default.fileExists(atPath: file.path) { continue }
                 guard !data.isEmpty else { throw DebugNoteError.invalid }
                 if FileManager.default.fileExists(atPath: file.path) {
                     guard try Data(contentsOf: file) == data else { throw DebugNoteError.changed }
@@ -204,7 +217,7 @@
                 guard Set(notes.comments.map(\.id)).count == notes.comments.count,
                     notes.comments.allSatisfy({ note in
                         note.names.contains(note.captured) && Set(note.names) == Set(note.targets.keys)
-                            && note.number > 0 && note.number < Int.max
+                            && (note.mark == nil || note.number > 0) && note.number < Int.max
                     })
                 else { throw DebugNoteError.invalid }
                 cache.withLock { $0 = (data, notes) }

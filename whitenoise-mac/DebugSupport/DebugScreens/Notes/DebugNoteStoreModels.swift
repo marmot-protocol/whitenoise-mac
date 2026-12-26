@@ -122,7 +122,7 @@
     }
 
     nonisolated enum DebugNoteError: LocalizedError, Equatable {
-        case incompatible, changed, invalid, missing, unavailable
+        case incompatible, changed, invalid, missing, unavailable, missingOriginal, missingPaste, unknownComment
         case confirm(Int)
 
         var errorDescription: String? {
@@ -131,6 +131,9 @@
             case .changed: "These notes have changed. Check them and try again."
             case .invalid: "Check the comment and its pictures."
             case .missing: "Couldn’t find the saved notes."
+            case .unknownComment: "Couldn’t find that comment. Check its ID."
+            case .missingOriginal: "The original picture is missing. Copy your text before discarding this draft."
+            case .missingPaste: "Remove the missing image before saving this comment."
             case .unavailable: "Debug notes aren’t available here."
             case .confirm(let count):
                 count == 1 ? "One of these has open comments." : "\(count) of these have open comments."

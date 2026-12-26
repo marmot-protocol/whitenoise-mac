@@ -69,6 +69,92 @@ nonisolated struct DebugScreensNoteStoreTests {
         #expect(try store.load().openCount("Sign In") == 1)
     }
 
+    @Test(arguments: [DebugNoteStatus.ready, .settled])
+    func bulkReapplyKeepsOriginalBranchAndUndoIgnoresUntouchedRows(_ status: DebugNoteStatus) throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        _ = try store.setStatus(status, names: ["Welcome"], version: fix, expected: store.load())
+        let undo = try store.setStatus(status, names: ["Welcome", "Sign In"], version: source, expected: store.load())
+        #expect(try store.load().states["Welcome"]?.version == fix)
+        _ = try store.setStatus(.needsWork, names: ["Welcome"], version: source, expected: store.load())
+        try store.undo(undo)
+        let updated = try store.load()
+        #expect(updated.states["Sign In"]?.status == nil)
+        #expect(updated.states["Welcome"]?.status == .needsWork)
+    }
+
+    @Test func unmarkedCommentsDoNotTakeNumbersFromMarks() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let mark = DebugNoteMark(
+            tool: "pin", rect: .zero, targetRect: CGRect(x: 0, y: 0, width: 1, height: 1),
+            originalSize: CGSize(width: 400, height: 100), pane: "Card")
+        func marked() -> DebugNoteDraft {
+            DebugNoteDraft(
+                names: ["Sign In"], captured: "Sign In", version: source, window: "Main", theme: "light",
+                mark: mark, picture: Data([1]), text: "Move this")
+        }
+        _ = try store.publish(draft(["Sign In", "Loading"]))
+        #expect(try store.publish(marked()).number == 1)
+        _ = try store.publish(draft())
+        #expect(try store.publish(marked()).number == 2)
+    }
+
+    @Test func manualReadyKeepsTheBranchOfPreviouslyAddressedComments() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let first = try store.publish(draft())
+        _ = try store.publish(draft())
+        try store.ready(id: first.id, revision: first.revision, version: fix)
+        _ = try store.setStatus(.ready, names: ["Sign In"], version: source, expected: store.load())
+        let notes = try store.load()
+        #expect(notes.comments.first?.targets["Sign In"]?.version == fix)
+        #expect(notes.comments.last?.targets["Sign In"]?.version == source)
+        #expect(notes.openCount("Sign In") == 0)
+    }
+
+    @Test func agentMustReadNewRepliesBeforeMarkingReady() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let first = try store.publish(draft())
+        try DebugNoteStore(root: store.root).reply(id: first.id, text: "Also check the dark theme")
+        #expect(throws: DebugNoteError.changed) {
+            try store.ready(id: first.id, revision: first.revision, version: fix)
+        }
+        let current = try #require(try store.load().comments.first)
+        try store.ready(id: current.id, revision: current.revision, version: fix)
+        #expect(try store.load().states["Sign In"]?.status == .ready)
+    }
+
+    @Test func aMissingPasteCanBeRemovedWithoutLosingOtherDraftImages() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        var original = draft()
+        original.images = [Data([2]), Data([3])]
+        let saved = try store.saveDraft(original)
+        try FileManager.default.removeItem(at: store.url(for: saved.note.images[0]))
+        var recovered = try #require(try store.draft())
+        #expect(recovered.images == [Data(), Data([3])])
+        #expect(throws: DebugNoteError.missingPaste) { try store.publish(recovered) }
+        recovered.images.removeFirst()
+        let published = try store.publish(recovered)
+        #expect(published.images == [saved.note.images[1]])
+        #expect(try Data(contentsOf: store.url(for: published.images[0])) == Data([3]))
+        #expect(published.text == original.text)
+    }
+
+    @Test func aMissingOriginalKeepsTheDraftPrivateAndRecoverableUntilDiscarded() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let saved = try store.saveDraft(draft())
+        try FileManager.default.removeItem(at: store.url(for: saved.note.picture))
+        var recovered = try #require(try store.draft())
+        #expect(recovered.picture.isEmpty)
+        #expect(recovered.note == saved.note)
+        recovered.text = "Keep these edits too"
+        recovered = try store.saveDraft(recovered)
+        #expect(throws: DebugNoteError.missingOriginal) { try store.publish(recovered) }
+        #expect(throws: DebugNoteError.changed) { try store.discardDraft(saved) }
+        #expect(try store.load().comments.isEmpty)
+        #expect(try store.draft() == recovered)
+        try store.discardDraft(recovered)
+        #expect(try store.draft() == nil)
+    }
+
     @Test func relaunchRecoversPrivateDraftAndConcurrentEditsCannotOverwriteIt() throws {
         defer { try? FileManager.default.removeItem(at: store.root) }
         let mark = DebugNoteMark(
