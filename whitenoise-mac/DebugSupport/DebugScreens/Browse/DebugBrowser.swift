@@ -51,6 +51,7 @@
             case ready = "Ready to Check"
         }
 
+        @ObservationIgnored weak var outline: DebugStateOutline?
         @ObservationIgnored var onSelect: (String) -> Void = { _ in }
         @ObservationIgnored var onStatus: ([String], String, Bool) -> Void = { _, _, _ in }
         var active: String?
@@ -106,6 +107,10 @@
         var ordered: [String] { areas.flatMap { pages[$0, default: []].flatMap(\.shown) } }
         var filtering: Bool { filter != .all || changedOnly || !search.isEmpty }
 
+        func focusList() {
+            outline?.focusAfterEditing()
+        }
+
         func chooseArea(_ title: String) {
             if preferredArea != title { hiddenSelection = nil }
             preferredArea = title
@@ -114,7 +119,15 @@
             hiddenSelection = nil
             rangeAnchor = nil
             selected.removeAll()
-            priorOrder = []
+            if let active, groups.contains(where: { $0.shown.contains(active) }) {
+                // Returning to the live preview restores its neighbors before a status
+                // change can move it into Settled or remove it from this filter.
+                priorOrder = ordered
+                wasSettled = rows[active]?.settled == true
+                revealRequest = UUID()
+            } else {
+                priorOrder = []
+            }
         }
 
         func clearFilters() {
@@ -149,7 +162,8 @@
             let current = browsingSettled || left.isEmpty ? all : left
             guard let first = current.first else { return }
             let candidates = Set(current)
-            var next = groups.flatMap(\.shown).first(where: candidates.contains) ?? first
+            let local = groups.flatMap(\.shown)
+            var next = local.first(where: candidates.contains) ?? first
             if let active, activeWasMoved, let index = priorOrder.firstIndex(of: active) {
                 let count = priorOrder.count
                 for step in 1...count {
@@ -163,6 +177,10 @@
                 let index = current.firstIndex(of: active)
             {
                 next = current[(index + (offset % current.count) + current.count) % current.count]
+            } else if priorOrder.isEmpty, offset != 0, local.allSatisfy({ rows[$0]?.settled == true }) {
+                // Explicitly choosing a finished area should let the arrows open it,
+                // even when another area still has work.
+                next = (offset < 0 ? local.last : local.first) ?? first
             }
             reveal(next)
             onSelect(next)

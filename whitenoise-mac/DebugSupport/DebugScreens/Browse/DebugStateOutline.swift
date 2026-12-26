@@ -13,6 +13,7 @@
         private var expansion: [Node.ID: Bool] = [:]
         private var filteredExpansion: [Node.ID: Bool] = [:]
         private var updating = false
+        private weak var focusRequestedIn: NSWindow?
 
         private func setExpansion(_ id: Node.ID, to value: Bool) {
             if browser?.filtering == true {
@@ -46,6 +47,7 @@
             updating = true
             defer { updating = false }
             self.browser = browser
+            browser.outline = self
             let content = browser.groups
             let filtering = filterRequest != browser.filterRequest
             let reset = area != browser.area || search != browser.search
@@ -99,6 +101,24 @@
                     return browser.selected.contains(name)
                 })
             if selection != selectedRowIndexes { selectRowIndexes(selection, byExtendingSelection: false) }
+            applyFocusRequest()
+        }
+
+        /// Saving or discarding removes the editor before SwiftUI enables this view again.
+        /// Only the picker that held the keys at that moment can receive them back.
+        func focusAfterEditing() {
+            guard let window, window.isKeyWindow else { return }
+            focusRequestedIn = window
+            applyFocusRequest()
+        }
+
+        private func applyFocusRequest() {
+            guard let requested = focusRequestedIn, isEnabled else { return }
+            focusRequestedIn = nil
+            DispatchQueue.main.async { [weak self, weak requested] in
+                guard let self, let requested, window === requested else { return }
+                restoreKeyboardFocus()
+            }
         }
 
         private func node(at index: Int) -> Node? {

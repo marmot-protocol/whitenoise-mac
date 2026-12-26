@@ -351,13 +351,49 @@ struct DebugScreensBrowseTests {
         outline.collapseItem(signIn)
         try #require(outline.isItemExpanded(setup))
         try #require(browser.active == "Sign In: visible")
-        let down = try #require(
+        outline.keyDown(with: try downArrow())
+        #expect(browser.active == "Sign In: empty")
+        #expect(outline.isItemExpanded(signIn))
+    }
+
+    @Test(arguments: [true, false])
+    func returningToAnAreaThenSettlingContinuesAtTheNextRow(filtered: Bool) throws {
+        let browser = browser()
+        if filtered { browser.filter = .left }
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 300))
+        outline.configure()
+        browser.reveal("Sign In: visible")
+        outline.update(browser)
+        browser.chooseArea("Other")
+        outline.update(browser)
+        browser.chooseArea("Onboarding")
+        outline.update(browser)
+        browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
+        outline.update(browser)
+        outline.keyDown(with: try downArrow())
+        #expect(browser.active == "Sign In: empty")
+    }
+
+    @Test func downArrowOpensTheChosenFinishedAreaWhenOtherWorkRemains() throws {
+        let browser = browser()
+        browser.rows["New Screen: first"] = DebugBrowserStatus(status: "settled")
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 300))
+        outline.configure()
+        browser.reveal("Sign In: visible")
+        outline.update(browser)
+        browser.chooseArea("Other")
+        outline.update(browser)
+        outline.keyDown(with: try downArrow())
+        #expect(browser.active == "New Screen: first")
+        #expect(browser.area == "Other")
+        #expect(outline.selectedRow >= 0)
+    }
+
+    private func downArrow() throws -> NSEvent {
+        try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                 characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
-        outline.keyDown(with: down)
-        #expect(browser.active == "Sign In: empty")
-        #expect(outline.isItemExpanded(signIn))
     }
 
     @Test(arguments: [true, false])
