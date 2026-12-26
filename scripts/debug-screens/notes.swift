@@ -25,6 +25,7 @@ struct Notes {
             notes read ID
             notes reply ID "text"
             notes ready ID REVISION BRANCH FULL_COMMIT [STATE ...]
+            notes ready-state BRANCH FULL_COMMIT STATE [STATE ...]
             """
         }
     }
@@ -60,13 +61,24 @@ struct Notes {
                 })
             return
         }
-        if args == ["needs-work"] {
-            let notes = try store.load()
+        func withoutOpenComments(_ notes: DebugNotes) -> Set<String> {
             var names = Set(notes.states.filter { $0.value.status == .needsWork }.keys)
             for note in notes.comments {
                 for (name, target) in note.targets where target.status == .open { names.remove(name) }
             }
-            try output(names.sorted())
+            return names
+        }
+        if args == ["needs-work"] {
+            try output(withoutOpenComments(store.load()).sorted())
+            return
+        }
+        if args.first == "ready-state", args.count >= 4 {
+            let version = try fix(branch: args[1], commit: args[2])
+            let names = Set(args.dropFirst(3))
+            let notes = try store.load()
+            guard names.isSubset(of: withoutOpenComments(notes)) else { throw DebugNoteError.changed }
+            // setStatus checks the same rows and their targets again under the write lock.
+            _ = try store.setStatus(.ready, names: names, version: version, expected: notes)
             return
         }
         guard args.count >= 2, let id = UUID(uuidString: args[1]) else { throw Usage() }
@@ -79,17 +91,20 @@ struct Notes {
         case "reply" where args.count == 3:
             try store.reply(id: id, text: args[2])
         case "ready" where args.count >= 5:
-            let branch = args[3]
-            let commit = args[4]
-            let reserved = ["develop", "master", "ui-debug-views", "debug-view-comments", "wn-debug-mix"]
-            guard let revision = UUID(uuidString: args[2]), !branch.isEmpty, !branch.hasPrefix("@"),
-                !reserved.contains(branch), !branch.hasPrefix("release/"), !branch.hasPrefix("automation/"),
-                commit.utf8.count == 40, commit.allSatisfy({ $0.isASCII && $0.isHexDigit })
-            else { throw Usage() }
-            let version = DebugNoteVersion(branch: branch, inputs: [branch: commit.lowercased()])
+            guard let revision = UUID(uuidString: args[2]) else { throw Usage() }
+            let version = try fix(branch: args[3], commit: args[4])
             try store.ready(id: id, revision: revision, version: version, names: Set(args.dropFirst(5)))
         default: throw Usage()
         }
+    }
+
+    private static func fix(branch: String, commit: String) throws -> DebugNoteVersion {
+        let reserved = ["develop", "master", "ui-debug-views", "debug-view-comments", "wn-debug-mix"]
+        guard !branch.isEmpty, !branch.hasPrefix("@"), !reserved.contains(branch),
+            !branch.hasPrefix("release/"), !branch.hasPrefix("automation/"),
+            commit.utf8.count == 40, commit.allSatisfy({ $0.isASCII && $0.isHexDigit })
+        else { throw Usage() }
+        return DebugNoteVersion(branch: branch, inputs: [branch: commit.lowercased()])
     }
 
     private static func output(_ value: some Encodable) throws {

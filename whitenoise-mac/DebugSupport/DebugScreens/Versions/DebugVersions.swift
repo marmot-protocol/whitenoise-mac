@@ -145,13 +145,17 @@
             }
         }
 
-        func open(_ build: DebugBuild, state: String?, appearance: AppearancePreference, board: DebugReviewBoard?) {
+        func open(
+            _ build: DebugBuild, state: String?, appearance: AppearancePreference, language: AppLanguage,
+            board: DebugReviewBoard?
+        ) {
             guard !switching, building == nil, let root = DebugDesignFiles.root else { return }
             switching = true
             notice = nil
             Task {
                 do {
-                    try await DebugHandoff.open(build, in: root, state: state, appearance: appearance, board: board)
+                    try await DebugHandoff.open(
+                        build, in: root, state: state, appearance: appearance, language: language, board: board)
                     DebugHandoff.quitPicker()
                 } catch {
                     notice = error.localizedDescription
@@ -220,6 +224,7 @@
         let appearance: AppearancePreference
         let locked: Bool
         var board: DebugReviewBoard?
+        var language: AppLanguage = .system
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -234,7 +239,9 @@
                                         get: { selected },
                                         set: { chosen in
                                             guard chosen, let build = item.build else { return }
-                                            versions.open(build, state: state, appearance: appearance, board: board)
+                                            versions.open(
+                                                build, state: state, appearance: appearance, language: language,
+                                                board: board)
                                         })
                                 ) {
                                     let stale = !selected && item.build?.inputs != item.inputs
@@ -290,7 +297,7 @@
                         Text(verbatim: "New version ready")
                         Spacer()
                         Button {
-                            versions.open(newer, state: state, appearance: appearance, board: board)
+                            versions.open(newer, state: state, appearance: appearance, language: language, board: board)
                         } label: {
                             Text(verbatim: "Reload")
                         }

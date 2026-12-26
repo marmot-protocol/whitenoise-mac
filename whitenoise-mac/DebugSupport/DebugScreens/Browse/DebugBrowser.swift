@@ -105,6 +105,14 @@
 
         var groups: [DebugBrowserNode] { pages[area] ?? [] }
         var ordered: [String] { areas.flatMap { pages[$0, default: []].flatMap(\.shown) } }
+        // Neighbors must outlive a temporary filter, even if its only result is settled
+        // before search is cleared. move() intersects this order with today's candidates.
+        private var navigationOrder: [String] {
+            guard filtering else { return ordered }
+            return catalog.including(orphanNames.filter { !$0.isEmpty && !names.contains($0) })
+                .flatMap { $0.entries.map(\.name) }
+        }
+
         var filtering: Bool { filter != .all || changedOnly || !search.isEmpty }
 
         func focusList() {
@@ -122,7 +130,7 @@
             if let active, groups.contains(where: { $0.shown.contains(active) }) {
                 // Returning to the live preview restores its neighbors before a status
                 // change can move it into Settled or remove it from this filter.
-                priorOrder = ordered
+                priorOrder = navigationOrder
                 wasSettled = rows[active]?.settled == true
                 revealRequest = UUID()
             } else {
@@ -219,7 +227,7 @@
             preferredArea = area
             hiddenSelection = nil
             active = name
-            priorOrder = ordered
+            priorOrder = navigationOrder
             wasSettled = rows[name]?.settled == true
         }
 
@@ -259,7 +267,7 @@
             // just that single selection, never a batch or a Command-deselected row.
             if filtering, let active {
                 // Clearing a narrow search brings the neighbors back before the next settlement.
-                if shown.contains(active), !activeWasMoved { priorOrder = ordered }
+                if shown.contains(active), !activeWasMoved { priorOrder = navigationOrder }
                 if selected == [active], !shown.contains(active) { hiddenSelection = active }
                 if hiddenSelection == active, shown.contains(active), selected.isEmpty {
                     selected = [active]

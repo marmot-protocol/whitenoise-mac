@@ -49,6 +49,33 @@ struct DebugScreensAnnotationTests {
         #expect(board.notes.openCount(other) == 1)
     }
 
+    @Test func saveRetriesTheLastEditWhenStorageBecomesAvailableAgain() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DebugNoteStore(root: root)
+        var edit = try store.saveDraft(
+            .init(
+                names: ["Example"], captured: "Example",
+                version: .init(branch: "develop", inputs: [:]), window: "Main", theme: "light",
+                mark: nil, picture: Data([1]), text: "First"))
+        let session = DebugAnnotationSession(board: DebugReviewBoard(root: root, build: nil))
+        let pictures = root.appending(path: "pictures")
+        let original = root.appending(path: "preserved")
+        try FileManager.default.moveItem(at: pictures, to: original)
+        try Data([0]).write(to: pictures)
+        edit.text = "Keep this edit"
+        session.update(edit)
+        for _ in 0..<100 where session.draftError == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(session.draftError != nil)
+        try FileManager.default.removeItem(at: pictures)
+        try FileManager.default.moveItem(at: original, to: pictures)
+        session.publish()
+        #expect(session.draft == nil)
+        #expect(try store.load().comments.map(\.text) == ["Keep this edit"])
+    }
+
     @Test func aStaleEditorKeepsTheUnsavedTextAndDoesNotOverwriteTheNewerDraft() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

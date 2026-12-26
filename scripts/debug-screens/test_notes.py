@@ -36,6 +36,8 @@ class NotesToolTests(unittest.TestCase):
                            text="Check the spacing", scope="both", images=[], replies=[],
                            targets={name: dict(status="open") for name in names})
             states = {name: dict(status="needsWork", version=original, seen=[]) for name in names}
+            extra = "Sign In: before typing"
+            states[extra] = dict(status="needsWork", version=original, seen=["light"])
             (root / "notes.json").write_text(json.dumps(dict(schema=1, states=states, comments=[comment])))
             listing = run("list")
             self.assertEqual(len(listing), 1)
@@ -53,3 +55,14 @@ class NotesToolTests(unittest.TestCase):
             targets = run("read", note)["comment"]["targets"]
             self.assertEqual(targets[names[0]]["status"], "ready")
             self.assertEqual(targets[names[1]]["status"], "open")
+
+            # A mixed selection must not bypass the open thread or partially advance.
+            self.assertEqual(run("needs-work"), [extra])
+            run("ready-state", "layout", "a" * 40, extra, names[1], rejected=True)
+            run("ready-state", "debug-view-comments", "a" * 40, extra, rejected=True)
+            run("ready-state", "layout", "a" * 40, extra)
+            self.assertEqual(run("needs-work"), [])
+            state = json.loads((root / "notes.json").read_text())["states"][extra]
+            self.assertEqual(state, dict(status="ready", version=dict(branch="layout", inputs={"layout": "a" * 40}),
+                                         seen=["light"]))
+            run("ready-state", "another", "b" * 40, extra, rejected=True)

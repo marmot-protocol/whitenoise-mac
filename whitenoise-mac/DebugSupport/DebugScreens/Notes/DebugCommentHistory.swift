@@ -102,6 +102,9 @@
                 if !comment.text.isEmpty {
                     Text(verbatim: comment.text).font(.body).textSelection(.enabled)
                 }
+                if comment.mark != nil, comment.window.hasSuffix("/Panel snapshot") {
+                    Text(verbatim: "Mark shown on the saved picture only").font(.caption).foregroundStyle(.secondary)
+                }
                 if let store = board.store {
                     ScrollView(.horizontal) {
                         HStack {

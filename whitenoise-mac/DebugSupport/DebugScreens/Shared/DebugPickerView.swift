@@ -19,7 +19,8 @@
             VStack(spacing: 0) {
                 DebugVersionHeader(
                     versions: controller.versions, state: controller.selection,
-                    appearance: controller.appearance, locked: controller.locked, board: controller.board
+                    appearance: controller.appearance, locked: controller.locked, board: controller.board,
+                    language: controller.sessionLanguage
                 )
                 .padding([.horizontal, .top], 12)
                 if let issue = controller.board.issue {

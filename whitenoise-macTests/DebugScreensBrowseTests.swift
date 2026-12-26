@@ -163,6 +163,16 @@ struct DebugScreensBrowseTests {
         #expect(browser.active == "New Screen: first")
     }
 
+    @Test func settlingTheOnlySearchResultBeforeClearingSearchKeepsItsNeighbors() {
+        let browser = browser()
+        browser.search = "visible"
+        browser.reveal("Sign In: visible")
+        browser.rows["Sign In: visible"] = DebugBrowserStatus(status: "settled")
+        browser.search = ""
+        browser.move(1)
+        #expect(browser.active == "Sign In: empty")
+    }
+
     @Test func removedNamesStayReachableAndNeverDuplicateCurrentStates() {
         let browser = browser()
         browser.orphanNames = ["Old: first", "Old: first", "Sign In: key"]

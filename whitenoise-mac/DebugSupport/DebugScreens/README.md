@@ -42,7 +42,7 @@ opens the original with its mark. The live mark follows the window or pane when
 it resizes. The original is the reference if the layout changes.
 
 The picture comes from the fixture process's own windows, including sheets.
-A floating panel may disappear when you click the tool. In that case you draw on
+A floating panel or focused search may disappear when you click the tool. In that case you draw on
 its last picture, kept briefly in memory. A mark on that picture stays with the
 picture. If the Mac is locked or a window closes while capturing, try again
 once you can see the state.
@@ -225,5 +225,10 @@ only if the fix covers every still-open target of that comment.
 
     "$notes" read ID
     "$notes" ready ID REVISION "$(git branch --show-current)" "$(git rev-parse HEAD)" 'State name'
+
+For a fix to a state listed by `needs-work` without an open comment, use its exact name.
+The command checks the whole selection again before changing anything.
+
+    "$notes" ready-state "$(git branch --show-current)" "$(git rev-parse HEAD)" 'State name'
 
 A state becomes ready after its last open comment. Only Vladimir settles work in the panel.

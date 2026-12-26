@@ -76,6 +76,7 @@
             guard input == nil else { return }
             input = NSEvent.addLocalMonitorForEvents(matching: [
                 .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .leftMouseDragged,
+                .leftMouseUp, .rightMouseUp, .otherMouseUp, .mouseMoved,
             ]) { [weak self] event in
                 guard let self else { return event }
                 if event.type == .keyDown {
@@ -97,17 +98,20 @@
                     transient != nil || caching != nil,
                     DebugWindowPicture.layers(of: root, excluding: overlays.excluded).contains(window)
                 {
-                    invalidatePanel()
+                    // Crossing the window on the way to a tool must not erase the only
+                    // picture of a popover. Replace it once the pointer comes to rest.
+                    invalidatePanel(keepPicture: event.type == .mouseMoved)
                 }
                 return event
             }
         }
 
-        private func invalidatePanel() {
+        private func invalidatePanel(keepPicture: Bool = false) {
             caching?.cancel()
             caching = nil
-            transient = nil
             cachedFrames = [:]
+            guard !keepPicture else { return }
+            transient = nil
             lastTransient = .distantPast
         }
 
@@ -156,7 +160,7 @@
                 board.issue = "The window moved. Choose the tool again."
             }
             if !busy && snapshot == nil && NSApp.isActive && readable && board.readable {
-                rememberPanel(in: window, inWindow: WindowEscapeKeyMonitor.hasTransientOverlay(in: window))
+                rememberPanel(in: window, app: app)
             }
             let history = board.notes.history(
                 for: name, theme: theme, branch: board.thisBranchOnly ? board.version?.branch : nil)
@@ -218,12 +222,14 @@
             }
             caching?.cancel()
             caching = nil
-            if snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
+            // A keyboard note on a still-focused fixture can take a fresh picture in
+            // place, even if hover just changed or results arrived after the last capture.
+            let liveNote = choice == nil && (root.isKeyWindow || root.attachedSheet?.isKeyWindow == true)
+            if !liveNote, snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
                 transient.windows[root.windowNumber] == root.frame
             {
                 freeze(transient)
             }
-            if choice != nil { board.picker?.makeKey() }
             tool = choice
             refresh()
             if choice == nil {
@@ -304,7 +310,15 @@
 
         /// Wait only at an explicit save, discard or exit. The editor always holds the latest text.
         func finishWriting() throws {
-            if let saved = try writer?.flush() { draft = saved }
+            guard let writer, let latest = draft else { return }
+            do {
+                if let saved = try writer.flush() { draft = saved }
+            } catch {
+                // Retry with our own last revision. This recovers a temporary disk failure
+                // without adopting another process’s edits.
+                writer.submit(latest) { _ in }
+                if let saved = try writer.flush() { draft = saved }
+            }
         }
 
         func mayQuit() -> Bool {
@@ -367,11 +381,16 @@
 
         // Some floating controls close on any click outside them. Keep their own window
         // tree in memory while visible and briefly across the click that arms a tool.
-        private func rememberPanel(in window: NSWindow, inWindow: Bool) {
+        private func needsFocus(_ window: NSWindow, app: DebugApp) -> Bool {
+            WindowEscapeKeyMonitor.hasTransientOverlay(in: window)
+                || (app.window === window && app.session.accountScope?.globalMessageSearch.isFieldFocused == true)
+        }
+
+        private func rememberPanel(in window: NSWindow, app: DebugApp) {
             let excluded = overlays.excluded
             let layers = DebugWindowPicture.layers(of: window, excluding: excluded)
             guard layers.allSatisfy({ $0.alphaValue >= 0.99 }) else { return }
-            guard inWindow || layers.dropFirst().contains(where: { $0.sheetParent == nil }) else {
+            guard needsFocus(window, app: app) || layers.dropFirst().contains(where: { $0.sheetParent == nil }) else {
                 if Date().timeIntervalSince(lastTransient) >= 1 {
                     transient = nil
                     cachedFrames = [:]
@@ -382,13 +401,25 @@
             let frames = Dictionary(uniqueKeysWithValues: layers.map { ($0.windowNumber, $0.frame) })
             guard caching == nil, frames != cachedFrames else { return }
             caching = Task {
-                let picture = try? await DebugWindowPicture.capture(window, excluding: excluded)
-                guard !Task.isCancelled else { return }
-                caching = nil
-                if let picture {
-                    transient = picture
-                    cachedFrames = picture.windows
+                // Take an early picture, then replace it after the opening animation
+                // and any delayed results. Static panels never run a continuous capture loop.
+                for delay in [0, 420, 1200] {
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    guard !Task.isCancelled else { return }
+                    let current = DebugWindowPicture.layers(of: window, excluding: excluded)
+                    guard current == layers, current.allSatisfy({ $0.alphaValue >= 0.99 }),
+                        needsFocus(window, app: app) || current.dropFirst().contains(where: { $0.sheetParent == nil })
+                    else { break }
+                    let picture = try? await DebugWindowPicture.capture(window, excluding: excluded)
+                    guard !Task.isCancelled else { return }
+                    if let picture, picture.windows == frames,
+                        needsFocus(window, app: app) || current.dropFirst().contains(where: { $0.sheetParent == nil })
+                    {
+                        transient = picture
+                        cachedFrames = picture.windows
+                    }
                 }
+                caching = nil
             }
         }
 

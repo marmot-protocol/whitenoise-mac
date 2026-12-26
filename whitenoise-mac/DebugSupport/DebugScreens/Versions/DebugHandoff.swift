@@ -8,6 +8,7 @@
         let version: String
         let state: String?
         let appearance: String
+        let language: String?
         let opener: pid_t?
         let sender: pid_t
         let search: String?
@@ -103,7 +104,7 @@
         }
 
         static func open(
-            _ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference,
+            _ build: DebugBuild, in root: URL, state: String?, appearance: AppearancePreference, language: AppLanguage,
             board: DebugReviewBoard?
         )
             async throws
@@ -115,6 +116,7 @@
             let opener = DebugScreensLauncher.opener
             let request = Self(
                 token: UUID(), version: build.id, state: state, appearance: appearance.rawValue,
+                language: language.rawValue,
                 opener: opener, sender: getpid(), search: board?.browser.search, filter: board?.browser.filter.rawValue,
                 changedOnly: board?.browser.changedOnly, thisBranchOnly: board?.thisBranchOnly)
             let input = request.file(in: root, suffix: "request")

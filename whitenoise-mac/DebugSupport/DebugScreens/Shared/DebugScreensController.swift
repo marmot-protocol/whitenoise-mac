@@ -70,12 +70,18 @@
                 defaults.string(forKey: AppPreferencesStore.Key.appearancePreference)
                 .flatMap(AppearancePreference.init(rawValue:)) ?? .system
             language = AppLanguage.resolved(rawValue: defaults.string(forKey: AppLanguage.storageKey))
+            if let raw = handoff?.language { language = AppLanguage.resolved(rawValue: raw) }
             if let raw = handoff?.appearance, let choice = AppearancePreference(rawValue: raw) {
                 chosenAppearance = choice
             }
             browser.changed = versions.changed
             browser.onSelect = { [weak self] in self?.select($0) }
             board.refresh()
+        }
+
+        var sessionLanguage: AppLanguage {
+            guard let app, app.workspace.languagePreference != app.scenario.language else { return language }
+            return app.workspace.languagePreference
         }
 
         var appearance: AppearancePreference {
