@@ -31,16 +31,16 @@ final class OutgoingMessages {
         self.isOpen = isOpen
     }
 
-    /// Adds a message to its chat and sends it after the one before it, whether or not that one goes out. A
-    /// text does not wait for photos and files, which can take minutes to upload, nor they for a text.
+    /// Adds a message to its chat and sends it after those before it, whether or not they go out. A text does
+    /// not wait for photos and files, which can take minutes to upload, nor they for a text.
     @discardableResult
     func send(
         _ message: PendingOutgoingMessage, to chatId: String, from account: AccountItem, client: any MarmotRuntime
     ) -> Task<Void, Never> {
         let chat = Chat(accountId: account.id, chatId: chatId)
-        let previous = byChat[chat]?.last { $0.attachments.isEmpty == message.attachments.isEmpty }
+        let earlier = (byChat[chat] ?? []).filter { $0.attachments.isEmpty == message.attachments.isEmpty }
         byChat[chat, default: []].append(message)
-        return attempt(message.id, after: previous.flatMap { attempts[$0.id] }, from: account, client: client)
+        return attempt(message.id, after: earlier.compactMap { attempts[$0.id] }, from: account, client: client)
     }
 
     /// Sends a failed message again. It does not wait for the messages sent since, which stand below it.
@@ -99,12 +99,12 @@ final class OutgoingMessages {
     @discardableResult
     private func attempt(
         _ id: PendingOutgoingMessage.ID,
-        after previous: Task<Void, Never>? = nil,
+        after earlier: [Task<Void, Never>] = [],
         from account: AccountItem,
         client: any MarmotRuntime
     ) -> Task<Void, Never> {
         let task = Task { [weak self] in
-            await previous?.value
+            for attempt in earlier { await attempt.value }
             await self?.deliver(id, accountRef: account.accountRef, client: client)
         }
         attempts[id] = task

@@ -23,35 +23,42 @@ struct OutgoingMessagesTests {
         messages = OutgoingMessages(mediaCache: cache) { _ in true }
     }
 
-    @Test func aTextWaitsForTheOneBeforeItToBeSentAgain() async throws {
-        let first = await failedText("First", in: "group")
+    @Test func aTextWaitsForAnEarlierOneThatIsSentAgain() async throws {
+        let first = await failedText("First")
+        _ = await failedText("Second")
         runtime.messageActionGateEnabled = true
         messages.retry(first.id, from: account, client: runtime)
         await runtime.messageActionGate.waitUntilReached()
 
-        let second = messages.send(PendingOutgoingMessage(text: "Second"), to: "group", from: account, client: runtime)
-        await messages.send(PendingOutgoingMessage(text: "Elsewhere"), to: "other", from: account, client: runtime)
-            .value
+        let third = send("Third")
+        await send("Elsewhere", to: "other").value
         runtime.releaseMessageActionGate()
-        await second.value
+        await third.value
 
-        #expect(runtime.publishedTexts.map(\.text) == ["First", "Elsewhere", "First", "Second"])
+        #expect(publishedTexts == ["First", "Second", "Elsewhere", "First", "Third"])
     }
 
-    @Test func messagesOfAReplacedChatStandBeforeThoseSentSince() async {
-        for (text, chatId) in [("Before", "old"), ("Since", "new")] {
-            messages.send(PendingOutgoingMessage(text: text), to: chatId, from: account, client: runtime)
-        }
+    /// The app can learn that a chat was replaced only after something was sent in the new one.
+    @Test func messagesOfAReplacedChatComeBeforeThoseSentSince() async {
+        runtime.messageActionGateEnabled = true
+        send("Before", to: "old")
+        await runtime.messageActionGate.waitUntilReached()
+        await send("Since", to: "new").value
 
         messages.move(from: chat("old"), to: chat("new"))
+        let after = send("After", to: "new")
+        await send("Elsewhere", to: "other").value
+        runtime.releaseMessageActionGate()
+        await after.value
 
-        #expect(messages.byChat.keys.map(\.chatId) == ["new"])
-        #expect(messages.byChat[chat("new")]?.map(\.text) == ["Before", "Since"])
+        #expect(messages.byChat[chat("old")] == nil)
+        #expect(messages.byChat[chat("new")]?.map(\.text) == ["Before", "Since", "After"])
+        #expect(publishedTexts == ["Since", "Elsewhere", "Before", "After"])
     }
 
     /// Retry sends as the profile that is open, and two profiles can be in the same group.
     @Test func anotherProfileDoesNotSendAFailedMessageAgain() async throws {
-        let failed = await failedText("Mine", in: "group")
+        let failed = await failedText("Mine")
 
         messages.retry(failed.id, from: AccountItem.samples[1], client: runtime)
         await messages.attempts[failed.id]?.value
@@ -61,18 +68,34 @@ struct OutgoingMessagesTests {
     }
 
     /// Its row usually arrives before the call that sent it is over, and ends that call.
-    @Test func aMessageWhoseRowIsThereIsNotLookedUp() async {
-        let message = PendingOutgoingMessage(text: "Arrived")
-        runtime.sendTextError = CancellationError()
+    @Test func aMessageWhoseRowIsThereIsNeitherLookedUpNorWaitedFor() async {
         runtime.messageActionGateEnabled = true
-        let sending = messages.send(message, to: "group", from: account, client: runtime)
+        let sending = send("Arrived")
         await runtime.messageActionGate.waitUntilReached()
 
-        messages.remove { $1.id == message.id }
+        messages.remove { $1.text == "Arrived" }
+        send("Next")
+        #expect(await waitFor { publishedTexts == ["Next"] })
+        runtime.sendTextError = CancellationError()
         runtime.releaseMessageActionGate()
         await sending.value
 
         #expect(runtime.syncCallThreadRecord("localSendStatus").isEmpty)
+    }
+
+    /// As when their chat is deleted.
+    @Test func removedMessagesAreNotSentAlsoWhenTheyAreStillWaiting() async {
+        runtime.messageActionGateEnabled = true
+        let sends = [send("Being sent"), send("Waiting")]
+        await runtime.messageActionGate.waitUntilReached()
+
+        messages.remove { chat, _ in chat.chatId == "group" }
+        #expect(sends.map(\.isCancelled) == [true, true])
+        runtime.releaseMessageActionGate()
+        for send in sends { await send.value }
+
+        #expect(messages.byChat.isEmpty)
+        #expect(!publishedTexts.contains("Waiting"))
     }
 
     /// What was just sent is drawn from this Mac, not fetched back. A large file would push everything else
@@ -115,14 +138,21 @@ struct OutgoingMessagesTests {
         #expect(afterDeletingAllData.isEmpty)
     }
 
+    private var publishedTexts: [String] { runtime.publishedTexts.map(\.text) }
+
     private func chat(_ chatId: String) -> OutgoingMessages.Chat {
         OutgoingMessages.Chat(accountId: account.id, chatId: chatId)
     }
 
-    private func failedText(_ text: String, in chatId: String) async -> PendingOutgoingMessage {
+    @discardableResult
+    private func send(_ text: String, to chatId: String = "group") -> Task<Void, Never> {
+        messages.send(PendingOutgoingMessage(text: text), to: chatId, from: account, client: runtime)
+    }
+
+    private func failedText(_ text: String) async -> PendingOutgoingMessage {
         let message = PendingOutgoingMessage(text: text)
         runtime.sendTextError = MarmotKitError.NoUsableRelay
-        await messages.send(message, to: chatId, from: account, client: runtime).value
+        await messages.send(message, to: "group", from: account, client: runtime).value
         runtime.sendTextError = nil
         return message
     }
