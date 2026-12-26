@@ -278,7 +278,6 @@ final class WorkspaceState {
             && draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && editingMessageContext == nil
     }
-    var isRefreshing = false
     var isSending = false
     var isRecordingVoiceMessage = false
     /// Synchronous guard for the mic-permission await in `startVoiceRecording()` so a second
@@ -625,12 +624,11 @@ final class WorkspaceState {
     /// mutations), so two same-account calls should usually share the in-flight
     /// subscription/snapshot work instead of duplicating FFI fan-out and racing listener teardown.
     /// Post-mutation call sites can force a fresh snapshot to preserve immediate-refresh semantics.
-    /// Requests for a different account cancel the stale reload; the generation token prevents the
-    /// stale task from applying rows, starting a listener, or clearing the newer reload's spinner if
-    /// it resumes later.
+    /// Requests for a different account cancel the stale reload, which writes nothing once cancelled.
     var reloadChatsTask: Task<Void, Never>?
     var reloadChatsTaskAccountId: String?
-    var reloadChatsGeneration: UInt64 = 0
+    /// The chat list that went in last (`applyChatRows`). An older one does not replace it.
+    @ObservationIgnored var newestChatList: ChatListReading?
     var chatListEnrichmentTask: Task<Void, Never>?
     /// Incremental, per-row chat-list enrichment task ownership (issue #40). Single-row updates
     /// spawn one enrichment task per group; this tracker lets `cancelChatListEnrichment` cancel
@@ -749,7 +747,6 @@ final class WorkspaceState {
     /// Keeping this separate avoids rebuilding and sanitizing every member on each projection delta.
     @ObservationIgnored var mentionNamesCache: [String: NicknameStamped<MarkdownMentionNames>] = [:]
     var groupMemberDetailsLookups: [String: GroupMemberDetailsLookup] = [:]
-    var readStateMetadataEnrichmentAttempts = Set<String>()
     var nextGroupMemberDetailsLookupToken: UInt64 = 0
 
     #if DEBUG
@@ -1146,31 +1143,6 @@ final class WorkspaceState {
         updateSelectedChat()
     }
 
-    func removeChatFromList(chatId: String, forAccountId accountId: String) {
-        var chats = chatsByAccount[accountId] ?? []
-        if let index = chatIndex(accountId: accountId, chatId: chatId) {
-            chats.remove(at: index)
-            chatsByAccount[accountId] = chats
-
-            var lookup = chatLookupByAccount[accountId] ?? [:]
-            lookup[chatId] = nil
-            chatLookupByAccount[accountId] = lookup
-
-            var indexes = chatIndexByAccount[accountId] ?? [:]
-            indexes[chatId] = nil
-            chatIndexByAccount[accountId] = indexes
-
-            reindexChats(forAccountId: accountId, startingAt: index)
-            updateSelectedChat()
-            return
-        }
-
-        let originalCount = chats.count
-        chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return }
-        setChats(chats, forAccountId: accountId)
-    }
-
     func removeChats(forAccountId accountId: String) {
         chatsByAccount[accountId] = nil
         chatLookupByAccount[accountId] = nil
@@ -1178,6 +1150,7 @@ final class WorkspaceState {
         archivedChatsByAccount[accountId] = nil
         archivedChatLookupByAccount[accountId] = nil
         archivedChatIndexByAccount[accountId] = nil
+        if newestChatList?.account.id == accountId { newestChatList = nil }
         updateSelectedChat()
     }
 
@@ -1188,6 +1161,7 @@ final class WorkspaceState {
         archivedChatsByAccount = [:]
         archivedChatLookupByAccount = [:]
         archivedChatIndexByAccount = [:]
+        newestChatList = nil
         updateSelectedChat()
     }
 
@@ -1293,33 +1267,6 @@ final class WorkspaceState {
             archivedChatLookupByAccount[accountId, default: [:]][chat.id] = chat
         }
         updateSelectedChat()
-    }
-
-    @discardableResult
-    func removeArchivedChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
-        var chats = archivedChatsByAccount[accountId] ?? []
-        if let index = archivedChatIndex(accountId: accountId, chatId: chatId) {
-            chats.remove(at: index)
-            archivedChatsByAccount[accountId] = chats
-
-            var lookup = archivedChatLookupByAccount[accountId] ?? [:]
-            lookup[chatId] = nil
-            archivedChatLookupByAccount[accountId] = lookup
-
-            var indexes = archivedChatIndexByAccount[accountId] ?? [:]
-            indexes[chatId] = nil
-            archivedChatIndexByAccount[accountId] = indexes
-
-            reindexArchivedChats(forAccountId: accountId, startingAt: index)
-            updateSelectedChat()
-            return chats
-        }
-
-        let originalCount = chats.count
-        chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return chats }
-        setArchivedChats(chats, forAccountId: accountId)
-        return chats
     }
 
     /// Called after every change to the selection, the active account or a chat list.

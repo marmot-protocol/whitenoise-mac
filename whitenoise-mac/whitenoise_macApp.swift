@@ -430,11 +430,16 @@ struct whitenoise_macApp: App {
         chatListModel.cachedRoster = { [weak workspace] groupIdHex in
             workspace?.groupMemberDetailsCache[groupIdHex]
         }
-        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] snapshot in
+        chatListModel.picturesRead = { [weak workspace, weak chatListModel] in
+            guard let workspace, let chatListModel else { return }
+            workspace.showChatPictures(chatListModel.avatarBytesByReference, account: account)
+        }
+        await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] reading in
             guard let workspace, let chatListModel else { return }
             await workspace.applyPresentedChatListSnapshot(
-                snapshot,
-                account: account,
+                reading.snapshot,
+                account: reading.account,
+                askedAt: reading.askedAt,
                 avatarBytesByReference: chatListModel.avatarBytesByReference
             )
         }

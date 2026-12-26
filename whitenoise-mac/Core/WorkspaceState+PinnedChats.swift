@@ -107,15 +107,6 @@ extension WorkspaceState {
         pinnedChatIdsByAccount[accountId] = pinnedIds.isEmpty ? nil : pinnedIds
     }
 
-    /// Adopts one row's pin from a live delta, which says nothing about the other rows.
-    func mirrorPinnedChatId(from row: ChatListRowFfi, forAccountId accountId: String) {
-        var pinnedIds = pinnedChatIds(forAccountId: accountId)
-        let didChange =
-            row.pinned ? pinnedIds.insert(row.groupIdHex).inserted : pinnedIds.remove(row.groupIdHex) != nil
-        guard didChange else { return }
-        pinnedChatIdsByAccount[accountId] = pinnedIds.isEmpty ? nil : pinnedIds
-    }
-
     func sortedActiveChatItems(_ chatItems: [ChatItem], forAccountId accountId: String) -> [ChatItem] {
         ChatListOrdering.sorted(
             chatItems,

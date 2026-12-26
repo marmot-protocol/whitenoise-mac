@@ -190,6 +190,20 @@ nonisolated extension RememberedDirectPeer {
 }
 
 extension PresentedChatRowFfi {
+    /// MDK gives a named two-member conversation without a group image the peer's picture, but the app
+    /// treats a named conversation as a group: `ChatItem.init(row:…)` drops its peer, so the header and
+    /// chat info draw the group's placeholder. Its row drops the peer's picture too, URL and retained
+    /// bytes alike, so the chat list draws the same avatar as the open chat.
+    nonisolated var hasOnlyPeersPictureForNamedChat: Bool {
+        PeerDisplayText.sanitize(row.groupName) != nil && presentation.avatarSource == .peerProfile
+    }
+
+    /// The picture this chat draws, if `bytesByReference` holds it.
+    nonisolated func picture(from bytesByReference: [String: AvatarBytesFfi]) -> DownloadedMediaPayload? {
+        guard !hasOnlyPeersPictureForNamedChat else { return nil }
+        return AvatarAssetReads.drawablePayload(avatarAsset?.reference.flatMap { bytesByReference[$0] })
+    }
+
     /// Whether the line this row previews carries a canonical `@npub1…` mention, so it needs the
     /// group's mention names to read as a person rather than as bech32.
     ///

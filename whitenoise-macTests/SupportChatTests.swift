@@ -260,7 +260,7 @@ struct SupportChatTests {
         conversation.stop()
 
         let account = try #require(state.activeAccount)
-        state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
+        state.setChats(state.activeChats.filter { $0.id != "created-group" }, forAccountId: account.id)
         #expect(model.supportChatId(from: source) == nil)
 
         // An explicitly classified group must never become Support even if its ID was cached.

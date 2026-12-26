@@ -1065,33 +1065,6 @@ struct MarmotKit0104IntegrationTests {
     }
 
     @MainActor
-    @Test func resolvedMetadataMergeKeepsTheAttachmentGlyphWithItsPreview() async throws {
-        let mediaRow = chatListRow(
-            groupIdHex: "group",
-            title: "Planning",
-            preview: "",
-            sender: "alice",
-            timelineAt: 1_700_000_000,
-            attachmentKind: .photo,
-            attachmentCount: 1
-        )
-        let textRow = chatListRow(
-            groupIdHex: "group",
-            title: "Planning",
-            preview: "Ready when you are",
-            sender: "alice",
-            timelineAt: 1_600_000_000
-        )
-        let media = ChatItem(row: mediaRow, activeAccountIdHex: "self")
-        let text = ChatItem(row: textRow, activeAccountIdHex: "self")
-
-        // The merge takes `preview` from the incoming row, so the glyph has to travel with it in
-        // both directions — otherwise a text preview keeps a stale photo glyph.
-        #expect(ChatListOrdering.preservingResolvedMetadata(in: media, from: text).previewAttachmentKind == .photo)
-        #expect(ChatListOrdering.preservingResolvedMetadata(in: text, from: media).previewAttachmentKind == nil)
-    }
-
-    @MainActor
     @Test func chatRowProjectsDurableInteractionFields() async throws {
         let row = ChatListRowFfi(
             groupIdHex: "direct-group",

@@ -1212,7 +1212,6 @@ extension WorkspaceState {
         // Keys shipped releases wrote and nothing reads any more (the per-identity improvements
         // "offered" list, the pre-redesign sidebar width). An erased Mac keeps none of them.
         preferences.removeRetiredPreferences()
-        isRefreshing = false
         isSending = false
         authenticationMode = .landing
         loginIdentity = ""

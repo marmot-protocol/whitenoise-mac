@@ -26,18 +26,12 @@ extension WorkspaceState {
         mutatingChatPreferenceIds.insert(chat.id)
         defer { mutatingChatPreferenceIds.remove(chat.id) }
         do {
-            let row = try await FFIExecutor.run {
+            _ = try await FFIExecutor.run {
                 try client.setChatManuallyUnread(
                     accountRef: activeAccount.accountRef,
                     groupIdHex: chat.id,
                     manuallyUnread: manuallyUnread
                 )
-            }
-            guard activeAccountId == accountId else { return }
-            if let row {
-                await applyChatRow(row, account: activeAccount, shouldEnrich: false)
-            } else {
-                await reloadChats(forceFreshSnapshot: true)
             }
         } catch {
             guard activeAccountId == accountId else { return }
@@ -111,14 +105,12 @@ extension WorkspaceState {
 
         // A reload for a different account, or a forced post-mutation reload for the same account,
         // supersedes the stale in-flight owner. The stale task may still resume after an FFI await,
-        // so generation checks in `performChatListReload` gate every state write and listener start.
+        // so `performChatListReload` checks for its cancellation before every state write.
         reloadChatsTask?.cancel()
 
-        reloadChatsGeneration &+= 1
-        let generation = reloadChatsGeneration
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performChatListReload(accountId: accountId, generation: generation)
+            await self.performChatListReload(accountId: accountId)
         }
         reloadChatsTask = task
         reloadChatsTaskAccountId = accountId
@@ -132,56 +124,32 @@ extension WorkspaceState {
         }
     }
 
-    func performChatListReload(accountId: String, generation: UInt64) async {
+    func performChatListReload(accountId: String) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
         cancelChatListEnrichment()
-        isRefreshing = true
-        defer {
-            if ownsChatListReload(generation: generation, accountId: accountId) {
-                isRefreshing = false
-            }
-        }
+        let askedAt = ContinuousClock.now
 
         do {
             let snapshot = try await client.presentedChatList(
                 accountRef: activeAccount.accountRef,
                 includeArchived: true
             )
-            guard canContinueChatListReload(generation: generation, accountId: accountId) else { return }
-            let prepared = Dictionary(
-                snapshot.rows.map { ($0.row.groupIdHex, $0) },
-                uniquingKeysWith: { _, latest in latest }
-            )
-            await applyChatRows(
-                snapshot.rows.map(\.row),
-                account: activeAccount,
-                preparedRows: prepared
-            )
+            await applyPresentedChatListSnapshot(snapshot, account: activeAccount, askedAt: askedAt)
 
-            guard canContinueChatListReload(generation: generation, accountId: accountId) else { return }
+            guard activeAccountId == accountId, !Task.isCancelled else { return }
             await selectInitialChatIfNeeded()
         } catch is CancellationError {
             return
         } catch {
-            guard ownsChatListReload(generation: generation, accountId: accountId) else { return }
+            guard activeAccountId == accountId, !Task.isCancelled else { return }
             lastError = UserFacingError.message(for: error)
         }
-    }
-
-    func ownsChatListReload(generation: UInt64, accountId: String) -> Bool {
-        reloadChatsGeneration == generation && activeAccountId == accountId
-    }
-
-    func canContinueChatListReload(generation: UInt64, accountId: String) -> Bool {
-        ownsChatListReload(generation: generation, accountId: accountId) && !Task.isCancelled
     }
 
     func cancelChatListReload() {
         reloadChatsTask?.cancel()
         reloadChatsTask = nil
         reloadChatsTaskAccountId = nil
-        reloadChatsGeneration &+= 1
-        isRefreshing = false
     }
 
     /// Cancels in-flight chat-list enrichment work (departed-DM backfill and unnamed-group
@@ -196,7 +164,8 @@ extension WorkspaceState {
         _ rows: [ChatListRowFfi],
         account: AccountItem,
         preparedRows: [String: PresentedChatRowFfi] = [:],
-        preparedAvatarBytes: [String: AvatarBytesFfi]? = nil
+        preparedAvatarBytes: [String: AvatarBytesFfi]? = nil,
+        reading: ChatListReading? = nil
     ) async {
         guard activeAccountId == account.id else { return }
 
@@ -210,6 +179,12 @@ extension WorkspaceState {
             avatarBytesByReference = [:]
         }
         guard activeAccountId == account.id, !Task.isCancelled else { return }
+        if let reading {
+            if let newestChatList, newestChatList.account.id == account.id, reading.isOlder(than: newestChatList) {
+                return
+            }
+            newestChatList = reading
+        }
         // MDK stops presenting a direct chat's peer once this account leaves it, and the prepared
         // list never runs the enrichment that records one — so record it while it is presented.
         // Recorded in one batch, before the rows below read it: one write for the whole snapshot.
@@ -242,12 +217,11 @@ extension WorkspaceState {
             let peerNickname = (prepared.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).flatMap {
                 nicknames.nickname(forContactAccountIdHex: $0)
             }
-            // `ChatListViewModel` reads the pictures. A list that comes without this one keeps the
-            // picture the chat has, as long as that is still the one MDK has for it.
+            // New pictures follow the list (`showChatPictures`). Until then a chat keeps the one it has, as long
+            // as MDK has any for it.
             let avatarPayload = AvatarAssetReads.readableReferences([prepared.avatarAsset]).first.flatMap {
-                let current = self.chatItem(accountId: account.id, chatId: row.groupIdHex)?.groupImagePayload
-                return AvatarAssetReads.drawablePayload(avatarBytesByReference[$0])
-                    ?? (current?.id.hasPrefix("\($0)#") == true ? current : nil)
+                AvatarAssetReads.drawablePayload(avatarBytesByReference[$0])
+                    ?? self.chatItem(accountId: account.id, chatId: row.groupIdHex)?.groupImagePayload
             }
             return ChatItem(
                 presented: prepared,
@@ -440,6 +414,7 @@ extension WorkspaceState {
     func applyPresentedChatListSnapshot(
         _ snapshot: PresentedChatListSnapshotFfi,
         account: AccountItem,
+        askedAt: ContinuousClock.Instant = .now,
         avatarBytesByReference: [String: AvatarBytesFfi] = [:]
     ) async {
         let prepared = Dictionary(
@@ -450,96 +425,24 @@ extension WorkspaceState {
             snapshot.rows.map(\.row),
             account: account,
             preparedRows: prepared,
-            preparedAvatarBytes: avatarBytesByReference
+            preparedAvatarBytes: avatarBytesByReference,
+            reading: ChatListReading(snapshot: snapshot, account: account, askedAt: askedAt)
         )
     }
 
-    func applyChatRow(
-        _ row: ChatListRowFfi,
-        account: AccountItem,
-        shouldEnrich: Bool = true
-    ) async {
-        guard activeAccountId == account.id else { return }
-        mirrorPinnedChatId(from: row, forAccountId: account.id)
-
-        if row.archived {
-            moveChatToArchived(row: row, account: account)
-            if shouldEnrich {
-                startChatListEnrichment(rows: [row], account: account, replacingCurrent: false)
-            }
-            return
+    /// Gives the chats of the newest list their pictures, which `ChatListViewModel` reads after a list has gone
+    /// in. No chat comes or goes by them.
+    func showChatPictures(_ avatarBytesByReference: [String: AvatarBytesFfi], account: AccountItem) {
+        guard activeAccountId == account.id, let newestChatList, newestChatList.account.id == account.id else { return }
+        let pictures = Dictionary(
+            newestChatList.snapshot.rows.map { ($0.row.groupIdHex, $0.picture(from: avatarBytesByReference)) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let pictured = { (chats: [ChatItem]) in
+            chats.map { chat in pictures[chat.id].map(chat.replacingGroupImagePayload) ?? chat }
         }
-
-        removeArchivedChatFromList(chatId: row.groupIdHex, forAccountId: account.id)
-
-        var chat = baseChatItem(from: row, account: account)
-        let current = chatItem(accountId: account.id, chatId: chat.id)
-        if !shouldEnrich, let current {
-            // Read-state-only rows do not change the metadata resolved by enrichment
-            // (direct-chat title/avatar/isDirect). Preserve it while applying the row's
-            // unread/preview/timestamp fields, otherwise skipping enrichment would cause
-            // direct chats to flicker back to their raw group-id fallback.
-            chat = ChatListOrdering.preservingResolvedMetadata(in: chat, from: current)
-        }
-        let needsInitialMetadata = !shouldEnrich && readStateRowNeedsMetadataEnrichment(row, current: current)
-
-        upsertChat(chat, forAccountId: account.id)
-        cancelVoiceRecordingIfSelectedMembershipEnded()
-        if shouldEnrich {
-            startChatListEnrichment(rows: [row], account: account, replacingCurrent: false)
-        } else if needsInitialMetadata {
-            // A read-state row normally does not need enrichment, but the first selected-chat
-            // read-state row can arrive after reload wiring cancels the snapshot enrichment.
-            // Resolve at most one missing membership cache per invalidation; repeated failures
-            // must not put groupDetails/userProfile work back on every read-marker advance.
-            readStateMetadataEnrichmentAttempts.insert(row.groupIdHex)
-            await enrichChatRows([row], account: account)
-        }
-        // Account attention moves the rail badge on the same durable read-state update.
-    }
-
-    func moveChatToArchived(row: ChatListRowFfi, account: AccountItem) {
-        guard activeAccountId == account.id else { return }
-
-        let groupIdHex = row.groupIdHex
-        // The transition test must consult the active-only index — `chatItem` also
-        // resolves already-archived chats.
-        let wasActive = chatLookupByAccount[account.id]?[groupIdHex] != nil
-        let current = chatItem(accountId: account.id, chatId: groupIdHex)
-        removeChatFromList(chatId: groupIdHex, forAccountId: account.id)
-
-        var chat = baseChatItem(from: row, account: account)
-        // Preserve enrichment-resolved metadata across the archive move — when
-        // enrichment does run, startChatListEnrichment corrects it.
-        if let current {
-            chat = ChatListOrdering.preservingResolvedMetadata(in: chat, from: current)
-        }
-
-        upsertArchivedChat(chat, forAccountId: account.id)
-        cancelVoiceRecordingIfSelectedMembershipEnded()
-
-        // Deselection belongs to the active→archived transition only — a delta for an
-        // already-archived selected chat must not eject the user from it.
-        guard wasActive,
-            case .chat(let selectedGroupId) = selection,
-            selectedGroupId == groupIdHex
-        else { return }
-
-        transitionAfterSelectedActiveChatBecameUnavailable(
-            remainingActiveChats: chatsByAccount[account.id] ?? [])
-    }
-
-    func readStateRowNeedsMetadataEnrichment(_ row: ChatListRowFfi, current: ChatItem?) -> Bool {
-        if readStateMetadataEnrichmentAttempts.contains(row.groupIdHex) { return false }
-        if groupMemberDetailsCache[row.groupIdHex] == nil { return true }
-        guard let current else { return true }
-        guard !current.isDirect else { return false }
-        let rawTitle = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let groupNameIsBlank = row.groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // Blank-name group rows use the raw row title until one enrichment pass can confirm
-        // whether this is a direct chat. Retry once after invalidation, then leave later
-        // read-state-only rows on the hot path without another synchronous metadata lookup.
-        return groupNameIsBlank && current.title == rawTitle
+        setChats(pictured(activeChats), forAccountId: account.id)
+        setArchivedChats(pictured(archivedChats), forAccountId: account.id)
     }
 
     /// Clears per-chat cached state when a conversation disappears from the account.
