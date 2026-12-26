@@ -411,6 +411,10 @@ struct PollTests {
         let first = Self.armedGate()
         let second = Self.armedGate()
         runtime.pollVoteGates = [first, second]
+        defer {
+            first.release()
+            second.release()
+        }
         runtime.pollActionError = Refused()
         let model = Self.model(runtime: runtime)
         let poll = Self.poll()
@@ -437,6 +441,7 @@ struct PollTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         let first = Self.armedGate()
         runtime.pollVoteGates = [first]
+        defer { first.release() }
         let model = Self.model(runtime: runtime)
         let poll = Self.poll()
 

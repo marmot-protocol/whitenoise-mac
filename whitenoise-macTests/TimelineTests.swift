@@ -8421,7 +8421,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 scratchDirectory: files.scratch
             )
         }
-        #expect(await waitForSemaphore(firstPageEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(firstPageEntered) == .success)
 
         exportTask.cancel()
         releaseFirstPage.signal()

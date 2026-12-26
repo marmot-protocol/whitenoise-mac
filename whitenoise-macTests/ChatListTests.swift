@@ -1852,7 +1852,7 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         let search = try #require(session.accountScope?.globalMessageSearch)
         search.activate(initialQuery: "stale")
-        #expect(await waitForSemaphore(firstQueryEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(firstQueryEntered) == .success)
 
         search.query = "current"
         releaseFirstQuery.signal()
