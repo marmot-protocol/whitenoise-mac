@@ -28,75 +28,39 @@ import os
 struct ChatListTests: WorkspaceTestSupport {
     @MainActor
     @Test func settingANicknameRelabelsThatPersonsChatRowsOnly() async throws {
-        let account = desktopAccount()
-        let contact = String(repeating: "2", count: 64)
-        let other = String(repeating: "3", count: 64)
-        let directMessage = ChatItem(
-            id: "dm",
-            title: "Alice",
-            subtitle: "Direct message",
-            preview: "Hello",
-            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            avatarSeed: contact,
-            pictureURL: nil,
-            unreadCount: 0,
-            isDirect: true
+        let (state, account, _) = Self.workspaceWithoutChats()
+        let alice = String(repeating: "a1", count: 32)
+        let bob = String(repeating: "b0", count: 32)
+        let group = chatListRow(groupIdHex: "group", title: "Book club", preview: "Hey", sender: bob, timelineAt: 1)
+        await state.applyPresentedChatListSnapshot(
+            Self.presentedList(of: [
+                Self.liveDirectChatRow(groupIdHex: "dm", peerIdHex: alice, name: "Alice"),
+                Self.liveDirectChatRow(groupIdHex: "dm-bob", peerIdHex: bob, name: "Bob"),
+                Self.presentedChatRow(group),
+            ]),
+            account: account
         )
-        let otherDirectMessage = ChatItem(
-            id: "dm-other",
-            title: "Bob",
-            subtitle: "Direct message",
-            preview: "Hi",
-            updatedAt: Date(timeIntervalSince1970: 1_700_000_001),
-            avatarSeed: other,
-            pictureURL: nil,
-            unreadCount: 0,
-            isDirect: true
-        )
-        let group = ChatItem(
-            id: "group",
-            title: "Book club",
-            subtitle: "Group message",
-            preview: "Hey",
-            updatedAt: Date(timeIntervalSince1970: 1_700_000_002),
-            avatarSeed: "group",
-            pictureURL: nil,
-            unreadCount: 0
-        )
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("whitenoise-nickname-projection-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let chats = state.activeChats
 
-        let state = WorkspaceState(
-            accounts: [AccountItem(summary: account)],
-            chatsByAccount: [account.label: [group, otherDirectMessage, directMessage]],
-            contactNicknameStore: ContactNicknameFileStore(directoryURL: directory),
-            clientFactory: { FakeMarmotRuntime(accounts: [account]) }
-        )
-        state.activeAccountId = account.label
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
 
-        state.setContactNickname("Mum", forContactAccountIdHex: contact)
-
-        let renamed = try #require(state.chatItem(accountId: account.label, chatId: "dm"))
+        let renamed = try #require(state.chatItem(accountId: account.id, chatId: "dm"))
         #expect(renamed.title == "Mum")
         #expect(renamed.publishedTitle == "Alice")
-        #expect(state.chatItem(accountId: account.label, chatId: "dm-other") == otherDirectMessage)
-        #expect(state.chatItem(accountId: account.label, chatId: "group") == group)
+        #expect(state.activeChats.filter { $0.id != "dm" } == chats.filter { $0.id != "dm" })
 
-        state.setContactNickname("   ", forContactAccountIdHex: contact)
+        state.setContactNickname("   ", forContactAccountIdHex: alice)
 
-        let restored = try #require(state.chatItem(accountId: account.label, chatId: "dm"))
-        #expect(restored.title == "Alice")
-        #expect(restored.publishedTitle == nil)
-        #expect(state.contactNickname(forContactAccountIdHex: contact) == nil)
+        #expect(state.activeChats == chats)
+        #expect(state.contactNickname(forContactAccountIdHex: alice) == nil)
     }
 
     /// MarmotKit seeds a prepared row's avatar with a presentation cache key — a SHA-256, never the
     /// peer's id. Chat info keys its nickname row off `directPeerAccountIdHex`, so a seed-derived
     /// peer stored the nickname against that hash and it labelled nobody, anywhere.
     @MainActor
-    @Test func aPreparedDirectRowNamesItsPeerByIdNotByAvatarCacheKey() throws {
-        let account = desktopAccount()
+    @Test func aPreparedDirectRowNamesItsPeerByIdNotByAvatarCacheKey() async throws {
+        let (state, account, _) = Self.workspaceWithoutChats()
         let aliceIdHex = String(repeating: "a1", count: 32)
         let cacheKey = String(repeating: "9f", count: 32)
         let presented = PresentedChatRowFfi(
@@ -122,18 +86,12 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(chat.avatarSeed == aliceIdHex)
         #expect(chat.directPeerAccountIdHex == aliceIdHex)
 
-        let state = WorkspaceState(
-            accounts: [AccountItem(summary: account)],
-            chatsByAccount: [account.label: [chat]],
-            clientFactory: { FakeMarmotRuntime(accounts: [account]) }
-        )
-        state.activeAccountId = account.label
-
+        await state.applyPresentedChatListSnapshot(Self.presentedList(of: [presented]), account: account)
         state.setContactNickname("Ali", forContactAccountIdHex: try #require(chat.directPeerAccountIdHex))
 
         #expect(state.contactNickname(forContactAccountIdHex: aliceIdHex) == "Ali")
         #expect(state.contactNickname(forContactAccountIdHex: cacheKey) == nil)
-        #expect(state.chatItem(accountId: account.label, chatId: "dm")?.title == "Ali")
+        #expect(state.chatItem(accountId: account.id, chatId: "dm")?.title == "Ali")
         #expect(state.existingDirectChat(peerAccountIdHex: aliceIdHex)?.id == "dm")
     }
 
@@ -162,65 +120,56 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(!chat.isDirect)
     }
 
-    /// A rename has to reach the "Name: message" line of every chat that person last spoke in —
-    /// including groups, which carry no nicknamed title to relabel — and it has to land on the
-    /// gesture rather than waiting for that chat's next message.
+    /// A rename has to reach the last-message line of every chat that names that person — who wrote it, whom a group
+    /// event is about, whom it mentions — including groups, which carry no nicknamed title to relabel, and it has to
+    /// land on the gesture rather than waiting for that chat's next message.
     @MainActor
-    @Test func settingANicknameReattributesChatRowPreviews() async throws {
-        let account = desktopAccount()
-        let contact = String(repeating: "2", count: 64)
-        let other = String(repeating: "3", count: 64)
-        func row(id: String, title: String, sender: String, senderName: String, body: String) -> ChatItem {
-            ChatItem(
-                id: id,
-                title: title,
-                subtitle: "Group message",
-                preview: "\(isolated(senderName)): \(body)",
-                previewAttribution: ChatPreviewAttribution(
-                    senderAccountIdHex: sender,
-                    publishedSenderName: senderName,
-                    body: body
-                ),
-                updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-                avatarSeed: id,
-                pictureURL: nil,
-                unreadCount: 0
-            )
+    @Test func settingANicknameRenamesThatPersonInChatRowPreviews() async throws {
+        let (state, account, _) = Self.workspaceWithoutChats()
+        let alice = String(repeating: "a1", count: 32)
+        let bob = String(repeating: "b0", count: 32)
+        func row(_ id: String, _ preview: String, from sender: String, archived: Bool = false) -> ChatListRowFfi {
+            var row = chatListRow(
+                groupIdHex: id, title: id, preview: preview, sender: sender, timelineAt: 1, archived: archived)
+            row.lastMessage?.senderDisplayName = sender == alice ? "Alice" : "Bob"
+            return row
         }
-        let group = row(id: "group", title: "Book club", sender: contact, senderName: "Alice", body: "Hey")
-        let otherGroup = row(id: "other-group", title: "Climbing", sender: other, senderName: "Bob", body: "Yo")
-        let archived = row(id: "archived", title: "Old crew", sender: contact, senderName: "Alice", body: "Bye")
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("whitenoise-nickname-preview-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        var madeAdmin = row("made-admin", "Admin added", from: bob)
+        madeAdmin.lastMessage?.kind = 1210
+        madeAdmin.lastMessage?.groupSystem = groupSystemEvent(
+            systemType: "admin_added", text: "Admin added", actorAccountIdHex: bob, subjectAccountIdHex: alice)
+        madeAdmin.lastMessage?.groupSystem?.actorDisplayName = "Bob"
+        madeAdmin.lastMessage?.groupSystem?.subjectDisplayName = "Alice"
+        var member = Self.otherMember(alice)
+        member.npub = "npub1alyce"
+        member.displayName = "Alice"
+        state.storeGroupMembers([member], welcomerAccountIdHex: nil, for: "mentioned")
+        let rows = [
+            row("spoke", "Hey", from: alice), row("spoke-archived", "Bye", from: alice, archived: true), madeAdmin,
+            row("mentioned", "ask @npub1alyce", from: bob), row("not-in-it", "Yo", from: bob),
+        ]
+        await state.applyPresentedChatListSnapshot(
+            Self.presentedList(of: rows.map { Self.presentedChatRow($0) }), account: account)
+        let (chats, archivedChats) = (state.activeChats, state.archivedChats)
+        let preview = { id in state.chatItem(accountId: account.id, chatId: id)?.preview }
 
-        let state = WorkspaceState(
-            accounts: [AccountItem(summary: account)],
-            chatsByAccount: [account.label: [group, otherGroup]],
-            contactNicknameStore: ContactNicknameFileStore(directoryURL: directory),
-            clientFactory: { FakeMarmotRuntime(accounts: [account]) }
-        )
-        state.activeAccountId = account.label
-        state.setArchivedChats([archived], forAccountId: account.label)
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
 
-        state.setContactNickname("Mum", forContactAccountIdHex: contact)
+        #expect(preview("spoke") == "\(isolated("Mum")): Hey")
+        #expect(preview("spoke-archived") == "\(isolated("Mum")): Bye")
+        #expect(
+            preview("made-admin")
+                == String(format: L10n.string("%@ made %@ an admin"), isolated("Bob"), isolated("Mum")))
+        #expect(preview("mentioned") == "\(isolated("Bob")): ask @Mum")
+        #expect(state.activeChats.filter { $0.id == "not-in-it" } == chats.filter { $0.id == "not-in-it" })
 
-        #expect(state.chatItem(accountId: account.label, chatId: "group")?.preview == "\(isolated("Mum")): Hey")
-        let relabeledArchive = state.archivedChatItem(accountId: account.label, chatId: "archived")
-        #expect(relabeledArchive?.preview == "\(isolated("Mum")): Bye")
-        // Another contact's row must not churn — the chat-list generation and the memoized
-        // sidebar filter both key off these values.
-        #expect(state.chatItem(accountId: account.label, chatId: "other-group") == otherGroup)
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
 
-        state.setContactNickname(nil, forContactAccountIdHex: contact)
-
-        #expect(state.chatItem(accountId: account.label, chatId: "group") == group)
-        #expect(state.archivedChatItem(accountId: account.label, chatId: "archived") == archived)
+        #expect(state.activeChats == chats)
+        #expect(state.archivedChats == archivedChats)
     }
 
-    /// The nickname also has to be folded in when the row is *projected*, not just patched onto
-    /// rows already on screen — otherwise the next message in that chat brings the published name
-    /// back.
+    /// The next message in that chat keeps the nickname instead of bringing the published name back.
     @MainActor
     @Test func projectedChatRowAttributesItsLastSenderByNickname() async throws {
         let account = desktopAccount()
@@ -277,7 +226,6 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let projected = await chat(peerRow)
         #expect(projected?.preview == "\(isolated("Mum")): Hey")
-        #expect(projected?.previewAttribution?.publishedSenderName == "Alice")
         // An account added *after* someone nicknamed it still has that entry on file. It must
         // never surface as your own name: the row still reads "You".
         try store.write([contact: "Mum", account.accountIdHex: "Me"], forOwnerAccountIdHex: account.accountIdHex)
@@ -962,6 +910,25 @@ struct ChatListTests: WorkspaceTestSupport {
         await state.applyPresentedChatListSnapshot(Self.presentedList(["three"]), account: second)
 
         #expect(state.activeChats.map(\.id) == ["three"])
+    }
+
+    /// A profile opens with the chats it had when it was last chosen, until MarmotKit sends its list.
+    @MainActor
+    @Test func aNicknameReachesTheChatsAProfileOpensWith() async {
+        let (first, second) = (AccountItem.samples[0], AccountItem.samples[1])
+        let state = WorkspaceState(accounts: [first, second], clientFactory: { FakeMarmotRuntime(accounts: []) })
+        let alice = String(repeating: "a1", count: 32)
+        let chatWithAlice = Self.liveDirectChatRow(groupIdHex: "dm", peerIdHex: alice, name: "Alice")
+        state.activeAccountId = first.id
+        await state.applyPresentedChatListSnapshot(Self.presentedList(of: [chatWithAlice]), account: first)
+        state.activeAccountId = second.id
+        await state.applyPresentedChatListSnapshot(Self.presentedList(["three"]), account: second)
+
+        state.selectAccount(first)
+        state.setContactNickname("Mum", forContactAccountIdHex: alice)
+
+        let title = state.selectedChat?.title
+        #expect(title == "Mum")
     }
 
     @Test func theNewerOfTwoChatListsIsTheOneWithTheHigherRevisionThenTheLaterOne() {
@@ -2725,106 +2692,36 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect((runtime.groupDetailsCallCounts["direct-group"] ?? 0) == 1)
     }
 
-    @Test func chatListOrderingUpdatesSingleRowWithoutResortingWholeList() {
-        let newest = chatListOrderingTestItem(id: "newest", title: "Newest", updatedAt: 300)
-        let middle = chatListOrderingTestItem(id: "middle", title: "Middle", preview: "old", updatedAt: 200)
-        let oldest = chatListOrderingTestItem(id: "oldest", title: "Oldest", updatedAt: 100)
-
-        let updatedMiddle = chatListOrderingTestItem(
-            id: "middle",
-            title: "Middle",
-            preview: "new read-state preview",
-            updatedAt: 200,
-            unreadCount: 0
-        )
-        let updated = ChatListOrdering.upserting(updatedMiddle, into: [newest, middle, oldest])
-
-        #expect(updated.map(\.id) == ["newest", "middle", "oldest"])
-        #expect(updated[1].preview == "new read-state preview")
-        #expect(updated[1].unreadCount == 0)
-    }
-
-    @Test func chatListOrderingMovesSingleRowWithBinaryInsertionWhenSortKeyChanges() {
+    @Test func chatsAreSortedByLastActivityAndThoseWithoutAnyComeLast() {
         let newest = chatListOrderingTestItem(id: "newest", title: "Newest", updatedAt: 300)
         let middle = chatListOrderingTestItem(id: "middle", title: "Middle", updatedAt: 200)
         let oldest = chatListOrderingTestItem(id: "oldest", title: "Oldest", updatedAt: 100)
+        let justCreated = chatListOrderingTestItem(id: "just-created", title: "Alice", date: nil)
 
-        let promotedOldest = chatListOrderingTestItem(id: "oldest", title: "Oldest", updatedAt: 400)
-        let promoted = ChatListOrdering.upserting(promotedOldest, into: [newest, middle, oldest])
-        #expect(promoted.map(\.id) == ["oldest", "newest", "middle"])
-
-        let inserted = chatListOrderingTestItem(id: "inserted", title: "Inserted", updatedAt: 250)
-        let withInserted = ChatListOrdering.upserting(inserted, into: [newest, middle, oldest])
-        #expect(withInserted.map(\.id) == ["newest", "inserted", "middle", "oldest"])
+        #expect(
+            ChatListOrdering.sorted([justCreated, oldest, newest, middle]) == [newest, middle, oldest, justCreated])
     }
 
-    @Test func chatListOrderingInsertsNilUpdatedAtRowsAfterDatedChats() {
-        let newest = chatListOrderingTestItem(id: "newest", title: "Newest", updatedAt: 300)
-        let oldest = chatListOrderingTestItem(id: "oldest", title: "Oldest", updatedAt: 100)
-        let optimistic = chatListOrderingTestItem(id: "optimistic", title: "Alice", date: nil)
-
-        let withOptimistic = ChatListOrdering.upserting(optimistic, into: [newest, oldest])
-
-        #expect(withOptimistic.map(\.id) == ["newest", "oldest", "optimistic"])
-    }
-
-    @Test func chatListOrderingMovesSingleRowWhenTitleTieBreakerChanges() {
+    @Test func chatsWithTheSameActivityAreSortedByTitle() {
         let timestamp = Date(timeIntervalSince1970: 100)
-        let alpha = chatListOrderingTestItem(id: "alpha", title: "Alpha", date: timestamp)
-        let bravo = chatListOrderingTestItem(id: "bravo", title: "Bravo", date: timestamp)
-        let zulu = chatListOrderingTestItem(id: "zulu", title: "Zulu", date: timestamp)
+        let alpha = chatListOrderingTestItem(id: "3", title: "Alpha", date: timestamp)
+        let bravo = chatListOrderingTestItem(id: "2", title: "bravo", date: timestamp)
+        let zulu = chatListOrderingTestItem(id: "1", title: "Zulu", date: timestamp)
 
-        let renamedZulu = chatListOrderingTestItem(id: "zulu", title: "Beta", date: timestamp)
-        let renamed = ChatListOrdering.upserting(renamedZulu, into: [alpha, bravo, zulu])
-
-        #expect(renamed.map(\.id) == ["alpha", "zulu", "bravo"])
-        #expect(renamed.map(\.title) == ["Alpha", "Beta", "Bravo"])
+        #expect(ChatListOrdering.sorted([zulu, bravo, alpha]) == [alpha, bravo, zulu])
     }
 
-    @Test func chatListOrderingStablyPartitionsPinnedChatsAcrossLiveUpserts() {
+    @Test func pinnedChatsAreSortedAheadOfTheOthers() {
         let unpinnedNewest = chatListOrderingTestItem(id: "unpinned-newest", title: "Newest", updatedAt: 400)
         let pinnedNewest = chatListOrderingTestItem(id: "pinned-newest", title: "Pinned Newest", updatedAt: 300)
         let unpinnedOlder = chatListOrderingTestItem(id: "unpinned-older", title: "Older", updatedAt: 200)
         let pinnedOlder = chatListOrderingTestItem(id: "pinned-older", title: "Pinned Older", updatedAt: 100)
-        let pinnedIds: Set<String> = [pinnedNewest.id, pinnedOlder.id]
 
         let sorted = ChatListOrdering.sorted(
             [unpinnedOlder, pinnedOlder, unpinnedNewest, pinnedNewest],
-            pinnedChatIds: pinnedIds
+            pinnedChatIds: [pinnedNewest.id, pinnedOlder.id]
         )
-        #expect(sorted.map(\.id) == [pinnedNewest.id, pinnedOlder.id, unpinnedNewest.id, unpinnedOlder.id])
-
-        let incomingUnpinned = chatListOrderingTestItem(
-            id: unpinnedOlder.id,
-            title: unpinnedOlder.title,
-            preview: "new incoming message",
-            updatedAt: 500
-        )
-        let afterUnpinnedUpdate = ChatListOrdering.upserting(
-            incomingUnpinned,
-            into: sorted,
-            pinnedChatIds: pinnedIds
-        )
-        #expect(
-            afterUnpinnedUpdate.map(\.id)
-                == [pinnedNewest.id, pinnedOlder.id, unpinnedOlder.id, unpinnedNewest.id]
-        )
-
-        let incomingPinned = chatListOrderingTestItem(
-            id: pinnedOlder.id,
-            title: pinnedOlder.title,
-            preview: "new pinned message",
-            updatedAt: 600
-        )
-        let afterPinnedUpdate = ChatListOrdering.upserting(
-            incomingPinned,
-            into: afterUnpinnedUpdate,
-            pinnedChatIds: pinnedIds
-        )
-        #expect(
-            afterPinnedUpdate.map(\.id)
-                == [pinnedOlder.id, pinnedNewest.id, unpinnedOlder.id, unpinnedNewest.id]
-        )
+        #expect(sorted == [pinnedNewest, pinnedOlder, unpinnedNewest, unpinnedOlder])
     }
 
     @MainActor
@@ -2981,9 +2878,8 @@ struct ChatListTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func selectedChatObservationInvalidatesOnSelectedChatMetadataDelta() async throws {
-        // Regression for #388: `selectedChat` resolves through ignored O(1) indexes, so it must
-        // still read an observed token that live chat-list deltas bump. Otherwise the open
-        // conversation keeps rendering a frozen ChatItem after renames/membership-ended flips.
+        // Regression for #388: otherwise the open conversation keeps rendering a frozen ChatItem
+        // after renames/membership-ended flips.
         let account = AccountItem.samples[0]
         let selected = ChatItem(
             id: "selected-chat",
@@ -3024,85 +2920,26 @@ struct ChatListTests: WorkspaceTestSupport {
             invalidated.markInvalidated()
         }
 
-        state.upsertChat(
-            ChatItem(
-                id: selected.id,
-                title: "Renamed group",
-                subtitle: selected.subtitle,
-                preview: "after",
-                updatedAt: selected.updatedAt,
-                avatarSeed: "renamed-avatar",
-                pictureURL: selected.pictureURL,
-                unreadCount: selected.unreadCount,
-                unreadMentionCount: selected.unreadMentionCount,
-                isDirect: selected.isDirect,
-                pendingConfirmation: selected.pendingConfirmation,
-                selfMembership: .removed
-            ),
-            forAccountId: account.id
+        let renamed = ChatItem(
+            id: selected.id,
+            title: "Renamed group",
+            subtitle: selected.subtitle,
+            preview: "after",
+            updatedAt: selected.updatedAt,
+            avatarSeed: "renamed-avatar",
+            pictureURL: selected.pictureURL,
+            unreadCount: selected.unreadCount,
+            unreadMentionCount: selected.unreadMentionCount,
+            isDirect: selected.isDirect,
+            pendingConfirmation: selected.pendingConfirmation,
+            selfMembership: .removed
         )
+        state.setChats([renamed, background], forAccountId: account.id)
 
         #expect(invalidated.value)
         #expect(state.selectedChat?.title == "Renamed group")
         #expect(state.selectedChat?.avatarSeed == "renamed-avatar")
         #expect(state.selectedChat?.isNoLongerMember == true)
-    }
-
-    @MainActor
-    @Test func workspaceChatIndexesPerformanceGuard() async throws {
-        let account = AccountItem.samples[0]
-        let chats = performanceChatItems(count: 5_000)
-        let state = WorkspaceState(
-            accounts: [account],
-            chatsByAccount: [account.id: chats],
-            clientFactory: { FakeMarmotRuntime(accounts: []) }
-        )
-        state.activeAccountId = account.id
-        state.selection = .chat("perf-chat-4999")
-
-        #expect(state.selectedChat?.id == "perf-chat-4999")
-        #expect(state.chatIndex(accountId: account.id, chatId: "perf-chat-4999") == 4_999)
-
-        let selectedLookupMilliseconds = measuredMilliseconds {
-            for _ in 0..<50_000 {
-                _ = state.selectedChat?.id
-            }
-        }
-
-        let indexedUpsertMilliseconds = measuredMilliseconds {
-            for offset in 0..<1_000 {
-                let id = "perf-chat-\((offset * 37) % chats.count)"
-                guard let current = state.chatItem(accountId: account.id, chatId: id) else {
-                    Issue.record("Missing chat \(id)")
-                    return
-                }
-                state.upsertChat(
-                    ChatItem(
-                        id: current.id,
-                        title: current.title,
-                        subtitle: current.subtitle,
-                        preview: "updated preview \(offset)",
-                        updatedAt: current.updatedAt,
-                        avatarSeed: current.avatarSeed,
-                        pictureURL: current.pictureURL,
-                        unreadCount: current.unreadCount,
-                        unreadMentionCount: current.unreadMentionCount,
-                        isDirect: current.isDirect,
-                        pendingConfirmation: current.pendingConfirmation
-                    ),
-                    forAccountId: account.id
-                )
-            }
-        }
-
-        print(
-            "PERF chat_selected_lookup_ms=\(formatMilliseconds(selectedLookupMilliseconds)) lookups=50000 chats=5000"
-        )
-        print("PERF chat_indexed_upsert_ms=\(formatMilliseconds(indexedUpsertMilliseconds)) updates=1000 chats=5000")
-
-        #expect(selectedLookupMilliseconds < 60 * performanceSlack)
-        #expect(indexedUpsertMilliseconds < 500 * performanceSlack)
-        #expect(state.selectedChat?.id == "perf-chat-4999")
     }
 
     /// Every message that arrives in the open chat is marked read. MarmotKit's live list brings what that
@@ -3374,6 +3211,27 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(chat.preview == "@Alice can you check")
     }
 
+    /// The row sets the last message apart from the name of whoever wrote it. A draft is yours, and an invitation
+    /// shows no message.
+    @MainActor
+    @Test func aDraftOrAnInvitationIsNotAttributedToWhoeverWroteLast() {
+        var row = chatListRow(groupIdHex: "group-1", title: "Book club", preview: "Hi", sender: "bob", timelineAt: 10)
+        row.lastMessage?.senderDisplayName = "Bob"
+        let draft = ChatListDraftPreviewFfi(
+            text: "Hello", textTruncated: false, attachmentCount: 0, attachmentKind: nil)
+        let written = ChatItem(presented: Self.presentedChatRow(row), activeAccountIdHex: "self")
+        let drafted = ChatItem(
+            presented: Self.presentedChatRow(row, preview: .draft(draft: draft)), activeAccountIdHex: "self")
+        let invited = ChatItem(
+            presented: Self.presentedChatRow(row, preview: .invitation), activeAccountIdHex: "self")
+
+        #expect(written.previewAttributionParts?.senderName == isolated("Bob"))
+        #expect(drafted.preview == "Hello")
+        #expect(drafted.previewAttributionParts == nil)
+        #expect(invited.preview.isEmpty)
+        #expect(invited.previewAttributionParts == nil)
+    }
+
     @MainActor
     @Test func preparedRowsWarmTheRosterOnlyForPreviewsThatMentionSomeone() async throws {
         let summary = AccountSummaryFfi(
@@ -3566,10 +3424,14 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(direct.title == DisplayText.short(alice))
         #expect(direct.confirmationSubject == .unnamedChat)
 
-        // A nickname is a name, for as long as it is set.
-        let nicknamed = direct.applyingNickname("Ali")
+        // A nickname is a name.
+        let nicknamed = ChatItem(
+            presented: left,
+            activeAccountIdHex: "me",
+            nicknames: ContactNicknames(ownerAccountIdHex: "me", byContactIdHex: [alice: "Ali"]),
+            rememberedPeer: { _ in nameless }
+        )
         #expect(nicknamed.confirmationSubject == .directChat(peerName: "Ali"))
-        #expect(nicknamed.applyingNickname(nil).confirmationSubject == .unnamedChat)
     }
 
     /// Add to Group lists groups by name, so one that has none is left out.
@@ -4410,14 +4272,8 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         #expect(state.activeChats.first(where: { $0.id == existing.id })?.title == existing.title)
 
-        // Missing direct and group chats get their respective placeholder subtitles.
-        state.insertCreatedChatIfNeeded(
-            groupIdHex: "new-dm",
-            title: "Dana",
-            avatarSeed: "dana-seed",
-            pictureURL: nil,
-            isDirect: true
-        )
+        // Missing direct and group chats get their respective placeholder subtitles, and stand where a list
+        // puts chats without any activity: behind the others, by name.
         state.insertCreatedChatIfNeeded(
             groupIdHex: "new-group",
             title: "Design",
@@ -4425,6 +4281,14 @@ struct ChatListTests: WorkspaceTestSupport {
             pictureURL: "https://example.com/design.png",
             isDirect: false
         )
+        state.insertCreatedChatIfNeeded(
+            groupIdHex: "new-dm",
+            title: "Dana",
+            avatarSeed: "dana-seed",
+            pictureURL: nil,
+            isDirect: true
+        )
+        #expect(state.activeChats.suffix(2).map(\.id) == ["new-dm", "new-group"])
         let dm = try #require(state.activeChats.first(where: { $0.id == "new-dm" }))
         let group = try #require(state.activeChats.first(where: { $0.id == "new-group" }))
         #expect(dm.isDirect)

@@ -86,10 +86,8 @@ final class WorkspaceState {
     static let departedPeerSearchRetryDelay: TimeInterval = 60
     /// How many of a chat's newest messages the search looks through for who else wrote in it.
     static let departedPeerSearchMessageLimit: UInt32 = 200
-    @ObservationIgnored var chatLookupByAccount: [String: [String: ChatItem]] = [:]
-    @ObservationIgnored var chatIndexByAccount: [String: [String: Int]] = [:]
-    @ObservationIgnored var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
-    @ObservationIgnored var archivedChatIndexByAccount: [String: [String: Int]] = [:]
+    @ObservationIgnored private var chatLookupByAccount: [String: [String: ChatItem]] = [:]
+    @ObservationIgnored private var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
     /// The open chat's messages. Changing the chat or the profile starts an empty one, so nothing one
     /// chat or profile has loaded can show in another.
     private(set) var transcript = MessageTimelineStore()
@@ -624,8 +622,9 @@ final class WorkspaceState {
     /// Requests for a different account cancel the stale reload, which writes nothing once cancelled.
     var reloadChatsTask: Task<Void, Never>?
     var reloadChatsTaskAccountId: String?
-    /// The chat list the chats are drawn from (`applyPresentedChatListSnapshot`). An older one does not replace it.
-    @ObservationIgnored var newestChatList: ChatListReading?
+    /// By account id, the chat list its chats are drawn from (`applyPresentedChatListSnapshot`). An older one does
+    /// not replace it.
+    @ObservationIgnored var newestChatLists: [String: ChatListReading] = [:]
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
     /// and explicit reloads (e.g. after removing the active account) — which can otherwise issue
@@ -994,7 +993,7 @@ final class WorkspaceState {
             probe: relayHostProbe,
             policy: connectivityPolicy
         )
-        rebuildChatIndexes()
+        self.chatLookupByAccount = self.chatsByAccount.mapValues(Self.chatsById)
         self.activeAccountId =
             resolvedPreferences.savedActiveAccountId
             ?? accounts.first?.id
@@ -1049,6 +1048,10 @@ final class WorkspaceState {
 
     private static func deduplicatedChats(_ chats: [ChatItem]) -> [ChatItem] {
         chats.uniquedLastWins(by: \.id)
+    }
+
+    private static func chatsById(_ chats: [ChatItem]) -> [String: ChatItem] {
+        Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
     }
 
     var activeAccount: AccountItem? {
@@ -1107,156 +1110,47 @@ final class WorkspaceState {
     }
 
     func setChats(_ chats: [ChatItem], forAccountId accountId: String) {
+        let chats = Self.deduplicatedChats(chats)
         // Every name that arrives draws all of them again, mostly with nothing to change.
-        guard Self.deduplicatedChats(chats) != chatsByAccount[accountId] else { return }
+        guard chats != chatsByAccount[accountId] else { return }
         chatsByAccount[accountId] = chats
-        rebuildChatIndexes(forAccountId: accountId)
+        chatLookupByAccount[accountId] = Self.chatsById(chats)
+        updateSelectedChat()
     }
 
-    func upsertChat(_ chat: ChatItem, forAccountId accountId: String) {
-        // Mutate the stored list and lookup in place: copying them out and back made every
-        // row update O(list size), which a live chat list pays on each delta.
-        let existingIndex = chatIndex(accountId: accountId, chatId: chat.id)
-        let pinned = pinnedChatIds(forAccountId: accountId)
-        let reindexStart = ChatListOrdering.upsert(
-            chat,
-            into: &chatsByAccount[accountId, default: []],
-            existingIndex: existingIndex,
-            pinnedChatIds: pinned
-        )
-
-        if let reindexStart {
-            reindexChats(forAccountId: accountId, startingAt: reindexStart)
-        } else {
-            chatLookupByAccount[accountId, default: [:]][chat.id] = chat
-        }
+    func setArchivedChats(_ chats: [ChatItem], forAccountId accountId: String) {
+        let chats = Self.deduplicatedChats(chats)
+        // Every message brings the whole list again, and the Conversation menu reads this one.
+        guard chats != archivedChatsByAccount[accountId] else { return }
+        archivedChatsByAccount[accountId] = chats
+        archivedChatLookupByAccount[accountId] = Self.chatsById(chats)
         updateSelectedChat()
     }
 
     func removeChats(forAccountId accountId: String) {
         chatsByAccount[accountId] = nil
         chatLookupByAccount[accountId] = nil
-        chatIndexByAccount[accountId] = nil
         archivedChatsByAccount[accountId] = nil
         archivedChatLookupByAccount[accountId] = nil
-        archivedChatIndexByAccount[accountId] = nil
-        if newestChatList?.account.id == accountId { newestChatList = nil }
+        newestChatLists[accountId] = nil
         updateSelectedChat()
     }
 
     func resetChats() {
         chatsByAccount = [:]
         chatLookupByAccount = [:]
-        chatIndexByAccount = [:]
         archivedChatsByAccount = [:]
         archivedChatLookupByAccount = [:]
-        archivedChatIndexByAccount = [:]
-        newestChatList = nil
+        newestChatLists = [:]
         updateSelectedChat()
-    }
-
-    func rebuildChatIndexes() {
-        chatLookupByAccount = [:]
-        chatIndexByAccount = [:]
-        for accountId in Array(chatsByAccount.keys) {
-            rebuildChatIndexes(forAccountId: accountId)
-        }
-        archivedChatLookupByAccount = [:]
-        archivedChatIndexByAccount = [:]
-        for accountId in Array(archivedChatsByAccount.keys) {
-            rebuildArchivedChatIndexes(forAccountId: accountId)
-        }
-    }
-
-    func rebuildChatIndexes(forAccountId accountId: String) {
-        let chats = Self.deduplicatedChats(chatsByAccount[accountId] ?? [])
-        if chatsByAccount[accountId] != nil {
-            chatsByAccount[accountId] = chats
-        }
-        chatLookupByAccount[accountId] = Dictionary(
-            chats.map { ($0.id, $0) },
-            uniquingKeysWith: { _, new in new }
-        )
-        chatIndexByAccount[accountId] = Dictionary(
-            chats.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-        updateSelectedChat()
-    }
-
-    func reindexChats(forAccountId accountId: String, startingAt startIndex: Int) {
-        guard let chats = chatsByAccount[accountId], startIndex < chats.endIndex else { return }
-
-        let moved = chats[max(0, startIndex)...]
-        chatLookupByAccount[accountId, default: [:]].merge(moved.lazy.map { ($0.id, $0) }) { _, new in new }
-        chatIndexByAccount[accountId, default: [:]].merge(zip(moved.lazy.map(\.id), moved.indices)) { _, new in new }
-    }
-
-    func rebuildArchivedChatIndexes(forAccountId accountId: String) {
-        let chats = Self.deduplicatedChats(archivedChatsByAccount[accountId] ?? [])
-        if archivedChatsByAccount[accountId] != nil {
-            archivedChatsByAccount[accountId] = chats
-        }
-        archivedChatLookupByAccount[accountId] = Dictionary(
-            chats.map { ($0.id, $0) },
-            uniquingKeysWith: { _, new in new }
-        )
-        archivedChatIndexByAccount[accountId] = Dictionary(
-            chats.enumerated().map { ($0.element.id, $0.offset) },
-            uniquingKeysWith: { _, new in new }
-        )
-        updateSelectedChat()
-    }
-
-    func reindexArchivedChats(forAccountId accountId: String, startingAt startIndex: Int) {
-        guard let chats = archivedChatsByAccount[accountId], startIndex < chats.endIndex else { return }
-
-        let moved = chats[max(0, startIndex)...]
-        archivedChatLookupByAccount[accountId, default: [:]].merge(moved.lazy.map { ($0.id, $0) }) { _, new in new }
-        archivedChatIndexByAccount[accountId, default: [:]].merge(zip(moved.lazy.map(\.id), moved.indices)) { _, new in
-            new
-        }
     }
 
     func chatItem(accountId: String, chatId: String) -> ChatItem? {
         chatLookupByAccount[accountId]?[chatId] ?? archivedChatLookupByAccount[accountId]?[chatId]
     }
 
-    func chatIndex(accountId: String, chatId: String) -> Int? {
-        chatIndexByAccount[accountId]?[chatId]
-    }
-
     func archivedChatItem(accountId: String, chatId: String) -> ChatItem? {
         archivedChatLookupByAccount[accountId]?[chatId]
-    }
-
-    func archivedChatIndex(accountId: String, chatId: String) -> Int? {
-        archivedChatIndexByAccount[accountId]?[chatId]
-    }
-
-    func setArchivedChats(_ chats: [ChatItem], forAccountId accountId: String) {
-        // Every message brings the whole list again, and the Conversation menu reads this one.
-        guard Self.deduplicatedChats(chats) != archivedChatsByAccount[accountId] else { return }
-        archivedChatsByAccount[accountId] = chats
-        rebuildArchivedChatIndexes(forAccountId: accountId)
-    }
-
-    func upsertArchivedChat(_ chat: ChatItem, forAccountId accountId: String) {
-        // Mutate the stored list and lookup in place: copying them out and back made every
-        // row update O(list size), which a live chat list pays on each delta.
-        let existingIndex = archivedChatIndex(accountId: accountId, chatId: chat.id)
-        let reindexStart = ChatListOrdering.upsert(
-            chat,
-            into: &archivedChatsByAccount[accountId, default: []],
-            existingIndex: existingIndex
-        )
-
-        if let reindexStart {
-            reindexArchivedChats(forAccountId: accountId, startingAt: reindexStart)
-        } else {
-            archivedChatLookupByAccount[accountId, default: [:]][chat.id] = chat
-        }
-        updateSelectedChat()
     }
 
     /// Called after every change to the selection, the active account or a chat list.

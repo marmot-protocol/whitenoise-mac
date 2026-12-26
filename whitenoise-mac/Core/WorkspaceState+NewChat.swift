@@ -227,9 +227,10 @@ extension WorkspaceState {
             isDirect: isDirect
         )
         if isArchived {
-            upsertArchivedChat(chat, forAccountId: activeAccountId)
+            setArchivedChats(sortedChatItems(archivedChats + [chat]), forAccountId: activeAccountId)
         } else {
-            upsertChat(chat, forAccountId: activeAccountId)
+            let chats = sortedActiveChatItems(activeChats + [chat], forAccountId: activeAccountId)
+            setChats(chats, forAccountId: activeAccountId)
         }
     }
 

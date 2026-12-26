@@ -73,7 +73,7 @@ nonisolated enum ChatSelfMembership: Hashable {
 nonisolated struct ChatItem: Identifiable, Hashable {
     let id: String
     var title: String
-    var publishedTitle: String?
+    private(set) var publishedTitle: String?
     /// Whether the chat's own title only stands in for a name it doesn't have: "Unnamed group", a
     /// shortened key or chat id. `publishedTitle` holds that title while a nickname covers it.
     private(set) var hasPlaceholderTitle: Bool
@@ -83,21 +83,13 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// Deliberately *not* pre-filled with a "No messages yet" placeholder: what an empty chat
     /// says depends on why it is empty — an unanswered invite explains itself here — and the
     /// answer is localized, so it is resolved at render time by `previewPlaceholder(locale:)`.
-    ///
-    /// `private(set)` so the only in-place writer is `relabelingPreviewSender` below, which
-    /// recomposes the attribution prefix from `previewAttribution`, or a group-system line from
-    /// `previewSystemEvent`.
     private(set) var preview: String
     /// Set when the last message carries attachments, so the row can mark the preview with a
     /// media glyph. Travels with `preview` — anything that carries one forward carries both.
     private(set) var previewAttachmentKind: ChatPreviewAttachmentKind?
     /// The parts `preview` was composed from, set only when the line is attributed to another
     /// account. Travels with `preview` for the same reason `previewAttachmentKind` does.
-    let previewAttribution: ChatPreviewAttribution?
-    /// The event `preview` was composed from, set only when the line is a group-system event.
-    /// Travels with `preview` for the same reason `previewAttribution` does, and is rewritten
-    /// alongside it by `relabelingPreviewSender`.
-    private(set) var previewSystemEvent: ChatPreviewSystemEvent?
+    private(set) var previewAttribution: ChatPreviewAttribution?
     /// MDK's activity time: what the chat list sorts by. Not what the row prints — a history
     /// import or other maintenance moves it without anyone having said anything (see
     /// `displayedAt`).
@@ -242,93 +234,11 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// The person a direct chat is titled after, or nil for a group and while nothing names them.
     var rememberedDirectPeerTitle: String? { directPeerAccountIdHex == nil ? nil : name }
 
-    /// A chat row's last-message line with the sender it is attributed to, or the line alone when
-    /// nobody's name precedes it.
-    ///
-    /// The name is bidi-isolated so a peer-controlled display name cannot reorder the message text
-    /// that follows it. An empty name means "unattributed" — a member who published no name and
-    /// carries no nickname has nothing to put here.
-    nonisolated static func attributedPreviewText(body: String, senderName: String?) -> String {
-        guard let senderName, !senderName.isEmpty else { return body }
-        return
-            "\(PeerDisplayText.templateFragment(senderName))\(previewAttributionSeparator)\(body)"
-    }
-
-    /// The separator `attributedPreviewText` joins a sender's name to their message with, and the
-    /// seam `previewAttributionParts` splits the line back apart on.
-    nonisolated static let previewAttributionSeparator = ": "
-
-    /// `preview` split back into the sender's displayed name and their message, or `nil` when this
-    /// row's line carries no attribution.
-    ///
-    /// The chat row sets the name in Bold and leaves the message in the row's ordinary weight, so
-    /// it needs the two apart. It cannot rebuild the prefix from `previewAttribution`, whose
-    /// `publishedSenderName` is the *published* name — a private nickname would have replaced it in
-    /// `preview` through `relabelingPreviewSender`, and the row must show what the line actually
-    /// says. So the split is anchored on the tail instead: `previewAttribution.body` is the message
-    /// verbatim, which makes everything before its separator the name, however many colons the name
-    /// itself contains.
-    ///
-    /// The name keeps the bidi isolation `attributedPreviewText` wrapped it in — a peer-controlled
-    /// display name must not be able to reorder the message text after it, and that holds just as
-    /// much when the name is drawn as its own run.
+    /// The name `preview` starts with and the message after it, which the row draws in different weights, or `nil` when
+    /// the line names nobody.
     nonisolated var previewAttributionParts: (senderName: String, body: String)? {
-        guard let previewAttribution else { return nil }
-        let separated = Self.previewAttributionSeparator + previewAttribution.body
-        guard preview.hasSuffix(separated) else { return nil }
-        let senderName = String(preview.dropLast(separated.count))
-        guard !senderName.isEmpty else { return nil }
+        guard let previewAttribution, let senderName = previewAttribution.senderName else { return nil }
         return (senderName, previewAttribution.body)
-    }
-
-    /// A copy whose last-message line reflects `nickname` — the attribution prefix when that
-    /// account sent it, or the wording of a group-system event that names them — or `self` when
-    /// the line does not name that account.
-    ///
-    /// Rows the nickname does not touch return unchanged, so an unrelated contact's rename never
-    /// churns the chat-list generation.
-    nonisolated func relabelingPreviewSender(accountIdHex: String, nickname: String?) -> ChatItem {
-        if let previewSystemEvent {
-            guard
-                let relabeled = previewSystemEvent.relabeling(contactAccountIdHex: accountIdHex, nickname: nickname),
-                let text = relabeled.text
-            else { return self }
-            var copy = self
-            copy.previewSystemEvent = relabeled
-            copy.preview = text
-            return copy
-        }
-        guard let previewAttribution,
-            ContactNicknames.normalizedHex(previewAttribution.senderAccountIdHex) == accountIdHex
-        else { return self }
-
-        let text = Self.attributedPreviewText(
-            body: previewAttribution.body,
-            senderName: nickname ?? previewAttribution.publishedSenderName
-        )
-        guard text != preview else { return self }
-        var copy = self
-        copy.preview = text
-        return copy
-    }
-
-    /// A copy whose title reflects `nickname`, leaving every other field identical.
-    ///
-    /// `publishedTitle` records the title being overridden, which is also what restores it when the
-    /// nickname is cleared.
-    nonisolated func applyingNickname(_ nickname: String?) -> ChatItem {
-        let published = publishedTitle ?? title
-        var copy = self
-        if let nickname {
-            copy.title = nickname
-            // One that reads like the name it covers changes nothing. Over a stand-in it still
-            // does: the chat has a name now.
-            copy.publishedTitle = nickname == published && !hasPlaceholderTitle ? nil : published
-        } else {
-            copy.title = published
-            copy.publishedTitle = nil
-        }
-        return copy
     }
 
     /// This chat drawing `payload` as its avatar — the open conversation header's retained MDK
@@ -363,7 +273,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         preview: String,
         previewAttachmentKind: ChatPreviewAttachmentKind? = nil,
         previewAttribution: ChatPreviewAttribution? = nil,
-        previewSystemEvent: ChatPreviewSystemEvent? = nil,
         updatedAt: Date?,
         lastMessageAt: Date? = nil,
         avatarSeed: String,
@@ -398,7 +307,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.preview = preview
         self.previewAttachmentKind = previewAttachmentKind
         self.previewAttribution = previewAttribution
-        self.previewSystemEvent = previewSystemEvent
         self.updatedAt = updatedAt
         self.lastMessageAt = lastMessageAt
         self.avatarSeed = avatarSeed
@@ -523,6 +431,7 @@ extension ChatItem {
 
         switch presented.preview {
         case .draft(let draft):
+            previewAttribution = nil
             let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty, draft.attachmentCount > 0 {
                 preview =
@@ -540,6 +449,7 @@ extension ChatItem {
         case .message:
             break
         case .invitation, .empty:
+            previewAttribution = nil
             preview = ""
             previewAttachmentKind = nil
         }
@@ -552,32 +462,19 @@ extension ChatItem {
     }
 }
 
-/// Who a chat row's last-message line is attributed to, kept alongside the composed `preview` so
-/// a nickname write can recompose the prefix in place.
+/// Who a chat row's last-message line is attributed to, and the two parts the line is made of.
 ///
-/// Present whenever the last message came from *another* account — including one that published no
-/// name, since nicknaming them is exactly what gives that line a prefix. Your own messages read
-/// "You:" in every language, which no private label can change, so they never carry one.
+/// Present whenever the last message came from *another* account, including one with no name to show. Your own
+/// messages read "You:" in every language, so they never carry one.
 nonisolated struct ChatPreviewAttribution: Hashable, Sendable {
     let senderAccountIdHex: String
-    /// The name that sender publishes — what the prefix falls back to with no nickname on file,
-    /// and what clearing one restores. `nil` for a member who published none.
-    let publishedSenderName: String?
-    /// The last-message line without its attribution prefix.
+    /// Your nickname for them, else the name they publish, bidi-isolated so that it cannot reorder the message after
+    /// it. `nil` for a member with neither.
+    let senderName: String?
+    /// The last-message line without the name in front.
     let body: String
-}
 
-/// The parts a group-system preview was composed from, so a nickname change can reword the line
-/// in place — "Alice made Bobby an admin" — the way `ChatPreviewAttribution` lets a sender prefix
-/// be renamed. The wording itself is `MessageItem`'s, applied by `text`.
-nonisolated struct ChatPreviewSystemEvent: Hashable, Sendable {
-    let event: GroupSystemEventFfi
-    let activeAccountIdHex: String?
-    /// The published names for the event's actor and subject, keyed by the id as the event
-    /// carries it: what each falls back to with no nickname on file, and what clearing one restores.
-    let publishedNames: [String: String]
-    /// The private labels the line currently applies, keyed the same way.
-    var nicknames: [String: String]
+    var line: String { senderName.map { "\($0): \(body)" } ?? body }
 }
 
 /// Which attachment glyph a chat row draws ahead of its last-message preview.

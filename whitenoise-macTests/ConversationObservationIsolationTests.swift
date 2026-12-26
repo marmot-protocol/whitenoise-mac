@@ -305,7 +305,7 @@ struct ConversationObservationIsolationTests {
             pendingConfirmation: secondChat.pendingConfirmation,
             selfMembership: secondChat.selfMembership
         )
-        workspace.upsertChat(bumpedSecond, forAccountId: account.id)
+        workspace.setChat(bumpedSecond, forAccountId: account.id)
         await Self.flushLayout(in: host)
         #expect(counter.count == 1)
         #expect(runnerCalls == 0)
@@ -329,7 +329,7 @@ struct ConversationObservationIsolationTests {
             pendingConfirmation: secondChat.pendingConfirmation,
             selfMembership: secondChat.selfMembership
         )
-        workspace.upsertChat(reorderedSecond, forAccountId: account.id)
+        workspace.setChat(reorderedSecond, forAccountId: account.id)
         await Self.flushLayout(in: host)
         #expect(runnerCalls == 1)
         #expect(counter.count == 1)
@@ -342,7 +342,7 @@ struct ConversationObservationIsolationTests {
         // Dismiss, restore the chat while inactive, reopen search, and remove it again: must re-run.
         search.dismiss()
         #expect(await host.settle { !search.isActive })
-        workspace.upsertChat(secondChat, forAccountId: account.id)
+        workspace.setChat(secondChat, forAccountId: account.id)
         await Self.flushLayout(in: host)
 
         search.activate(initialQuery: "release")
@@ -365,12 +365,14 @@ struct ConversationObservationIsolationTests {
         var renamed = open
         renamed.title = "Renamed"
 
-        #expect(!Self.changes(workspace.selectedChat) { workspace.upsertChat(other, forAccountId: accountId) })
+        #expect(!Self.changes(workspace.selectedChat) { workspace.setChat(other, forAccountId: accountId) })
         #expect(!Self.changes(workspace.selectedChat) { workspace.setChats(chats, forAccountId: accountId) })
-        #expect(Self.changes(workspace.selectedChat) { workspace.upsertChat(renamed, forAccountId: accountId) })
+        #expect(Self.changes(workspace.selectedChat) { workspace.setChat(renamed, forAccountId: accountId) })
         #expect(workspace.selectedChat?.title == "Renamed")
         #expect(Self.changes(workspace.selectedChat) { workspace.removeChats(forAccountId: accountId) })
         #expect(workspace.selectedChat == nil)
+        #expect(Self.changes(workspace.selectedChat) { workspace.setArchivedChats([renamed], forAccountId: accountId) })
+        #expect(workspace.selectedChat == renamed)
     }
 
     /// Every name that arrives draws all chats again, mostly with nothing to change.
@@ -438,7 +440,7 @@ struct ConversationObservationIsolationTests {
 
         var updated = chat
         updated.title = "Renamed"
-        workspace.upsertChat(updated, forAccountId: account.id)
+        workspace.setChat(updated, forAccountId: account.id)
         #expect(workspace.selectedChat == updated)
         await Self.flushLayout(in: host)
 
