@@ -195,10 +195,6 @@ struct GroupDetailsSnapshot: Hashable {
         self.disappearingMessageSecs = disappearingMessageSecs
     }
 
-    var memberCountLabel: String {
-        L10n.plural("%lld members", Int64(members.count))
-    }
-
     /// A copy whose roster labels `memberIdHex` with `nickname` (or with their published name
     /// again when it is nil), or nil when that member is not on the roster or already reads so.
     ///
@@ -219,8 +215,6 @@ struct GroupDetailsSnapshot: Hashable {
         copy.members.sort(by: GroupMemberItem.areInRosterOrder)
         return copy
     }
-
-    var disappearingMessagesEnabled: Bool { disappearingMessageSecs > 0 }
 
     /// What the inspector header calls this conversation.
     ///

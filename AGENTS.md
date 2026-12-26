@@ -176,7 +176,7 @@ xcodebuild test -scheme "whitenoise-mac (Production)" -configuration Debug -test
 
 GitHub Actions `Full CI` runs on `macos-26` (Xcode 26 / Swift 6.2) with
 `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, while local machines may run newer Xcode releases
-(e.g. Xcode 27.2) whose compiler is more permissive in two places. Because `develop` PR CI runs
+(e.g. Xcode 27.2) whose compiler is more permissive in three places. Because `develop` PR CI runs
 static checks only, these compile locally and fail post-merge `Full CI` unless avoided up front:
 
 1. **Mark extensions and nested types on `nonisolated` types explicitly `nonisolated`.** Under
@@ -188,6 +188,10 @@ static checks only, these compile locally and fail post-merge `Full CI` unless a
    `struct`.** Even when the `private var` has a default value, Swift 6.2 synthesizes the
    memberwise initializer as `private`, blocking same-file callers (such as a parent view in the
    same file). Use `fileprivate var` or write an explicit `init` instead.
+3. **Do not make a view's longest expression longer.** Xcode 26 stops with "unable to type-check this
+   expression in reasonable time" where Xcode 27 compiles without a word: one more `.onChange` on
+   `MessengerShellView.body` was enough. Put the modifier on the smaller view it is about, and compute
+   a key or a condition before the expression instead of in it.
 
 Unit tests live in `whitenoise-macTests/`, split by domain across `TimelineTests`,
 `ChatListTests`, `GroupsTests`, `MediaTests`, `SettingsTests`, `AccountTests` and
@@ -199,7 +203,7 @@ Expand from your direct unit tests to dependent suites based on change blast rad
 | Changed area | Direct & dependent suites to run during iteration |
 | --- | --- |
 | `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests`, `RealCoreStartupTests`, `AppLanguageTests` |
-| `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationObservationIsolationTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
+| `Features/Conversation/`, `Views/Conversation/`, `Views/Composer/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationObservationIsolationTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
 | `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `ChatListWidthTests`, `SplitDividerLockTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
 | `Features/AddToGroup/`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/`, `GroupsInCommon/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPermissionsTests`, `ChatListTests` |
 | `Features/Attachments/`, `Stickers/`, `CustomEmoji/`, `EmojiSets/`, `WebImageSearch/`, media caches | `MediaTests`, `LargeAttachmentTests`, `AttachmentHandoffTests`, `OutgoingMediaAttachmentPolicyTests`, `StickerTests`, `CustomEmojiTests`, `TimelineTests` |
@@ -263,10 +267,11 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
   `UserDefaults.standard` or creating `.plist` files in `~/Library/Preferences`. Pass an explicit
   `AppPreferencesStore(defaults: EphemeralUserDefaults())` to share preferences across a relaunch
   test.
-- The outgoing-attachment scratch (`PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves
-  to a per-process temporary root under a test run, and `MediaUploadScratch.purge()` — which every
-  `bootstrap()` calls — does nothing there, since parallel suites stage into it. Test the purge
-  through `purge(directories:)`.
+- The plaintext scratch (`MediaPlaybackTempStore`, `OutgoingMediaMetadataTempStore`,
+  `PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves to a per-process temporary root
+  under a test run (`MediaProtectedTempDirectory.applicationSupport`), and `MediaScratch.purge()` —
+  which every `bootstrap()` calls — does nothing there, since parallel suites are using it. Test a
+  purge with directories of its own.
 - `RealCoreStartupTests` is the one integration test that boots a real `MarmotClient` rather than
   `FakeMarmotRuntime`. It asserts `AppFlavor.current == .development` before constructing
   `MarmotClient`, resolves an isolated per-test temporary storage root
@@ -392,9 +397,9 @@ build.
   every report-to-White-Noise affordance on `ModerationReporter.isAvailable`; Block itself never
   depends on it. Retained outcomes (`AcceptedPending`, `CompletionUnknown`) are queued and retried
   by MDK: show them as waiting, never resubmit, and never report to the group twice on a retry.
-- Since 0.17.0 `createGroup` and `inviteMembersDetailed` go ahead with the members MDK can reach and
-  report every requested account in `memberOutcomes`; there is no all-or-nothing mode over the FFI,
-  so never probe the roster with repeated attempts. Read the result through
+- Since 0.17.0 `createGroupWithOptions` and `inviteMembersDetailed` go ahead with the members MDK can
+  reach and report every requested account in `memberOutcomes`; there is no all-or-nothing mode over
+  the FFI, so never probe the roster with repeated attempts. Read the result through
   `MemberResolutionReport` (`Core/MemberResolutionReport.swift`): a missing group id / invite summary
   means nothing changed (mark the unreachable, keep the composer or sheet open); otherwise open the
   chat and name the people left out. `incomplete` is a relay read that did not finish, never an
@@ -467,6 +472,9 @@ build.
 - Settings → Storage → Manage Storage (`ManageStorageViewModel`) reads MDK's attachment storage
   figures and removes in bulk. Bulk removals report counts, not hashes, so every removal runs the
   shell's `attachmentsDidChange` hook, which clears the host media cache.
+- When a chat is deleted from this Mac, MDK leaves the app's decrypted copies of its photos and files
+  to the app. Delete a chat through `ChatDeletion` (`Core/ChatDeletion.swift`), or call the account
+  scope's `chatWasDeleted` hook for it.
 - The account list (`WorkspaceState.accounts`) is MDK's, mirrored by `AccountRoster`
   (`Core/AccountRoster.swift`), its only writer. After changing an account, call
   `accountRoster.reload(from:)` instead of reading `listAccounts` and saving the result: reloads
@@ -491,15 +499,18 @@ build.
   keys.
 - The published macOS XCFramework is `aarch64-apple-darwin` only — there is no
   Intel or universal build upstream, so the app stays arm64-only.
-- `MarmotRuntime` (in `Core/MarmotClient.swift`) is the `nonisolated` protocol the
-  app calls; the concrete `MarmotClient` forwards thinly to the generated `Marmot`
-  object, and `FakeMarmotRuntime` mirrors it. **Adding an FFI method means updating all
-  three.** `FakeMarmotRuntime` is split across `DebugSupport/FakeMarmotRuntime.swift` and domain
-  extensions in `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG` and
-  `// coverage:ignore-file`; keep the class, new extensions, and nested helper types `nonisolated`
-  so Swift 6.2 default `MainActor` isolation does not trap them); the rest of
-  the fake and UI-fixture support lives alongside them in `whitenoise-mac/DebugSupport/`. Tests
-  use the fake through `FakeMarmotRuntime(accounts:)`, which keeps the per-test storage root.
+- `MarmotRuntime` (in `Core/MarmotClient.swift`) is the `nonisolated` protocol the app calls.
+  `MarmotClient` is MarmotKit's generated `Marmot`, opened with White Noise's options, and
+  `FakeMarmotRuntime` stands in for it. **Adding an FFI method means adding it to the protocol,
+  spelled as MarmotKit spells it, and to the fake.** `MarmotClient` needs a method of its own only
+  where the app asks differently, such as reading a subscription; one that shares its name with
+  MarmotKit's calls that one through `super`. `FakeMarmotRuntime` is split across
+  `DebugSupport/FakeMarmotRuntime.swift` and domain extensions in
+  `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG` and `// coverage:ignore-file`; keep the
+  class, new extensions, and nested helper types `nonisolated` so Swift 6.2 default `MainActor`
+  isolation does not trap them); the rest of the fake and UI-fixture support lives alongside them in
+  `whitenoise-mac/DebugSupport/`. Tests use the fake through `FakeMarmotRuntime(accounts:)`, which
+  keeps the per-test storage root.
 - Projection subscriptions are owned below `Session/AccountScope.swift` and use
   cancellation-aware `nextCancellable()` bridges. Since 0.16.0 MarmotKit generates five of them
   (chat list, chat-list window, account attention, conversation window, block list); the
@@ -508,6 +519,10 @@ build.
   attention, conversation windows, transfer snapshots, block lists, and
   onboarding snapshots are complete replacements; do not merge them with an
   older snapshot or restart per-row enrichment.
+- Nothing tells the app who joined, left or became an admin of a group while its chat is closed. The
+  open chat reads its group again when MarmotKit's header changes (`FollowsGroupChanges`), and a list
+  that looks into many groups asks `GroupMemberIds` each time it is shown. `groupMemberDetailsCache` is
+  as old as the last read of that group, so do not answer who is in a group from it alone.
 - MarmotKit 0.10.4 upgrades account databases through migrations 57–89, 0.11.0
   through 90–98, 0.12.0 through 99–101, 0.13.0 through 102–107, 0.14.0 through 108–116
   (plus the directory cache from schema 1 to 2), and 0.15.0 through 117–153, 160–180, 200 and 201
@@ -518,8 +533,8 @@ build.
   refuses. 0.19.0 moves account databases through 217–218 (schema 216 → 218), which 0.18.0
   refuses. 0.20.0 (which introduced agent items, multi-device readiness/auto-activation and Gen-3
   recovery) moves them through 219–233 (schema 218 → 233), which 0.19.0 refuses. Check
-  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `82b4e405`,
-  `marmotkit-v0.23.0-rc.1`). An older app must not
+  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `aac22cbe`,
+  `marmotkit-v0.25.0-rc.3`). An older app must not
   reopen an upgraded database (0.10.4 refuses a 0.11.0 one with `UnsupportedSchemaVersion`; locally that
   shows as a `storage_backend` startup error after a branch switch). 0.14.0 also rekeys every
   database once to a raw SQLCipher key, which 0.13.0 cannot open at all, so the only way back is a
@@ -581,18 +596,18 @@ and per-account lifetime. `Features` are self-contained panes that own their own
 view-agnostic services and value types. A `Core` type never imports a feature, and no layer reads
 the layer above it.
 
-Where the tree actually stands, measured at `82b4e405` — quote these numbers rather than guessing,
+Where the tree actually stands, measured at `aac22cbe` — quote these numbers rather than guessing,
 and never write a rule's target as though it were already true:
 
-| | Today (`82b4e405`) |
+| | Today (`aac22cbe`) |
 | --- | --- |
-| `WorkspaceState` family | 15,527 lines across 32 files (`WorkspaceState.swift` + 31 `WorkspaceState+*.swift`) |
-| `@Environment(WorkspaceState.self)` reads | 87, spread over 49 files |
-| computed `var …: some View` (excluding `body`) | 24 |
-| `#Preview` blocks | 404, against 852 `View` structs |
-| mutable `…Generation` stored properties | 26 in app code (21 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
-| `*ViewModel` types | 40 (all under `Features/`) |
-| `Session/`, `Features/`, `AccountScope` | `Session/` (3 files, incl. `AccountScope`), `Features/` (127 files across 22 slices) |
+| `WorkspaceState` family | 14,480 lines across 32 files (`WorkspaceState.swift` + 31 `WorkspaceState+*.swift`) |
+| `@Environment(WorkspaceState.self)` reads | 89, spread over 53 files |
+| computed `var …: some View` (excluding `body`) | 29 |
+| `#Preview` blocks | 470, against 927 `View` structs |
+| mutable `…Generation` stored properties | 29 in app code (20 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
+| `*ViewModel` types | 50 (49 under `Features/`) |
+| `Session/`, `Features/`, `AccountScope` | `Session/` (4 files, incl. `AccountScope`), `Features/` (175 files across 26 slices) |
 
 The rules, in the order they are most often broken:
 
@@ -609,7 +624,7 @@ The rules, in the order they are most often broken:
 - **A new `…Generation` counter needs a written reason, at the declaration, why cancelling the
   owning scope's task cannot do the job.** Hand-rolled staleness tokens are a failure mode this
   refactor exists to remove: a trailing fire-and-forget task steals the counter, the test passes
-  locally, and it flakes only in CI. There are 26 left in app code; any new one without that
+  locally, and it flakes only in CI. There are 29 in app code; any new one without that
   comment is a review rejection.
 - **A feature view takes its model through `init`** — e.g. `let model: RelaySettingsViewModel`,
   `ConversationViewModel`, `ChatListViewModel`, or `DeviceLinkingViewModel` — not `@Environment`.

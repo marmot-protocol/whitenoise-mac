@@ -25,9 +25,7 @@ extension WorkspaceState {
         // Wipe any decrypted/plaintext media scratch left by a prior session before the
         // UI can surface new media or prepare outgoing attachments.
         try? await FFIExecutor.run {
-            MediaPlaybackTempStore.purge()
-            OutgoingMediaMetadataTempStore.purge()
-            MediaUploadScratch.purge()
+            MediaScratch.purge()
         }
         do {
             let runtime = try clientFactory()
@@ -119,33 +117,24 @@ extension WorkspaceState {
     }
 
     /// Handles a rail tap on the avatar that is *already* active. Running the real switch here
-    /// would drop every cached timeline (`pruneMessageCache(keeping: nil)`), stop the chat-list
-    /// listener, reset the filter/search, and re-subscribe through `reloadChats()` — so the open
-    /// conversation blanks and every row re-enriches, reading as a full window reload for a tap
-    /// that changes nothing.
+    /// would drop the open transcript, stop the chat-list listener, reset the filter/search, and
+    /// re-subscribe through `reloadChats()` — so the open conversation blanks and every row
+    /// re-enriches, reading as a full window reload for a tap that changes nothing.
     ///
-    /// Doing literally nothing is not enough, though: this avatar is also the only way back to the
-    /// chats from Settings. So a same-account tap still leaves a non-chat surface, it just gets
-    /// there through the ordinary chat-selection path rather than an account switch.
+    /// Doing literally nothing is not enough, though: with no chat open the tap still opens one, only
+    /// through the ordinary chat-selection path rather than an account switch.
     private func reselectActiveAccount() {
         // The composer covers the chat list, so a rail tap still dismisses it.
         if isNewChatComposerVisible {
             closeNewChatComposer()
         }
         // Already looking at a conversation: leave every cache, listener, and selection alone.
-        guard isShowingSettings || selection == nil else { return }
-        // The avatar is also the way back from Settings, which is where a settings-anchored account
-        // switch leaves the user — so this is the moment that switch's chat decision finally gets
-        // made, and it has to honor the same per-account memory the rail does. It asks without
-        // forgetting: a tap can land while the account's rows are still the stale cache, which is no
-        // basis for deciding a memory is dead.
+        guard selection == nil else { return }
+        // Which chat honors the same per-account memory a switch does. It asks without forgetting: a
+        // tap can land while the account's rows are still the stale cache, which is no basis for
+        // deciding a memory is dead.
         let outcome = rememberedChatOutcomeForActiveAccount()
-        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else {
-            if isShowingSettings {
-                selection = nil
-            }
-            return
-        }
+        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else { return }
         withRememberedChatPreserved(outcome.preservesMemory) { selectChat(chat) }
     }
 
@@ -158,11 +147,8 @@ extension WorkspaceState {
     }
 
     func switchActiveAccount(_ account: AccountItem, finalSelection: WorkspaceSelection?) {
-        prepareForActiveAccountSwitch(to: account, preservingMessageCacheFor: nil)
+        prepareForActiveAccountSwitch(to: account)
         selection = finalSelection
-        if case .chat(let chatId)? = finalSelection {
-            beginTimelineInitialLoadIfNeeded(groupIdHex: chatId)
-        }
         Task {
             await reloadChats()
             // That chat came from rows cached when this account was last active, which miss what
@@ -182,10 +168,7 @@ extension WorkspaceState {
     /// Performs all account-scoped teardown before any chat or message reloads run.
     /// Keeping listener stops, cache pruning, peer-profile invalidation, and
     /// observability refresh together prevents reloads from seeing stale account state.
-    func prepareForActiveAccountSwitch(
-        to account: AccountItem,
-        preservingMessageCacheFor groupIdHex: String?
-    ) {
+    func prepareForActiveAccountSwitch(to account: AccountItem) {
         invalidateSidebarMessageSearch(clearQuery: true)
         leaveActiveConversation()
         cancelChatListReload()
@@ -210,9 +193,9 @@ extension WorkspaceState {
         closeNewChatComposer()
         resetComposeContacts()
         clearFollows()
-        pruneMessageCache(keeping: groupIdHex)
+        // The downloads are those of the profile being left.
+        resetMediaDownloadStateStores()
         clearConversationMetadata()
-        clearMediaReferenceResolutionCache()
         // Lookup caches are scoped to the active account's view (directory display names and
         // group membership visibility can differ per account); drop them on switch so the new
         // account does not inherit stale cross-account entries (whitenoise-mac#8/#9).
@@ -262,12 +245,8 @@ extension WorkspaceState {
 
         let expiredMedia = Set(report.groups.flatMap(\.mediaCiphertextSha256).map { $0.lowercased() })
         if !expiredMedia.isEmpty {
-            // One still downloading, or still being written, would put its file back after the purge.
-            let dropped = mediaAttachmentDownloads.cancel {
+            cancelMediaDownloads {
                 $0.accountId == account.id && expiredMedia.contains($0.ciphertextSha256)
-            }
-            for key in dropped {
-                mediaDiskStoreTasks.removeValue(forKey: key.cacheID)?.task.cancel()
             }
             await mediaDiskCache.purgeEntries(accountId: account.id, ciphertextSha256s: Array(expiredMedia))
             await refreshMediaCacheFootprint()
@@ -276,14 +255,6 @@ extension WorkspaceState {
         let prunedGroupIds = Set(
             report.groups.filter { $0.status == .pruned && $0.prunedMessages > 0 }.map(\.groupIdHex))
         if !prunedGroupIds.isEmpty, activeAccountId == account.id {
-            for groupIdHex in prunedGroupIds {
-                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
-                // Leave the open chat's timeline store alone: its active ConversationViewModel owns
-                // its window replacement and may already have applied the post-sweep snapshot.
-                if selectedChat?.id != groupIdHex {
-                    messageTimelineStores[groupIdHex]?.clear()
-                }
-            }
             await reloadChats(forceFreshSnapshot: true)
         }
 
@@ -399,43 +370,6 @@ extension WorkspaceState {
         loginIdentity = ""
     }
 
-    func signUp() async {
-        guard !isAuthenticating else { return }
-        lastError = nil
-        authenticationActivity = .signUp
-        defer { authenticationActivity = nil }
-
-        guard let client = await clientForAuthentication() else { return }
-
-        do {
-            let existingAccountLabels = Set(accounts.map(\.accountRef))
-            let creation = try await client.createIdentityWithProfile(
-                defaultRelays: MarmotClient.accountRelays,
-                bootstrapRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            // MDK coalesces generated-identity calls while an earlier account is still
-            // publishing. Never activate an existing identity as though this attempt created it.
-            guard !existingAccountLabels.contains(creation.account.label) else {
-                throw MarmotKitError.AccountSetupRetryRequired
-            }
-            // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
-            // and clears selection; wait until start succeeds so a failure keeps
-            // the previous ready account intact (#333).
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: creation.account)
-            authenticationMode = .landing
-            // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
-            // switch from Settings can land on a different identity. See
-            // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-        } catch {
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
     /// Signs in with the entered private key. Returns the profile on this Mac that key belongs to
     /// when another of its devices unlinked this Mac (`AccountUnlinked`): it can't sign in as it is,
     /// so the shell offers to delete it, after which signing in links this Mac anew.
@@ -460,68 +394,88 @@ extension WorkspaceState {
         guard let client = await clientForAuthentication() else { return nil }
 
         do {
-            let options = OnboardingOptionsFfi(
-                defaultRelays: MarmotClient.accountRelays,
-                discoveryRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            let snapshot: OnboardingSnapshotFfi
-            do {
-                snapshot = try await client.beginOnboarding(nsec: identity, options: options)
-            } catch MarmotKitError.OnboardingActionUnavailable {
-                // Accounts created by an older release may predate the durable checkpoint.
-                // Preserve their established login path; every new import uses onboarding.
-                let summary = try await client.login(
+            try await enterAccount(client: client, onSetupStarted: onSetupStarted) {
+                try await client.beginOnboarding(nsec: identity, options: $0)
+            } signInDirectly: {
+                try await client.login(
                     identity: identity,
                     defaultRelays: MarmotClient.accountRelays,
                     bootstrapRelays: MarmotClient.seedRelays,
                     inboxRelays: MarmotClient.seedRelays
                 )
-                try await bringRuntimeOnline(client)
-                try await refreshAccounts(preferred: summary)
-                authenticationMode = .landing
-                let enteredAccountIdHex = activeAccount?.accountIdHex
-                await activateReadyState()
-                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-                Task { [weak self] in await self?.refreshAccountProfiles() }
-                return nil
             }
-            let summaries = try await FFIExecutor.run { try client.listAccounts() }
-            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
-                throw MarmotKitError.OnboardingRequired
-            }
-            // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
-            // and clears selection; wait until start succeeds so a failure keeps
-            // the previous ready account intact (#333).
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: summary)
-            authenticationMode = .landing
-            guard snapshot.ready, !snapshot.cancellationPending else {
-                // AccountScope restores this durable snapshot and owns every subsequent
-                // command. Keeping the app in onboarding makes termination/relaunch resume
-                // the same checkpoint instead of opening a partially prepared account.
-                phase = .onboarding
-                onSetupStarted?(snapshot.accountIdHex)
-                return nil
-            }
-            // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
-            // switch from Settings can land on a different identity. See
-            // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-            Task { [weak self] in await self?.refreshAccountProfiles() }
             return nil
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
             lastError = UserFacingError.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef))
-            if !accounts.contains(where: { $0.accountRef == accountRef }) {
-                _ = try? await accountRoster.reload(from: client)
-            }
-            return accounts.first { $0.accountRef == accountRef }
+            return await unlinkedAccount(accountRef, client: client)
         } catch {
             lastError = SignInFailure.message
             return nil
         }
+    }
+
+    /// The part both ways of signing in share: begins the account's setup, or picks it up where it
+    /// stopped, and opens it. With nothing left to set up, opens the chats.
+    ///
+    /// `signInDirectly` is for an account an older release made, which may have no setup to begin
+    /// (`OnboardingActionUnavailable`): it keeps the login it always had.
+    private func enterAccount(
+        client: any MarmotRuntime,
+        onSetupStarted: ((String) -> Void)?,
+        beginSetup: (OnboardingOptionsFfi) async throws -> OnboardingSnapshotFfi,
+        signInDirectly: () async throws -> AccountSummaryFfi
+    ) async throws {
+        let setup: OnboardingSnapshotFfi?
+        do {
+            setup = try await beginSetup(
+                OnboardingOptionsFfi(
+                    defaultRelays: MarmotClient.accountRelays,
+                    discoveryRelays: MarmotClient.seedRelays,
+                    inboxRelays: MarmotClient.seedRelays
+                ))
+        } catch MarmotKitError.OnboardingActionUnavailable {
+            setup = nil
+        }
+        let summary: AccountSummaryFfi
+        if let setup {
+            let summaries = try await FFIExecutor.run { try client.listAccounts() }
+            guard let known = summaries.first(where: { $0.accountIdHex == setup.accountIdHex }) else {
+                throw MarmotKitError.OnboardingRequired
+            }
+            summary = known
+        } else {
+            summary = try await signInDirectly()
+        }
+
+        // `refreshAccounts(preferred:)` commits activeAccountId/UserDefaults
+        // and clears selection; wait until start succeeds so a failure keeps
+        // the previous ready account intact (#333).
+        try await bringRuntimeOnline(client)
+        try await refreshAccounts(preferred: summary)
+        authenticationMode = .landing
+        if let setup, !setup.ready || setup.cancellationPending {
+            // AccountScope restores this durable snapshot and owns every subsequent
+            // command. Keeping the app in onboarding makes termination/relaunch resume
+            // the same checkpoint instead of opening a partially prepared account.
+            phase = .onboarding
+            onSetupStarted?(setup.accountIdHex)
+            return
+        }
+        // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a
+        // switch from Settings can land on a different identity. See
+        // `presentImprovementsPromptIfNeeded(forEnteredAccountIdHex:)`.
+        let enteredAccountIdHex = activeAccount?.accountIdHex
+        await activateReadyState()
+        await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+        Task { [weak self] in await self?.refreshAccountProfiles() }
+    }
+
+    /// The profile on this Mac that another of its devices unlinked, read again if it isn't listed.
+    private func unlinkedAccount(_ accountRef: String, client: any MarmotRuntime) async -> AccountItem? {
+        if !accounts.contains(where: { $0.accountRef == accountRef }) {
+            _ = try? await accountRoster.reload(from: client)
+        }
+        return accounts.first { $0.accountRef == accountRef }
     }
 
     /// Adopts an already-verified `Ready` NIP-46 remote-signer session into MDK's durable
@@ -546,64 +500,25 @@ extension WorkspaceState {
         }
 
         do {
-            let options = OnboardingOptionsFfi(
-                defaultRelays: MarmotClient.accountRelays,
-                discoveryRelays: MarmotClient.seedRelays,
-                inboxRelays: MarmotClient.seedRelays
-            )
-            let snapshot: OnboardingSnapshotFfi
-            do {
-                snapshot = try await client.beginNip46Onboarding(session: session, options: options)
-            } catch MarmotKitError.OnboardingActionUnavailable {
-                let summary = try await client.nip46Login(
+            try await enterAccount(client: client, onSetupStarted: onSetupStarted) {
+                try await client.beginNip46Onboarding(session: session, options: $0)
+            } signInDirectly: {
+                try await client.nip46Login(
                     session: session,
                     defaultRelays: MarmotClient.accountRelays,
                     bootstrapRelays: MarmotClient.seedRelays,
                     inboxRelays: MarmotClient.seedRelays
                 )
-                try await bringRuntimeOnline(client)
-                try await refreshAccounts(preferred: summary)
-                authenticationMode = .landing
-                let enteredAccountIdHex = activeAccount?.accountIdHex
-                await activateReadyState()
-                await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-                Task { [weak self] in await self?.refreshAccountProfiles() }
-                return .completed
             }
-
-            let summaries = try await FFIExecutor.run { try client.listAccounts() }
-            guard let summary = summaries.first(where: { $0.accountIdHex == snapshot.accountIdHex }) else {
-                throw MarmotKitError.OnboardingRequired
-            }
-            try await bringRuntimeOnline(client)
-            try await refreshAccounts(preferred: summary)
-            authenticationMode = .landing
-            guard snapshot.ready, !snapshot.cancellationPending else {
-                phase = .onboarding
-                onSetupStarted?(snapshot.accountIdHex)
-                return .completed
-            }
-            let enteredAccountIdHex = activeAccount?.accountIdHex
-            await activateReadyState()
-            await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-            Task { [weak self] in await self?.refreshAccountProfiles() }
             return .completed
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
-            if !accounts.contains(where: { $0.accountRef == accountRef }) {
-                _ = try? await accountRoster.reload(from: client)
-            }
-            if let account = accounts.first(where: { $0.accountRef == accountRef }) {
+            if let account = await unlinkedAccount(accountRef, client: client) {
                 return .accountUnlinked(account)
             }
             return .failed(RemoteSignerErrorCopy.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef)))
         } catch {
             return .failed(RemoteSignerErrorCopy.message(for: error))
         }
-    }
-
-    func removeActiveAccount() async {
-        guard let activeAccount else { return }
-        await removeAccount(activeAccount)
     }
 
     /// Reveal the active account's raw private key as an `nsec1…` bech32 string for
@@ -817,11 +732,11 @@ extension WorkspaceState {
             purgePinnedChats(accountId: removedAccountId)
             purgeContactNicknames(ownerAccountIdHex: removedAccountIdHex)
             purgeRememberedDirectPeers(accountId: removedAccountId)
+            preferences.forget(account)
             MessageTranslationSettingsFileStore.purge(
                 accountId: removedAccountId, storageRootPath: client.storageRootPath)
             await mediaDiskCache.purgeAccount(removedAccountId)
             await LinkPreviewLoader.shared.purgeAccount(removedAccountIdHex)
-            clearMediaReferenceResolutionCache(forAccountId: removedAccountId)
             // MDK has removed it, so a list that can't be read now mustn't bring the session back.
             // Nothing is reported: the app carries on from the installed list, and the user's
             // delete went through.
@@ -955,13 +870,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         cancelChatListReload()
         cancelChatListEnrichment()
-        cachedMessageChatIds.removeAll()
-        for store in messageTimelineStores.values {
-            store.clear()
-        }
-        messageTimelineStores.removeAll()
-        mediaDownloads.removeAll()
-        clearMediaReferenceResolutionCache()
+        startEmptyTranscript()
         peerProfileFFICache.removeAll()
         clearPeerProfileRefreshState()
         clearGroupMemberCache()
@@ -969,7 +878,6 @@ extension WorkspaceState {
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
         RemoteImageCaches.clearAll()
-        timelinePagingByChat.removeAll()
         clearConversationMetadata()
         // Read markers are keyed by groupIdHex; leaving them behind both retains a
         // record of which messages the signed-out identity read and lets a recurring
@@ -1106,9 +1014,7 @@ extension WorkspaceState {
         // The encrypted media cache stays until the delete succeeds — on a pre-shutdown failure
         // the recovered session must keep its cached media intact and decryptable.
         try? await FFIExecutor.run {
-            MediaPlaybackTempStore.purge()
-            OutgoingMediaMetadataTempStore.purge()
-            MediaUploadScratch.purge()
+            MediaScratch.purge()
         }
 
         do {
@@ -1171,7 +1077,7 @@ extension WorkspaceState {
     /// The runtime an authentication path runs against, recreating it if onboarding tore it down.
     ///
     /// Not `private`: `completeSignUp()` lives in `WorkspaceState+SignUp.swift` and is the same
-    /// kind of caller as `signUp()` and `login()` right here.
+    /// kind of caller as `login()` right here.
     func clientForAuthentication() async -> (any MarmotRuntime)? {
         if let client { return client }
         if let error = await recreateClientForOnboarding() {
@@ -1240,28 +1146,16 @@ extension WorkspaceState {
         await reloadLeavingAMissedUnlink()
     }
 
+    /// Opens the profile just signed in to or created, the way every switch does. The profile before it
+    /// keeps its drafts and whatever it is still sending: only its own sign-out or removal ends those.
     func refreshAccounts(preferred summary: AccountSummaryFfi) async throws {
         guard let client else { return }
-        await flushComposerDraftPersistence()
         let preferredItems = try await AccountRoster.items(from: [summary], client: client)
         let preferredAccount = preferredItems.first ?? Self.accountItem(from: summary, resolved: nil)
         try await accountRoster.reload(from: client, including: preferredAccount)
-        resetComposeContacts()
-        clearFollows()
-        let switchedAccounts = activeAccountId != preferredAccount.id
-        activeAccountId = preferredAccount.id
-        invalidateNotificationSettingsOperations()
-        if switchedAccounts {
-            // Peer names are scoped to the active account's directory view, like every other
-            // switch path clears them; a sign-in or added profile must not inherit the last one's.
-            peerProfileFFICache.removeAll()
-            clearPeerProfileRefreshState()
-            // Nor its published profile, which Save would otherwise publish under the new one.
-            resetProfileEditingState()
+        if activeAccountId != preferredAccount.id {
+            prepareForActiveAccountSwitch(to: preferredAccount)
         }
-        preferences.savedActiveAccountId = preferredAccount.id
-        invalidateSidebarMessageSearch(clearQuery: true)
-        clearAllComposerDrafts()
         selection = nil
     }
 
@@ -1281,11 +1175,6 @@ extension WorkspaceState {
         accountRoster.clear()
         resetChats()
         clearPendingChatDestructiveActions()
-        cachedMessageChatIds = []
-        for store in messageTimelineStores.values {
-            store.clear()
-        }
-        messageTimelineStores = [:]
         resetMediaDownloadStateStores()
         mediaCacheFootprintRefreshGeneration &+= 1
         mediaCacheFootprint = .zero
@@ -1339,8 +1228,6 @@ extension WorkspaceState {
         isSavingNotifications = false
         resetAccountScopedGroupAndNewChatUIState()
         self.storageRootPath = storageRootPath
-        timelinePagingByChat = [:]
-        timelineInitialLoadGroupId = nil
         lastMarkedReadMarkers = [:]
         lastConfirmedReadMarkers = [:]
         deliveredNotificationKeys = []

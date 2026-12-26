@@ -861,7 +861,13 @@ struct LinkPreviewTests {
             now: { clock.withLock { $0 } },
             evictionPolicy: policy
         )
-        #expect(await relaunched.footprint().entryCount == 1)
+        // An entry that cannot be read has no known age, so the sweep leaves it.
+        let unreadableEntry = root.appendingPathComponent("un/unreadable", isDirectory: true)
+        try FileManager.default.createDirectory(at: unreadableEntry, withIntermediateDirectories: true)
+        try Data("not sealed metadata".utf8).write(to: unreadableEntry.appendingPathComponent("metadata.bin"))
+        #expect(await relaunched.footprint().entryCount == 2)
+        #expect(FileManager.default.fileExists(atPath: unreadableEntry.path))
+        try FileManager.default.removeItem(at: unreadableEntry.deletingLastPathComponent())
         #expect(
             await relaunched.cachedPagePreview(for: freshURL, accountIdHex: "acct")
                 == .preview(title: "Fresh", imageData: nil))

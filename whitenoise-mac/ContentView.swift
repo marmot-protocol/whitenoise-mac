@@ -121,7 +121,7 @@ struct ContentView: View {
                 session.accountScope?.translationSettings.appLanguageDidChange()
             }
             .onChange(of: workspace.languagePreference) { _, _ in
-                workspace.refreshTimelineDisplayItems(
+                workspace.transcript.refreshDisplayItems(
                     referenceDate: timestampReferenceDate,
                     locale: workspace.preferredLocale
                 )
@@ -132,7 +132,7 @@ struct ContentView: View {
                 )
             ) { _ in
                 workspace.refreshSystemLanguageIfNeeded()
-                workspace.refreshTimelineDisplayItems(
+                workspace.transcript.refreshDisplayItems(
                     referenceDate: timestampReferenceDate,
                     locale: workspace.preferredLocale
                 )
@@ -325,7 +325,7 @@ struct ContentView: View {
 
     private func refreshTimestampReferenceDate(now: Date) {
         timestampReferenceDate = now
-        workspace.refreshTimelineDisplayItems(referenceDate: now, locale: workspace.preferredLocale)
+        workspace.transcript.refreshDisplayItems(referenceDate: now, locale: workspace.preferredLocale)
     }
 }
 
@@ -411,8 +411,6 @@ private struct DeviceUnlinkAlertHost: ViewModifier {
                         session.deviceUnlinks.present(account)
                     } else {
                         noticeStore?.clear(accountIdHex: notice.accountIdHex)
-                        DeviceLinkRequestLedger(defaults: workspace.preferences.defaults).clear(
-                            accountIdHex: notice.accountIdHex)
                         session.reportWipe(removal.outcome)
                     }
                 }

@@ -12,7 +12,7 @@ final class HostedConversation {
     let workspace: WorkspaceState
     let model: ConversationViewModel
     let host: HostedViewWindow
-    private let scope: AccountScope
+    let scope: AccountScope
     private let session = SessionState()
     private let projection = ConversationProjectionCoordinator()
     private let window: FakeConversationWindowSubscription
@@ -60,6 +60,11 @@ final class HostedConversation {
             .environment(workspace)
             .environment(session),
             size: size)
+    }
+
+    /// Brings the selected chat in, as the app does when the selection or the profile changes.
+    func synchronize() async {
+        await projection.synchronize(scope: scope, workspace: workspace)
     }
 
     /// Replaces what the chat shows, as MarmotKit's next snapshot does.

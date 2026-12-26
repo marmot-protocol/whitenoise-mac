@@ -18,10 +18,12 @@ final class AgentChatModel {
     private(set) var scrollRequest: TranscriptScrollRequest?
 
     @ObservationIgnored let ledger: AgentRequestLedger?
+    @ObservationIgnored private let answerDrafts: AgentAnswerDrafts
 
     init(groupIdHex: String, ledger: AgentRequestLedger?) {
         self.groupIdHex = groupIdHex
         self.ledger = ledger
+        answerDrafts = ledger?.answerDrafts ?? AgentAnswerDrafts()
     }
 
     var failure: String? { ledger?.failures[groupIdHex] }
@@ -75,6 +77,7 @@ final class AgentChatModel {
                 ledger.submit(request, groupIdHex: groupIdHex)
             },
             isSending: { request in ledger?.isInFlight(groupIdHex: groupIdHex, request: request) ?? false },
+            answerDrafts: answerDrafts,
             openThread: { [weak self] id in self?.openThread(id) },
             navigateToMessage: navigateToMessage,
             insertCommand: insertCommand,

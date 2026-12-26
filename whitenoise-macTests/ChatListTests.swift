@@ -27,7 +27,7 @@ import os
 
 struct ChatListTests: WorkspaceTestSupport {
     @MainActor
-    @Test func settingANicknameRelabelsChatRowsAndTheLiveTimelineWithoutTouchingOtherRows() async throws {
+    @Test func settingANicknameRelabelsThatPersonsChatRowsOnly() async throws {
         let account = desktopAccount()
         let contact = String(repeating: "2", count: 64)
         let other = String(repeating: "3", count: 64)
@@ -63,27 +63,6 @@ struct ChatListTests: WorkspaceTestSupport {
             pictureURL: nil,
             unreadCount: 0
         )
-        let fromContact = MessageItem(
-            id: "m1",
-            groupIdHex: "dm",
-            senderAccountIdHex: contact,
-            senderName: "Alice",
-            body: "Hello",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            timelineAt: 1_700_000_000,
-            isOutgoing: false
-        )
-        let fromOther = MessageItem(
-            id: "m2",
-            groupIdHex: "dm",
-            senderAccountIdHex: other,
-            senderName: "Bob",
-            body: "Hi",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_001),
-            timelineAt: 1_700_000_001,
-            isOutgoing: false,
-            replyContext: MessageReplyContext(targetMessageId: "m1", senderName: "Alice", body: "Hello")
-        )
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("whitenoise-nickname-projection-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -91,12 +70,10 @@ struct ChatListTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [AccountItem(summary: account)],
             chatsByAccount: [account.label: [group, otherDirectMessage, directMessage]],
-            messagesByChat: ["dm": [fromContact, fromOther]],
             contactNicknameStore: ContactNicknameFileStore(directoryURL: directory),
             clientFactory: { FakeMarmotRuntime(accounts: [account]) }
         )
         state.activeAccountId = account.label
-        state.selection = .chat("dm")
 
         state.setContactNickname("Mum", forContactAccountIdHex: contact)
 
@@ -105,20 +82,12 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(renamed.publishedTitle == "Alice")
         #expect(state.chatItem(accountId: account.label, chatId: "dm-other") == otherDirectMessage)
         #expect(state.chatItem(accountId: account.label, chatId: "group") == group)
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.senderName == "Mum")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.publishedSenderName == "Alice")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.senderName == "Bob")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.publishedSenderName == nil)
-        // The quote of the relabeled sender follows without waiting for a reprojection.
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.replyContext?.senderName == "Mum")
 
         state.setContactNickname("   ", forContactAccountIdHex: contact)
 
         let restored = try #require(state.chatItem(accountId: account.label, chatId: "dm"))
         #expect(restored.title == "Alice")
         #expect(restored.publishedTitle == nil)
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m1")?.senderName == "Alice")
-        #expect(state.timelineMessage(groupIdHex: "dm", messageId: "m2")?.replyContext?.senderName == "Alice")
         #expect(state.contactNickname(forContactAccountIdHex: contact) == nil)
     }
 
@@ -1475,10 +1444,9 @@ struct ChatListTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func returningToTheChatsFromSettingsKeepsAnArchivedRememberedChat() async throws {
-        // The rail avatar is the way back from Settings, and it picks a conversation for the user —
-        // so it needs the same protection as the post-snapshot pass, or a settings-anchored account
-        // switch would quietly forget an archived memory on the way out.
+    @Test func tappingTheActiveAccountAvatarKeepsAnArchivedRememberedChat() async throws {
+        // With no chat open the tap picks one for the user, so it needs the same protection as the
+        // post-snapshot pass, or it would quietly forget an archived memory.
 
         let account = AccountItem(
             id: "Desktop Account",
@@ -1496,7 +1464,6 @@ struct ChatListTests: WorkspaceTestSupport {
         state.activeAccountId = account.id
         state.setChats([newest], forAccountId: account.id)
         state.setArchivedChats([remembered], forAccountId: account.id)
-        state.showSettings(.overview)
 
         state.selectAccount(account)
 
@@ -1548,12 +1515,11 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         let state = WorkspaceState(accounts: [account], chatRestorationStore: store)
         state.activeAccountId = account.id
-        state.showSettings(.overview)
 
         state.selectAccount(account)
 
-        // Nothing to land on yet, so the tap leaves Settings without a conversation — and, crucially,
-        // with the memory intact for `selectInitialChatIfNeeded()` to honor.
+        // Nothing to land on yet, so the tap opens no conversation — and, crucially, leaves the
+        // memory intact for `selectInitialChatIfNeeded()` to honor.
         #expect(state.selection == nil)
         #expect(store.targetsByAccount[account.accountIdHex] == "not-loaded-yet")
 
@@ -1886,7 +1852,7 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         let search = try #require(session.accountScope?.globalMessageSearch)
         search.activate(initialQuery: "stale")
-        #expect(await waitForSemaphore(firstQueryEntered, timeout: .now() + 2) == .success)
+        #expect(await waitForSemaphore(firstQueryEntered) == .success)
 
         search.query = "current"
         releaseFirstQuery.signal()
@@ -1956,7 +1922,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(await waitFor { !search.isSearching && !search.results.isEmpty })
         #expect(search.results.contains { $0.groupId == deletedChat.id })
 
-        state.removeChat(groupIdHex: deletedChat.id, account: account)
+        state.removeChatFromList(chatId: deletedChat.id, forAccountId: account.id)
         search.handleVisibleChatsChanged(visibleGroupIds: Set(state.activeChats.map(\.id)))
 
         #expect(!state.activeChats.contains { $0.id == deletedChat.id })
@@ -3841,6 +3807,53 @@ struct ChatListTests: WorkspaceTestSupport {
 
         let title = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
         #expect(title == nickname ?? L10n.string("Unnamed group"))
+
+        state.setContactNickname(nil, forContactAccountIdHex: alice)
+        let cleared = state.chatItem(accountId: accountItem.id, chatId: "direct-group")?.title
+        #expect(cleared == L10n.string("Unnamed group"))
+    }
+
+    /// A pass over several chats looks their people up one after the other and lands once. What you
+    /// call someone by then counts, not what you called them when the pass came past their chat.
+    @MainActor
+    @Test(arguments: [nil, "Ali"])
+    func aNicknameChangedDuringAPassSurvivesIt(_ nickname: String?) async throws {
+        let account = desktopAccount()
+        let accountItem = AccountItem(summary: account)
+        let alice = String(repeating: "a1", count: 32)
+        let bob = String(repeating: "b2", count: 32)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles = [alice, bob]
+        let state = WorkspaceState(accounts: [accountItem], clientFactory: { runtime })
+        state.activeAccountId = accountItem.id
+        state.client = runtime
+        let rows = [("with-alice", alice), ("with-bob", bob)].map { groupIdHex, peer in
+            var group = directGroup()
+            group.groupIdHex = groupIdHex
+            runtime.installGroupDetails(
+                GroupDetailsFfi(
+                    group: group,
+                    members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex), Self.otherMember(peer)]
+                )
+            )
+            return Self.leftDirectChatRow(groupIdHex: groupIdHex, peerIdHex: peer).row
+        }
+        state.setChats(rows.map { state.baseChatItem(from: $0, account: accountItem) }, forAccountId: accountItem.id)
+        await state.enrichChatRows(rows, account: accountItem)
+        let ownTitle = try #require(state.chatItem(accountId: accountItem.id, chatId: "with-alice")?.title)
+        state.setContactNickname(nickname == nil ? "Ali" : nil, forContactAccountIdHex: alice)
+
+        // The second pass has been past Alice's chat once it waits for who is in Bob's.
+        state.invalidateGroupMembers(for: "with-bob")
+        runtime.groupDetailsGateEnabled = true
+        let pass = Task { await state.enrichChatRows(rows, account: accountItem) }
+        await runtime.groupDetailsGate.waitUntilReached()
+        state.setContactNickname(nickname, forContactAccountIdHex: alice)
+        runtime.releaseGroupDetailsGate()
+        await pass.value
+
+        let title = state.chatItem(accountId: accountItem.id, chatId: "with-alice")?.title
+        #expect(title == nickname ?? ownTitle)
     }
 
     @MainActor
@@ -3922,10 +3935,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         blockedUsers.start()
         model.start()
-        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.count < 2 {
-            await Task.yield()
-        }
-        try #require(blockedUsers.isLoaded)
+        try #require(await waitFor { blockedUsers.isLoaded && model.presentedRows.count >= 2 })
 
         let chats = model.chats(view: .chats, nicknames: .none)
         let english = Locale(identifier: "en")

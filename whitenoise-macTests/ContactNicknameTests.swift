@@ -57,6 +57,73 @@ struct PersonNameTests: WorkspaceTestSupport {
         #expect(after?.name == before.name)
     }
 
+    /// The open chat's rows are made with the names in them: above a message or an agent's item, in a
+    /// mention, in a line about who did what, and in a quote of a message that is not loaded.
+    @Test func aNicknameReachesEveryRowOfTheOpenChat() async throws {
+        let npub = "npub1\(alice.prefix(12))"
+        let mention = MarkdownDocumentFfi(
+            blocks: [.paragraph(inlines: [.nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub))])],
+            truncated: false)
+        let quote = TimelineReplyPreviewFfi(
+            messageIdHex: "not loaded", sender: alice, plaintext: "nostr:\(npub)", contentTokens: mention, kind: 9,
+            mediaJson: nil, media: [], deleted: false, invalidationStatus: nil)
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(sequence: 1, title: "Team")
+        snapshot.messages = [
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(
+                    id: "line", groupIdHex: "group", sender: alice, plaintext: "", kind: 1210, recordedAt: 1,
+                    groupSystem: groupSystemEvent(systemType: "admin_added", text: "", subjectAccountIdHex: alice))),
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(id: "message", groupIdHex: "group", sender: alice, plaintext: "Hello", recordedAt: 2)),
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(
+                    id: "mention", groupIdHex: "group", sender: "bob", plaintext: "nostr:\(npub)", recordedAt: 3,
+                    contentTokens: mention),
+                mentions: [alice]),
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(
+                    id: "reply", groupIdHex: "group", sender: "bob", plaintext: "Yes", recordedAt: 4,
+                    replyToMessageIdHex: "not loaded", replyPreview: quote),
+                replyAuthor: alice, replyMentions: [alice]),
+            ProjectionMigrationTests.conversationMessage(
+                AgentPreviewFixtures.record(
+                    id: "item", event: ["type": "turn", "title": "Working"], sender: alice, at: 5)),
+        ]
+        snapshot.identities = [
+            ConversationIdentityFfi(
+                accountIdHex: alice, displayName: "Alice",
+                avatar: .placeholder(stableSeed: alice, source: .groupFallback), hasCachedProfile: true,
+                avatarAsset: nil)
+        ]
+
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: alice, timelineAt: 1),
+            showing: snapshot
+        ) { chat in
+            @MainActor func names() -> [String?] {
+                let rows = chat.workspace.transcript.lookup
+                return [
+                    rows["line"]?.body, rows["message"]?.senderName,
+                    rows["mention"]?.contentMarkdown?.inlineParagraph.map { String($0.characters) },
+                    rows["reply"]?.replyContext?.senderName, rows["reply"]?.replyContext?.body,
+                    rows["item"]?.senderName,
+                ]
+            }
+            let published = ["\(isolated("Alice")) was made an admin", "Alice", "@Alice", "Alice", "@Alice", "Alice"]
+            _ = await chat.host.settle { names() == published }
+            #expect(names() == published)
+
+            chat.workspace.setContactNickname("Mum", forContactAccountIdHex: alice)
+            let renamed = ["\(isolated("Mum")) was made an admin", "Mum", "@Mum", "Mum", "@Mum", "Mum"]
+            _ = await chat.host.settle { names() == renamed }
+            #expect(names() == renamed)
+
+            chat.workspace.setContactNickname(nil, forContactAccountIdHex: alice)
+            _ = await chat.host.settle { names() == published }
+            #expect(names() == published)
+        }
+    }
+
     @Test func aReactionOrVoteIsUnderTheNickname() async {
         let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: [desktopAccount()]) })
         await state.bootstrap()
@@ -355,6 +422,18 @@ struct ContactNicknameValueTests {
         #expect(renamed.publishedTitle == nil)
     }
 
+    /// A stand-in is no name, so a nickname that happens to read the same still names the chat, and
+    /// the questions about it may quote it.
+    @Test func aNicknameThatReadsLikeTheStandInStillNamesTheChat() {
+        let nameless = ChatPeerProfile(accountIdHex: aliceAccountIdHex, publishedName: nil, pictureURL: nil)
+        let unnamed = ChatItem(row: directChatRow(title: ""), activeAccountIdHex: "self", directPeer: nameless)
+        #expect(unnamed.name == nil)
+
+        let named = unnamed.applyingNickname(unnamed.title)
+        #expect(named.name == unnamed.title)
+        #expect(named.applyingNickname(nil) == unnamed)
+    }
+
     /// Someone who published no name, or one the sanitizer strips to nothing, must still leave the
     /// row a baseline title. `applyingNickname(nil)` restores `publishedTitle ?? title`, so without
     /// one, clearing the nickname promotes the nickname itself to the contact's published name.
@@ -435,53 +514,6 @@ struct ContactNicknameValueTests {
 
         #expect(chatItem(id: "dm", title: "Alice", isDirect: true, avatarSeed: "dm").rememberedDirectPeerTitle == nil)
         #expect(chatItem(id: "group", title: "Book club").rememberedDirectPeerTitle == nil)
-    }
-
-    @Test func applyingSenderNicknameRelabelsAndRestoresFromTheRowItself() throws {
-        let message = messageItem(senderAccountIdHex: "alice", senderName: "Alice")
-
-        #expect(message.applyingSenderNickname(nil) == nil)
-        #expect(message.applyingSenderNickname("Alice") == nil)
-
-        let renamed = try #require(message.applyingSenderNickname("Mum"))
-        #expect(renamed.senderName == "Mum")
-        #expect(renamed.publishedSenderName == "Alice")
-        #expect(renamed.id == message.id)
-        #expect(renamed.body == message.body)
-        let restored = try #require(renamed.applyingSenderNickname(nil))
-        #expect(restored.senderName == "Alice")
-        #expect(restored.publishedSenderName == nil)
-        #expect(restored == message)
-    }
-
-    /// An edit re-derives the row from its base, so it must carry the published name forward:
-    /// otherwise clearing the nickname later restores the nickname itself as the "real" name.
-    @Test func editingAMessagePreservesTheOverriddenPublishedName() throws {
-        let renamed = try #require(
-            messageItem(senderAccountIdHex: "alice", senderName: "Alice").applyingSenderNickname("Mum")
-        )
-
-        let edited = renamed.applyingEdit(plaintext: "Hello again")
-        #expect(edited.senderName == "Mum")
-        #expect(edited.publishedSenderName == "Alice")
-
-        let restored = try #require(edited.applyingSenderNickname(nil))
-        #expect(restored.senderName == "Alice")
-        #expect(restored.publishedSenderName == nil)
-    }
-
-    @Test func applyingReplyContextSenderNameRelabelsOnlyTheQuote() throws {
-        let quote = MessageReplyContext(targetMessageId: "message-1", senderName: "Alice", body: "Hello")
-        let reply = messageItem(senderAccountIdHex: "bob", senderName: "Bob", replyContext: quote)
-
-        #expect(reply.applyingReplyContextSenderName("Alice") == nil)
-        #expect(messageItem(senderAccountIdHex: "bob", senderName: "Bob").applyingReplyContextSenderName("Mum") == nil)
-
-        let relabeled = try #require(reply.applyingReplyContextSenderName("Mum"))
-        #expect(relabeled.replyContext?.senderName == "Mum")
-        #expect(relabeled.replyContext?.targetMessageId == "message-1")
-        #expect(relabeled.replyContext?.body == "Hello")
-        #expect(relabeled.senderName == "Bob")
     }
 
     @Test func composeContactIsSearchableByBothNames() {
@@ -575,24 +607,6 @@ struct ContactNicknameValueTests {
             pictureURL: nil,
             unreadCount: 0,
             isDirect: isDirect
-        )
-    }
-
-    private func messageItem(
-        senderAccountIdHex: String,
-        senderName: String,
-        replyContext: MessageReplyContext? = nil
-    ) -> MessageItem {
-        MessageItem(
-            id: "message-1",
-            groupIdHex: "chat",
-            senderAccountIdHex: senderAccountIdHex,
-            senderName: senderName,
-            body: "Hello",
-            sentAt: Date(timeIntervalSince1970: 1_700_000_000),
-            timelineAt: 1_700_000_000,
-            isOutgoing: false,
-            replyContext: replyContext
         )
     }
 

@@ -56,17 +56,6 @@ struct AvatarChromeModifier: ViewModifier {
     /// neighbour is pushed around when the selection moves.
     static let selectedScale: CGFloat = 1.15
 
-    /// How far this chrome reaches *outside* the avatar's own frame, per side: half of the width
-    /// `selectedScale` adds.
-    ///
-    /// The scaled ring draws beyond the frame they are applied to, so an avatar seated flush against
-    /// a clipping container's edge loses that much of its ring — a circle with a flat side, which
-    /// is what it looks like rather than a subtle one. Any container that clips (a `ScrollView`,
-    /// a `clipShape`) has to leave this much slack around an avatar on its edge.
-    static func overhang(forAvatarSize size: CGFloat) -> CGFloat {
-        size * (selectedScale - 1) / 2
-    }
-
     @ViewBuilder
     func body(content: Content) -> some View {
         if isEnabled {
@@ -185,33 +174,6 @@ nonisolated struct AvatarColorSet {
 
     fileprivate init(_ accent: WNAccentColorSet) {
         self.init(fill: accent.fill, border: accent.border, content: accent.contentPrimary)
-    }
-}
-
-/// `nonisolated` for the same reason `AttachmentRowPalette` below is: the bubble fills are read
-/// while a message's display content is built off the main actor.
-nonisolated enum MessagesPalette {
-    /// The sent bubble's fill: `fillPrimary`, the same token the primary button takes.
-    /// It is inverted against the surface rather than an accent hue, which is why a sent
-    /// bubble is near-black in light appearance and white in dark — White Noise has no
-    /// blue "my messages" color, on any client.
-    static let sentBubble = WNColor.fillPrimary
-
-    /// Content on the sent bubble. Pairs with `sentBubble` and crosses over with it, so it
-    /// is white on the light appearance's dark bubble and near-black on the dark
-    /// appearance's white one. Never substitute a literal `.white` here.
-    static let sentBubbleContent = WNColor.fillContentPrimary
-
-    /// The received bubble's fill, and the content that goes on it.
-    static let receivedBubble = WNColor.backgroundMessageIncoming
-    static let receivedBubbleContent = WNColor.backgroundContentPrimary
-
-    static func bubbleFill(isOutgoing: Bool) -> Color {
-        isOutgoing ? sentBubble : receivedBubble
-    }
-
-    static func bubbleContent(isOutgoing: Bool) -> Color {
-        isOutgoing ? sentBubbleContent : receivedBubbleContent
     }
 }
 
@@ -400,13 +362,6 @@ nonisolated enum AttachmentRowPalette {
 }
 
 enum MessagesLayout {
-    /// Room a top-of-window header leaves for the traffic lights, which float over the content
-    /// in a `.hiddenTitleBar` window.
-    nonisolated static let sidebarTitlebarTopPadding: CGFloat = 42
-    /// The same header once a window-level notice band holds the top edge. The band contains the
-    /// traffic lights, so a header below it needs only its own breathing room — keeping the full
-    /// clearance would open 42pt of dead air under the band.
-    nonisolated static let sidebarTitlebarPaddingBelowNoticeBand: CGFloat = 12
     /// Between the pane's title or conversation header and the offline bubble under it.
     static let offlineNoticeBubbleTopPadding: CGFloat = 8
     /// Between the offline bubble and the content that starts below it.
@@ -508,28 +463,10 @@ enum MessagesLayout {
     static let sidebarProfileSwitcherPanelInset: CGFloat = 4
     /// What the open switcher panel leaves free at the top of the sidebar: the titlebar strip and
     /// the toolbar under it, plus a little room, so the panel never covers the toolbar.
-    static let sidebarProfileSwitcherPanelTopClearance: CGFloat = sidebarTitlebarTopPadding + 12
+    static let sidebarProfileSwitcherPanelTopClearance: CGFloat = 54
     /// The identity's leading room: the toolbar already sets its item 4 pt in from the pane, so the
     /// avatar starts 16 pt in, on the side line the transcript and the composer keep.
     static let conversationHeaderLeadingInset: CGFloat = 12
-
-    /// Top padding for a header on the window's top edge, given whether a window-level notice
-    /// band is already there holding the traffic lights.
-    nonisolated static func sidebarTitlebarPadding(hasWindowTopNoticeBand: Bool) -> CGFloat {
-        hasWindowTopNoticeBand ? sidebarTitlebarPaddingBelowNoticeBand : sidebarTitlebarTopPadding
-    }
-}
-
-/// Semantic type ramp for the messenger chrome, naming the roles the shell uses so a view
-/// asks for "the row title" rather than for a size.
-enum MessagesType {
-    static let paneTitle = WNTextStyle.semiBold18
-    static let rowTitle = WNTextStyle.semiBold14
-    static let rowLabel = WNTextStyle.medium14
-    static let preview = WNTextStyle.medium12
-    static let meta = WNTextStyle.medium12
-    static let sectionHeader = WNTextStyle.semiBold12
-    static let badge = WNTextStyle.semiBold12
 }
 
 /// The chat list row's two type styles, shared with the rows that list people the same way (the
@@ -1041,31 +978,6 @@ extension View {
     }
 }
 
-/// The shared "liquid glass" recipe used by every chrome surface: a blurred
-/// material under a scheme-aware tint. Each surface wraps this with its own
-/// background-extension / safe-area composition (the order differs between the
-/// `Messages*` and `Glass*` families), so only the duplicated inner fill lives
-/// here.
-struct GlassFill: View {
-    @Environment(\.colorScheme) private var colorScheme
-    var material: Material = .regularMaterial
-    var darkOpacity: Double
-    var lightOpacity: Double
-    /// The wash laid over the material. `backgroundPrimary` already inverts between
-    /// appearances — white over the light material, black over the dark one — so only the
-    /// strength of the wash still has to be chosen per appearance.
-    var tint: Color = WNColor.backgroundPrimary
-
-    var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(material)
-            tint
-                .opacity(colorScheme == .dark ? darkOpacity : lightOpacity)
-        }
-    }
-}
-
 /// The window's base surface, behind every pane (F02/F03: native `windowBackgroundColor`).
 struct MessagesWindowBackground: View {
     var body: some View {
@@ -1075,87 +987,10 @@ struct MessagesWindowBackground: View {
     }
 }
 
-/// The transcript, the detail panes, and the settings pages: native macOS window reading surface.
-struct MessagesTranscriptBackground: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .windowBackgroundColor))
-            .ignoresSafeArea()
-    }
-}
-
-/// The conversation header, which reads as part of the transcript below it.
-struct MessagesHeaderBackground: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
 struct MessagesComposerBarBackground: View {
     var body: some View {
         Rectangle()
             .fill(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-/// The app's hairline. `borderTertiary` is the resting border on every other client — by a wide
-/// margin the most-used border token there — and a separator is exactly that: a border with nothing
-/// on either side of it.
-struct GlassSeparator: View {
-    enum Axis {
-        case horizontal
-        case vertical
-    }
-
-    var axis: Axis = .vertical
-
-    var body: some View {
-        Rectangle()
-            .fill(WNColor.borderTertiary)
-            .frame(
-                width: axis == .vertical ? 1 : nil,
-                height: axis == .horizontal ? 1 : nil
-            )
-    }
-}
-
-struct LiquidGlassBackground: View {
-    var body: some View {
-        GlassFill(darkOpacity: 0.18, lightOpacity: 0.28)
-            .ignoresSafeArea()
-    }
-}
-
-struct GlassRoundedBackground: View {
-    var cornerRadius: CGFloat = 8
-    var material: Material = .ultraThinMaterial
-    var borderColor: Color?
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(material)
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(borderColor ?? WNColor.borderTertiary, lineWidth: 1)
-            }
-    }
-}
-
-struct GlassCardModifier: ViewModifier {
-    var cornerRadius: CGFloat = 8
-    var material: Material = .ultraThinMaterial
-    var borderColor: Color?
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                GlassRoundedBackground(
-                    cornerRadius: cornerRadius,
-                    material: material,
-                    borderColor: borderColor
-                )
-            }
     }
 }
 
@@ -1256,19 +1091,6 @@ extension View {
         }
     }
 
-    func glassCard(
-        cornerRadius: CGFloat = 8,
-        material: Material = .ultraThinMaterial,
-        borderColor: Color? = nil
-    ) -> some View {
-        modifier(
-            GlassCardModifier(
-                cornerRadius: cornerRadius,
-                material: material,
-                borderColor: borderColor
-            ))
-    }
-
     @ViewBuilder
     func nativeGlassButtonStyle() -> some View {
         if #available(macOS 26.0, *) {
@@ -1284,17 +1106,6 @@ extension View {
         self
             .buttonBorderShape(.circle)
             .nativeGlassButtonStyle()
-    }
-
-    @ViewBuilder
-    func nativeWindowGlassBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self
-                .containerBackground(.windowBackground, for: .window)
-                .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
-        } else {
-            self.background(.regularMaterial)
-        }
     }
 }
 

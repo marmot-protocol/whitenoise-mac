@@ -1392,6 +1392,64 @@ struct SidebarGlobalSearchPagingTests {
             )
         ]
 
+        var captionlessVideo = timelineMessage(
+            id: "m-video", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 103)
+        captionlessVideo.media = [
+            .accepted(
+                attachmentIndex: 0,
+                reference: MediaAttachmentReferenceFfi(
+                    locators: [],
+                    ciphertextSha256: String(repeating: "8", count: 64),
+                    plaintextSha256: String(repeating: "9", count: 64),
+                    nonceHex: String(repeating: "a", count: 24),
+                    fileName: "clip.mp4",
+                    mediaType: "video/mp4",
+                    version: .v2,
+                    sourceEpoch: 1,
+                    dim: "1280x720",
+                    thumbhash: nil
+                )
+            )
+        ]
+
+        var captionlessDocument = timelineMessage(
+            id: "m-doc", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 104)
+        captionlessDocument.media = [
+            .accepted(
+                attachmentIndex: 0,
+                reference: MediaAttachmentReferenceFfi(
+                    locators: [],
+                    ciphertextSha256: String(repeating: "b", count: 64),
+                    plaintextSha256: String(repeating: "c", count: 64),
+                    nonceHex: String(repeating: "d", count: 24),
+                    fileName: "report.pdf",
+                    mediaType: "application/pdf",
+                    version: .v2,
+                    sourceEpoch: 1,
+                    dim: nil,
+                    thumbhash: nil
+                )
+            )
+        ]
+
+        var unsupportedAttachment = timelineMessage(
+            id: "m-rejected-unsupported", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 105)
+        unsupportedAttachment.media = [
+            .rejected(
+                attachmentIndex: 0,
+                rejection: MediaAttachmentRejectionFfi(kind: .unsupportedFormat, detail: "legacy version")
+            )
+        ]
+
+        var unreadableAttachment = timelineMessage(
+            id: "m-rejected-unreadable", groupIdHex: "g1", sender: bob, plaintext: "", recordedAt: 106)
+        unreadableAttachment.media = [
+            .rejected(
+                attachmentIndex: 0,
+                rejection: MediaAttachmentRejectionFfi(kind: .invalidStructure, detail: "malformed tag")
+            )
+        ]
+
         let giphyEnvelope = RemoteGiphyMedia(
             url: try #require(URL(string: "https://media1.giphy.com/media/abc123/giphy.gif")),
             width: 400,
@@ -1399,14 +1457,17 @@ struct SidebarGlobalSearchPagingTests {
             attribution: "Studio"
         ).wireText
         let giphyMessage = timelineMessage(
-            id: "m-giphy", groupIdHex: "g1", sender: bob, plaintext: giphyEnvelope, recordedAt: 103)
+            id: "m-giphy", groupIdHex: "g1", sender: bob, plaintext: giphyEnvelope, recordedAt: 107)
 
         let blankNonMedia = timelineMessage(
-            id: "m-blank", groupIdHex: "g1", sender: bob, plaintext: "   ", recordedAt: 104)
+            id: "m-blank", groupIdHex: "g1", sender: bob, plaintext: "   ", recordedAt: 108)
 
         runtime.installTimelinePage(
             TimelinePageFfi(
-                messages: [captionlessPhoto, stickerOnly, voiceNote, giphyMessage, blankNonMedia],
+                messages: [
+                    captionlessPhoto, stickerOnly, voiceNote, captionlessVideo, captionlessDocument,
+                    unsupportedAttachment, unreadableAttachment, giphyMessage, blankNonMedia,
+                ],
                 hasMoreBefore: false,
                 hasMoreAfter: false
             ),
@@ -1428,14 +1489,30 @@ struct SidebarGlobalSearchPagingTests {
             snippet.leading + snippet.match + snippet.trailing
         }
 
-        // Blank non-media row is excluded; media, sticker, and GIPHY rows carry non-empty preview labels.
-        #expect(page.results.map(\.messageId) == ["m-giphy", "m-voice", "m-sticker", "m-photo"])
+        // Blank non-media row is excluded; accepted media, rejected attachments, stickers, and GIPHY rows carry preview labels.
+        #expect(
+            page.results.map(\.messageId) == [
+                "m-giphy", "m-rejected-unreadable", "m-rejected-unsupported", "m-doc", "m-video", "m-voice",
+                "m-sticker", "m-photo",
+            ]
+        )
         for item in page.results {
             #expect(!snippetText(item.snippet).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         #expect(
             page.results.first { $0.messageId == "m-giphy" }.map { snippetText($0.snippet) }
                 == RemoteGiphyMedia.envelopePreviewText(for: giphyEnvelope))
+        #expect(
+            page.results.first { $0.messageId == "m-rejected-unsupported" }.map { snippetText($0.snippet) }
+                == L10n.string("Unsupported attachment"))
+        #expect(
+            page.results.first { $0.messageId == "m-rejected-unreadable" }.map { snippetText($0.snippet) }
+                == L10n.string("Attachment couldn’t be read"))
+        #expect(
+            page.results.first { $0.messageId == "m-doc" }.map { snippetText($0.snippet) }
+                == L10n.string("Attachment"))
+        #expect(
+            page.results.first { $0.messageId == "m-video" }.map { snippetText($0.snippet) } == L10n.string("Video"))
         #expect(
             page.results.first { $0.messageId == "m-sticker" }.map { snippetText($0.snippet) } == L10n.string("Sticker")
         )

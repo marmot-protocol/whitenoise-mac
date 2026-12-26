@@ -25,8 +25,8 @@ nonisolated struct ComposerDraftContents: Sendable {
 }
 
 nonisolated enum ComposerDraftStore {
-    /// A save that loses a revision race to a concurrent save or a finished file copy re-reads the
-    /// draft and tries again; more than this many in a row is a real failure.
+    /// A save or a file copy that loses a revision race to a concurrent save or a finished file copy
+    /// re-reads the draft and tries again; more than this many in a row is a real failure.
     static let maxSaveAttempts = 3
 
     /// The draft id an attachment is saved under; a restored one keeps the same `UUID`.

@@ -7,6 +7,7 @@ import AppKit
 import MarmotKit
 import SwiftUI
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -160,6 +161,88 @@ struct TranscriptTableViewTests {
             await chat.show(snapshot(messages: 32, mentionIn: 32))
             _ = await chat.host.steadyDrawing()
             #expect(requests.rows == [32])
+        }
+    }
+
+    /// A chat with sixty messages, of which the last thirty are unread.
+    private func halfReadChat() -> ConversationWindowSnapshotFfi {
+        var snapshot = ProjectionMigrationTests.conversationSnapshot(
+            sequence: 1, title: "Team", unreadCount: 30, firstUnreadMessageIdHex: "message-31",
+            anchorKind: .firstUnread)
+        snapshot.messages = (1...60).map { number in
+            ProjectionMigrationTests.conversationMessage(
+                timelineMessage(
+                    id: "message-\(number)", groupIdHex: "group", sender: "a", plaintext: "Message \(number)",
+                    recordedAt: UInt64(number)))
+        }
+        snapshot.header.avatarAsset = AvatarAssetFfi(
+            target: "group", reference: "picture", availability: .ready, acquisition: nil, contentRevision: 1,
+            byteCount: 1)
+        return snapshot
+    }
+
+    /// On a profile switch a chat is brought in twice, the second time before the first has put its
+    /// messages in. It opens at the first unread message all the same.
+    @Test func aChatBroughtInTwiceOpensAtTheFirstUnreadMessage() async throws {
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "a", timelineAt: 1),
+            showing: halfReadChat()
+        ) { chat in
+            chat.workspace.selection = nil
+            await chat.synchronize()
+
+            // Each pass reads the chat's picture before it puts the messages in: hold both there.
+            let passes = [AsyncFfiGate(), AsyncFfiGate()]
+            passes.forEach { $0.isEnabled = true }
+            let reads = OSAllocatedUnfairLock(initialState: 0)
+            chat.runtime.readAvatarAssetsHandler = { _ in
+                let read = reads.withLock { reads in
+                    defer { reads += 1 }
+                    return reads
+                }
+                if read < passes.count { await passes[read].passIfArmed() }
+                return []
+            }
+            chat.workspace.selection = .chat("group")
+            let first = Task { await chat.synchronize() }
+            await passes[0].waitUntilReached()
+            let second = Task { await chat.synchronize() }
+            await passes[1].waitUntilReached()
+            let model = try #require(chat.scope.selectedConversationModel)
+
+            passes[0].release()
+            #expect(await chat.host.settle(until: { model.hasPresentedWindow }))
+            // Time for the window to choose where to open, while there are no messages yet.
+            _ = await chat.host.settle(timeout: .milliseconds(300), until: { false })
+            #expect(!chat.workspace.transcript.isLoaded)
+            passes[1].release()
+            await first.value
+            await second.value
+
+            #expect(
+                await chat.host.settle(
+                    timeout: .seconds(20), until: { model.visibleMessageIds.contains("message-31") }))
+            #expect(!model.visibleMessageIds.contains("message-60"))
+        }
+    }
+
+    /// Going to another chat and back before the window redraws empties the transcript, but the
+    /// window never sees another chat that would bring the messages in.
+    @Test func aChatLeftAndReopenedAtOnceShowsItsMessages() async throws {
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: "group", title: "Team", preview: "", sender: "a", timelineAt: 1),
+            showing: halfReadChat()
+        ) { chat in
+            #expect(await chat.host.settle(until: { chat.model.visibleMessageIds.contains("message-31") }))
+
+            chat.workspace.selection = nil
+            chat.workspace.selection = .chat("group")
+            // The chat keeps its model. Forget what the transcript reported before it was emptied.
+            chat.model.setVisibleMessageIds([], isAtBottom: false)
+
+            #expect(await chat.host.settle(until: { chat.workspace.transcript.messages.count == 60 }))
+            #expect(await chat.host.settle(until: { chat.model.visibleMessageIds.contains("message-31") }))
+            #expect(!chat.model.visibleMessageIds.contains("message-60"))
         }
     }
 

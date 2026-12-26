@@ -831,9 +831,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
         #expect(state.activeAccountId == secondary.label)
         #expect(state.signedInAccounts.map(\.id) == [secondary.label])
-        if case .settings = state.selection {
-            Issue.record("Settings handoff must not take over the main window selection")
-        }
         #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
@@ -1069,7 +1066,6 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!router.canGoForward)
 
         #expect(state.activeAccountId == AccountItem.samples[1].id)
-        #expect(!state.isShowingSettings)
         #expect(router.accountID == AccountItem.samples[1].id)
         #expect(router.page == .relays)
         #expect(state.searchText.isEmpty)
@@ -1837,7 +1833,6 @@ struct SettingsTests: WorkspaceTestSupport {
         await state.bootstrap()
 
         #expect(runtime.auditOtlpConfigV5SetCallCount == 1)
-        #expect(runtime.auditOtlpConfigV5 == nil)
         #expect(state.backgroundStatus == nil)
         // Everything after the audit destination is still configured.
         #expect(runtime.productAnalyticsRuntimeConfigSetCallCount == 1)
@@ -1902,7 +1897,7 @@ struct SettingsTests: WorkspaceTestSupport {
         }
 
         let secondaryItem = try #require(state.accounts.first { $0.id == secondary.label })
-        state.prepareForActiveAccountSwitch(to: secondaryItem, preservingMessageCacheFor: nil)
+        state.prepareForActiveAccountSwitch(to: secondaryItem)
         try await state.configureObservabilityRuntime()
         runtime.releaseProductAnalyticsRuntimeConfigGate()
         try await stalePrimaryConfiguration
@@ -2818,10 +2813,7 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.handleNotificationUpdate(accountAUpdate)
-        state.prepareForActiveAccountSwitch(
-            to: AccountItem(summary: accountB),
-            preservingMessageCacheFor: nil
-        )
+        state.prepareForActiveAccountSwitch(to: AccountItem(summary: accountB))
         await state.handleNotificationUpdate(accountAUpdate)
         await state.handleNotificationUpdate(
             notificationUpdate(
@@ -2966,7 +2958,8 @@ struct SettingsTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        state.showSettings()
+        // Launch already opened the only chat.
+        state.selection = nil
         notificationCenter.simulateResponse([
             "accountRef": account.label,
             "accountIdHex": account.accountIdHex,
@@ -2974,7 +2967,7 @@ struct SettingsTests: WorkspaceTestSupport {
         ])
 
         #expect(state.activeAccountId == account.label)
-        #expect(state.selection == .chat("direct-group"))
+        #expect(await waitFor { state.selection == .chat("direct-group") })
     }
 
     @MainActor
@@ -3802,22 +3795,109 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(runtime.relayLists.inbox.relays == ["wss://inbox.example", "wss://new.example"])
     }
 
-    /// Leaving Relays cancels the page's load but not the core's read. Coming back starts no second
-    /// read while that one runs, so what it finds has to be kept.
+    /// A settings page that closes cancels its load, and MarmotKit drops an async read whose task is
+    /// cancelled. A page opened meanwhile waits for that read instead of starting its own, so what
+    /// the read finds has to arrive all the same.
     @MainActor
-    @Test func aRelayReadThatOutlivesItsPageFillsTheNextOne() async throws {
+    @Test func whatASettingsPageAskedForArrivesAfterItCloses() async {
+        let settings = SettingsViewModel(
+            account: AccountItem.samples[0], runtime: FakeMarmotRuntime(accounts: []))
+        let closedPage = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await settings.relays.load()
+            await settings.keyPackageSettings.loadLocalInventory()
+            await settings.quarantinedGroups.load()
+            await settings.storage.load()
+            await settings.diagnostics.load()
+        }
+        await closedPage.value
+
+        #expect(settings.relays.settings != nil)
+        #expect(settings.keyPackageSettings.hasLoadedInventory)
+        #expect(settings.keyPackageSettings.securityStatus != nil)
+        #expect(settings.quarantinedGroups.hasReadGroups)
+        #expect(settings.storage.policy != nil)
+        #expect(settings.diagnostics.auditSettings != nil)
+        #expect(settings.diagnostics.hasLoadedAuditLogs)
+        #expect(settings.diagnostics.retention.retention != nil)
+    }
+
+    /// A read that goes on after its page closed can end after something was changed on that page.
+    @MainActor
+    @Test func aStorageLimitSavedDuringAReadStays() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
-        runtime.relayListsGate.isEnabled = true
-        let model = RelaySettingsViewModel(accountRef: "Desktop Account", runtime: runtime)
-        let firstPage = Task { await model.load() }
-        while !runtime.relayListsGate.didReach { await Task.yield() }
-        firstPage.cancel()
-
+        let model = StorageSettingsViewModel(
+            accountRef: "account", runtime: runtime, attachmentPolicyController: nil)
         await model.load()
-        runtime.relayListsGate.release()
-        await firstPage.value
+        let limits = try #require(model.policy)
+        // The read sees the limit between two changes, and the second one goes back to the first value.
+        runtime.attachmentPolicy.retainedBytes += 1
+        let read = await heldSettingsRead(of: runtime) { await model.load() }
 
-        #expect(model.settings != nil)
+        await model.saveLimits(
+            retainedBytes: limits.retainedBytes, diskReserve: limits.diskReserve,
+            transferLimit: limits.transferLimit)
+        runtime.settingsReadGate.release()
+        await read.value
+
+        #expect(model.policy == limits)
+    }
+
+    @MainActor
+    @Test func aGroupRecoveredDuringAReadStaysGone() async {
+        let one = AppQuarantinedGroupFfi(groupIdHex: "one", reason: .openMlsGroupMissing)
+        let two = AppQuarantinedGroupFfi(groupIdHex: "two", reason: .openMlsGroupMissing)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.quarantinedGroupRecords = [one]
+        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
+        await model.load()
+        // The page does not show the second one yet.
+        runtime.quarantinedGroupRecords = [one, two]
+        let read = await heldSettingsRead(of: runtime) { await model.load() }
+
+        await model.retry("one")
+        runtime.settingsReadGate.release()
+        await read.value
+
+        #expect(model.groups == [two])
+    }
+
+    @MainActor
+    @Test func aRefreshOfTheKeyPackagesDuringAReadStays() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.localKeyPackagesGate.isEnabled = true
+        // The gate blocks a thread, so nothing may be left waiting at it when the test gives up.
+        defer {
+            runtime.localKeyPackagesGate.isEnabled = false
+            runtime.localKeyPackagesGate.release()
+        }
+        let model = KeyPackageSettingsViewModel(accountRef: "account", runtime: runtime)
+        let read = Task { await model.loadLocalInventory() }
+        let isHeld = await waitFor { runtime.localKeyPackagesGate.didReach }
+        try #require(isHeld)
+
+        runtime.keyPackages = [
+            AccountKeyPackageFfi(
+                accountRef: "account", accountIdHex: "account", keyPackageId: "new", keyPackageRefHex: "new",
+                eventIdHex: "new", publishedAt: 1_700_000_000, keyPackageBytes: 1_000, sourceRelays: [],
+                local: true, relay: true)
+        ]
+        await model.refresh()
+        runtime.localKeyPackagesGate.release()
+        await read.value
+
+        #expect(model.inventory.map(\.record.keyPackageId) == ["new"])
+    }
+
+    /// Starts `load` and returns once MarmotKit has its answer, which waits at the gate.
+    @MainActor
+    private func heldSettingsRead(
+        of runtime: FakeMarmotRuntime, _ load: @escaping @MainActor () async -> Void
+    ) async -> Task<Void, Never> {
+        runtime.settingsReadGate.isEnabled = true
+        let read = Task { await load() }
+        await runtime.settingsReadGate.waitUntilReached()
+        return read
     }
 
     @MainActor

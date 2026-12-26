@@ -98,17 +98,30 @@ struct MediaAttachmentDownloadsTests {
         #expect(await waitFor { line.stored == ["shown"] })
     }
 
-    /// A failed download leaves nothing behind, so Retry starts a new one.
-    @Test func aFailedDownloadCanBeRetried() async throws {
+    /// The tile and Save share a download. Whoever heard first that it failed and tried again at once
+    /// got the same failure, because the failed download was still in the line.
+    @Test func aFailedDownloadCanBeRetriedAtOnce() async throws {
         let line = DownloadLine(slots: 1)
         line.failing = ["shown"]
-        await #expect(throws: FakeMarmotRuntimeError.self) { try await line.request(shown).value }
-        #expect(await waitFor { !line.isWaiting(shown) })
+        @MainActor func fileOnSecondTry() async throws -> String {
+            do {
+                return try await line.file(shown, held: true)
+            } catch FakeMarmotRuntimeError.unused {
+                line.failing = []
+                return try await line.file(shown, held: true)
+            }
+        }
+        let tile = Task { try await fileOnSecondTry() }
+        #expect(await waitFor { line.fetched == ["shown"] })
+        let save = Task { try await fileOnSecondTry() }
+        #expect(await waitFor { line.requestCount == 2 })
+        line.finish("shown")
+        #expect(await waitFor { line.requestCount == 4 && line.fetched == ["shown", "shown"] })
+        line.finish("shown")
 
-        line.failing = []
-        #expect(try await line.request(shown).value == "shown")
+        #expect(try await tile.value == "shown")
+        #expect(try await save.value == "shown")
         #expect(line.fetched == ["shown", "shown"])
-        #expect(await waitFor { line.stored == ["shown"] })
     }
 
     fileprivate static func key(_ name: String) -> MessageMediaDiskCacheKey {
@@ -124,6 +137,7 @@ struct MediaAttachmentDownloadsTests {
 @MainActor
 private final class DownloadLine {
     let downloads: MediaAttachmentDownloads
+    private(set) var requestCount = 0
     private(set) var fetched: [String] = []
     private(set) var stored: [String] = []
     var failing: Set<String> = []
@@ -137,15 +151,18 @@ private final class DownloadLine {
 
     /// Asks for a file and returns its name once it is there. `held` leaves its download running
     /// until `finish`.
-    func request(_ key: MessageMediaDiskCacheKey, held: Bool = false) -> Task<String, Error> {
+    func file(_ key: MessageMediaDiskCacheKey, held: Bool = false) async throws -> String {
+        requestCount += 1
         let name = key.plaintextSha256
-        return Task {
-            try await downloads.file(
-                for: key,
-                fetch: { try await self.fetch(name, held: held) },
-                store: { _ in await self.store(name) }
-            ).fileName
-        }
+        return try await downloads.file(
+            for: key,
+            fetch: { try await self.fetch(name, held: held) },
+            store: { _ in await self.store(name) }
+        ).fileName
+    }
+
+    func request(_ key: MessageMediaDiskCacheKey, held: Bool = false) -> Task<String, Error> {
+        Task { try await file(key, held: held) }
     }
 
     func finish(_ name: String) {

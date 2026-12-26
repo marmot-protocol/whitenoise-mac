@@ -130,7 +130,7 @@ struct EmojiSetTests {
     }
 
     @MainActor
-    @Test func relaysAreSyncedOnceUnlessForcedButAnAuthorSearchAlwaysFetches() async throws {
+    @Test func relaysAreSyncedOnceButAnAuthorSearchAlwaysFetches() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let library = EmojiSetLibrary(accountRef: "account", runtime: runtime)
 
@@ -139,8 +139,7 @@ struct EmojiSetTests {
         #expect(runtime.syncEmojiSetsCallCount == 1)
 
         try await library.sync(search: String(repeating: "ab", count: 32))
-        try await library.sync(force: true)
-        #expect(runtime.syncEmojiSetsCallCount == 3)
+        #expect(runtime.syncEmojiSetsCallCount == 2)
     }
 
     @MainActor
@@ -163,7 +162,7 @@ struct EmojiSetTests {
         runtime.emojiSetAssetBytes = ["blob": try Self.png(), "wave": try Self.png()]
         let library = EmojiSetLibrary(accountRef: "account", runtime: runtime)
         try await library.install(Self.set())
-        let source = EmojiSetImageStore.Source.installed(try #require(library.installedEmoji.first))
+        let source = EmojiSetImageSource.installed(try #require(library.installedEmoji.first))
 
         library.images.load(source)
         library.images.load(source)
@@ -177,7 +176,7 @@ struct EmojiSetTests {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.emojiSetStore = [Self.set()]
         let store = EmojiSetImageStore(accountRef: "account", runtime: runtime)
-        let source = EmojiSetImageStore.Source.preview(
+        let source = EmojiSetImageSource.preview(
             coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
 
         store.load(source)
@@ -203,7 +202,7 @@ struct EmojiSetTests {
         defer { gate.release() }
         runtime.fetchEmojiSetAssetGate = gate
         let store = EmojiSetImageStore(accountRef: "account", runtime: runtime)
-        let source = EmojiSetImageStore.Source.preview(
+        let source = EmojiSetImageSource.preview(
             coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
 
         store.load(source)
@@ -234,7 +233,7 @@ struct EmojiSetTests {
         }
         runtime.fetchEmojiSetAssetGate = firstGate
         let store = EmojiSetImageStore(accountRef: "account", runtime: runtime)
-        let source = EmojiSetImageStore.Source.preview(
+        let source = EmojiSetImageSource.preview(
             coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
 
         store.load(source)

@@ -57,13 +57,6 @@ nonisolated enum EmojiSetPresentation {
         set.emoji.count { !CustomEmojiSendPolicy.isSendable($0.shortcode) }
     }
 
-    /// A pasted coordinate or `naddr`, trimmed and bounded. MDK validates it.
-    static func lookupInput(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.utf8.count <= 2_048 else { return nil }
-        return trimmed
-    }
-
     /// Whether a search names an author, which MDK can fetch from relays rather than only filter
     /// what is already stored. Only a complete npub or hex key counts, so typing one doesn't fetch
     /// at each keystroke.
@@ -218,21 +211,18 @@ final class EmojiSetLibrary {
         }
     }
 
-    /// Fetches the newest sets from relays (text only), once per account unless forced. A search
-    /// naming an author always fetches that author's sets. A caller arriving mid-sync shares its
-    /// outcome.
-    func sync(force: Bool = false, search: String? = nil) async throws {
+    /// Fetches the newest sets from relays (text only), once per account: one that failed is tried
+    /// again by the next request. A search naming an author always fetches that author's sets. A
+    /// caller arriving mid-sync shares its outcome.
+    func sync(search: String? = nil) async throws {
         guard let runtime else { return }
         if let search, EmojiSetPresentation.searchNamesAuthor(search) {
             _ = try await runtime.syncEmojiSets(
                 accountRef: accountRef, search: search.trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
-        if let syncing {
-            try await syncing.value
-            if !force { return }
-        }
-        guard force || !hasSynced else { return }
+        if let syncing { return try await syncing.value }
+        guard !hasSynced else { return }
         let task = Task { [accountRef] in
             _ = try await runtime.syncEmojiSets(accountRef: accountRef, search: nil)
         }
@@ -338,80 +328,33 @@ final class EmojiSetLibrary {
     }
 }
 
-/// Decoded emoji-set images: installed emoji read from MDK's local store, and previews of a set the
-/// person opened. Bounded, and a failed load stays failed until an explicit retry, so scrolling
-/// never re-dials a broken host.
-@MainActor
-@Observable
-final class EmojiSetImageStore {
-    enum Source: Hashable {
-        case installed(coordinate: String, shortcode: String, sha256: String)
-        case preview(coordinate: String, eventIdHex: String, shortcode: String)
+/// Where an emoji set's image comes from: MDK's local store for an installed emoji, the host the
+/// set's author chose for a set the person opened.
+enum EmojiSetImageSource: Hashable {
+    case installed(coordinate: String, shortcode: String, sha256: String)
+    case preview(coordinate: String, eventIdHex: String, shortcode: String)
 
-        var coordinate: String {
-            switch self {
-            case .installed(let coordinate, _, _), .preview(let coordinate, _, _): coordinate
-            }
-        }
-
-        static func installed(_ emoji: InstalledCustomEmojiFfi) -> Source {
-            .installed(coordinate: emoji.setCoordinate, shortcode: emoji.shortcode, sha256: emoji.sha256)
+    var coordinate: String {
+        switch self {
+        case .installed(let coordinate, _, _), .preview(let coordinate, _, _): coordinate
         }
     }
 
-    static let limit = 256
-    /// Large enough for a picker cell or a preview grid at 2x.
-    static let pixelSize: CGFloat = 128
-
-    private(set) var images: [Source: NSImage] = [:]
-    private(set) var failures: Set<Source> = []
-
-    @ObservationIgnored private let accountRef: String
-    @ObservationIgnored private let runtime: (any MarmotRuntime)?
-    @ObservationIgnored private var order: [Source] = []
-    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` or
-    /// `forget(setCoordinate:)` is asynchronous: the store drops the entry from `tasks`
-    /// immediately so a fresh `load(_:)` can register a replacement before the cancelled task
-    /// unwinds or resumes past an `await`. Cancellation alone cannot prevent a stale task from
-    /// evicting the replacement's entry or writing stale pixels; each load checks its token before
-    /// decoding, mutating, or cleaning up.
-    @ObservationIgnored private var nextTaskToken: UInt64 = 0
-    @ObservationIgnored private var tasks: [Source: (token: UInt64, task: Task<Void, Never>)] = [:]
-
-    init(accountRef: String, runtime: (any MarmotRuntime)?) {
-        self.accountRef = accountRef
-        self.runtime = runtime
+    static func installed(_ emoji: InstalledCustomEmojiFfi) -> EmojiSetImageSource {
+        .installed(coordinate: emoji.setCoordinate, shortcode: emoji.shortcode, sha256: emoji.sha256)
     }
+}
 
-    func image(for source: Source) -> NSImage? {
-        images[source]
-    }
+typealias EmojiSetImageStore = OnDemandImageStore<EmojiSetImageSource, NSImage>
 
-    func hasFailed(_ source: Source) -> Bool {
-        failures.contains(source)
-    }
-
-    /// Loads the image unless it is loaded, loading, or already failed.
-    func load(_ source: Source) {
-        guard runtime != nil, images[source] == nil, !failures.contains(source), tasks[source] == nil else { return }
-        nextTaskToken &+= 1
-        let token = nextTaskToken
-        tasks[source] = (
-            token: token,
-            task: Task { [weak self] in
-                await self?.fetch(source, token: token)
-            }
-        )
-    }
-
-    private func fetch(_ source: Source, token: UInt64) async {
-        defer {
-            if tasks[source]?.token == token { tasks[source] = nil }
+extension OnDemandImageStore where Key == EmojiSetImageSource, Image == NSImage {
+    convenience init(accountRef: String, runtime: (any MarmotRuntime)?) {
+        guard let runtime else {
+            self.init(limit: 0, fetch: nil)
+            return
         }
-        guard let runtime, !Task.isCancelled, tasks[source]?.token == token else { return }
-        let accountRef = accountRef
-        let data: Data?
-        do {
+        self.init(limit: 256) { source in
+            let data: Data
             switch source {
             case .installed(let coordinate, let shortcode, _):
                 data = try await runtime.readInstalledCustomEmoji(
@@ -423,53 +366,16 @@ final class EmojiSetImageStore {
                     shortcode: shortcode
                 ).bytes
             }
-        } catch {
-            data = nil
+            try Task.checkCancellation()
+            // Large enough for a picker cell or a preview grid at 2x.
+            return await RemoteImageLoader.shared.image(
+                for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data), maxPixelSize: 128
+            )?.nsImage
         }
-        guard !Task.isCancelled, tasks[source]?.token == token else { return }
-        let image: NSImage? =
-            if let data {
-                await RemoteImageLoader.shared.image(
-                    for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data),
-                    maxPixelSize: Self.pixelSize
-                )?.nsImage
-            } else { nil }
-        finish(source, token: token, image: image)
     }
 
-    /// Clears an earlier failure and loads again, for an explicit click.
-    func retry(_ source: Source) {
-        failures.remove(source)
-        load(source)
-    }
-
-    /// Drops a set's images and cancels its in-flight loads so a reinstall or update reads fresh
-    /// bytes without an earlier load writing stale pixels back.
+    /// Drops a set's images, so a reinstall or update reads fresh bytes.
     func forget(setCoordinate: String) {
-        for (source, entry) in tasks where source.coordinate == setCoordinate {
-            entry.task.cancel()
-            tasks[source] = nil
-        }
-        images = images.filter { $0.key.coordinate != setCoordinate }
-        order.removeAll { $0.coordinate == setCoordinate }
-        failures = failures.filter { $0.coordinate != setCoordinate }
-    }
-
-    func cancelAll() {
-        for entry in tasks.values { entry.task.cancel() }
-        tasks.removeAll()
-    }
-
-    private func finish(_ source: Source, token: UInt64, image: NSImage?) {
-        guard !Task.isCancelled, tasks[source]?.token == token else { return }
-        tasks[source] = nil
-        guard let image else {
-            failures.insert(source)
-            return
-        }
-        if images.updateValue(image, forKey: source) == nil { order.append(source) }
-        while order.count > Self.limit {
-            images[order.removeFirst()] = nil
-        }
+        forget { $0.coordinate == setCoordinate }
     }
 }

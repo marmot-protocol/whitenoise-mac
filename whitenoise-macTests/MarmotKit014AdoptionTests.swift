@@ -103,38 +103,38 @@ struct MarmotKit014AdoptionTests {
 
     // MARK: - Prompter
 
-    @Test func newerRequestDeclinesTheOlderOne() async {
+    @Test func newerRequestDeclinesTheOlderOne() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let first = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        let firstPrompt = await Self.awaitPrompt(prompter)
+        let firstPrompt = try await Self.awaitPrompt(prompter)
         let second = Task { await prompter.requestConsent(for: .commitUndelivered, isInvite: true) }
         #expect(await first.value == false)
-        let secondPrompt = await Self.awaitPrompt(prompter, other: firstPrompt?.id)
-        #expect(secondPrompt?.advisory == .commitUndelivered)
-        #expect(secondPrompt?.isInvite == true)
+        let secondPrompt = try await Self.awaitPrompt(prompter, other: firstPrompt.id)
+        #expect(secondPrompt.advisory == .commitUndelivered)
+        #expect(secondPrompt.isInvite)
 
         // A late answer for the first prompt cannot answer the second.
-        if let firstPrompt { prompter.resolve(id: firstPrompt.id, approved: true) }
+        prompter.resolve(id: firstPrompt.id, approved: true)
         #expect(prompter.prompt != nil)
-        if let secondPrompt { prompter.resolve(id: secondPrompt.id, approved: true) }
+        prompter.resolve(id: secondPrompt.id, approved: true)
         #expect(await second.value == true)
         #expect(prompter.prompt == nil)
     }
 
-    @Test func cancelPendingDeclines() async {
+    @Test func cancelPendingDeclines() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let request = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        _ = await Self.awaitPrompt(prompter)
+        _ = try await Self.awaitPrompt(prompter)
         prompter.cancelPending()
         #expect(await request.value == false)
     }
 
     /// A closed prompter has no alert host left, so it declines the waiting prompt and every later
     /// one without ever showing it.
-    @Test func closeDeclinesTheWaitingPromptAndEveryLaterOne() async {
+    @Test func closeDeclinesTheWaitingPromptAndEveryLaterOne() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let request = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        _ = await Self.awaitPrompt(prompter)
+        _ = try await Self.awaitPrompt(prompter)
         prompter.close()
         #expect(await request.value == false)
 
@@ -173,54 +173,6 @@ struct MarmotKit014AdoptionTests {
     }
 
     // MARK: - Workspace group changes
-
-    @Test func consentedProfileSaveIsAcknowledgedAndPublished() async throws {
-        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
-        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
-        state.groupProfileDraftName = "Renamed"
-        let prompter = GroupChangeAdvisoryPrompter()
-
-        let save = Task { await state.saveGroupProfile(advisory: prompter) }
-        let prompt = try #require(await Self.awaitPrompt(prompter))
-        #expect(prompt.advisory == .catchingUp)
-        #expect(prompt.isInvite == false)
-        prompter.resolve(id: prompt.id, approved: true)
-        await save.value
-
-        #expect(state.lastError == nil)
-        #expect(runtime.groupChangeAdvisoryAcknowledgements == ["catchingUp:\(groupIdHex)"])
-        #expect(runtime.updatedGroupProfile?.name == "Renamed")
-        #expect(runtime.updateGroupProfileCallCount == 2)
-    }
-
-    @Test func waitingLeavesTheGroupUnchangedWithTheDeclinedNote() async throws {
-        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
-        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCommitUndelivered(groupIdHex: groupIdHex)
-        state.groupProfileDraftName = "Renamed"
-        let prompter = GroupChangeAdvisoryPrompter()
-
-        let save = Task { await state.saveGroupProfile(advisory: prompter) }
-        let prompt = try #require(await Self.awaitPrompt(prompter))
-        prompter.resolve(id: prompt.id, approved: false)
-        await save.value
-
-        #expect(state.lastError == GroupChangeAdvisory.commitUndelivered.declinedMessage)
-        #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
-        #expect(runtime.updatedGroupProfile == nil)
-    }
-
-    /// With nobody to ask, the refusal is never acknowledged on the user's behalf.
-    @Test func noPrompterReportsTheRefusalAsDeclined() async throws {
-        let (runtime, state, groupIdHex) = try await Self.openGroupDetails()
-        runtime.groupChangeAdvisoryRefusals[groupIdHex] = .GroupCatchingUp(groupIdHex: groupIdHex)
-        state.groupProfileDraftName = "Renamed"
-
-        await state.saveGroupProfile()
-
-        #expect(state.lastError == GroupChangeAdvisory.catchingUp.declinedMessage)
-        #expect(runtime.groupChangeAdvisoryAcknowledgements.isEmpty)
-        #expect(runtime.updateGroupProfileCallCount == 1)
-    }
 
     /// Tearing down an account scope closes its advisory prompter so a late refusal from an
     /// in-flight group commit declines immediately instead of stranding `hasInFlightGroupCommit`.
@@ -279,27 +231,11 @@ struct MarmotKit014AdoptionTests {
 
     // MARK: - Helpers
 
-    private static func openGroupDetails() async throws -> (FakeMarmotRuntime, WorkspaceState, String) {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
-        runtime.installGroupDetails(details)
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let chat = try #require(state.activeChats.first)
-        await state.showGroupDetails(for: chat)
-        return (runtime, state, details.group.groupIdHex)
-    }
-
-    /// The prompt is published on the main actor as soon as the refused attempt returns; no disk,
-    /// Keychain or FFI work sits between, so yielding is enough to reach it.
+    /// Waits until a prompt is up, another one than `previous`.
     private static func awaitPrompt(
         _ prompter: GroupChangeAdvisoryPrompter, other previous: UUID? = nil
-    ) async -> GroupChangeAdvisoryPrompter.Prompt? {
-        for _ in 0..<10_000 {
-            if let prompt = prompter.prompt, prompt.id != previous { return prompt }
-            await Task.yield()
-        }
-        return nil
+    ) async throws -> GroupChangeAdvisoryPrompter.Prompt {
+        try #require(await waitFor { prompter.prompt != nil && prompter.prompt?.id != previous })
+        return try #require(prompter.prompt)
     }
 }

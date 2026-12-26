@@ -90,28 +90,9 @@ final class WorkspaceState {
     @ObservationIgnored var chatIndexByAccount: [String: [String: Int]] = [:]
     @ObservationIgnored var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
     @ObservationIgnored var archivedChatIndexByAccount: [String: [String: Int]] = [:]
-    /// Ids of the chats whose transcript window is currently cached in `messageTimelineStores`.
-    /// The message arrays themselves live only on the stores; tracking membership in a small set
-    /// (rather than a parallel `[String: [MessageItem]]`) avoids copying the open conversation's
-    /// window on every timeline delta while preserving the cached/not-cached distinction the
-    /// prune and reseed paths rely on.
-    @ObservationIgnored var cachedMessageChatIds: Set<String> = []
-    @ObservationIgnored var messageTimelineStores: [String: MessageTimelineStore] = [:]
-
-    /// Backing timeline snapshot for tests and non-UI lookups, derived from the per-chat stores.
-    /// Swift Observation tracks an observed dictionary as one property, so UI reads must still go
-    /// through `messageTimelineStores` to subscribe only to the selected chat's transcript
-    /// (whitenoise-mac#176); this derivation reads only `@ObservationIgnored` storage.
-    var messagesByChat: [String: [MessageItem]] {
-        var result: [String: [MessageItem]] = [:]
-        result.reserveCapacity(cachedMessageChatIds.count)
-        for id in cachedMessageChatIds {
-            if let store = messageTimelineStores[id] {
-                result[id] = store.messages
-            }
-        }
-        return result
-    }
+    /// The open chat's messages. Changing the chat or the profile starts an empty one, so nothing one
+    /// chat or profile has loaded can show in another.
+    private(set) var transcript = MessageTimelineStore()
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
     /// Single injectable owner of `UserDefaults`-backed app preferences.
@@ -130,8 +111,6 @@ final class WorkspaceState {
     @ObservationIgnored let quickReactionStore: any QuickReactionStoring
     /// Holds the one folder grant the user gave for downloads, so the panel appears once.
     @ObservationIgnored let mediaDownloadDestinationStore: any MediaDownloadDestinationStoring
-    @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
-    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
     @ObservationIgnored let mediaAttachmentDownloads = MediaAttachmentDownloads()
     @ObservationIgnored var isMediaDiskStoreGloballySuppressed = false
@@ -183,7 +162,10 @@ final class WorkspaceState {
     var activeAccountId: String? {
         didSet {
             // Two accounts can have the very same group and message open.
-            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+            if activeAccountId != oldValue {
+                messagePendingEditHistory = nil
+                startEmptyTranscript()
+            }
             updateSelectedChat()
         }
     }
@@ -193,8 +175,8 @@ final class WorkspaceState {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
             // was opened in; drop both when the selection changes so a stale dialog can't act on a
             // different chat. A message multi-selection is per conversation too: the shell's
-            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
-            // and back, or a chat whose model is not ready yet), so it ends here.
+            // `onChange(of: chat.id)` never sees a switch that remounts the conversation (to a chat
+            // whose model is not ready yet), so it ends here.
             if oldValue != selection {
                 if case .chat(let previousChatId) = oldValue, let activeAccountId {
                     let previousDraftKey = ComposerDraftKey(
@@ -207,9 +189,9 @@ final class WorkspaceState {
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()
+                startEmptyTranscript()
             }
             dismissGroupImagePickerIfSelectedChatUnavailable()
-            ensureSelectedMessageTimelineStore()
             persistSelectedChatForRestorationIfEnabled()
         }
     }
@@ -354,16 +336,7 @@ final class WorkspaceState {
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
         get { preferences.developerMode }
-        set {
-            preferences.developerMode = newValue
-            // Technical destinations hang off Developer mode and appear there only while this is
-            // on, so turning it off from a second window must not strand their readers.
-            if !newValue,
-                selection == .settings(.keyPackages) || selection == .settings(.quarantinedGroups)
-            {
-                selection = .settings(.developerMode)
-            }
-        }
+        set { preferences.developerMode = newValue }
     }
     var streamingDebugMode: Bool {
         get { preferences.streamingDebugMode }
@@ -414,8 +387,8 @@ final class WorkspaceState {
     /// Peer hex of the contact row whose direct chat is currently being created, so only
     /// that row shows a spinner.
     var creatingDirectChatIdHex: String?
-    /// Disappearing-message timer chosen on the name-group panel. Not a `createGroup`
-    /// parameter, so it is applied right after creation.
+    /// Disappearing-message timer chosen on the name-group panel, one of the options the group is
+    /// created with.
     var groupDraftRetentionSecs: UInt64 = 0
     /// Draft members MDK found no messaging setup for, by lowercased account id. Since MarmotKit
     /// 0.17 a create goes ahead with whoever is available, so these are filled in only by a create
@@ -452,7 +425,6 @@ final class WorkspaceState {
     @ObservationIgnored var discoveryResultsQuery = ""
     var newChatQuery = ""
     var newChatName = ""
-    var newChatDescription = ""
     var newChatRecipient: NewChatRecipient?
     var newChatRecipients: [NewChatRecipient] = []
     var replyDraftContext: MessageReplyContext? {
@@ -488,12 +460,6 @@ final class WorkspaceState {
     var contactDetailsTarget: NewChatRecipient?
     var isLoadingContactDetails = false
     @ObservationIgnored var contactDetailsLoadGeneration: UInt64 = 0
-    /// Conversations whose current roster also contains the contact whose details are open.
-    /// This deliberately includes the direct-message group between the two accounts.
-    var commonGroupsForContact: [ChatItem] = []
-    var isLoadingCommonGroups = false
-    var commonGroupsLoadHadFailures = false
-    @ObservationIgnored var commonGroupsLoadGeneration: UInt64 = 0
     /// Kind-3 follow relationships for the *active* account, keyed by lowercased account-id
     /// hex. A key that is absent means the relationship is still unknown — not "not
     /// followed" — unless `hasCompleteFollowList` is set. Read it through
@@ -551,9 +517,6 @@ final class WorkspaceState {
     var messageInfoTarget: MessageItem?
     var forwardingMessageIds: [String] = []
     var isForwardPickerPresented = false
-    var groupProfileDraftName = ""
-    var groupProfileDraftDescription = ""
-    var groupInviteMemberQuery = ""
     var isLoadingGroupDetails = false
     var isSavingGroupProfile = false
     var isInvitingGroupMember = false
@@ -562,7 +525,6 @@ final class WorkspaceState {
     var isArchivingGroup = false
     var isLeavingGroup = false
     var isUpdatingDisappearingMessages = false
-    var isSecureDeletingExpired = false
     var isDeletingGroupLocally = false
     /// Group whose local copy is being deleted, or `nil`. Lets a surface name the affected chat in
     /// its progress label; `isDeletingGroupLocally` remains the re-entrancy guard.
@@ -572,8 +534,6 @@ final class WorkspaceState {
     var groupTranscriptExportStatus: String?
     var mutatingGroupMemberId: String?
     var storageRootPath = MarmotClient.defaultStorageRootPath()
-    var timelinePagingByChat: [String: TimelinePagingState] = [:]
-    var timelineInitialLoadGroupId: String?
     var draftTextByConversation: [ComposerDraftKey: String] = [:]
     var composerMentionSelectionsByConversation: [ComposerDraftKey: [ComposerMentionSelection]] = [:]
     var replyDraftContextByConversation: [ComposerDraftKey: MessageReplyContext] = [:]
@@ -707,7 +667,7 @@ final class WorkspaceState {
     /// earlier load cannot clobber a newer snapshot or prematurely drop the shared spinner) and
     /// prevents a load resolving after group details are closed from repopulating closed UI state.
     /// `loadGroupDetails` is reachable concurrently for the same group from `showGroupDetails`,
-    /// `reloadSelectedGroupDetails`, `saveGroupProfile`, member-mutation paths, and
+    /// `reloadSelectedGroupDetails`, Edit Group Info, member-mutation paths, and
     /// `acceptGroupInvite`, and `applyGroupDetails` is completion-ordered, not request-ordered.
     /// Mirrors the settings-load generation guards (issues #2, #4)
     /// and uses the same wrapping-token overflow hardening (issue #182).
@@ -769,7 +729,8 @@ final class WorkspaceState {
     /// Per-group membership cache used by chat-list enrichment and timeline sender-name
     /// projection. Group rows already carry the latest group metadata; these call sites only
     /// need members to identify direct chats and provide member-name fallbacks, so cache just
-    /// that membership slice and invalidate it on membership-changing subscription events.
+    /// that membership slice. The open chat's is replaced when its group changes
+    /// (`FollowsGroupChanges`), any other chat's when it is opened.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's
@@ -844,18 +805,7 @@ final class WorkspaceState {
     /// from the Rust store. Incomplete lookups ignore the TTL and re-resolve every pass.
     static let peerProfileCacheTTL: TimeInterval = 300
 
-    static let activeAccountKey = AppPreferencesStore.Key.activeAccount
-    static let developerModeKey = AppPreferencesStore.Key.developerMode
-    static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
-    static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
-    static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
     static let deliveredNotificationKeyLimit = 256
-    /// Upper bound on the materialized live window, matching the runtime's
-    /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
-    /// before the oldest rows are trimmed (and `hasMoreBefore` is re-flagged), mirroring
-    /// `apply_projection_to_window` in the core so client-side delta application stays in
-    /// lockstep with the runtime's windowing.
-    static let timelineWindowLimit = 200
     /// Reconnect immediately once when a subscription stream ends, then use a capped
     /// backoff if a broken stream keeps ending during startup. This avoids silent
     /// listener death without tight-looping on an already-closed runtime channel.
@@ -957,57 +907,6 @@ final class WorkspaceState {
         var accountGeneration: UInt64
     }
 
-    struct MediaReferenceCacheKey: Hashable, Sendable {
-        var accountId: String
-        var groupIdHex: String
-    }
-
-    nonisolated struct MediaReferenceIndex: Sendable {
-        private struct Entry: Sendable {
-            var order: Int
-            var reference: MediaAttachmentReferenceFfi
-        }
-
-        private let referencesBySHA: [String: Entry]
-
-        init(records: [MediaRecordFfi]) {
-            var referencesBySHA: [String: Entry] = [:]
-            referencesBySHA.reserveCapacity(records.count * 2)
-            for (order, record) in records.enumerated() {
-                // Preserve `first(where:)` semantics from the old linear scan when duplicate
-                // hashes appear: the oldest record in list order wins for either SHA key.
-                if referencesBySHA[record.reference.plaintextSha256] == nil {
-                    referencesBySHA[record.reference.plaintextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-                if referencesBySHA[record.reference.ciphertextSha256] == nil {
-                    referencesBySHA[record.reference.ciphertextSha256] = Entry(
-                        order: order,
-                        reference: record.reference
-                    )
-                }
-            }
-            self.referencesBySHA = referencesBySHA
-        }
-
-        func resolvedReference(matching reference: MediaAttachmentReferenceFfi) -> MediaAttachmentReferenceFfi? {
-            let plaintextEntry = referencesBySHA[reference.plaintextSha256]
-            let ciphertextEntry = referencesBySHA[reference.ciphertextSha256]
-            switch (plaintextEntry, ciphertextEntry) {
-            case (let plaintext?, let ciphertext?):
-                return plaintext.order <= ciphertext.order ? plaintext.reference : ciphertext.reference
-            case (let plaintext?, nil):
-                return plaintext.reference
-            case (nil, let ciphertext?):
-                return ciphertext.reference
-            case (nil, nil):
-                return nil
-            }
-        }
-    }
-
     struct MediaDiskStoreTask {
         var accountId: String
         var token: UInt64
@@ -1029,7 +928,6 @@ final class WorkspaceState {
     init(
         accounts: [AccountItem] = [],
         chatsByAccount: [String: [ChatItem]] = [:],
-        messagesByChat: [String: [MessageItem]] = [:],
         localNotificationCenter: (any LocalNotificationCenter)? = nil,
         appActivityProvider: @escaping @MainActor () -> Bool = { NSApplication.shared.isActive },
         appActivationHandler: @escaping @MainActor (_ ignoringOtherApps: Bool) -> Void = {
@@ -1073,8 +971,6 @@ final class WorkspaceState {
     ) {
         self.accountRoster = AccountRoster(accounts: accounts)
         self.chatsByAccount = chatsByAccount.mapValues { Self.deduplicatedChats($0) }
-        self.messageTimelineStores = messagesByChat.mapValues { MessageTimelineStore.loaded(with: $0) }
-        self.cachedMessageChatIds = Set(messagesByChat.keys)
         self.localNotificationCenter = localNotificationCenter ?? MacLocalNotificationCenter()
         self.appActivityProvider = appActivityProvider
         self.appActivationHandler = appActivationHandler
@@ -1130,7 +1026,6 @@ final class WorkspaceState {
             guard case .open = response.action else { return }
             self?.handleNotificationResponse(response.userInfo)
         }
-        ensureSelectedMessageTimelineStore()
     }
 
     static func defaultConversationWindowVisibilityProvider() -> Bool {
@@ -1158,12 +1053,12 @@ final class WorkspaceState {
                 AccountItem.samples[1].id: Array(ChatItem.samples.dropFirst()),
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
-            messagesByChat: MessageItem.samples,
             preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id
         state.selection = .chat(ChatItem.samples[0].id)
+        state.transcript.replace(with: MessageItem.samples[ChatItem.samples[0].id] ?? [])
         return state
     }
 
@@ -1251,7 +1146,7 @@ final class WorkspaceState {
         updateSelectedChat()
     }
 
-    func removeChatFromList(chatId: String, forAccountId accountId: String) -> [ChatItem] {
+    func removeChatFromList(chatId: String, forAccountId accountId: String) {
         var chats = chatsByAccount[accountId] ?? []
         if let index = chatIndex(accountId: accountId, chatId: chatId) {
             chats.remove(at: index)
@@ -1267,14 +1162,13 @@ final class WorkspaceState {
 
             reindexChats(forAccountId: accountId, startingAt: index)
             updateSelectedChat()
-            return chats
+            return
         }
 
         let originalCount = chats.count
         chats.removeAll { $0.id == chatId }
-        guard chats.count != originalCount else { return chats }
+        guard chats.count != originalCount else { return }
         setChats(chats, forAccountId: accountId)
-        return chats
     }
 
     func removeChats(forAccountId accountId: String) {
@@ -1437,62 +1331,9 @@ final class WorkspaceState {
         if chat != selectedChat { selectedChat = chat }
     }
 
-    @discardableResult
-    func ensureMessageTimelineStore(for groupIdHex: String) -> MessageTimelineStore {
-        if let store = messageTimelineStores[groupIdHex] {
-            return store
-        }
-        // A chat is only ever cached while its store exists (`cachedMessageChatIds` is kept a
-        // subset of `messageTimelineStores`), so a missing store means there is nothing to seed.
-        let store = MessageTimelineStore()
-        messageTimelineStores[groupIdHex] = store
-        return store
-    }
-
-    func ensureSelectedMessageTimelineStore() {
-        guard let selectedChat else { return }
-        ensureMessageTimelineStore(for: selectedChat.id)
-    }
-
-    var selectedMessages: [MessageItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messages ?? []
-    }
-
-    var selectedTimelineDisplayItems: [TimelineMessageDisplayItem] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.displayItems ?? []
-    }
-
-    func refreshTimelineDisplayItems(referenceDate: Date, locale: Locale) {
-        for store in messageTimelineStores.values {
-            store.refreshDisplayItems(referenceDate: referenceDate, locale: locale)
-        }
-    }
-
-    var selectedMessageIDs: [String] {
-        guard let selectedChat else { return [] }
-        return messageTimelineStores[selectedChat.id]?.messageIDs ?? []
-    }
-
-    var selectedTimelinePaging: TimelinePagingState {
-        guard let selectedChat else { return .empty }
-        return timelinePagingByChat[selectedChat.id] ?? .empty
-    }
-
-    var selectedTimelineIsLoadingInitialPage: Bool {
-        guard let selectedChat else { return false }
-        return timelineInitialLoadGroupId == selectedChat.id
-            && !(messageTimelineStores[selectedChat.id]?.isLoaded ?? false)
-    }
-
-    func timelineMessage(groupIdHex: String, messageId: String) -> MessageItem? {
-        messageTimelineStores[groupIdHex]?.lookup[messageId]
-    }
-
-    func selectedTimelineContainsMessage(_ messageId: String) -> Bool {
-        guard let selectedChat else { return false }
-        return messageTimelineStores[selectedChat.id]?.containsMessage(id: messageId) ?? false
+    func startEmptyTranscript() {
+        transcript = MessageTimelineStore()
+        pruneMediaDownloadCache(keeping: nil)
     }
 
     var marmotBuildSummary: String {
@@ -1817,11 +1658,6 @@ final class WorkspaceState {
             auditOtlpConfig: auditOtlpConfig,
             productAnalyticsRuntimeConfig: productAnalyticsRuntimeConfig
         )
-    }
-
-    var isShowingSettings: Bool {
-        if case .settings = selection { return true }
-        return false
     }
 }
 

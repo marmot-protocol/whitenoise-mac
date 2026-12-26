@@ -44,10 +44,6 @@ enum GroupInviteOutcome: Equatable {
     case failed(String)
     case ignored
 
-    var didInvite: Bool {
-        self == .invited
-    }
-
     var errorMessage: String? {
         if case .failed(let message) = self { return message }
         return nil
@@ -60,7 +56,7 @@ extension WorkspaceState {
         let generation = claimConversationMetadataGeneration(for: chat.id)
         let epoch = conversationMetadataEpoch
 
-        guard !chat.isDirect, let client, let activeAccount, let accountId = activeAccountId else {
+        guard let client, let activeAccount, let accountId = activeAccountId else {
             if conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
             {
@@ -83,6 +79,15 @@ extension WorkspaceState {
                 conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
             else { return }
+            // Only a chat whose members something has asked for: storing them looks up everyone's
+            // profile on the relays.
+            if groupMemberDetailsCache[chat.id] != nil || groupMemberDetailsLookups[chat.id] != nil {
+                storeGroupMembers(
+                    resolvedDetails.members,
+                    welcomerAccountIdHex: resolvedDetails.group.welcomerAccountIdHex,
+                    for: chat.id
+                )
+            }
             conversationMetadataByChat[chat.id] = ConversationMetadata(
                 memberCount: resolvedDetails.members.count,
                 disappearingMessageSecs: resolvedDetails.group.disappearingMessageSecs,
@@ -90,7 +95,9 @@ extension WorkspaceState {
                 reinitSuccessorGroupIdHex: resolvedDetails.group.successorGroupIdHex
             )
         } catch {
+            // A read the group's next change cancelled says nothing about what is shown.
             guard
+                !Task.isCancelled,
                 activeAccountId == accountId,
                 conversationMetadataEpoch == epoch,
                 conversationMetadataGenerationByChat[chat.id] == generation
@@ -119,11 +126,8 @@ extension WorkspaceState {
             groupDetailsSnapshot = nil
             isLoadingGroupDetails = true
         }
-        groupInviteMemberQuery = ""
         groupTranscriptExportStatus = nil
         isGroupDetailsPresented = true
-        // The chat info's groups in common belong to its own `GroupsInCommonViewModel`; the
-        // workspace's list is the contact profile's, which slides in over this pane.
         if chat.isDirect {
             async let details: Void = loadGroupDetails(groupIdHex: chat.id)
             // Chat info doubles as the peer's profile for a 1:1 conversation, so it carries the
@@ -147,10 +151,6 @@ extension WorkspaceState {
         closeContactDetails()
         isGroupDetailsPresented = false
         groupDetailsSnapshot = nil
-        groupProfileDraftName = ""
-        groupProfileDraftDescription = ""
-        groupInviteMemberQuery = ""
-        clearCommonGroups()
         // Invalidate any in-flight load so a stale completion cannot repopulate closed details or
         // resurrect the spinner; this also clears `isLoadingGroupDetails`. See issue #135.
         invalidateGroupDetailsLoad()
@@ -164,8 +164,7 @@ extension WorkspaceState {
         npub: String = "",
         displayName: String?,
         pictureURL: String?,
-        imagePayload: DownloadedMediaPayload? = nil,
-        excludingGroupIdHex: String? = nil
+        imagePayload: DownloadedMediaPayload? = nil
     ) async {
         let accountIdHex = accountIdHex.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !accountIdHex.isEmpty, let client, let activeAccount else { return }
@@ -174,7 +173,7 @@ extension WorkspaceState {
             imagePayload
             ?? ContactAvatarPayload.find(
                 accountIdHex: accountIdHex,
-                messages: selectedChat.flatMap { messageTimelineStores[$0.id]?.messages } ?? [],
+                messages: transcript.messages,
                 chats: activeChats
             )
 
@@ -197,10 +196,6 @@ extension WorkspaceState {
         lastError = nil
 
         async let followStatus: Void = refreshFollowStatus(forContactIdHex: accountIdHex)
-        async let commonGroups: Void = loadCommonGroups(
-            forContactIdHex: accountIdHex,
-            excludingGroupIdHex: excludingGroupIdHex
-        )
         let resolved = await resolvedPeerFFI(
             accountIdHex: accountIdHex,
             activeAccount: activeAccount,
@@ -234,7 +229,6 @@ extension WorkspaceState {
             about: resolved?.profileAbout
         )
         await followStatus
-        await commonGroups
         if contactDetailsLoadGeneration == generation {
             isLoadingContactDetails = false
         }
@@ -258,10 +252,7 @@ extension WorkspaceState {
             accountIdHex: member.id,
             npub: member.npub,
             displayName: member.profileName,
-            pictureURL: nil,
-            // A member row is only reachable from the open conversation's details, so that
-            // conversation is the one group the viewer already knows they share.
-            excludingGroupIdHex: groupDetailsSnapshot?.groupIdHex
+            pictureURL: nil
         )
     }
 
@@ -274,8 +265,7 @@ extension WorkspaceState {
             accountIdHex: message.senderAccountIdHex,
             displayName: message.publishedSenderName ?? (hasNickname ? nil : message.senderName),
             pictureURL: message.senderPictureURL,
-            imagePayload: message.senderImagePayload,
-            excludingGroupIdHex: message.groupIdHex
+            imagePayload: message.senderImagePayload
         )
     }
 
@@ -285,7 +275,6 @@ extension WorkspaceState {
         isLoadingContactDetails = false
         invalidateFollowStatusRead()
         invalidateFollowMutation()
-        clearCommonGroups()
     }
 
     func messageContact(_ contact: NewChatRecipient) async {
@@ -296,63 +285,10 @@ extension WorkspaceState {
         await startDirectChat(with: contact)
     }
 
-    /// Collect the groups the viewer shares with a contact.
-    ///
-    /// `excludingGroupIdHex` drops the conversation the contact was opened from: the group whose
-    /// details are already on screen is not a group "in common", it is the group you are in.
-    func loadCommonGroups(forContactIdHex contactIdHex: String, excludingGroupIdHex: String? = nil) async {
-        guard let client, let activeAccount, let accountId = activeAccountId else {
-            clearCommonGroups()
-            return
-        }
-
-        commonGroupsLoadGeneration &+= 1
-        let generation = commonGroupsLoadGeneration
-        commonGroupsForContact = []
-        commonGroupsLoadHadFailures = false
-        isLoadingCommonGroups = true
-        defer {
-            if commonGroupsLoadGeneration == generation {
-                isLoadingCommonGroups = false
-            }
-        }
-
-        let normalizedContactId = contactIdHex.lowercased()
-        let chats = GroupsInCommon.candidates(
-            from: (chatsByAccount[accountId] ?? []) + (archivedChatsByAccount[accountId] ?? []),
-            excludingGroupIdHex: excludingGroupIdHex
-        )
-
-        for chat in chats {
-            guard commonGroupsLoadGeneration == generation, activeAccountId == accountId else { return }
-            guard
-                let members = await cachedGroupMembers(
-                    groupIdHex: chat.id,
-                    account: activeAccount,
-                    client: client
-                )
-            else {
-                commonGroupsLoadHadFailures = true
-                continue
-            }
-            guard commonGroupsLoadGeneration == generation, activeAccountId == accountId else { return }
-            if members.contains(where: { $0.memberIdHex.lowercased() == normalizedContactId }) {
-                commonGroupsForContact.append(chat)
-            }
-        }
-    }
-
     func openCommonGroup(_ chat: ChatItem) {
         closeContactDetails()
         closeGroupDetails()
         selectChat(chat)
-    }
-
-    func clearCommonGroups() {
-        commonGroupsLoadGeneration &+= 1
-        commonGroupsForContact = []
-        isLoadingCommonGroups = false
-        commonGroupsLoadHadFailures = false
     }
 
     static func chooseTranscriptExportDestination(suggestedFilename: String) -> URL? {
@@ -451,126 +387,6 @@ extension WorkspaceState {
         await loadGroupDetails(groupIdHex: selectedChat.id)
     }
 
-    /// `advisory` asks before an advisory refusal (`GroupCatchingUp`, `GroupCommitUndelivered`) is
-    /// acknowledged and retried; without one the refusal is reported as declined. The same holds
-    /// for every group change below that takes it.
-    func saveGroupProfile(advisory: GroupChangeAdvisoryPrompter? = nil) async {
-        guard let client,
-            let activeAccount,
-            let snapshot = groupDetailsSnapshot,
-            !hasInFlightGroupCommit
-        else { return }
-        let trimmedName = groupProfileDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedDescription = groupProfileDraftDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An unnamed group's editor starts empty, and saving only its description must leave it
-        // unnamed: `nil` tells MDK to keep the name as it is. Sending the "Unnamed group"
-        // placeholder instead would publish it, localized, as the group's real name to everyone.
-        guard !trimmedName.isEmpty || snapshot.customName == nil else {
-            lastError = L10n.string("Group name cannot be empty.")
-            return
-        }
-
-        lastError = nil
-        isSavingGroupProfile = true
-        defer { isSavingGroupProfile = false }
-
-        do {
-            _ = try await GroupChangeAdvisoryRetry.perform(
-                prompter: advisory, runtime: client, accountRef: activeAccount.accountRef,
-                groupIdHex: snapshot.groupIdHex
-            ) {
-                try await client.updateGroupProfile(
-                    accountRef: activeAccount.accountRef,
-                    groupIdHex: snapshot.groupIdHex,
-                    name: trimmedName.isEmpty ? nil : trimmedName,
-                    description: trimmedDescription
-                )
-            }
-            await reloadChats(forceFreshSnapshot: true)
-            await loadGroupDetails(groupIdHex: snapshot.groupIdHex)
-        } catch {
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
-    func inviteMemberToSelectedGroup(advisory: GroupChangeAdvisoryPrompter? = nil) async {
-        guard let client,
-            let activeAccount,
-            let snapshot = groupDetailsSnapshot,
-            !hasInFlightGroupCommit
-        else { return }
-        let accountId = activeAccount.id
-        let groupIdHex = snapshot.groupIdHex
-        let query = groupInviteMemberQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard looksLikeMemberRef(query) else {
-            lastError = L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")
-            return
-        }
-        let generation = beginGroupDetailsMutation()
-
-        lastError = nil
-        isInvitingGroupMember = true
-        defer { isInvitingGroupMember = false }
-
-        do {
-            let memberRef = try await memberRefCandidate(for: query)
-            let normalized = try await FFIExecutor.run {
-                try client.normalizeMemberRef(memberRef: memberRef)
-            }
-            guard
-                isCurrentGroupDetailsMutation(
-                    generation: generation,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else { return }
-            let result = try await GroupChangeAdvisoryRetry.perform(
-                prompter: advisory, isInvite: true, runtime: client, accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            ) {
-                try await client.inviteMembersDetailed(
-                    accountRef: activeAccount.accountRef,
-                    groupIdHex: groupIdHex,
-                    memberRefs: [normalized.npub]
-                )
-            }
-            guard
-                isCurrentGroupDetailsMutation(
-                    generation: generation,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else { return }
-            // MDK reports an unavailable member as an outcome, not an error. With nobody added there
-            // was no commit: the identifier stays in the field, the group details (and any unsaved
-            // profile draft) are left alone, and the error line names what was typed.
-            guard result.invite.summary != nil else {
-                let typed = NewChatRecipient(
-                    sourceQuery: query, memberRef: normalized.npub, accountIdHex: normalized.accountIdHex,
-                    npub: normalized.npub, displayName: query, pictureURL: nil)
-                let report = MemberResolutionReport(outcomes: result.invite.memberOutcomes, recipients: [typed])
-                lastError =
-                    report.nothingAddedMessage
-                    ?? String(format: L10n.string("%@ isn't on White Noise yet, so they can't be added."), typed.title)
-                return
-            }
-            applyGroupDetails(result.details, managementState: result.managementState)
-            groupInviteMemberQuery = ""
-            await reloadChats(forceFreshSnapshot: true)
-        } catch {
-            guard
-                isCurrentGroupDetailsMutation(
-                    generation: generation,
-                    accountId: accountId,
-                    groupIdHex: groupIdHex
-                )
-            else { return }
-            // The typed identifier never became a `NewChatRecipient`, so there is no display name
-            // to name — the taxonomy still keeps the raw `MarmotKitError` dump off the screen.
-            lastError = ChatCreationFailure.message(for: error, candidates: [])
-        }
-    }
-
     /// Staged recipients the core hasn't refused, in the order the sheet lists them.
     func reachableInviteRecipients(_ recipients: [NewChatRecipient]) -> [NewChatRecipient] {
         recipients.filter { !unreachableInviteMemberIdHexes.contains($0.accountIdHex.lowercased()) }
@@ -595,6 +411,10 @@ extension WorkspaceState {
     /// draft does), never by `npub` alone, which silently dropped npub-less people from the invite.
     /// Returns a typed outcome so the add-members sheet shows its own errors without touching
     /// global `lastError` on the Group Details pane behind it.
+    ///
+    /// `advisory` asks before an advisory refusal (`GroupCatchingUp`, `GroupCommitUndelivered`) is
+    /// acknowledged and retried; without one the refusal is reported as declined. The same holds
+    /// for every group change below that takes it.
     @discardableResult
     func inviteMembers(
         _ recipients: [NewChatRecipient],
@@ -728,20 +548,6 @@ extension WorkspaceState {
             groupIdHex: chat.id, confirmAdminStepDown: confirmAdminStepDown, advisory: advisory)
     }
 
-    func acceptSelectedGroupInvite() async {
-        guard let snapshot = groupDetailsSnapshot else { return }
-        await acceptGroupInvite(groupIdHex: snapshot.groupIdHex)
-    }
-
-    func declineSelectedGroupInvite(
-        confirmAdminStepDown: (@MainActor () async -> Bool)? = nil,
-        advisory: GroupChangeAdvisoryPrompter? = nil
-    ) async {
-        guard let snapshot = groupDetailsSnapshot else { return }
-        await declineGroupInvite(
-            groupIdHex: snapshot.groupIdHex, confirmAdminStepDown: confirmAdminStepDown, advisory: advisory)
-    }
-
     func promoteGroupMember(_ member: GroupMemberItem, advisory: GroupChangeAdvisoryPrompter? = nil) async {
         await mutateGroupMember(member, action: .promote, advisory: advisory)
     }
@@ -849,9 +655,8 @@ extension WorkspaceState {
     //
     // Both actions are offered by the sidebar row context menu and by the group-details inspector,
     // and both surfaces run these exact methods — the policy in `ChatDestructiveActions` decides
-    // *whether* to offer them, and nothing here is snapshot-coupled. This mirrors the invite
-    // convention above (`acceptGroupInvite(for:)` / `acceptSelectedGroupInvite()`): one
-    // `groupIdHex`-keyed implementation plus thin adapters.
+    // *whether* to offer them, and nothing here is snapshot-coupled: one `groupIdHex`-keyed
+    // implementation plus thin adapters.
     //
     // Leaving is two-phase because a chat-list row cannot know whether leaving is legal:
     // `ChatListRowFfi` carries membership, but `canLeave` / `isLastAdmin` live only on
@@ -1168,7 +973,6 @@ extension WorkspaceState {
                 groupIdHex: groupIdHex
             )
             guard activeAccountId == accountId else { return }
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()
             }
@@ -1469,7 +1273,6 @@ extension WorkspaceState {
                 if activeAccountId == accountId, contactDetailsTarget != nil { closeContactDetails() }
                 leaveActiveConversation()
                 selection = nil
-                pruneMessageCache(keeping: nil)
             }
             await reloadChats(forceFreshSnapshot: true)
             return nil
@@ -1545,22 +1348,6 @@ extension WorkspaceState {
         }
     }
 
-    func secureDeleteExpiredMessages(groupIdHex: String) async {
-        guard let client, let activeAccount, !isSecureDeletingExpired else { return }
-        lastError = nil
-        isSecureDeletingExpired = true
-        defer { isSecureDeletingExpired = false }
-
-        do {
-            _ = try await client.secureDeleteExpired(
-                accountRef: activeAccount.accountRef,
-                groupIdHex: groupIdHex
-            )
-        } catch {
-            lastError = UserFacingError.message(for: error)
-        }
-    }
-
     /// Remove a group from local storage only (no relay/leave traffic). Used to
     /// clear a stale or declined conversation from this device.
     ///
@@ -1589,11 +1376,11 @@ extension WorkspaceState {
         }
 
         do {
-            _ = try await client.deleteGroupLocal(
+            try await ChatDeletion.delete(
+                in: self, client: client, accountId: accountId,
                 accountRef: accountRef,
                 groupIdHex: groupIdHex
             )
-            clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
             guard activeAccountId == accountId else { return }
             if groupDetailsSnapshot?.groupIdHex == groupIdHex {
                 closeGroupDetails()
@@ -1601,7 +1388,6 @@ extension WorkspaceState {
             if case .chat(let selectedGroupId) = selection, selectedGroupId == groupIdHex {
                 leaveActiveConversation()
                 selection = nil
-                pruneMessageCache(keeping: nil)
             }
             await reloadChats(forceFreshSnapshot: true)
         } catch {
@@ -1774,11 +1560,8 @@ extension WorkspaceState {
         let resolvedMlsState =
             mlsState
             ?? (groupDetailsSnapshot?.groupIdHex == details.group.groupIdHex ? groupDetailsSnapshot?.mlsState : nil)
-        let snapshot = groupDetailsSnapshot(
+        groupDetailsSnapshot = groupDetailsSnapshot(
             from: details, managementState: managementState, mlsState: resolvedMlsState)
-        groupDetailsSnapshot = snapshot
-        groupProfileDraftName = snapshot.customName ?? ""
-        groupProfileDraftDescription = snapshot.description
     }
 
     func beginGroupDetailsLoad() -> UInt64 {
@@ -1860,26 +1643,28 @@ extension WorkspaceState {
         account: AccountItem,
         client: any MarmotRuntime
     ) async -> [GroupMemberDetailsFfi]? {
+        // The copies and the lookups are the active account's, and another of your accounts can be in the
+        // same group: whoever still asks for an account you have left reads for itself.
+        guard activeAccountId == account.id else {
+            return try? await client.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex).members
+        }
         if let cached = groupMemberDetailsCache[groupIdHex] {
             return cached
         }
-        if let lookup = groupMemberDetailsLookups[groupIdHex] {
-            return await lookup.task.value?.members
+        let lookup: GroupMemberDetailsLookup
+        if let running = groupMemberDetailsLookups[groupIdHex] {
+            lookup = running
+        } else {
+            nextGroupMemberDetailsLookupToken += 1
+            let accountRef = account.accountRef
+            lookup = GroupMemberDetailsLookup(
+                token: nextGroupMemberDetailsLookupToken,
+                task: Task { try? await client.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex) })
+            groupMemberDetailsLookups[groupIdHex] = lookup
         }
 
-        nextGroupMemberDetailsLookupToken += 1
-        let token = nextGroupMemberDetailsLookupToken
-        let accountRef = account.accountRef
-        let task = Task { () -> GroupDetailsFfi? in
-            try? await client.groupDetails(
-                accountRef: accountRef,
-                groupIdHex: groupIdHex
-            )
-        }
-        groupMemberDetailsLookups[groupIdHex] = GroupMemberDetailsLookup(token: token, task: task)
-
-        let details = await task.value
-        if groupMemberDetailsLookups[groupIdHex]?.token == token {
+        let details = await lookup.task.value
+        if groupMemberDetailsLookups[groupIdHex]?.token == lookup.token {
             groupMemberDetailsLookups[groupIdHex] = nil
             if activeAccountId == account.id, let details {
                 storeGroupMembers(
@@ -1889,7 +1674,8 @@ extension WorkspaceState {
                 )
             }
         }
-        return details?.members
+        // Whoever stored a newer list meanwhile cancelled this lookup. Its callers get that list.
+        return (activeAccountId == account.id ? groupMemberDetailsCache[groupIdHex] : nil) ?? details?.members
     }
 
     /// The account that sent the welcome for `groupIdHex`, once the app has read that group's

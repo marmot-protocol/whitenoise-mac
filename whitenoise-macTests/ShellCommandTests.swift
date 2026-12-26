@@ -262,10 +262,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
                 in: workspace
             )
         }
-        for _ in 0..<200 where !runtime.didReachListAccountsGate {
-            await Task.yield()
-        }
-        #expect(runtime.didReachListAccountsGate)
+        #expect(await waitFor { runtime.didReachListAccountsGate })
         coordinator.synchronize()
         #expect(workspace.activeAccountId == nil)
 
@@ -335,9 +332,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         await conversation.setSnapshotObserver { _ in }
         conversation.start()
         defer { conversation.stop() }
-        for _ in 0..<200 where !conversation.hasPresentedWindow {
-            await Task.yield()
-        }
+        #expect(await waitFor { conversation.hasPresentedWindow })
 
         await ChatMenuActions(workspace: workspace, chat: unreadChat).markAsRead(conversation: conversation)
 
@@ -373,9 +368,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         await conversation.setSnapshotObserver { _ in }
         conversation.start()
         defer { conversation.stop() }
-        for _ in 0..<200 where !conversation.hasPresentedWindow {
-            await Task.yield()
-        }
+        #expect(await waitFor { conversation.hasPresentedWindow })
         #expect(conversation.snapshot?.hasMoreAfter == true)
         let window = try #require(runtime.openedConversationWindows[groupId])
         // Exhaust returnToLatest()'s single stale retry so fetching the latest page fails.
@@ -394,7 +387,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
             isDirect: false
         )
         let olderMessageId = String(repeating: "b", count: 64)
-        workspace.ensureMessageTimelineStore(for: groupId).replace(
+        workspace.transcript.replace(
             with: [
                 MessageItem(
                     id: olderMessageId,
@@ -481,9 +474,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         await conversation.setSnapshotObserver { _ in }
         conversation.start()
         defer { conversation.stop() }
-        for _ in 0..<200 where !conversation.hasPresentedWindow {
-            await Task.yield()
-        }
+        #expect(await waitFor { conversation.hasPresentedWindow })
 
         let unreadChat = ChatItem(
             id: groupId,
@@ -602,7 +593,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         // Seed workspace's timeline store with an older message while pausing snapshot presentation
         // so the store lags the authoritative tail snapshot installed on the model.
         let olderMessageId = String(repeating: "1", count: 64)
-        workspace.ensureMessageTimelineStore(for: groupId).replace(
+        workspace.transcript.replace(
             with: [
                 MessageItem(
                     id: olderMessageId,

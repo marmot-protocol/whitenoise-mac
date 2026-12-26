@@ -234,18 +234,13 @@ final class PeerPqKeyAlertsViewModel {
 
     private func runEventsLoop() async {
         guard let runtime else { return }
-        do {
-            let subscription = try runtime.subscribeEvents()
-            while !Task.isCancelled && !isStopped {
-                guard let event = try await runtime.nextEvent(subscription: subscription) else { return }
-                if case .peerPqKeyAlertsChanged(let eventAccountIdHex, _) = event,
-                    eventAccountIdHex.lowercased() == accountIdHex
-                {
-                    refresh()
-                }
+        for await event in runtime.events() {
+            guard !isStopped else { return }
+            if case .peerPqKeyAlertsChanged(let eventAccountIdHex, _) = event,
+                eventAccountIdHex.lowercased() == accountIdHex
+            {
+                refresh()
             }
-        } catch {
-            // Cancelled or runtime shut down.
         }
     }
 }

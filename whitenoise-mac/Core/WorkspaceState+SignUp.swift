@@ -126,8 +126,8 @@ extension WorkspaceState {
                     .first { AccountItem(summary: $0).accountRef == createdAccountRef }
             }
             if let accountToBringOnline {
-                // Same ordering rule as `signUp()` / `login()`: wait until `start()` succeeds so a
-                // failure leaves the previously ready account intact (#333).
+                // Same ordering rule as `login()`: wait until `start()` succeeds so a failure
+                // leaves the previously ready account intact (#333).
                 try await bringRuntimeOnline(client)
                 try await refreshAccounts(preferred: accountToBringOnline)
             }

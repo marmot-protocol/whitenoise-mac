@@ -10,7 +10,7 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// A group the person could be added to, with the roster size its row shows.
+/// A group the person could be added to, with the member count its row shows.
 nonisolated struct AddableGroup: Identifiable, Equatable {
     let chat: ChatItem
     let memberCount: Int
@@ -19,21 +19,24 @@ nonisolated struct AddableGroup: Identifiable, Equatable {
 
 /// Pure decisions behind the Add to Group list.
 enum AddToGroup {
-    /// The conversations worth reading a roster for: the groups you are in (the same set Groups in
-    /// Common checks, newest first), less unnamed ones, which a list of names can't tell apart, and
-    /// ended ones, which take no new members.
+    /// The conversations worth looking into: the groups you are in (the same set Groups in Common
+    /// checks, newest first), less unnamed ones, which a list of names can't tell apart, and ended
+    /// ones, which take no new members.
     static func candidates(from chats: [ChatItem]) -> [ChatItem] {
         GroupsInCommon.candidates(from: chats, excludingGroupIdHex: nil).filter {
             $0.name != nil && $0.lifecycle.allowsMessaging
         }
     }
 
-    /// Whether a roster takes the person: you are on it as an admin, and they are not on it. MDK
-    /// still enforces the admin right on the invite itself.
-    static func admits(_ personIdHex: String, members: [GroupMemberDetailsFfi]) -> Bool {
+    /// Whether a group with these members takes the person from you: you are an admin of it, and
+    /// they are not in it. MDK still enforces the admin right on the invite itself.
+    static func admits(
+        _ personIdHex: String, from ownAccountIdHex: String, members: AppGroupMemberIdsFfi
+    ) -> Bool {
         let person = personIdHex.lowercased()
-        return members.contains { $0.isSelf && $0.isAdmin }
-            && !members.contains { $0.memberIdHex.lowercased() == person }
+        let you = ownAccountIdHex.lowercased()
+        return members.adminIdsHex.contains { $0.lowercased() == you }
+            && !members.memberIdsHex.contains { $0.lowercased() == person }
     }
 }
 
@@ -46,10 +49,12 @@ enum AddToGroupInviteResult: Equatable {
 
 /// Where Add to Group reads groups from and sends its invite.
 struct AddToGroupSource {
-    /// Every conversation of the active account, archived ones included.
+    /// The account that invites.
+    let ownAccountIdHex: String
+    /// Every conversation of that account, archived ones included.
     let conversations: @MainActor () -> [ChatItem]
-    /// A group's roster, or nil when it could not be read.
-    let members: @MainActor (_ groupIdHex: String) async -> [GroupMemberDetailsFfi]?
+    /// Who is in each of these groups now, by group id. A group that could not be read is missing.
+    let members: @MainActor (_ groupIdsHex: [String]) async -> [String: AppGroupMemberIdsFfi]
     /// Invites the person to the group, asking through `advisory` before acknowledging an advisory.
     let invite:
         @MainActor (_ person: NewChatRecipient, _ groupIdHex: String, _ advisory: GroupChangeAdvisoryPrompter) async
@@ -64,17 +69,19 @@ extension AddToGroupSource {
     ) -> Self {
         let presentingAccountId = workspace.activeAccountId
         return Self(
+            ownAccountIdHex: workspace.activeAccount?.accountIdHex ?? "",
             conversations: { [weak workspace] in
                 guard let workspace, let accountId = presentingAccountId, workspace.activeAccountId == accountId
                 else { return [] }
                 return (workspace.chatsByAccount[accountId] ?? [])
                     + (workspace.archivedChatsByAccount[accountId] ?? [])
             },
-            members: { [weak workspace] groupIdHex in
+            members: { [weak workspace] groupIdsHex in
                 guard let workspace, let client = workspace.client, let account = workspace.activeAccount,
                     account.id == presentingAccountId
-                else { return nil }
-                return await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+                else { return [:] }
+                return await GroupMemberIds.read(
+                    runtime: client, accountRef: account.accountRef, groupIdsHex: groupIdsHex)
             },
             invite: { [weak workspace] person, groupIdHex, advisory in
                 guard let workspace, let presentingAccountId, workspace.activeAccountId == presentingAccountId
@@ -208,7 +215,7 @@ final class AddToGroupViewModel: Identifiable {
     let person: NewChatRecipient
     private(set) var groups: [AddableGroup] = []
     private(set) var isLoading = true
-    /// Some roster could not be read, so the list may be missing groups.
+    /// Some group could not be read, so the list may be missing it.
     private(set) var hadFailures = false
     /// The group an invite is running for; every row waits while it does.
     private(set) var invitingGroupId: String?
@@ -221,31 +228,26 @@ final class AddToGroupViewModel: Identifiable {
         self.source = source
     }
 
-    /// Reads every candidate's roster and keeps the groups that take the person.
+    /// Reads who is in every candidate now and keeps the groups that take the person.
     ///
-    /// Driven by `.task(id:)`: a superseded load is cancelled, so it checks cancellation after
-    /// every await instead of carrying a generation counter.
+    /// Driven by `.task(id:)`: a superseded load is cancelled, so it checks cancellation after its
+    /// await instead of carrying a generation counter.
     func load() async {
         groups = []
         hadFailures = false
         isLoading = true
-        defer {
-            if !Task.isCancelled { isLoading = false }
-        }
 
-        var found: [AddableGroup] = []
-        for chat in AddToGroup.candidates(from: source.conversations()) {
-            let members = await source.members(chat.id)
-            guard !Task.isCancelled else { return }
-            guard let members else {
-                hadFailures = true
-                continue
-            }
-            if AddToGroup.admits(person.accountIdHex, members: members) {
-                found.append(AddableGroup(chat: chat, memberCount: members.count))
-            }
+        let candidates = AddToGroup.candidates(from: source.conversations())
+        let membersByGroup = await source.members(candidates.map(\.id))
+        guard !Task.isCancelled else { return }
+        groups = candidates.compactMap { chat in
+            guard let members = membersByGroup[chat.id],
+                AddToGroup.admits(person.accountIdHex, from: source.ownAccountIdHex, members: members)
+            else { return nil }
+            return AddableGroup(chat: chat, memberCount: members.memberIdsHex.count)
         }
-        groups = found
+        hadFailures = candidates.contains { membersByGroup[$0.id] == nil }
+        isLoading = false
     }
 
     /// Invites the person to `group`. True when they were added, so the sheet can close.

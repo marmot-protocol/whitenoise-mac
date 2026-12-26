@@ -127,36 +127,6 @@ extension WorkspaceState {
         return await resolveNewChatQuery()
     }
 
-    /// Resolve the current query (if needed) and move that recipient into the
-    /// confirmed members list, clearing the input so the next pubkey can be added.
-    @discardableResult
-    func addCurrentNewChatRecipient() async -> Bool {
-        let recipient: NewChatRecipient?
-        if let resolvedNewChatRecipient {
-            recipient = resolvedNewChatRecipient
-        } else {
-            switch await resolveNewChatQuery() {
-            case .resolved(let resolved):
-                recipient = resolved
-            case .invalid(let message):
-                lastError = message
-                recipient = nil
-            case .ignored:
-                recipient = nil
-            }
-        }
-        guard let recipient else { return false }
-
-        let didAppend = appendNewChatRecipient(recipient)
-        invalidateNewChatLookup()
-        newChatQuery = ""
-        newChatRecipient = nil
-        lastError = nil
-        // `false` when the pubkey was already in the list (deduped), so callers
-        // can tell "nothing new added" from a genuine failure to resolve.
-        return didAppend
-    }
-
     @discardableResult
     func appendNewChatRecipient(_ recipient: NewChatRecipient) -> Bool {
         guard !newChatRecipients.contains(where: { $0.accountIdHex == recipient.accountIdHex }) else {
@@ -175,140 +145,9 @@ extension WorkspaceState {
         hasUnnamedGroupDraftRefusal = false
     }
 
-    func createNewChat() async {
-        guard let client, let activeAccount, !isCreatingChat else { return }
-
-        // Claim the in-flight flag before the first await (the pending-query
-        // resolve below). Otherwise two rapid submits both pass the `!isCreatingChat`
-        // guard while suspended and each reach `createGroup`, creating duplicate chats.
-        lastError = nil
-        startChatInvitePrompt = nil
-        isCreatingChat = true
-        defer { isCreatingChat = false }
-
-        // Capture the creating account on entry so a mid-await A→B account switch (e.g. via
-        // a notification tap while `createGroup`/`reloadChats` are suspended) cannot graft
-        // account A's freshly created group onto account B's chat list or select/load it
-        // under B's context. The group's FFI data stays partitioned by account ref; this
-        // only guards the workspace UI state. See whitenoise-mac#229.
-        let accountId = activeAccount.id
-
-        // Gather every member: the confirmed list plus whatever is still sitting
-        // in the input, so a pubkey typed but not yet added via return/+ is never
-        // silently dropped. If the pending query already resolved, fold it in; if
-        // there is non-empty text that has not resolved yet (e.g. the debounce
-        // hadn't fired), resolve it now and *block* creation when it can't, rather
-        // than quietly leaving that recipient out. Dedup by account so the same
-        // person can't be invited twice.
-        var recipients = newChatRecipients
-        if let resolvedNewChatRecipient {
-            if !recipients.contains(where: { $0.accountIdHex == resolvedNewChatRecipient.accountIdHex }) {
-                recipients.append(resolvedNewChatRecipient)
-            }
-        } else if !newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            switch await resolveNewChatQuery() {
-            case .resolved(let resolved):
-                if !recipients.contains(where: { $0.accountIdHex == resolved.accountIdHex }) {
-                    recipients.append(resolved)
-                }
-            case .invalid(let message):
-                lastError = message
-                return
-            case .ignored:
-                return
-            }
-        }
-        guard let primary = recipients.first else { return }
-        let isDirect = recipients.count == 1
-
-        do {
-            if isDirect,
-                let existing = await existingDirectChat(
-                    with: primary.accountIdHex,
-                    account: activeAccount,
-                    client: client
-                )
-            {
-                if existing.isArchived {
-                    guard await setChatArchived(existing.chat, archived: false) else { return }
-                }
-                guard activeAccountId == accountId else { return }
-                selection = .chat(existing.chat.id)
-                closeNewChatComposer()
-                beginTimelineInitialLoadIfNeeded(groupIdHex: existing.chat.id)
-                return
-            }
-
-            let trimmedName = newChatName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedDescription = newChatDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-            let fallbackTitle =
-                isDirect
-                ? primary.title
-                : recipients.map(\.title).joined(separator: ", ")
-            let groupName = trimmedName.isEmpty ? fallbackTitle : trimmedName
-            let result = try await client.createGroup(
-                accountRef: activeAccount.accountRef,
-                name: groupName,
-                memberRefs: recipients.map(\.memberRef),
-                description: trimmedDescription.isEmpty ? nil : trimmedDescription
-            )
-            guard activeAccountId == accountId else { return }
-            let report = MemberResolutionReport(outcomes: result.memberOutcomes, recipients: recipients)
-            guard let groupIdHex = result.groupIdHex else {
-                applyNothingAdded(report, recipients: recipients, surface: isDirect ? .directChat : .groupDraft)
-                return
-            }
-            if let notice = report.notAddedNotice {
-                backgroundStatus = notice
-            }
-            await reloadChats(forceFreshSnapshot: true)
-            guard activeAccountId == accountId else { return }
-            insertCreatedChatIfNeeded(
-                groupIdHex: groupIdHex,
-                title: groupName,
-                avatarSeed: primary.accountIdHex,
-                pictureURL: isDirect ? primary.pictureURL : nil,
-                isDirect: isDirect
-            )
-            selection = .chat(groupIdHex)
-            closeNewChatComposer()
-            beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-        } catch {
-            guard activeAccountId == accountId else { return }
-            applyChatCreationFailure(error, recipients: recipients, surface: isDirect ? .directChat : .groupDraft)
-        }
-    }
-
-    private func existingDirectChat(
-        with targetAccountIdHex: String,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) async -> (chat: ChatItem, isArchived: Bool)? {
-        let target = targetAccountIdHex.lowercased()
-        let expectedMembers = Set([account.accountIdHex.lowercased(), target])
-        let candidates = activeChats.map { ($0, false) } + archivedChats.map { ($0, true) }
-
-        for (chat, isArchived) in candidates where chat.isDirect {
-            guard !Task.isCancelled else { return nil }
-            guard
-                let members = await cachedGroupMembers(
-                    groupIdHex: chat.id,
-                    account: account,
-                    client: client
-                )
-            else { continue }
-            let memberIds = Set(members.map { $0.memberIdHex.lowercased() })
-            if memberIds == expectedMembers {
-                return (chat, isArchived)
-            }
-        }
-        return nil
-    }
-
     var hasInProgressNewChatComposition: Bool {
         !newChatRecipients.isEmpty
             || !newChatName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !newChatDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -318,7 +157,6 @@ extension WorkspaceState {
         composePane = .newChat
         newChatQuery = ""
         newChatName = ""
-        newChatDescription = ""
         newChatRecipient = nil
         newChatRecipients = []
         groupDraftRetentionSecs = 0
@@ -681,7 +519,7 @@ extension WorkspaceState {
         return prefixMatches + containedMatches
     }
 
-    /// The direct chat "Message" reuses: the newest one with this person the viewer is still in.
+    /// The direct chat "Message" reuses: the newest one with this person that can go on.
     /// Same rule as the New chat chooser (`DirectChatChoices.existing`), so the two never disagree
     /// about which chats count. It can be archived when that is the newest one, so the choice says so.
     func existingDirectChat(peerAccountIdHex: String) -> DirectChatChoice? {
@@ -817,7 +655,6 @@ extension WorkspaceState {
             guard presentResult else { return groupIdHex }
             selection = .chat(groupIdHex)
             closeNewChatComposer()
-            beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
             return groupIdHex
         } catch {
             guard activeAccountId == accountId else { return nil }
@@ -924,7 +761,6 @@ extension WorkspaceState {
         )
         selection = .chat(groupIdHex)
         closeNewChatComposer()
-        beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
     }
 
     /// Answer a create that added nobody: a nonempty roster where MDK found no one available, so
@@ -971,7 +807,7 @@ extension WorkspaceState {
     /// which stays all-or-nothing.
     ///
     /// Every caller must re-check `activeAccountId` first, the same way the success paths do
-    /// (whitenoise-mac#229): each of them suspends across `createGroup`, so a mid-await A→B
+    /// (whitenoise-mac#229): each of them suspends while MDK creates the chat, so a mid-await A→B
     /// switch would otherwise land account A's refusal in account B's composer. The draft half of
     /// that is latent today — the switch closes the composer, and `resetNewChatComposer()` clears
     /// both fields — but `lastError` survives a close, so the guard closes a real leak and stops

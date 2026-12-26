@@ -224,13 +224,6 @@ nonisolated enum DeviceLinkPresentation {
         )
     }
 
-    static func isFinished(_ state: DeviceLinkPromptStateFfi) -> Bool {
-        switch state {
-        case .linked, .addedElsewhere, .ended: true
-        default: false
-        }
-    }
-
     static func message(for reason: DeviceLinkEndReasonFfi) -> String {
         switch reason {
         case .cancelled: L10n.string("Linking was cancelled.")

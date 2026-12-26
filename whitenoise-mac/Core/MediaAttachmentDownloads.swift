@@ -73,21 +73,30 @@ final class MediaAttachmentDownloads {
     ) -> Download {
         let id = UUID()
         let task = Task(priority: .userInitiated) { [limiter] in
-            try await limiter.withPermit {
-                try await self.start(key, id: id)
-                return try await fetch()
+            do {
+                return try await limiter.withPermit {
+                    try await self.start(key, id: id)
+                    return try await fetch()
+                }
+            } catch {
+                // Before any caller hears of it, so that one who tries again starts a new download.
+                remove(key, id: id)
+                throw error
             }
         }
         let download = Download(id: id, task: task)
         downloads[key] = download
         // Kept until it is stored, so a caller that comes meanwhile does not download it again.
         Task {
-            if let file = try? await task.value, downloads[key]?.id == id {
-                await store(file)
-            }
-            if downloads[key]?.id == id { downloads[key] = nil }
+            guard let file = try? await task.value, downloads[key]?.id == id else { return }
+            await store(file)
+            remove(key, id: id)
         }
         return download
+    }
+
+    private func remove(_ key: MessageMediaDiskCacheKey, id: UUID) {
+        if downloads[key]?.id == id { downloads[key] = nil }
     }
 
     /// The download's turn has come. Throws when nobody wants the file any more.

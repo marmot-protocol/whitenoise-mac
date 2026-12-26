@@ -151,17 +151,16 @@ struct SelectedMessagesDeletionTests {
         let hidden = ["one", "two", "three"].map { message($0, in: chat, outgoing: $0 != "two") }
         let workspace = selection(in: chat, messages: hidden + [kept])
         workspace.selectedTimelineMessageIds = Set(hidden.map(\.id))
-        let store = workspace.messageTimelineStores[chat.id]
-        let builds = store?.displayItemsBuildCount ?? 0
+        let builds = workspace.transcript.displayItemsBuildCount
 
         await workspace.deleteSelectedMessages(scope: .forMe) { _ in Issue.record("unexpected discard") }
 
         let accountId = workspace.activeAccountId ?? ""
         #expect(workspace.hiddenMessageIds(accountId: accountId, groupIdHex: chat.id) == Set(hidden.map(\.id)))
-        #expect(workspace.messageTimelineStores[chat.id]?.messageIDs == [kept.id])
+        #expect(workspace.transcript.messageIDs == [kept.id])
         // One projection for the whole selection, not one per message: the `+1` is the single
-        // `applyProjection` in `hideMessageLocally`.
-        #expect(store?.displayItemsBuildCount == builds + 1)
+        // `remove` in `hideMessageLocally`.
+        #expect(workspace.transcript.displayItemsBuildCount == builds + 1)
         #expect(workspace.selectedTimelineMessageIds.isEmpty)
     }
 
@@ -178,12 +177,28 @@ struct SelectedMessagesDeletionTests {
 
         await workspace.deleteSelectedMessages(scope: .forMe) { _ in
             workspace.activeAccountId = secondAccountId
-            workspace.messageTimelineStores[chat.id] = .loaded(with: [delivered, failed])
+            workspace.transcript.replace(with: [delivered, failed])
         }
 
         #expect(workspace.hiddenMessageIds(accountId: firstAccountId, groupIdHex: chat.id) == [delivered.id])
         #expect(workspace.hiddenMessageIds(accountId: secondAccountId, groupIdHex: chat.id).isEmpty)
-        #expect(Set(workspace.messageTimelineStores[chat.id]?.messageIDs ?? []) == [delivered.id, failed.id])
+        #expect(workspace.transcript.messageIDs == [delivered.id, failed.id])
+    }
+
+    /// One text forwarded to two chats in the same second is one message id in both.
+    @Test func deleteForMeAfterAChatSwitchLeavesTheOtherChatsCopyOnScreen() async {
+        let chat = ChatItem.samples[0]
+        let delivered = message("delivered", in: chat)
+        let workspace = selection(in: chat, messages: [delivered, message("failed", in: chat, failed: true)])
+
+        await workspace.deleteSelectedMessages(scope: .forMe) { _ in
+            workspace.selection = .chat(ChatItem.samples[1].id)
+            workspace.transcript.replace(with: [delivered])
+        }
+
+        let accountId = workspace.activeAccountId ?? ""
+        #expect(workspace.hiddenMessageIds(accountId: accountId, groupIdHex: chat.id) == [delivered.id])
+        #expect(workspace.transcript.messageIDs == [delivered.id])
     }
 
     @Test func directChatNeverOffersDeleteForEveryoneOnThePeersMessage() async {
@@ -290,7 +305,7 @@ struct SelectedMessagesDeletionTests {
         }
         #expect(workspace.selectedTimelineMessageIds == [sent.id, incoming.id])
 
-        workspace.messageTimelineStores[chat.id] = .loaded(with: [message(sent.id, in: chat, failed: true), incoming])
+        workspace.transcript.replace(with: [message(sent.id, in: chat, failed: true), incoming])
         await adminAnswer.deleteIfCurrent(scope: .forEveryone, in: commands(workspace)) { _ in
             Issue.record("discard was not confirmed")
         }
@@ -305,14 +320,14 @@ struct SelectedMessagesDeletionTests {
         let answer = SelectedMessagesDeletion(workspace: workspace, chat: original)
 
         workspace.selectChat(other)
-        workspace.messageTimelineStores[other.id] = .loaded(with: [message("same-id", in: other, failed: true)])
+        workspace.transcript.replace(with: [message("same-id", in: other, failed: true)])
         workspace.selectedTimelineMessageIds = ["same-id"]
         await answer.deleteIfCurrent(scope: .forMe, in: oldContext) { _ in Issue.record("discarded from another chat") }
         #expect(workspace.selectedTimelineMessageIds == ["same-id"])
 
         workspace.activeAccountId = AccountItem.samples[1].id
         workspace.selectChat(original)
-        workspace.messageTimelineStores[original.id] = .loaded(with: [message("same-id", in: original, failed: true)])
+        workspace.transcript.replace(with: [message("same-id", in: original, failed: true)])
         workspace.selectedTimelineMessageIds = ["same-id"]
         let newContext = commands(workspace)
         #expect(newContext.activeChat(matching: original.id) != nil)
@@ -333,7 +348,7 @@ struct SelectedMessagesDeletionTests {
     private func selection(in chat: ChatItem, messages: [MessageItem]) -> WorkspaceState {
         let workspace = WorkspaceState.preview()
         workspace.selectChat(chat)
-        workspace.messageTimelineStores[chat.id] = .loaded(with: messages)
+        workspace.transcript.replace(with: messages)
         workspace.selectedTimelineMessageIds = Set(messages.map(\.id))
         return workspace
     }

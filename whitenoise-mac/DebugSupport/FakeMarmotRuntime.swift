@@ -21,7 +21,7 @@
         // extensions can access it; it is guarded by `recordedStateLock`, and tests should use the
         // unprefixed accessors.
         var storedAccounts: [AccountSummaryFfi]
-        /// The account that `login` / `createIdentityWithProfile` will materialise. `var` so a
+        /// The account that `login` / `createIdentityWithInitialProfile` will materialise. `var` so a
         /// test can point the next add at a different account (multi-account flows).
         var createdAccount: AccountSummaryFfi?
         var startCallCount = 0
@@ -216,7 +216,6 @@
         var _subscribeBlockedUsersCallCount = 0
         var blockUserError: Error?
         var unblockUserError: Error?
-        var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?
         var quarantinedGroupRecords: [AppQuarantinedGroupFfi] = []
         /// Whether the fake reports device linking as available (`deviceGroupsEnabled`).
         var deviceGroupsEnabled = false
@@ -423,8 +422,6 @@
         var productRecordResult: ProductRecordResultFfi = .recorded
         var recordedHostTimings: [(String, UInt64, HostPerformanceOutcomeFfi)] = []
         var recordedProductEvents: [ProductEventFfi] = []
-        var productAnalyticsRuntimeConfig: ProductAnalyticsRuntimeConfigFfi?
-        var productAnalyticsRuntimeConfigSetCallCount = 0
         var productAnalyticsActivity: ProductAnalyticsActivityFfi?
         var productAnalyticsActivities: [ProductAnalyticsActivityFfi] = []
         var productAnalyticsFlushCount = 0
@@ -449,7 +446,6 @@
         var pendingLeaveGroupIds: Set<String> = []
         var messagesByGroupId: [String: [AppMessageRecordFfi]] = [:]
         var timelinePagesByGroupId: [String: TimelinePageFfi] = [:]
-        var mediaRecordsByGroupId: [String: [MediaRecordFfi]] = [:]
         var mediaDownloadsByPlaintextSha256: [String: MediaDownloadResultFfi] = [:]
         var chatListUpdates: [ChatListSubscriptionUpdateFfi] = []
         var presentedChatListSnapshot: PresentedChatListSnapshotFfi?
@@ -506,7 +502,7 @@
         var sentTextClientTokens: [String] = []
         var localSendAcceptance: LocalSendAcceptanceFfi?
         var createdGroupMemberRefs: [String] = []
-        /// Every `createGroup` call in order, refused ones included — `createdGroupMemberRefs` records
+        /// Every group create in order, refused ones included — `createdGroupMemberRefs` records
         /// only the roster that went through, so it cannot show how a refusal was chased down.
         var createGroupAttempts: [[String]] = []
         /// Peers passed to `startDirectConversation`, in call order.
@@ -514,7 +510,6 @@
         /// When set, `startDirectConversation` answers with this existing group instead of creating one.
         var startDirectConversationReusedGroupId: String?
         var createdGroupName: String?
-        var createdGroupDescription: String?
         /// The founding options of the last group created through `createGroupWithOptions`.
         /// Recorded only when a group was created: a create that adds nobody leaves it untouched, as
         /// MDK founds nothing to carry them.
@@ -524,8 +519,8 @@
         /// are reported as `incompatibleKeyPackage` and left out; a create without a timer adds them.
         var retentionIncapableMemberRefs: Set<String> = []
         /// Member refs MDK finds no published KeyPackage for, valued by the account id hex it reports.
-        /// Since 0.17 `createGroup` and `inviteMembersDetailed` report each as a `missingKeyPackage`
-        /// outcome (or `obsoleteKeyPackage`, below) and go ahead with everyone else;
+        /// Since 0.17 `createGroupWithOptions` and `inviteMembersDetailed` report each as a
+        /// `missingKeyPackage` outcome (or `obsoleteKeyPackage`, below) and go ahead with everyone else;
         /// `startDirectConversation`, which stays all-or-nothing, throws `MissingKeyPackage` instead.
         var missingKeyPackageAccountIdHexByMemberRef: [String: String] = [:]
         /// Of the refs in `missingKeyPackageAccountIdHexByMemberRef`, those whose only KeyPackages are
@@ -533,7 +528,7 @@
         var obsoleteKeyPackageMemberRefs: Set<String> = []
         /// Any other per-member outcome MDK can report, keyed by member ref.
         var memberResolutionOutcomeByMemberRef: [String: MemberResolutionOutcomeFfi] = [:]
-        /// Thrown by `createGroup` regardless of the roster, for failures that are errors rather than
+        /// Thrown by every group create regardless of the roster, for failures that are errors rather than
         /// outcomes (storage, authorization, a directory fetch failure).
         var createGroupFailure: Error?
         var repliedMessage: SentReply?
@@ -737,10 +732,6 @@
             recordedStateLock.withLock { _uploadMediaCallCount }
         }
         var _uploadMediaCallCount = 0
-        var listMediaCallCount: Int {
-            recordedStateLock.withLock { _listMediaCallCount }
-        }
-        var _listMediaCallCount = 0
         var downloadMediaCallCount: Int {
             recordedStateLock.withLock { _downloadMediaCallCount }
         }
@@ -837,7 +828,9 @@
         }
         var _nextRetentionSweepDueCallCount = 0
         var removeMembersDetailedCallCount = 0
-        var lastPackageFetchBootstrapRelays: [String] = []
+        /// The relays each of the two reads was given. The settings page starts both at once.
+        var lastKeyPackageRefreshBootstrapRelays: [String] = []
+        var lastKeyPackageRelayEventsBootstrapRelays: [String] = []
         var lastPublishedProfileAccountRef: String?
         /// How many times the profile was actually pushed at the network. A deterministic witness for
         /// "Cancel published nothing".
@@ -850,8 +843,6 @@
         var relayPublishErrors: [RelayRole: Error] = [:]
         /// Thrown by `accountRelayLists` while set.
         var relayListsError: Error?
-        /// When armed, holds the first `accountRelayLists` read until released.
-        let relayListsGate = BlockingFfiGate()
         /// Thrown by `userProfile` while set.
         var userProfileError: Error?
         var lastSetInboxBootstrapRelays: [String] = []
@@ -874,6 +865,10 @@
         var refreshAccountKeyPackagesCallCount = 0
         var accountKeyPackageRelayEventsCallCount = 0
         var deviceSecurityStatusByAccountRef: [String: DeviceSecurityStatusFfi] = [:]
+        /// Hold a settings page's read of its storage limits or quarantined groups, and of the key
+        /// packages on this Mac. Each has its answer by then.
+        let settingsReadGate = AsyncFfiGate()
+        let localKeyPackagesGate = BlockingFfiGate()
         var groupMlsStateById: [String: AppGroupMlsStateFfi] = [:]
         /// Number of times `userProfile` was queried — used to assert settings-load coalescing
         /// (issue #4 regression): overlapping `loadSettingsData()` calls for the same account must
@@ -890,6 +885,12 @@
             recordedStateLock.withLock { _groupDetailsCallCounts }
         }
         var _groupDetailsCallCounts: [String: Int] = [:]
+        /// The groups each `groupMemberIdsPage` call asked for.
+        var groupMemberIdsPages: [[String]] {
+            recordedStateLock.withLock { _groupMemberIdsPages }
+        }
+        var _groupMemberIdsPages: [[String]] = []
+        /// Groups neither `groupDetails` nor `groupMemberIdsPage` can read.
         var groupDetailsFailureGroupIds = Set<String>()
         /// Details `groupDetails` answers for one account only, keyed by account ref then group id.
         /// Everything else in this fake is account-agnostic, so a test that needs two accounts to
@@ -972,16 +973,6 @@
         var didReachMediaDownloadGate: Bool {
             mediaDownloadGate.didReach
         }
-        /// Issue #286 reference-resolution cache-test support: when armed, the first synchronous
-        /// `listMedia` call blocks on the FFI queue so overlapping attachment loads can join it.
-        let listMediaGate = BlockingFfiGate()
-        var listMediaGateEnabled: Bool {
-            get { listMediaGate.isEnabled }
-            set { listMediaGate.isEnabled = newValue }
-        }
-        var didReachListMediaGate: Bool {
-            listMediaGate.didReach
-        }
         let markTimelineMessageReadGate = BlockingFfiGate()
         var markTimelineMessageReadGateEnabled: Bool {
             get { markTimelineMessageReadGate.isEnabled }
@@ -1052,8 +1043,8 @@
         var didReachGroupManagementStateGate: Bool {
             groupManagementStateGate.didReach
         }
-        /// Issue #229 stale-account-test support: when armed, the first `createGroup` FFI call suspends
-        /// until `releaseCreateGroupGate()` is invoked, holding `createNewChat()` in-flight so a test can
+        /// Issue #229 stale-account-test support: when armed, the first group create suspends until
+        /// `releaseCreateGroupGate()` is invoked, holding `createGroupFromDraft()` in-flight so a test can
         /// switch the active account before the create resolves and assert the freshly created group is
         /// not grafted onto / selected under the switched-to account.
         let createGroupGate = AsyncFfiGate()
@@ -1064,8 +1055,8 @@
         var didReachCreateGroupGate: Bool {
             createGroupGate.didReach
         }
-        /// Hold `createIdentityWithProfile` / `login` in flight so a test can observe which authentication
-        /// path is running while it runs — the state a progress label reads.
+        /// Hold `createIdentityWithInitialProfile` / `login` in flight so a test can observe which
+        /// authentication path is running while it runs — the state a progress label reads.
         let createIdentityGate = AsyncFfiGate()
         var createIdentityGateEnabled: Bool {
             get { createIdentityGate.isEnabled }
@@ -1191,10 +1182,13 @@
         /// Thrown by `setAuditOtlpConfigV5`, standing in for the core rejecting a destination.
         var setAuditOtlpConfigV5Error: Error?
         var localNotificationsEnabledSet: Bool?
-        var auditLogSource: AuditLogSourceFfi?
-        var auditLogSourceSetCallCount = 0
-        var auditOtlpConfigV5: AuditOtlpConfigV5Ffi?
-        var auditOtlpConfigV5SetCallCount = 0
+        // Two set-ups of the observability runtime can overlap, each on its own thread, so their calls
+        // are counted from the locked record and what they set is not kept.
+        var auditLogSourceSetCallCount: Int { syncCallThreadRecord("setAuditLogSource").count }
+        var auditOtlpConfigV5SetCallCount: Int { syncCallThreadRecord("setAuditOtlpConfigV5").count }
+        var productAnalyticsRuntimeConfigSetCallCount: Int {
+            syncCallThreadRecord("setProductAnalyticsRuntimeConfig").count
+        }
         var deletedAuditLogFilePaths: [String] = []
         var didPostAuditLogTrackerUpdate = false
         var relayTelemetryRuntimeConfig: RelayTelemetryRuntimeConfigFfi?
@@ -1330,7 +1324,6 @@
             groups = []
             messagesByGroupId = [:]
             timelinePagesByGroupId = [:]
-            mediaRecordsByGroupId = [:]
             mediaDownloadsByPlaintextSha256 = [:]
             chatListUpdates = []
             storedAuditLogFiles = []
@@ -1439,7 +1432,6 @@
         var deleteGroupLocalFailingIds: Set<String> = []
         var updateMessageRetentionCallCount = 0
         var lastRetentionSecs: UInt64?
-        var secureDeleteExpiredCallCount = 0
         /// The profiles `sweepExpiredRetention` ran for, by account ref, in order.
         var sweptRetentionAccountRefs: [String] {
             recordedStateLock.withLock { _sweptRetentionAccountRefs }
@@ -1451,14 +1443,6 @@
         var clearChatMutedCallCount = 0
         var lastMutedUntilMs: Int64?
         var recordedHostPerformance: [(HostPerformanceOperationFfi, UInt64, HostPerformanceOutcomeFfi)] = []
-        let secureDeleteExpiredGate = AsyncFfiGate()
-        var secureDeleteExpiredGateEnabled: Bool {
-            get { secureDeleteExpiredGate.isEnabled }
-            set { secureDeleteExpiredGate.isEnabled = newValue }
-        }
-        var didReachSecureDeleteExpiredGate: Bool {
-            secureDeleteExpiredGate.didReach
-        }
         var accountAttentionFallbackRows: [AccountUnreadFfi] = []
         func parseMarkdown(text: String) -> MarkdownDocumentFfi {
             parseMarkdownCallCount += 1

@@ -253,45 +253,15 @@ nonisolated enum MediaFileUploadRunner {
 /// sources. Both are removed as soon as their call returns, so anything here at launch or at
 /// Delete All Local Data is a crash's leftover.
 nonisolated enum MediaUploadScratch {
-    #if DEBUG
-        static var isRunningUnderTest: Bool { AppLaunchConfiguration.isRunningUnderTest }
-
-        /// Under a test run the scratch lives in a temporary root no other process can name, never in
-        /// the host's Application Support directory.
-        static let testProcessRoot = FileManager.default.temporaryDirectory
-            .appending(path: "whitenoise-mac-tests", directoryHint: .isDirectory)
-            .appending(
-                path: "media-upload-scratch-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
-                directoryHint: .isDirectory
-            )
-    #else
-        static let isRunningUnderTest = false
-    #endif
-
     static func directory(named directoryName: String) throws -> URL {
-        #if DEBUG
-            if isRunningUnderTest {
-                return testProcessRoot.appending(path: directoryName, directoryHint: .isDirectory)
-            }
-        #endif
-        return try MediaProtectedTempDirectory.directoryURL(
+        try MediaProtectedTempDirectory.directoryURL(
             directoryName: directoryName,
             fileManager: .default,
-            applicationSupportDirectory: { fileManager in
-                try fileManager.url(
-                    for: .applicationSupportDirectory,
-                    in: .userDomainMask,
-                    appropriateFor: nil,
-                    create: true
-                )
-            }
+            applicationSupportDirectory: MediaProtectedTempDirectory.applicationSupport
         )
     }
 
-    /// Does nothing under a test run: every test that bootstraps a workspace calls this, while
-    /// suites running in parallel are staging into the same directories.
     static func purge(fileManager: FileManager = .default) {
-        guard !isRunningUnderTest else { return }
         let directories = [try? PickedMediaFile.defaultDirectory(), try? MediaUploadSourceFiles.defaultDirectory()]
         purge(directories: directories.compactMap { $0 }, fileManager: fileManager)
     }

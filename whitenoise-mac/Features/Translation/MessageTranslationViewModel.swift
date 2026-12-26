@@ -14,7 +14,7 @@ nonisolated struct MessageTranslationSource: Equatable, Sendable {
         self.isDeleted = isDeleted
     }
 
-    /// The digest of a revision's text, trimmed as a chat row's `wireBody` is, so the window's
+    /// The digest of a revision's text, trimmed as a chat row's `trimmedBody` is, so the window's
     /// record and the row the menu was built from give the same digest for the same revision.
     static func digest(of plaintext: String) -> String {
         let trimmed = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -32,11 +32,11 @@ nonisolated struct MessageTranslationKey: Hashable, Sendable {
 }
 
 /// One request to translate a message, carrying the text as the bubble shows it (mentions named,
-/// never `wireBody`'s npub tokens) and the digest of the revision that text came from.
+/// never `body`'s npub tokens) and the digest of the revision that text came from.
 nonisolated struct MessageTranslationRequest: Equatable, Sendable {
     let messageId: String
     let text: String
-    /// `MessageTranslationSource.digest(of:)` of the row's `wireBody` when the menu item was built.
+    /// `MessageTranslationSource.digest(of:)` of the row's `body` when the menu item was built.
     /// The text itself cannot be compared with the window's record: mentions are named in one and
     /// npub tokens in the other.
     let sourceDigest: String

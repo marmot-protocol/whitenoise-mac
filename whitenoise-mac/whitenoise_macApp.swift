@@ -370,9 +370,6 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return }
                 let removed = changes.removedGroupIds
-                for groupIdHex in removed {
-                    workspace.clearMediaReferenceResolutionCache(forAccountId: accountID, groupIdHex: groupIdHex)
-                }
                 if let open = workspace.groupDetailsSnapshot?.groupIdHex, removed.contains(open) {
                     workspace.closeGroupDetails()
                 }
@@ -381,9 +378,13 @@ struct whitenoise_macApp: App {
                 if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
                     workspace.leaveActiveConversation()
                     workspace.selection = nil
-                    workspace.pruneMessageCache(keeping: nil)
                 }
                 await workspace.reloadChats(forceFreshSnapshot: true)
+            },
+            // Runs also when another profile was opened meanwhile: the chat is gone either way.
+            chatWasDeleted: { [weak workspace] groupIdHex in
+                guard let workspace, let accountID = activatingAccountID else { return }
+                await ChatDeletion.cleanUp(after: groupIdHex, accountId: accountID, in: workspace)
             },
             globalMessageSearchScopes: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID,
@@ -521,13 +522,12 @@ final class ConversationProjectionCoordinator {
             return
         }
         await blockedUsers.setChangeObserver { [weak model] _ in
-            guard let snapshot = model?.snapshot else { return }
-            await presenter.install(snapshot)
+            await model?.presentAgain()
         }
         // A block list that loaded or changed before the observer above was attached reached no
         // one: present again, so avatars held while it was unknown are requested now.
-        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall, let snapshot = model.snapshot {
-            await presenter.install(snapshot)
+        if blockedUsers.knownBlockedAccountIDs != blockListAtFirstInstall {
+            await model.presentAgain()
         }
         guard !presenter.isInvalidated,
             !Task.isCancelled,
@@ -553,8 +553,8 @@ private struct ProfilesKey: Equatable {
 /// Fences overlapping conversation snapshot presentations onto `WorkspaceState` for one open chat.
 /// Task cancellation cannot replace `latestInstallGeneration` here because `install(_:)` is driven
 /// concurrently by the window receive loop, user window commands (`page`/`jump`/`returnToLatest`),
-/// `setSnapshotObserver`, and `blockedUsers.setChangeObserver` on separate tasks that interleave
-/// across avatar loads and off-main Markdown mapping.
+/// `setSnapshotObserver`, a changed block list and a changed nickname on separate tasks that
+/// interleave across avatar loads and off-main Markdown mapping.
 @MainActor
 final class ConversationSnapshotPresenter {
     private let account: AccountItem

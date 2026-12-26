@@ -305,10 +305,8 @@ nonisolated enum GlobalMessageSearchEngine {
     /// for captionless attachments so filter-only searches never render empty bubbles. Returns
     /// `nil` for blank non-media rows so they are excluded.
     static func snippetSourceText(for record: TimelineMessageRecordFfi) -> String? {
-        let mediaAttachments = MessageMediaParser.attachments(
-            resolvedMedia: record.media,
-            mediaJson: record.mediaJson,
-            tags: record.tags,
+        let mediaAttachments = MessageMediaAttachment.attachments(
+            record.media,
             messageIdHex: record.messageIdHex
         )
         if mediaAttachments.isEmpty,

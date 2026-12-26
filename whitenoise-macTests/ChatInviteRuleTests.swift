@@ -19,45 +19,6 @@ struct ChatInviteRuleTests {
         pictureURL: nil
     )
 
-    @Test func onlyAnUnarchivedInviteWithALiveMembershipCounts() {
-        #expect(PendingInviteBadgeCount.counts(pendingConfirmation: true, isArchived: false, membership: .member))
-        #expect(!PendingInviteBadgeCount.counts(pendingConfirmation: false, isArchived: false, membership: .member))
-        #expect(!PendingInviteBadgeCount.counts(pendingConfirmation: true, isArchived: true, membership: .member))
-        #expect(!PendingInviteBadgeCount.counts(pendingConfirmation: true, isArchived: false, membership: .left))
-        #expect(!PendingInviteBadgeCount.counts(pendingConfirmation: true, isArchived: false, membership: .removed))
-    }
-
-    @Test func loadedChatItemsCountOnlyTheirLiveInvites() {
-        let chats = [
-            pendingInviteChatItem(id: "invite-a"),
-            pendingInviteChatItem(id: "invite-b"),
-            pendingInviteChatItem(id: "invite-left", selfMembership: .left),
-            pendingInviteChatItem(id: "invite-removed", selfMembership: .removed),
-            chatListOrderingTestItem(id: "plain", title: "Plain", updatedAt: 1_700_000_000),
-        ]
-        #expect(PendingInviteBadgeCount.count(inUnarchived: chats) == 2)
-        #expect(PendingInviteBadgeCount.count(inUnarchived: []) == 0)
-    }
-
-    @Test func rawRowsCountTheirOwnArchivedFlagAndMembership() {
-        func row(_ id: String, pending: Bool, archived: Bool = false, membership: SelfMembershipFfi = .member)
-            -> ChatListRowFfi
-        {
-            chatListRow(
-                groupIdHex: id, title: id, preview: "", sender: "", timelineAt: 1_700_000_000,
-                selfMembership: membership, archived: archived, pendingConfirmation: pending
-            )
-        }
-        let rows = [
-            row("invite", pending: true),
-            row("archived-invite", pending: true, archived: true),
-            row("left-invite", pending: true, membership: .left),
-            row("removed-invite", pending: true, membership: .removed),
-            row("accepted", pending: false),
-        ]
-        #expect(PendingInviteBadgeCount.count(inRows: rows) == 1)
-    }
-
     @Test func refusedRecipientIsMatchedByEitherIdentifierIgnoringCase() {
         let candidates = [Self.recipient]
         #expect(ChatCreationFailure.refusedRecipient(named: "abcdef0123", among: candidates) == Self.recipient)

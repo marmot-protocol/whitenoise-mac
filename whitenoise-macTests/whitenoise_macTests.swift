@@ -84,36 +84,19 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func twelveHourLocaleCacheInvalidatesWithSelectedLanguage() throws {
-        try Self.withIsolatedAppLanguageDefaults { defaults in
-            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-            let spanish = AppLanguage.currentTwelveHourLocale
-
-            defaults.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-            let german = AppLanguage.currentTwelveHourLocale
-
-            #expect(spanish.identifier != german.identifier)
-            #expect(Locale.Components(locale: spanish).hourCycle == .oneToTwelve)
-            #expect(Locale.Components(locale: german).hourCycle == .oneToTwelve)
-            #expect(AppLanguage.twelveHourLocale(for: AppLanguage.currentLocale) == german)
-        }
-    }
-
-    @MainActor
-    @Test func longDateTimeTimestampUsesSelectedAppLanguage() throws {
+    @Test func messageDateTimeUsesSelectedAppLanguage() throws {
         try Self.withIsolatedAppLanguageDefaults { defaults in
             defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
             AppLanguage.refreshCachedLocale()
 
             let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
+            var components = Locale.Components(locale: Locale(identifier: AppLanguage.spanish.rawValue))
+            components.hourCycle = Locale.autoupdatingCurrent.hourCycle
             let expected = messageDate.formatted(
-                Date.FormatStyle(date: .long, time: .shortened)
-                    .locale(Locale(identifier: AppLanguage.spanish.rawValue))
+                Date.FormatStyle(date: .long, time: .shortened).locale(Locale(components: components))
             )
 
-            #expect(DisplayText.longDateTimeTimestamp(for: messageDate) == expected)
+            #expect(DisplayText.messageDateTime(for: messageDate) == expected)
         }
     }
 
@@ -353,20 +336,10 @@ struct TimelineFormattingAndAppearanceTests: WorkspaceTestSupport {
         let nextDay = try #require(calendar.date(byAdding: .day, value: 1, to: sameDay))
         let locale = Locale(identifier: "en_US")
         let store = MessageTimelineStore(
-            messages: [
-                MessageItem(
-                    id: "cached-day",
-                    senderName: "Alice",
-                    body: "Hello",
-                    sentAt: sentAt,
-                    isOutgoing: false
-                )
-            ],
-            isLoaded: true,
-            displayReferenceDate: sameDay,
-            displayCalendar: calendar,
-            displayLocale: locale
-        )
+            displayReferenceDate: sameDay, displayCalendar: calendar, displayLocale: locale)
+        store.replace(with: [
+            MessageItem(id: "cached-day", senderName: "Alice", body: "Hello", sentAt: sentAt, isOutgoing: false)
+        ])
 
         #expect(store.displayItems.first?.dayLabel == "Today")
         _ = store.displayItems
@@ -835,6 +808,45 @@ struct NotificationPreviewModeTests: WorkspaceTestSupport {
         let body = try #require(notificationCenter.postedRequests.first?.body)
         #expect(body.contains("@Alice"))
         #expect(!body.contains(mentioned))
+    }
+
+    /// Nothing tells the app when somebody joins a group whose chat is not open, so a banner that
+    /// mentions them cannot rely on what was read about the group earlier.
+    @MainActor
+    @Test func fullPreviewNamesSomeoneWhoJoinedAfterTheRosterWasRead() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
+        let joined = GroupMemberDetailsFfi(
+            memberIdHex: String(repeating: "c", count: 64), account: nil, local: false, isAdmin: false, isSelf: false,
+            npub: LocalNotificationContentTests.alice, displayName: "Carol")
+        var details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(details)
+        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
+        let state = WorkspaceState(
+            localNotificationCenter: notificationCenter,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await state.bootstrap()
+        state.notificationPreviewMode = .full
+        await state.loadGroupDetails(groupIdHex: details.group.groupIdHex)
+
+        details.members.append(joined)
+        runtime.installGroupDetails(details)
+        await state.handleNotificationUpdate(
+            notificationUpdate(
+                account: account,
+                notificationKey: "joined-mention",
+                groupIdHex: details.group.groupIdHex,
+                senderName: "Bob",
+                previewText: "ping @\(joined.npub)",
+                isDm: false,
+                groupName: details.group.name
+            ))
+
+        let body = try #require(notificationCenter.postedRequests.first?.body)
+        #expect(body.contains("@Carol"))
     }
 
     @MainActor

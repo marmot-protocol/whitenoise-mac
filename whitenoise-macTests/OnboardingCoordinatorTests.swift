@@ -154,13 +154,12 @@ import Testing
         await model.retry(.relays)
         await model.skip(.relays)
         await model.proposeRelays(step: .relays, read: ["wss://a.example"], write: ["wss://a.example"])
-        await model.proposeRecommendedRelays(step: .relays)
         await model.cancelRepair()
         await model.approveRepair()
         await model.acknowledgeSingleDevice()
 
         #expect(model.error == nil)
-        #expect(model.snapshot?.revision == 9)
+        #expect(model.snapshot?.revision == 8)
         #expect(model.isBusy == false)
     }
 

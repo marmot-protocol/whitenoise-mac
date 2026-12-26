@@ -250,9 +250,7 @@ nonisolated enum CustomEmojiChatCatalog {
         for record in records.sorted(by: { $0.timelineAt > $1.timelineAt }) where !record.deleted {
             let tags = CustomEmojiTag.parse(record.tags)
             guard !tags.isEmpty else { continue }
-            let attachments = MessageMediaParser.attachments(
-                resolvedMedia: record.media, mediaJson: record.mediaJson, tags: record.tags,
-                messageIdHex: record.messageIdHex)
+            let attachments = MessageMediaAttachment.attachments(record.media, messageIdHex: record.messageIdHex)
             for tag in tags where !seen.contains(tag.shortcode) {
                 guard
                     let match = attachments.first(where: { attachment in

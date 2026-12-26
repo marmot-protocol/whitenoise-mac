@@ -21,7 +21,10 @@ struct DirectChatChooserTests {
         peer: String? = DirectChatChooserTests.peer,
         isDirect: Bool = true,
         updatedAt: Date? = .now,
-        selfMembership: ChatSelfMembership = .member
+        theyLeft: Bool = false,
+        youAreLeaving: Bool = false,
+        selfMembership: ChatSelfMembership = .member,
+        lifecycle: GroupLifecycle = .active
     ) -> ChatItem {
         ChatItem(
             id: id,
@@ -34,7 +37,11 @@ struct DirectChatChooserTests {
             pictureURL: nil,
             unreadCount: 0,
             isDirect: isDirect,
-            selfMembership: selfMembership
+            // How MarmotKit classifies an unnamed chat with only one person left in it.
+            isAuthoritativeGroup: theyLeft,
+            leaveRequestPending: youAreLeaving,
+            selfMembership: selfMembership,
+            lifecycle: lifecycle
         )
     }
 
@@ -86,7 +93,8 @@ struct DirectChatChooserTests {
         )
     }
 
-    @Test func offersOnlyDirectChatsWithThatPersonTheViewerIsStillIn() {
+    /// The chats MarmotKit itself would go on with (`select_reusable_direct_conversation`).
+    @Test func offersOnlyDirectChatsYouCanGoOnWithThatPersonIn() {
         let now = Date.now
         let choices = DirectChatChoices.existing(
             withPeer: Self.peer.uppercased(),
@@ -95,6 +103,9 @@ struct DirectChatChooserTests {
                 Self.chat("group", peer: nil, isDirect: false),
                 Self.chat("someone-else", peer: Self.other),
                 Self.chat("left", selfMembership: .left),
+                Self.chat("leaving", youAreLeaving: true),
+                Self.chat("they-left", theyLeft: true),
+                Self.chat("ended", lifecycle: .ended),
                 Self.chat("newest", updatedAt: now),
             ],
             archived: [Self.chat("archived", updatedAt: now.addingTimeInterval(-3_600))]
@@ -128,6 +139,30 @@ struct DirectChatChooserTests {
 
         #expect(await waitFor { state.selection == .chat("held-by-marmotkit") })
         #expect(runtime.createGroupAttempts.isEmpty)
+    }
+
+    /// Their old chat keeps their name and picture, but nobody there reads what you write.
+    @Test func messagingSomeoneWhoLeftTheirDirectChatStartsANewOne() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installDirectGroup(
+            directGroup(), selfAccountIdHex: account.accountIdHex, otherAccountIdHex: Self.peer,
+            otherDisplayName: "Bob",
+            otherProfile: UserProfileMetadataFfi(
+                name: "bob", displayName: "Bob", about: nil, picture: nil, nip05: nil, lud16: nil))
+        await WorkspaceState(clientFactory: { runtime }).bootstrap()
+        // Bob leaves, and the app is opened again.
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(
+                group: directGroup(), members: [soleRemainingSelfMember(accountIdHex: account.accountIdHex)]))
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        #expect(await waitFor { state.activeChats.first?.title == "Bob" })
+
+        await state.messageContact(Self.recipient())
+
+        #expect(runtime.startDirectConversationPeers == ["npub1bob"])
+        #expect(state.selection == .chat("created-group"))
     }
 
     @Test func anExistingChatIsOfferedAlongsideANewOne() async throws {

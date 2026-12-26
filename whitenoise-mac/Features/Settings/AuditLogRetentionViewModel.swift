@@ -45,12 +45,8 @@ final class AuditLogRetentionViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            let loaded = try await FFIExecutor.run { [runtime] in try runtime.auditLogRetention() }
-            guard !Task.isCancelled else { return }
-            retention = loaded
+            retention = try await FFIExecutor.run { try runtime.auditLogRetention() }
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
             self.error = UserFacingError.message(for: error)
         }
