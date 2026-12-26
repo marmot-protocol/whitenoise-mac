@@ -68,6 +68,7 @@
         let version: DebugNoteVersion?
         private(set) var notes = DebugNotes()
         var issue: String?
+        private(set) var readable = true
         var thisBranchOnly = false
         @ObservationIgnored weak var picker: NSWindow?
         // An already-built version is immutable. Retain its last ancestry check if Git
@@ -98,6 +99,7 @@
             guard let store, let version else { return }
             do {
                 let updated = try store.load()
+                if !readable { readable = true }
                 let evidence = commits.map { included.union($0) } ?? included
                 guard updated != notes || evidence != included else { return }
                 if evidence != included, let evidenceFile {
@@ -111,7 +113,10 @@
                 let flagged = notes.states.compactMap { $0.value.status == nil ? nil : $0.key }
                 browser.orphanNames = Set(notes.comments.flatMap(\.names)).union(flagged).sorted()
                 browser.rows = notes.browserRows(current: version, included: evidence)
-            } catch { issue = error.localizedDescription }
+            } catch {
+                if readable { readable = false }
+                issue = error.localizedDescription
+            }
         }
 
         func seen(_ name: String, theme: String) {

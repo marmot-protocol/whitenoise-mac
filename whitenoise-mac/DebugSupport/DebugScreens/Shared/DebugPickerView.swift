@@ -74,7 +74,9 @@
                 }
                 while !Task.isCancelled {
                     await controller.versions.refresh(fixes: controller.board.notes.fixCommits)
-                    controller.board.refresh(included: controller.versions.list?.included)
+                    if controller.annotations.draft == nil {
+                        controller.board.refresh(included: controller.versions.list?.included)
+                    }
                     try? await Task.sleep(for: .seconds(8))
                 }
             }
@@ -83,6 +85,7 @@
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
+                    guard controller.annotations.draft == nil else { continue }
                     controller.board.refresh()
                     guard let name = controller.visibleForReview, NSApp.isActive
                     else {

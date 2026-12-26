@@ -22,9 +22,12 @@
             refresh()
         }
         private(set) var draftError: String?
+        @ObservationIgnored private var writer: DebugDraftWriter?
+        @ObservationIgnored private var input: Any?
+        private var readable = true
         var busy: Bool { tool != nil || capturing || draft != nil }
         var canComment: Bool {
-            available && draft == nil && !capturing
+            available && readable && board.readable && draft == nil && !capturing
                 && (board.browser.selected.isEmpty || state.map(board.browser.selected.contains) == true)
         }
         var canDraw: Bool { canComment && board.browser.selected.count < 2 }
@@ -37,7 +40,6 @@
         @ObservationIgnored private var pending: Pending?
         @ObservationIgnored private var snapshot: NSPanel?
         @ObservationIgnored private var transient: DebugWindowPicture?
-        @ObservationIgnored private var lastPicture = Date.distantPast
         @ObservationIgnored private var lastTransient = Date.distantPast
         @ObservationIgnored private var caching: Task<Void, Never>?
         @ObservationIgnored private var cachedFrames: [Int: CGRect] = [:]
@@ -53,7 +55,60 @@
 
         init(board: DebugReviewBoard) {
             self.board = board
-            do { draft = try board.store?.draft() } catch { board.issue = error.localizedDescription }
+            recover()
+        }
+
+        private func recover() {
+            do {
+                draft = try board.store?.draft()
+                readable = true
+            } catch {
+                readable = false
+                board.issue = error.localizedDescription
+            }
+        }
+
+        isolated deinit {
+            if let input { NSEvent.removeMonitor(input) }
+        }
+
+        private func monitorInput() {
+            guard input == nil else { return }
+            input = NSEvent.addLocalMonitorForEvents(matching: [
+                .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .leftMouseDragged,
+            ]) { [weak self] event in
+                guard let self else { return event }
+                if event.type == .keyDown {
+                    if event.keyCode == 53,
+                        event.modifierFlags.intersection([.control, .command, .shift, .option]).isEmpty,
+                        tool != nil || capturing
+                    {
+                        cancelTool()
+                        return nil
+                    }
+                    if event.modifierFlags.contains([.control, .option, .command]),
+                        let key = event.charactersIgnoringModifiers?.lowercased(),
+                        ["1", "2", "3", "4", "n"].contains(key)
+                    {
+                        return event
+                    }
+                }
+                if !busy, let root, let window = event.window,
+                    transient != nil || caching != nil,
+                    DebugWindowPicture.layers(of: root, excluding: overlays.excluded).contains(window)
+                {
+                    invalidatePanel()
+                }
+                return event
+            }
+        }
+
+        private func invalidatePanel() {
+            caching?.cancel()
+            caching = nil
+            transient = nil
+            cachedFrames = [:]
+            lastTransient = .distantPast
         }
 
         func sync(_ current: @escaping () -> Fixture?) {
@@ -62,7 +117,7 @@
         }
 
         private func refresh() {
-            guard let (app, name, appearance) = fixture(), board.version != nil else {
+            guard let (app, name, appearance) = fixture(), board.version != nil, board.store != nil else {
                 detach()
                 return
             }
@@ -93,13 +148,16 @@
                 self.role = role
             }
             if !available { available = true }
+            monitorInput()
             guard pending == nil else { return }
             if let snapshot, transient?.windows[window.windowNumber] != window.frame {
                 snapshot.orderOut(nil)
                 cancelTool()
                 board.issue = "The window moved. Choose the tool again."
             }
-            if !busy && NSApp.isActive { rememberPanel(in: window) }
+            if !busy && snapshot == nil && NSApp.isActive && readable && board.readable {
+                rememberPanel(in: window, inWindow: WindowEscapeKeyMonitor.hasTransientOverlay(in: window))
+            }
             let history = board.notes.history(
                 for: name, theme: theme, branch: board.thisBranchOnly ? board.version?.branch : nil)
             var marks = history.shown.filter {
@@ -122,17 +180,14 @@
             if available { available = false }
             guard root != nil || state != nil || busy && draft == nil else { return }
             cancelTool()
-            overlays.clear()
-            caching?.cancel()
-            caching = nil
-            cachedFrames = [:]
-            transient = nil
-            lastTransient = .distantPast
+            if let input { NSEvent.removeMonitor(input) }
+            input = nil
             root = nil
             state = nil
         }
 
         func cancelTool() {
+            invalidatePanel()
             pending?.picture.cancel()
             pending = nil
             tool = nil
@@ -150,7 +205,10 @@
                 return
             }
             refresh()
-            guard let root, available else { return }
+            guard let root, available, board.readable, readable else { return }
+            // A different build can have recovered or created a draft since launch.
+            recover()
+            guard draft == nil, readable else { return }
             if choice != nil && !canDraw { return }
             if choice == nil, let name = state, !board.browser.selected.isEmpty,
                 !board.browser.selected.contains(name)
@@ -158,12 +216,14 @@
                 board.issue = "Preview a selected state before adding a comment."
                 return
             }
+            caching?.cancel()
+            caching = nil
             if snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
-                Date().timeIntervalSince(lastPicture) < 1.5,
                 transient.windows[root.windowNumber] == root.frame
             {
                 freeze(transient)
             }
+            if choice != nil { board.picker?.makeKey() }
             tool = choice
             refresh()
             if choice == nil {
@@ -229,56 +289,89 @@
 
         func update(_ edit: DebugNoteDraft) {
             guard var latest = draft, latest.id == edit.id, let store = board.store else { return }
-            latest.text = edit.text
-            latest.scope = edit.scope
-            if latest.images != edit.images { latest.images = edit.images }
+            latest.applyEdits(from: edit)
+            draft = latest
+            let active = writer ?? DebugDraftWriter(store: store)
+            writer = active
+            active.submit(latest) { [weak self, weak active] result in
+                guard let self, let active, writer === active else { return }
+                do {
+                    draft = try result.get()
+                    draftError = nil
+                } catch { draftError = error.localizedDescription }
+            }
+        }
+
+        /// Wait only at an explicit save, discard or exit. The editor always holds the latest text.
+        func finishWriting() throws {
+            if let saved = try writer?.flush() { draft = saved }
+        }
+
+        func mayQuit() -> Bool {
             do {
-                draft = try store.saveDraft(latest)
-                draftError = nil
+                try finishWriting()
+                return true
             } catch {
-                draft = latest
                 draftError = error.localizedDescription
+                board.picker?.makeKeyAndOrderFront(nil)
+                let alert = NSAlert()
+                alert.messageText = "Your comment hasn’t been saved."
+                alert.informativeText = "Copy your text before quitting. " + error.localizedDescription
+                alert.addButton(withTitle: "Keep Editing")
+                alert.addButton(withTitle: "Quit Without Saving")
+                return alert.runModal() == .alertSecondButtonReturn
             }
         }
 
         func publish() {
-            guard let draft, let store = board.store else { return }
+            guard let store = board.store else { return }
             do {
+                try finishWriting()
+                guard let draft else { return }
                 _ = try store.publish(draft)
-                self.draft = nil
-                draftError = nil
+                endEditing()
                 board.refresh()
             } catch { draftError = error.localizedDescription }
         }
 
+        private func endEditing() {
+            writer = nil
+            draft = nil
+            draftError = nil
+            board.browser.focusList()
+        }
+
         func discard() {
-            guard let draft, let store = board.store else { return }
-            if !draft.text.isEmpty || !draft.images.isEmpty || draft.mark != nil {
+            guard let draft else { return }
+            if !draft.text.isEmpty || !draft.images.isEmpty || draft.mark != nil || draftError != nil {
                 let alert = NSAlert()
                 alert.messageText = "Discard this comment?"
-                alert.informativeText = "The draft and its pictures will be removed."
+                alert.informativeText = "Your unsaved changes will be lost."
                 alert.addButton(withTitle: "Keep Editing")
                 alert.addButton(withTitle: "Discard")
                 guard alert.runModal() == .alertSecondButtonReturn else { return }
             }
+            guard let store = board.store else {
+                endEditing()
+                return
+            }
             do {
-                do {
-                    try store.discardDraft(draft)
-                    self.draft = nil
-                } catch DebugNoteError.changed {
-                    self.draft = try store.draft()
-                    board.issue = "Another window changed this draft. Showing the latest saved version."
-                }
-                draftError = nil
-            } catch { draftError = error.localizedDescription }
+                try finishWriting()
+                if let saved = self.draft { try store.discardDraft(saved) }
+                endEditing()
+            } catch {
+                endEditing()
+                board.issue = "Couldn’t remove the saved draft. " + error.localizedDescription
+            }
         }
 
         // Some floating controls close on any click outside them. Keep their own window
         // tree in memory while visible and briefly across the click that arms a tool.
-        private func rememberPanel(in window: NSWindow) {
+        private func rememberPanel(in window: NSWindow, inWindow: Bool) {
             let excluded = overlays.excluded
             let layers = DebugWindowPicture.layers(of: window, excluding: excluded)
-            guard layers.dropFirst().contains(where: { $0.sheetParent == nil }) else {
+            guard layers.allSatisfy({ $0.alphaValue >= 0.99 }) else { return }
+            guard inWindow || layers.dropFirst().contains(where: { $0.sheetParent == nil }) else {
                 if Date().timeIntervalSince(lastTransient) >= 1 {
                     transient = nil
                     cachedFrames = [:]
@@ -287,13 +380,12 @@
             }
             lastTransient = Date()
             let frames = Dictionary(uniqueKeysWithValues: layers.map { ($0.windowNumber, $0.frame) })
-            guard caching == nil, frames != cachedFrames || Date().timeIntervalSince(lastPicture) > 0.5 else { return }
+            guard caching == nil, frames != cachedFrames else { return }
             caching = Task {
                 let picture = try? await DebugWindowPicture.capture(window, excluding: excluded)
                 guard !Task.isCancelled else { return }
                 caching = nil
                 if let picture {
-                    lastPicture = Date()
                     transient = picture
                     cachedFrames = picture.windows
                 }

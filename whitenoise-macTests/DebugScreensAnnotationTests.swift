@@ -23,12 +23,13 @@ struct DebugScreensAnnotationTests {
                 app: "", areas: [], screens: [], shared: false))
         let session = DebugAnnotationSession(board: board)
         var edit = try #require(session.draft)
-        edit.images.append(Data([4]))
+        edit.attach([Data([4])])
         session.update(edit)
         // The editor can send the next change before SwiftUI provides the new revision.
         edit.text += " both labels."
         edit.scope = "dark"
         session.update(edit)
+        try session.finishWriting()
         #expect(try store.draft()?.text == "Move both labels.")
         #expect(try store.load().comments.isEmpty)
         session.publish()

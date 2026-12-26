@@ -112,7 +112,7 @@
                             } label: {
                                 Text(verbatim: "View Picture")
                             }
-                            .help(Text(verbatim: "\(comment.captured) · \(comment.window)"))
+                            .help(Text(verbatim: "\(comment.captured) · \(comment.windowTitle)"))
                             ForEach(comment.images.indices, id: \.self) { index in
                                 let url = store.url(for: comment.images[index])
                                 Button {

@@ -92,7 +92,7 @@
                     change: { value in
                         if current.text != value { edit { $0.text = value } }
                     },
-                    attach: { images in edit { $0.images.append(contentsOf: images) } }
+                    attach: { images in edit { $0.attach(images) } }
                 )
                 .id(note.id)
                 .frame(height: DebugCommentField.height)
@@ -120,7 +120,7 @@
                                         guard next.note.images.indices.contains(index),
                                             next.note.images[index] == note.note.images[index]
                                         else { return }
-                                        next.images.remove(at: index)
+                                        next.removeImage(at: index)
                                     }
                                 }
                                 .id(note.note.images[index])
@@ -250,6 +250,11 @@
         override func didChangeText() {
             super.didChangeText()
             if !textUndo.isUndoing && !textUndo.isRedoing { reportText() }
+        }
+
+        override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+            super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+            reportText()
         }
 
         override func unmarkText() {

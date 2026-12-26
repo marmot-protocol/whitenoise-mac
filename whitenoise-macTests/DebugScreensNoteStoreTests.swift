@@ -122,16 +122,33 @@ nonisolated struct DebugScreensNoteStoreTests {
         #expect(try store.load().states["Sign In"]?.status == .ready)
     }
 
+    @Test func repeatedPastesCanBeRemovedIndependently() throws {
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        var edit = draft()
+        let image = Data([9])
+        edit.attach([image])
+        edit = try store.saveDraft(edit)
+        edit.attach([image])
+        edit = try store.saveDraft(edit)
+        try #require(Set(edit.note.images).count == 2)
+        let remaining = edit.note.images[1]
+        edit.removeImage(at: 0)
+        edit = try store.saveDraft(edit)
+        #expect(edit.note.images == [remaining])
+        #expect(try store.draft()?.images == [image])
+        #expect(try store.publish(edit).images == [remaining])
+    }
+
     @Test func aMissingPasteCanBeRemovedWithoutLosingOtherDraftImages() throws {
         defer { try? FileManager.default.removeItem(at: store.root) }
         var original = draft()
-        original.images = [Data([2]), Data([3])]
+        original.attach([Data([2]), Data([3])])
         let saved = try store.saveDraft(original)
         try FileManager.default.removeItem(at: store.url(for: saved.note.images[0]))
         var recovered = try #require(try store.draft())
         #expect(recovered.images == [Data(), Data([3])])
         #expect(throws: DebugNoteError.missingPaste) { try store.publish(recovered) }
-        recovered.images.removeFirst()
+        recovered.removeImage(at: 0)
         let published = try store.publish(recovered)
         #expect(published.images == [saved.note.images[1]])
         #expect(try Data(contentsOf: store.url(for: published.images[0])) == Data([3]))
@@ -170,7 +187,7 @@ nonisolated struct DebugScreensNoteStoreTests {
         var recovered = try #require(try other.draft())
         #expect(recovered == saved)
         recovered.text = "Align these"
-        recovered.images.append(Data([4]))
+        recovered.attach([Data([4])])
         recovered = try other.saveDraft(recovered)
         #expect(throws: DebugNoteError.changed) { try store.discardDraft(saved) }
         #expect(throws: DebugNoteError.changed) { try store.saveDraft(saved) }

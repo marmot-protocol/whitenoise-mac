@@ -2,6 +2,16 @@
 #if DEBUG
     import SwiftUI
 
+    extension DebugNote {
+        var windowTitle: String {
+            let name = window.components(separatedBy: "/").first ?? window
+            let title = name == "Main" ? "White Noise" : name
+            if window.hasSuffix("/Sheet") { return title + " sheet" }
+            if window.contains("/Panel") { return title + " panel" }
+            return title
+        }
+    }
+
     struct DebugPictureViewer: View {
         let note: DebugNote
         let image: NSImage
@@ -28,7 +38,7 @@
                 return
             }
             window.title = note.captured
-            window.subtitle = original ? note.window : "Pasted image"
+            window.subtitle = original ? note.windowTitle : "Pasted image"
             window.contentView = NSHostingView(rootView: Self(note: note, image: image, original: original))
             window.makeKeyAndOrderFront(nil)
         }

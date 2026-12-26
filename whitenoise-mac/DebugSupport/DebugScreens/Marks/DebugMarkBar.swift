@@ -15,8 +15,8 @@
         var symbol: String {
             switch self {
             case .box: "rectangle"
-            case .vertical: "arrow.up.and.down"
-            case .horizontal: "arrow.left.and.right"
+            case .vertical: "minus"
+            case .horizontal: "minus"
             case .pin: "mappin"
             }
         }
@@ -37,7 +37,7 @@
         var body: some View {
             HStack(spacing: 5) {
                 if let draft = session.draft {
-                    Text(verbatim: draft.window).lineLimit(1)
+                    Text(verbatim: draft.note.windowTitle).lineLimit(1)
                     Spacer()
                     Button {
                         DebugPictureViewer.open(draft.note, image: NSImage(data: draft.picture), original: true)
@@ -51,6 +51,7 @@
                             session.choose(tool)
                         } label: {
                             Image(systemName: tool.symbol)
+                                .rotationEffect(.degrees(tool == .vertical ? 90 : 0))
                                 .frame(width: 24, height: 20)
                                 .foregroundStyle(chosen ? Color(nsColor: DebugMarkCanvas.ink) : Color.primary)
                                 .background(

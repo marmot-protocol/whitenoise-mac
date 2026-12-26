@@ -22,6 +22,7 @@
         var body: some Scene {
             Window(Text(verbatim: "White Noise"), id: whitenoise_macApp.mainWindowID) {
                 DebugAppWindow(controller: controller)
+                    .onAppear { appDelegate.annotations = controller.annotations }
             }
             .windowToolbarStyle(.unified)
             .windowResizability(.contentMinSize)
@@ -72,6 +73,12 @@
     }
 
     final class DebugScreensDelegate: NSObject, NSApplicationDelegate {
+        weak var annotations: DebugAnnotationSession?
+
+        func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+            annotations?.mayQuit() == false ? .terminateCancel : .terminateNow
+        }
+
         private var openerExit: (any DispatchSourceProcess)?
 
         func applicationDidFinishLaunching(_ notification: Notification) {
@@ -151,12 +158,14 @@
                     Text(verbatim: "Previous Debug State")
                 }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(controller.locked)
                 Button {
                     controller.move(1)
                 } label: {
                     Text(verbatim: "Next Debug State")
                 }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(controller.locked)
                 Button {
                     controller.startOver()
                 } label: {

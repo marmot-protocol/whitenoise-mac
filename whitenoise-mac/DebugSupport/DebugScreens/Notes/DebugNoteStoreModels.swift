@@ -75,14 +75,24 @@
     nonisolated struct DebugNoteDraft: Equatable, Sendable {
         var note: DebugNote
         let picture: Data
-        var images: [Data] {
-            didSet {
-                let oldIDs = note.images
-                note.images = images.map { image in
-                    guard let index = oldValue.firstIndex(of: image) else { return UUID() }
-                    return oldIDs[index]
-                }
-            }
+        private(set) var images: [Data]
+
+        // Equal pastes and missing files still have independent identities.
+        mutating func attach(_ pictures: [Data]) {
+            images.append(contentsOf: pictures)
+            note.images.append(contentsOf: pictures.map { _ in UUID() })
+        }
+
+        mutating func removeImage(at index: Int) {
+            images.remove(at: index)
+            note.images.remove(at: index)
+        }
+
+        mutating func applyEdits(from edit: Self) {
+            text = edit.text
+            scope = edit.scope
+            images = edit.images
+            note.images = edit.note.images
         }
 
         var id: UUID { note.id }
