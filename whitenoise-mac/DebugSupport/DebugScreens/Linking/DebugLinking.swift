@@ -71,7 +71,7 @@
 
         /// The words MarmotKit refuses a linking action with.
         static func refusal(_ reason: String) -> MarmotKitError {
-            .Runtime(details: DeviceLinkPresentation.refusalPrefix + reason)
+            .Refused(code: reason)
         }
 
         static func progress(
