@@ -87,7 +87,11 @@
                 locked("Media & Files", "White Noise locked while Media & Files was open.", over: .mediaLibrary),
             ])
 
-        enum Setting { case off, on(AppLockDelay), turningOn, turningOff, unavailable, couldntTurnOff }
+        enum Setting {
+            case off
+            case on(AppLockDelay)
+            case turningOn, turningOff, unavailable, couldntTurnOff
+        }
 
         private static func setting(_ title: String, _ note: String, _ setting: Setting) -> DebugScreen {
             let startsOn: AppLockDelay? =
