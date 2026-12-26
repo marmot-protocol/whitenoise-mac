@@ -104,7 +104,7 @@ struct AddingAProfileTests {
         let draft = state.draftText
         #expect(draft == "Not finished yet")
         // Quitting now saves it for the next launch.
-        await state.flushComposerDraftPersistence()
+        state.flushComposerDraftPersistenceSynchronouslyForTermination()
         let stored = runtime.storedMessageDraft(accountRef: first.accountRef, groupIdHex: chat.id)?.content
         #expect(stored == "Not finished yet")
     }

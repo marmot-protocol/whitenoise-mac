@@ -433,11 +433,12 @@ build.
   with an explicit `.removed`; a file still copying in is left unnamed. A file-backed attachment
   is restored from `openMessageDraftAttachmentHandoff` through a mapped clone, never read whole.
   Clearing the draft (an empty composer, or Send) releases its files and discards a copy in flight.
-- `OutgoingMessages` (`Core/OutgoingMessages.swift`) owns every text, photo and file from Send until
-  its row from MarmotKit takes its place, in every chat and profile. Whatever has to happen to a message
-  on its way belongs there, once for all kinds. A GIF, sticker or poll is sent by its picker through
-  `ComposerPickerSend`, which waits for MarmotKit, and a reply from a notification by
-  `NotificationActionHandler`.
+- `OutgoingMessages` (`Core/OutgoingMessages.swift`) owns the texts, photos and files that the composer
+  and forwarding send, in every chat and profile: from Send until MarmotKit has them, and in the open chat
+  until their row from MarmotKit takes their place. Whatever has to happen to a message on its way belongs
+  there, once for all kinds. Three kinds have no bubble while they are sent, and wait for MarmotKit
+  instead: a GIF, sticker or poll (`ComposerPickerSend`), a text with custom emoji
+  (`CustomEmojiComposerSend`), and a reply from a notification (`NotificationActionHandler`).
 - MDK upgrades a chat's encryption by replacing its group (a ReInit): the old id leaves the chat list,
   and every call given it answers for the successor. MDK moves what it stores itself (drafts, pins,
   mutes, read position). What the app keeps under a group id moves in
@@ -532,9 +533,11 @@ build.
   older snapshot or restart per-row enrichment.
 - The chats of `WorkspaceState` (`activeChats`, `archivedChats`) are a copy of MarmotKit's list for
   everything outside the sidebar. A list gets in only through `applyPresentedChatListSnapshot`, which
-  drops one older than the list it has (`ChatListReading`). When a name or a picture arrives later,
-  `redrawChats` makes all chats again from the newest list. Do not patch a chat in place: a second way
-  to make one has to agree with `ChatItem.init(presented:)` in every detail, and did not.
+  drops one older than the list it has (`ChatListReading`). A chat this app has just created is there
+  before that (`insertCreatedChatIfNeeded`), until the next list takes its place. When a name or a
+  picture arrives later, `redrawChats` makes all other chats again from the newest list. Do not patch a
+  chat in place: a second way to make one has to agree with `ChatItem.init(presented:)` in every detail,
+  and did not.
 - Nothing tells the app who joined, left or became an admin of a group while its chat is closed. The
   open chat reads its group again when MarmotKit's header changes (`FollowsGroupChanges`), and the
   lists that look through many groups (Groups in Common, Add to Group) ask `GroupMemberIds` each time
@@ -551,10 +554,10 @@ build.
   refuses. 0.20.0 (which introduced agent items, multi-device readiness/auto-activation and Gen-3
   recovery) moves them through 219–233 (schema 218 → 233), which 0.19.0 refuses. After it, each
   release again refuses what a later one has opened: 0.21.0 ends at account schema 237; 0.22.0 at 240
-  (`shared.sqlite3` 7, directory cache 5); 0.23.0 at 247 (directory cache 6); 0.24.0 at 264; the
-  0.25.0 candidate at 268 (`shared.sqlite3` 8, directory cache 7). Check
-  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `05f9352b`,
-  `marmotkit-v0.25.0-rc.3`). An older app must not
+  (`shared.sqlite3` 7, directory cache 5); 0.23.0 at 247 (directory cache 6); 0.24.0 at 264; 0.25.0-rc.4
+  at 268 (`shared.sqlite3` 9, directory cache 7). Check
+  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `8af93b3c`,
+  `marmotkit-v0.25.0-rc.4`). An older app must not
   reopen an upgraded database (0.10.4 refuses a 0.11.0 one with `UnsupportedSchemaVersion`; locally that
   shows as a `storage_backend` startup error after a branch switch). 0.14.0 also rekeys every
   database once to a raw SQLCipher key, which 0.13.0 cannot open at all, so the only way back is a
@@ -616,18 +619,18 @@ and per-account lifetime. `Features` are self-contained panes that own their own
 view-agnostic services and value types. A `Core` type never imports a feature, and no layer reads
 the layer above it.
 
-Where the tree actually stands, measured at `05f9352b` — quote these numbers rather than guessing,
+Where the tree actually stands, measured at `8af93b3c` — quote these numbers rather than guessing,
 and never write a rule's target as though it were already true:
 
-| | Today (`05f9352b`) |
+| | Today (`8af93b3c`) |
 | --- | --- |
 | `WorkspaceState` family | 12,830 lines across 30 files (`WorkspaceState.swift` + 29 `WorkspaceState+*.swift`) |
 | `@Environment(WorkspaceState.self)` reads | 88, spread over 53 files |
 | computed `var …: some View` (excluding `body`) | 24 |
-| `#Preview` blocks | 470, against 928 `View` structs |
+| `#Preview` blocks | 475, against 930 `View` structs |
 | mutable `…Generation` stored properties | 28 in app code (19 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
 | `*ViewModel` types | 50 (49 under `Features/`) |
-| `Session/`, `Features/`, `AccountScope` | `Session/` (4 files, incl. `AccountScope`), `Features/` (176 files across 26 slices) |
+| `Session/`, `Features/`, `AccountScope` | `Session/` (5 files, incl. `AccountScope`), `Features/` (176 files across 26 slices) |
 
 The rules, in the order they are most often broken:
 
@@ -644,8 +647,7 @@ The rules, in the order they are most often broken:
 - **A new `…Generation` counter needs a written reason, at the declaration, why cancelling the
   owning scope's task cannot do the job.** Hand-rolled staleness tokens are a failure mode this
   refactor exists to remove: a trailing fire-and-forget task steals the counter, the test passes
-  locally, and it flakes only in CI. There are 29 in app code; any new one without that
-  comment is a review rejection.
+  locally, and it flakes only in CI. Any new one without that comment is a review rejection.
 - **A feature view takes its model through `init`** — e.g. `let model: RelaySettingsViewModel`,
   `ConversationViewModel`, `ChatListViewModel`, or `DeviceLinkingViewModel` — not `@Environment`.
   `@Environment(WorkspaceState.self)` is reserved for the app shell. A dependency that is invisible
