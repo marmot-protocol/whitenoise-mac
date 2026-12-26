@@ -50,8 +50,55 @@ precommit: checks test build-release
     @echo ""
     @echo "✅ precommit passed — ready for PR / merge."
 
-# CI job: Static checks — the checks that need no compile of their own
-checks: lint locales sanity channel-check
+# CI job: Static checks — the checks that need no compile of their own (run in parallel)
+checks:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    just lint >"$tmp/lint.log" 2>&1 & p_lint=$!
+    just locales >"$tmp/locales.log" 2>&1 & p_locales=$!
+    just sanity >"$tmp/sanity.log" 2>&1 & p_sanity=$!
+    just channel-check >"$tmp/channel.log" 2>&1 & p_channel=$!
+    rc=0
+    for item in "lint:$p_lint" "locales:$p_locales" "sanity:$p_sanity" "channel-check:$p_channel"; do
+        name="${item%%:*}"
+        pid="${item##*:}"
+        log="$tmp/${name%-check}.log"
+        if wait "$pid"; then
+            cat "$log"
+        else
+            echo "=== $name FAILED ===" >&2
+            cat "$log" >&2
+            rc=1
+        fi
+    done
+    exit "$rc"
+
+# Fast iteration checks: lint only changed Swift files plus locales, sanity, and channel-check in parallel
+checks-fast BASE="origin/develop":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    just lint-changed "{{BASE}}" >"$tmp/lint.log" 2>&1 & p_lint=$!
+    just locales >"$tmp/locales.log" 2>&1 & p_locales=$!
+    just sanity >"$tmp/sanity.log" 2>&1 & p_sanity=$!
+    just channel-check >"$tmp/channel.log" 2>&1 & p_channel=$!
+    rc=0
+    for item in "lint-changed:$p_lint" "locales:$p_locales" "sanity:$p_sanity" "channel-check:$p_channel"; do
+        name="${item%%:*}"
+        pid="${item##*:}"
+        log="$tmp/${name%%-*}.log"
+        if wait "$pid"; then
+            cat "$log"
+        else
+            echo "=== $name FAILED ===" >&2
+            cat "$log" >&2
+            rc=1
+        fi
+    done
+    exit "$rc"
 
 # CI step: Swift format lint (strict — warnings fail the build)
 lint:
@@ -61,6 +108,37 @@ lint:
         --parallel \
         --strict \
         {{SWIFT_PATHS}}
+
+# Fast iteration lint: check only Swift files changed vs BASE (or all files if .swift-format changed)
+lint-changed BASE="origin/develop":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base_ref="{{BASE}}"
+    if ! git rev-parse --verify --quiet "$base_ref" >/dev/null; then
+        base_ref="HEAD"
+    fi
+    if git diff --name-only "$base_ref" -- .swift-format | grep -q . \
+        || git diff --name-only -- .swift-format | grep -q .; then
+        exec just lint
+    fi
+    files=()
+    while IFS= read -r f; do
+        [[ -n "$f" && -f "$f" ]] && files+=("$f")
+    done < <(
+        {
+            git diff --name-only --diff-filter=ACMRT "$base_ref" -- {{SWIFT_PATHS}}
+            git ls-files --others --exclude-standard -- {{SWIFT_PATHS}}
+        } | grep '\.swift$' | sort -u
+    )
+    if [[ ${#files[@]} -eq 0 ]]; then
+        echo "No changed Swift files to lint."
+        exit 0
+    fi
+    xcrun swift-format lint \
+        --configuration .swift-format \
+        --parallel \
+        --strict \
+        "${files[@]}"
 
 # Rewrite sources in place to satisfy `just lint`
 autofix:
