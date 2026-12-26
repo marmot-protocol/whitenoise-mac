@@ -42,6 +42,16 @@
             case members, picked, chips, blank, absent, outlined
             case setup, named, source, photo, pickError, making, refused, some, all, unnamed
         }
+        /// The pane clears the last error as it opens, which can still be to come.
+        private static func needsUpdate(_ workspace: WorkspaceState) async {
+            for _ in 0..<10 where !Task.isCancelled {
+                if workspace.lastError == nil {
+                    workspace.lastError = ChatCreationFailure.needsAppUpdateMessage(recipientName: "Dan")
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+
         private static func compose(_ title: String, _ note: String, _ state: Compose) -> DebugScreen {
             let members: [Compose] = [.members, .picked, .chips, .blank, .absent, .outlined]
             let setup: [Compose] = [
@@ -84,7 +94,7 @@
                             try? await Task.sleep(for: .milliseconds(500))
                             await app.press("compose.groupImage")
                         case .making: await w.createGroupFromDraft()
-                        case .refused: w.lastError = ChatCreationFailure.needsAppUpdateMessage(recipientName: "Dan")
+                        case .refused: await needsUpdate(w)
                         case .some: w.unreachableDraftMemberIdHexes = [Person.dan.id, Person.priya.id]
                         case .all: w.unreachableDraftMemberIdHexes = Set(w.newChatRecipients.map(\.accountIdHex))
                         case .unnamed: w.hasUnnamedGroupDraftRefusal = true
@@ -116,7 +126,7 @@
                     case .chooser, .scroll, .overChat: await app.press("compose.contact.\(Person.carol.id)")
                     case .invite:
                         w.startChatInvitePrompt = .init(accountIdHex: Person.dan.id, recipientName: "Dan", query: "")
-                    case .update: w.lastError = ChatCreationFailure.needsAppUpdateMessage(recipientName: "Dan")
+                    case .update: await needsUpdate(w)
                     case .creating: await w.startDirectChat(with: contact(.dan).recipient, reusingExisting: false)
                     case .results, .partial, .searching, .failed:
                         await search(
