@@ -28,6 +28,21 @@
 
         var excluded: Set<Int> { Set(panels.values.map(\.windowNumber)) }
 
+        var isDrawing: Bool { gesture != nil }
+
+        func contains(_ id: UUID) -> Bool {
+            panels.values.contains { panel in panel.surface.items.contains { $0.id == id } }
+        }
+
+        func deselect() {
+            for panel in panels.values { panel.surface.selected = nil }
+        }
+
+        func canvas(for window: NSWindow) -> DebugMarkCanvas? {
+            guard let panel = panels[window.windowNumber], panel.parent === window else { return nil }
+            return panel.surface
+        }
+
         isolated deinit { clear() }
 
         static func suffix(for target: NSWindow, in root: NSWindow) -> String {
@@ -53,7 +68,7 @@
         }
 
         func update(
-            root: NSWindow, marks: [DebugNote], tool: DebugMarkTool?,
+            root: NSWindow, marks: [DebugNote], tool: DebugMarkTool?, selected: UUID? = nil,
             begin: @escaping (NSWindow) -> Void,
             finish: @escaping (NSWindow, DebugMarkTool, CGRect, String) -> Void,
             cancel: @escaping () -> Void
@@ -80,6 +95,7 @@
                     panels[id] = DebugMarkPanel(target: target, owner: self)
                 }
                 panels[id]?.update(in: target, notes: notes, drawing: tool != nil)
+                panels[id]?.surface.selected = selected
             }
             for id in panels.keys where !used.contains(id) {
                 panels.removeValue(forKey: id)?.remove()
@@ -167,13 +183,16 @@
                 invalidateCursorRects(for: surface)
             }
             guard !notes.isEmpty else {
+                surface.items = []
                 surface.marks = []
                 return
             }
             let panes = DebugMarkPanes(target)
-            surface.marks = notes.compactMap { note in
-                note.mark.flatMap { panes.live($0, number: note.number) }
+            surface.items = notes.compactMap { note in
+                guard let mark = note.mark, let geometry = panes.live(mark, number: note.number) else { return nil }
+                return DebugEditableMark(id: note.id, original: mark, geometry: geometry, panes: panes)
             }
+            surface.marks = surface.items.map(\.geometry)
         }
 
         func remove() {

@@ -19,10 +19,19 @@
         }
     }
 
+    extension DebugNote {
+        var deleteHelp: String {
+            let action =
+                mark == nil ? (targets.isEmpty ? "Delete Draft" : "Delete Comment") : "Delete Mark and Comment (⌫ or ⌦)"
+            return "\(action)\nUndo (⌘Z) · Redo (⇧⌘Z)"
+        }
+    }
+
     struct DebugCommentHistory: View {
         @Bindable var board: DebugReviewBoard
         let name: String
         let theme: String
+        var session: DebugAnnotationSession?
 
         var body: some View {
             let branch = board.thisBranchOnly ? board.version?.branch : nil
@@ -48,7 +57,7 @@
                 }
                 ForEach(history.shown) { comment in
                     Divider()
-                    DebugCommentRow(board: board, name: name, comment: comment)
+                    DebugCommentRow(board: board, name: name, comment: comment, session: session)
                 }
             }
             .font(.callout)
@@ -59,6 +68,7 @@
         let board: DebugReviewBoard
         let name: String
         let comment: DebugNote
+        var session: DebugAnnotationSession?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
@@ -88,6 +98,15 @@
                                 ? "Both Themes" : comment.scope == "light" ? "Light Only" : "Dark Only")
                     }
                     .fixedSize().controlSize(.small)
+                    if let session {
+                        Button {
+                            session.delete(comment)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help(Text(verbatim: comment.deleteHelp))
+                    }
                 }
                 .foregroundStyle(.secondary)
                 if comment.names.count > 1 {
@@ -110,7 +129,8 @@
                         HStack {
                             Button {
                                 DebugPictureViewer.open(
-                                    comment, image: NSImage(contentsOf: store.url(for: comment.picture)), original: true
+                                    comment, image: NSImage(contentsOf: store.url(for: comment.picture)),
+                                    original: true, session: session
                                 )
                             } label: {
                                 Text(verbatim: "View Picture")

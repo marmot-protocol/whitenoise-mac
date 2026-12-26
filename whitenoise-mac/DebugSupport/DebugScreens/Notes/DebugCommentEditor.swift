@@ -99,8 +99,9 @@
                 HStack {
                     Text(verbatim: "Paste images with ⌘V").font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Button(action: discard) { Text(verbatim: "Cancel") }
-                        .wnSecondaryButtonStyle().keyboardShortcut(.cancelAction)
+                    Button(action: discard) { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                        .help(Text(verbatim: note.note.deleteHelp))
                         .disabled(composing)
                     Button(action: publish) { Text(verbatim: "Save") }
                         .wnPrimaryButtonStyle().keyboardShortcut(.return, modifiers: .command)

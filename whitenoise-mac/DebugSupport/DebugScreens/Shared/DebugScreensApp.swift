@@ -142,7 +142,6 @@
                     } label: {
                         Text(verbatim: tool.title)
                     }
-                    .keyboardShortcut(tool.shortcut, modifiers: [.control, .option, .command])
                     .disabled(!controller.annotations.canDraw || controller.changingVersion)
                 }
                 Button {
@@ -150,7 +149,6 @@
                 } label: {
                     Text(verbatim: "Add Comment")
                 }
-                .keyboardShortcut("n", modifiers: [.control, .option, .command])
                 .disabled(!controller.annotations.canComment || controller.changingVersion)
                 Button {
                     controller.move(-1)

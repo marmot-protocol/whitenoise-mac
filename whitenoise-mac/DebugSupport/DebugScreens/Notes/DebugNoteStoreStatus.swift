@@ -5,20 +5,20 @@
     /// A status command owns only its own rows and their thread dispositions. Reading a state in a
     /// different theme, replying to a note or changing a different row must survive Undo.
     nonisolated struct DebugNoteUndo: Sendable, Equatable {
-        fileprivate nonisolated struct Row: Equatable, Sendable {
+        nonisolated struct Row: Equatable, Sendable {
             var status: DebugNoteStatus?
             var version: DebugNoteVersion?
             var targets: [UUID: DebugNoteTarget] = [:]
         }
 
-        fileprivate let before: [String: Row]
-        fileprivate let after: [String: Row]
+        let before: [String: Row]
+        let after: [String: Row]
 
         var isEmpty: Bool { before.isEmpty }
     }
 
     nonisolated extension DebugNotes {
-        fileprivate func rows(_ names: Set<String>) -> [String: DebugNoteUndo.Row] {
+        func rows(_ names: Set<String>) -> [String: DebugNoteUndo.Row] {
             var rows = [String: DebugNoteUndo.Row]()
             for name in names {
                 let state = states[name]
@@ -32,7 +32,7 @@
             return rows
         }
 
-        fileprivate mutating func apply(_ rows: [String: DebugNoteUndo.Row]) {
+        mutating func apply(_ rows: [String: DebugNoteUndo.Row]) {
             for index in comments.indices {
                 let note = comments[index]
                 for (name, target) in note.targets {

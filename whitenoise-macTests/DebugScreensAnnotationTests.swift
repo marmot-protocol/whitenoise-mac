@@ -5,6 +5,76 @@ import Testing
 
 @MainActor
 struct DebugScreensAnnotationTests {
+    @Test func editingAndDeletingKeepTheOriginalPictureAndUndoRestoresTheWholeThread() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let board = DebugReviewBoard(
+            root: root,
+            build: .init(
+                id: "test", branch: "develop", inputs: ["develop": "first"], builtAt: 0,
+                app: "", areas: [], screens: [], shared: false))
+        let store = try #require(board.store)
+        let version = try #require(board.version)
+        let name = "Sign In: wrong key"
+        _ = try store.setStatus(.settled, names: [name], version: version, expected: store.load())
+        func pin(_ x: CGFloat) -> DebugNoteMark {
+            DebugNoteMark(
+                tool: "pin", rect: CGRect(x: x, y: 0.5, width: 0, height: 0),
+                targetRect: CGRect(x: 0, y: 0, width: 1, height: 1),
+                originalSize: CGSize(width: 400, height: 200), pane: "window")
+        }
+        var edit = DebugNoteDraft(
+            names: [name], captured: name, version: version, window: "Main", theme: "dark",
+            mark: pin(0.25), picture: Data([1, 2]), text: "Check")
+        edit.attach([Data([3, 4])])
+        edit = try store.saveDraft(edit)
+        let session = DebugAnnotationSession(board: board)
+        let picker = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        picker.isReleasedWhenClosed = false
+        defer { picker.close() }
+        board.picker = picker
+        let undo = try #require(picker.undoManager)
+        undo.groupsByEvent = false
+        func action(_ work: () -> Void) {
+            undo.beginUndoGrouping()
+            work()
+            undo.endUndoGrouping()
+        }
+        action { session.adjust(edit.id, from: pin(0.25), to: pin(0.5)) }
+        edit.text += " this label"
+        session.update(edit)
+        action { session.discard() }
+        #expect(try store.draft() == nil)
+        undo.undo()
+        #expect(session.draft?.mark == pin(0.5))
+        #expect(session.draft?.text == edit.text)
+        action { session.publish() }
+        let note = try #require(board.notes.comments.first)
+        #expect(note.mark == pin(0.5))
+        undo.undo()
+        #expect(board.notes.comments.isEmpty)
+        #expect(board.notes.states[name]?.status == .settled)
+        undo.redo()
+        #expect(board.notes.states[name]?.status == .needsWork)
+        try store.reply(id: note.id, text: "Adjusted spacing")
+        action { session.adjust(note.id, from: pin(0.5), to: pin(0.75)) }
+        let moved = try #require(board.notes.comments.first)
+        #expect(moved.mark == pin(0.75))
+        action { session.delete(moved) }
+        #expect(try store.load().comments.isEmpty)
+        undo.undo()
+        let restored = try #require(try store.load().comments.first)
+        #expect(restored.id == note.id && restored.text == edit.text)
+        #expect(restored.mark == moved.mark)
+        #expect(restored.replies.map(\.text) == ["Adjusted spacing"])
+        #expect(restored.picture == edit.note.picture && restored.images == edit.note.images)
+        #expect(try Data(contentsOf: store.url(for: restored.picture)) == edit.picture)
+        let image = try #require(restored.images.first)
+        #expect(try Data(contentsOf: store.url(for: image)) == Data([3, 4]))
+        undo.redo()
+        #expect(try store.load().comments.isEmpty)
+    }
+
     @Test func aRecoveredDraftKeepsTheOriginalVersionAndAcceptsConsecutiveEdits() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

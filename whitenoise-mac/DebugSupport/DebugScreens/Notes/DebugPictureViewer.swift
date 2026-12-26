@@ -16,6 +16,7 @@
         let note: DebugNote
         let image: NSImage
         let original: Bool
+        weak var session: DebugAnnotationSession?
         @State private var zoomed = false
 
         private static let window: NSWindow = {
@@ -30,7 +31,7 @@
             return window
         }()
 
-        static func open(_ note: DebugNote, image: NSImage?, original: Bool) {
+        static func open(_ note: DebugNote, image: NSImage?, original: Bool, session: DebugAnnotationSession? = nil) {
             guard let image, image.size.width > 0, image.size.height > 0 else {
                 let alert = NSAlert()
                 alert.messageText = "Couldn’t open the saved picture."
@@ -39,8 +40,15 @@
             }
             window.title = note.captured
             window.subtitle = original ? note.windowTitle : "Pasted image"
-            window.contentView = NSHostingView(rootView: Self(note: note, image: image, original: original))
+            window.contentView = NSHostingView(
+                rootView: Self(note: note, image: image, original: original, session: session))
             window.makeKeyAndOrderFront(nil)
+        }
+
+        private var currentNote: DebugNote? {
+            guard let session else { return note }
+            if let draft = session.draft, draft.id == note.id { return draft.note }
+            return session.board.notes.comments.first { $0.id == note.id }
         }
 
         var body: some View {
@@ -52,8 +60,9 @@
                         Image(nsImage: image).resizable()
                             .frame(width: image.size.width * factor, height: image.size.height * factor)
                             .overlay {
-                                if original, let mark = note.mark {
-                                    DebugPictureMark(mark: mark, number: note.number)
+                                if original, let current = currentNote, let mark = current.mark {
+                                    DebugPictureMark(
+                                        mark: mark, number: current.number, id: current.id, session: session)
                                 }
                             }
                             .frame(minWidth: bounds.size.width, minHeight: bounds.size.height)

@@ -52,7 +52,7 @@
         let version: DebugNoteVersion
         let window: String
         let theme: String
-        let mark: DebugNoteMark?
+        var mark: DebugNoteMark?
         var picture = UUID()
         var text: String
         var scope: String

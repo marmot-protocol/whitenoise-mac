@@ -123,6 +123,7 @@
                 DebugWindowReader {
                     controller.picker = $0
                     controller.board.picker = $0
+                    controller.annotations.monitorInput()
                     $0.hidesOnDeactivate = false
                 }
             }
@@ -173,8 +174,11 @@
                 }
                 if let name = controller.selection {
                     Divider()
-                    DebugCommentHistory(board: controller.board, name: name, theme: scheme == .dark ? "dark" : "light")
-                        .disabled(controller.locked)
+                    DebugCommentHistory(
+                        board: controller.board, name: name, theme: scheme == .dark ? "dark" : "light",
+                        session: controller.annotations
+                    )
+                    .disabled(controller.locked)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -102,6 +102,29 @@
             return "window"
         }
 
+        /// Invert live placement when the window or its columns have changed size.
+        /// For a move across columns, use the new column's proportion of the image.
+        func stored(_ rect: CGRect, for mark: DebugNoteMark) -> (CGRect, String) {
+            let next = anchor(for: rect)
+            let key = next.split(separator: ":").first
+            let old = mark.pane.split(separator: ":")
+            let originalWidth = mark.originalSize.width
+            guard let key, let current = span(String(key)), width > 0, originalWidth > 0 else {
+                return (rect, "window")
+            }
+            guard old.count == 3, old.first == key, let start = Double(old[1]), let length = Double(old[2]),
+                length > 0
+            else {
+                let ratio = originalWidth / width
+                return (rect, "\(key):\(current.start * ratio):\(current.length * ratio)")
+            }
+            var saved = rect
+            let position = (rect.minX * width - current.start) / current.length
+            saved.origin.x = (start + length * position) / originalWidth
+            saved.size.width = rect.width * width / current.length * length / originalWidth
+            return (saved, mark.pane)
+        }
+
         func live(_ mark: DebugNoteMark, number: Int) -> DebugMarkGeometry? {
             guard let tool = DebugMarkTool(rawValue: mark.tool) else { return nil }
             var rect = mark.rect

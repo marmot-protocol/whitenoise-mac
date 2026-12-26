@@ -5,7 +5,7 @@
     extension DebugMarkTool {
         var title: String {
             switch self {
-            case .box: "Draw Box"
+            case .box: "Rectangle"
             case .vertical: "Vertical Line"
             case .horizontal: "Horizontal Line"
             case .pin: "Place Pin"
@@ -21,12 +21,12 @@
             }
         }
 
-        var shortcut: KeyEquivalent {
+        var shortcut: String {
             switch self {
-            case .box: "1"
-            case .vertical: "2"
-            case .horizontal: "3"
-            case .pin: "4"
+            case .box: "r"
+            case .vertical: "v"
+            case .horizontal: "h"
+            case .pin: "p"
             }
         }
     }
@@ -40,7 +40,8 @@
                     Text(verbatim: draft.note.windowTitle).lineLimit(1)
                     Spacer()
                     Button {
-                        DebugPictureViewer.open(draft.note, image: NSImage(data: draft.picture), original: true)
+                        DebugPictureViewer.open(
+                            draft.note, image: NSImage(data: draft.picture), original: true, session: session)
                     } label: {
                         Text(verbatim: "View Picture")
                     }
@@ -60,7 +61,7 @@
                         }
                         .buttonStyle(.borderless)
                         .disabled(!session.canDraw)
-                        .help(Text(verbatim: "\(tool.title) (⌃⌥⌘\(tool.shortcut.character))"))
+                        .help(Text(verbatim: "\(tool.title) (\(tool.shortcut.uppercased()))"))
                     }
                     if session.windows.count > 1, !session.busy {
                         Menu {
@@ -82,7 +83,7 @@
                     if session.capturing || session.tool != nil {
                         Text(verbatim: session.capturing ? "Capturing…" : session.frozen ? "On picture" : session.role)
                             .foregroundStyle(.secondary).lineLimit(1)
-                        Button(action: session.cancelTool) { Text(verbatim: "Cancel") }
+                        Button(action: session.cancelTool) { Text(verbatim: "Cancel") }.help("Cancel (Esc)")
                     } else {
                         let count = session.board.browser.selected.count
                         Button {
@@ -91,7 +92,7 @@
                             Text(verbatim: count > 1 ? "Comment on \(count)" : "Add Comment")
                         }
                         .help(
-                            Text(verbatim: session.canComment ? "Add Comment (⌃⌥⌘N)" : "Preview a selected state first")
+                            Text(verbatim: session.canComment ? "Add Comment (C)" : "Preview a selected state first")
                         )
                         .disabled(!session.canComment)
                     }

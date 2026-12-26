@@ -94,12 +94,17 @@
         }
 
         func publish(_ draft: DebugNoteDraft) throws -> DebugNote {
+            try publishWithUndo(draft).note
+        }
+
+        func publishWithUndo(_ draft: DebugNoteDraft) throws -> (note: DebugNote, undo: DebugCommentChange?) {
             try transaction(publishing: draft.id) { notes in
                 if let published = notes.comments.first(where: { $0.id == draft.id }) {
                     guard published.text == draft.text, published.scope == draft.scope,
-                        published.images == draft.note.images, published.picture == draft.note.picture
+                        published.images == draft.note.images, published.picture == draft.note.picture,
+                        published.mark == draft.mark
                     else { throw DebugNoteError.changed }
-                    return published
+                    return (published, nil)
                 }
                 guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.images.isEmpty
                 else {
@@ -111,16 +116,20 @@
                 var comment = draft.note
                 comment.revision = UUID()
                 if comment.mark != nil {
-                    let previous = notes.comments.last { $0.captured == draft.captured && $0.mark != nil }
-                    comment.number = 1 + (previous?.number ?? 0)
+                    let highest = notes.comments.lazy.filter { $0.captured == draft.captured }.map(\.number).max() ?? 0
+                    guard highest < Int.max - 1 else { throw DebugNoteError.invalid }
+                    comment.number = 1 + highest
                 }
+                let names = Set(comment.names)
+                let before = notes.rows(names)
                 for name in comment.names {
                     comment.targets[name] = DebugNoteTarget()
                     notes.states[name, default: DebugNoteState()].status = .needsWork
                     notes.states[name]?.version = comment.version
                 }
                 notes.comments.append(comment)
-                return comment
+                let status = DebugNoteUndo(before: before, after: notes.rows(names))
+                return (comment, .remove(comment, status))
             }
         }
 

@@ -27,12 +27,18 @@ the status and keeps the comments. The pink count includes open comments across
 branches and themes. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
 show which appearances you have seen.
 
-Open **Sign In: wrong key** to try a mark. Pick the box and drag over the input,
+Open **Sign In: wrong key** to try a mark. Pick Rectangle and drag over the input,
 or choose a line or pin and click. The tools work once and return control to the app.
 When more than one fixture window is open, the window menu beside the pin chooses
 which one to mark. Settings or Media & Files is selected first.
-Use ⌃⌥⌘1 through ⌃⌥⌘4 for the box, vertical line, horizontal line and pin.
-**Add Comment** (⌃⌥⌘N) takes a picture without drawing. With several states selected,
+Outside text fields, use R for Rectangle, V for Vertical Line, H for Horizontal Line,
+P for Pin and C for Add Comment. Drag a mark by its line or number. Select a rectangle
+to resize it from a corner or edge. You can also adjust marks in View Picture.
+Escape cancels a drag or tool, or leaves the draft in place. Click a mark and press
+Delete to remove its comment too. Use the trash button for a general comment.
+⌘Z undoes the change and ⇧⌘Z redoes it. Text fields keep their own shortcuts.
+
+**Add Comment** takes a picture without drawing. With several states selected,
 it saves one comment with the full list and a picture of the preview. Click a selected
 state last so its picture belongs to the selection.
 

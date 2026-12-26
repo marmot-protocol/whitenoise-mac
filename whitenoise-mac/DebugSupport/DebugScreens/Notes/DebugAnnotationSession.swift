@@ -24,6 +24,13 @@
         private(set) var draftError: String?
         @ObservationIgnored private var writer: DebugDraftWriter?
         @ObservationIgnored private var input: Any?
+        @ObservationIgnored weak var pictureCanvas: DebugMarkCanvas?
+        @ObservationIgnored private var drag: (canvas: DebugMarkCanvas, edit: DebugMarkEdit, frame: CGRect)?
+        @ObservationIgnored private var finishingCancelledDrag = false
+        @ObservationIgnored private var hoverCursor: NSCursor?
+        @ObservationIgnored private var draftActions = NSObject()
+        private(set) var selected: UUID?
+
         private var readIssue: String?
         private var readable: Bool { readIssue == nil }
         var busy: Bool { tool != nil || capturing || draft != nil }
@@ -80,40 +87,188 @@
 
         isolated deinit {
             if let input { NSEvent.removeMonitor(input) }
+            setCursor(nil)
         }
 
-        private func monitorInput() {
+        func monitorInput() {
             guard input == nil else { return }
             input = NSEvent.addLocalMonitorForEvents(matching: [
                 .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .leftMouseDragged,
-                .leftMouseUp, .rightMouseUp, .otherMouseUp, .mouseMoved,
+                .leftMouseUp, .rightMouseUp, .otherMouseUp, .mouseMoved, .cursorUpdate,
             ]) { [weak self] event in
-                guard let self else { return event }
-                if event.type == .keyDown {
-                    if event.keyCode == 53,
-                        event.modifierFlags.intersection([.control, .command, .shift, .option]).isEmpty,
-                        tool != nil || capturing
-                    {
-                        cancelTool()
-                        return nil
-                    }
-                    if event.modifierFlags.contains([.control, .option, .command]),
-                        let key = event.charactersIgnoringModifiers?.lowercased(),
-                        ["1", "2", "3", "4", "n"].contains(key)
-                    {
-                        return event
-                    }
-                }
-                if !busy, let root, let window = event.window,
-                    transient != nil || caching != nil,
-                    DebugWindowPicture.layers(of: root, excluding: overlays.excluded).contains(window)
-                {
-                    // Crossing the window on the way to a tool must not erase the only
-                    // picture of a popover. Replace it once the pointer comes to rest.
-                    invalidatePanel(keepPicture: event.type == .mouseMoved)
-                }
+                if self?.handle(event) == true { return nil }
                 return event
             }
+        }
+
+        /// The transparent windows stay click-through. Only consume a press on ink, and
+        /// the rest of that particular drag, before the underlying control can act on it.
+        func handle(_ event: NSEvent) -> Bool {
+            guard NSApp.modalWindow == nil else { return false }
+            if event.type == .keyDown, handleKey(event) { return true }
+            if event.type == .leftMouseDragged || event.type == .leftMouseUp {
+                if finishingCancelledDrag {
+                    if event.type == .leftMouseUp { finishingCancelledDrag = false }
+                    return true
+                }
+                if let drag {
+                    let canvas = drag.canvas
+                    let edit = drag.edit
+                    guard let window = event.window, let panel = canvas.window, panel.isVisible,
+                        panel.frame == drag.frame, canvas.bounds == edit.bounds,
+                        canvas.items.contains(edit.item)
+                    else {
+                        endDrag()
+                        return true
+                    }
+                    let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+                    let point = canvas.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+                    let rect = edit.rect(at: point)
+                    if event.type == .leftMouseDragged {
+                        canvas.adjustment = edit.item.display(rect)
+                        setCursor(edit.cursor == .openHand ? .closedHand : edit.cursor)
+                    } else {
+                        endDrag()
+                        if rect != edit.item.geometry.rect {
+                            adjust(edit.item.id, from: edit.item.original, to: edit.item.adjusted(rect))
+                        } else {
+                            // A click selects the mark for Delete. A drag leaves typing alone.
+                            focusMark()
+                        }
+                    }
+                    return true
+                }
+            }
+            let press = event.type == .leftMouseDown
+            let hover = event.type == .mouseMoved || event.type == .cursorUpdate
+            if press { finishingCancelledDrag = false }
+            if press || hover, drag == nil, tool == nil, !capturing {
+                if let window = event.window,
+                    let canvas = pictureCanvas?.window === window ? pictureCanvas : overlays.canvas(for: window),
+                    let panel = canvas.window,
+                    let edit = canvas.hit(
+                        at: canvas.convert(
+                            panel.convertPoint(fromScreen: window.convertPoint(toScreen: event.locationInWindow)),
+                            from: nil)),
+                    draft == nil || draft?.id == edit.item.id
+                {
+                    setCursor(edit.cursor)
+                    if press {
+                        selected = edit.item.id
+                        canvas.selected = selected
+                        drag = (canvas, edit, panel.frame)
+                        if !(board.picker?.firstResponder is DebugCommentTextView) { focusMark() }
+                    }
+                    return true
+                }
+                setCursor(nil)
+                if press, selected != nil { deselect() }
+            }
+            if !busy, let root, let window = event.window,
+                transient != nil || caching != nil, event.type != .cursorUpdate,
+                DebugWindowPicture.layers(of: root, excluding: overlays.excluded).contains(window)
+            {
+                invalidatePanel(keepPicture: event.type == .mouseMoved)
+            }
+            return false
+        }
+
+        private func focusMark() {
+            board.picker?.makeKey()
+            board.picker?.makeFirstResponder(nil)
+        }
+
+        private func setCursor(_ cursor: NSCursor?) {
+            guard hoverCursor != cursor else { return }
+            if hoverCursor != nil { NSCursor.pop() }
+            hoverCursor = cursor
+            cursor?.push()
+        }
+
+        private func endDrag() {
+            drag?.canvas.adjustment = nil
+            drag = nil
+            setCursor(nil)
+        }
+
+        private func deselect() {
+            selected = nil
+            pictureCanvas?.selected = nil
+            overlays.deselect()
+        }
+
+        private func handleKey(_ event: NSEvent) -> Bool {
+            let flags = event.modifierFlags.intersection([.control, .option, .command, .shift])
+            let window = event.window ?? NSApp.keyWindow
+            let responder = window?.firstResponder
+            let text = responder as? NSTextView
+            let typing =
+                text?.isEditable == true || responder is NSTextField
+                || (text == nil && responder is NSTextInputClient)
+            if event.keyCode == 53, flags.isEmpty {
+                if finishingCancelledDrag { return true }
+                if drag != nil {
+                    finishingCancelledDrag = true
+                    endDrag()
+                } else if tool != nil || capturing {
+                    finishingCancelledDrag = overlays.isDrawing
+                    cancelTool()
+                } else if selected != nil || draft != nil {
+                    if text?.hasMarkedText() == true { return false }
+                    deselect()
+                    if text is DebugCommentTextView { window?.makeFirstResponder(nil) }
+                } else {
+                    return false
+                }
+                return true
+            }
+            guard drag == nil, !capturing, let window,
+                window === board.picker || window === pictureCanvas?.window
+                    || root.map({ DebugWindowPicture.layers(of: $0, excluding: overlays.excluded).contains(window) })
+                        == true
+            else { return false }
+            if flags == .command, event.keyCode == 36 || event.keyCode == 76, draft != nil {
+                guard text?.hasMarkedText() != true else { return false }
+                if let draft,
+                    !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.images.isEmpty
+                {
+                    publish()
+                }
+                return true
+            }
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if key == "z", flags == .command || flags == [.command, .shift], let undo = board.picker?.undoManager {
+                let redo = flags.contains(.shift)
+                // Undoing Delete brings back the draft and focuses its fresh editor.
+                // Redo can still delete it again until the designer starts typing.
+                if typing {
+                    guard redo, let editor = text as? DebugCommentTextView, !editor.hasMarkedText(),
+                        editor.undoManager?.canUndo == false, editor.undoManager?.canRedo == false
+                    else { return false }
+                }
+                guard redo ? undo.canRedo : undo.canUndo else { return false }
+                if redo { undo.redo() } else { undo.undo() }
+                return true
+            }
+            guard !typing, flags.isEmpty, !event.isARepeat else { return false }
+            if event.keyCode == 51 || event.keyCode == 117, let selected {
+                if selected == draft?.id {
+                    discard()
+                } else if let note = board.notes.comments.first(where: { $0.id == selected }) {
+                    delete(note)
+                }
+                return true
+            }
+            guard let key, available else { return false }
+            if key == "c", canComment {
+                choose(nil, fromShortcut: true)
+                return true
+            }
+            guard canDraw, let choice = DebugMarkTool.allCases.first(where: { $0.shortcut == key }) else {
+                return false
+            }
+            choose(choice, fromShortcut: true)
+            return true
         }
 
         private func invalidatePanel(keepPicture: Bool = false) {
@@ -184,18 +339,23 @@
                 marks.append(draft.note)
             }
             overlays.update(
-                root: snapshot ?? window, marks: snapshot == nil ? marks : [], tool: tool,
+                root: snapshot ?? window, marks: snapshot == nil ? marks : [], tool: tool, selected: selected,
                 begin: { [weak self] in self?.begin(on: $0) },
                 finish: { [weak self] in self?.finish(on: $0, tool: $1, rect: $2, pane: $3) },
                 cancel: { [weak self] in self?.cancelTool() })
+            if let selected, !overlays.contains(selected),
+                !(pictureCanvas?.window?.isVisible == true && pictureCanvas?.items.first?.id == selected)
+            {
+                deselect()
+            }
         }
 
         func detach() {
             if available { available = false }
             guard root != nil || state != nil || busy && draft == nil else { return }
             cancelTool()
-            if let input { NSEvent.removeMonitor(input) }
-            input = nil
+            endDrag()
+            deselect()
             root = nil
             focusedPanel = nil
             state = nil
@@ -231,6 +391,8 @@
                 board.issue = "Preview a selected state before adding a comment."
                 return
             }
+            deselect()
+            setCursor(nil)
             caching?.cancel()
             caching = nil
             if snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
@@ -244,6 +406,7 @@
                 if !liveNote { freeze(transient) }
             }
             tool = choice
+            if choice != nil { focusMark() }
             refresh()
             if choice == nil {
                 var target: NSWindow = snapshot ?? root
@@ -296,8 +459,11 @@
                         window: request.role, theme: request.theme, mark: mark, picture: picture.png)
                     cancelTool()
                     self.draft = draft
+                    selected = mark == nil ? nil : draft.id
                     update(draft)
+                    refresh()
                     board.picker?.makeKeyAndOrderFront(nil)
+                    registerDiscard(draft.id)
                 } catch {
                     guard !request.picture.isCancelled else { return }
                     cancelTool()
@@ -355,41 +521,98 @@
             do {
                 try finishWriting()
                 guard let draft else { return }
-                _ = try store.publish(draft)
+                let result = try store.publishWithUndo(draft)
+                board.picker?.undoManager?.removeAllActions(withTarget: draftActions)
                 endEditing()
+                if let undo = result.undo { register(undo, title: "Add Comment") }
                 board.refresh()
+                refresh()
             } catch { draftError = error.localizedDescription }
         }
 
         private func endEditing() {
+            deselect()
             writer = nil
             draft = nil
             draftError = nil
             board.browser.focusList()
         }
 
+        private func registerDiscard(_ id: UUID) {
+            guard let manager = board.picker?.undoManager else { return }
+            manager.registerUndo(withTarget: draftActions) { [weak self] _ in
+                if self?.draft?.id == id { self?.discard() }
+            }
+            manager.setActionName("Add Comment")
+        }
+
         func discard() {
-            guard let draft else { return }
-            if !draft.text.isEmpty || !draft.images.isEmpty || draft.mark != nil || draftError != nil {
-                let alert = NSAlert()
-                alert.messageText = "Discard this comment?"
-                alert.informativeText = "Your unsaved changes will be lost."
-                alert.addButton(withTitle: "Keep Editing")
-                alert.addButton(withTitle: "Discard")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
-            }
-            guard let store = board.store else {
-                endEditing()
-                return
-            }
+            guard let store = board.store else { return }
             do {
                 try finishWriting()
-                if let saved = self.draft { try store.discardDraft(saved) }
+                guard let saved = draft else { return }
+                try store.discardDraft(saved)
                 endEditing()
-            } catch {
-                endEditing()
-                board.issue = "Couldn’t remove the saved draft. " + error.localizedDescription
+                // Publishing a later draft must not erase the undo history of this one.
+                let actions = draftActions
+                draftActions = NSObject()
+                let manager = board.picker?.undoManager
+                manager?.registerUndo(withTarget: self) { session in session.restoreDraft(saved, actions: actions) }
+                manager?.setActionName("Delete Comment")
+                refresh()
+            } catch { draftError = error.localizedDescription }
+        }
+
+        private func restoreDraft(_ saved: DebugNoteDraft, actions: NSObject) {
+            guard let store = board.store, draft == nil else { return }
+            do {
+                var restored = saved
+                restored.note.revision = restored.id
+                draft = try store.saveDraft(restored)
+                draftActions = actions
+                selected = saved.mark == nil ? nil : saved.id
+                registerDiscard(saved.id)
+                refresh()
+            } catch { board.issue = error.localizedDescription }
+        }
+
+        func delete(_ note: DebugNote) {
+            guard draft == nil else { return }
+            perform(.remove(note, nil), title: "Delete Comment")
+        }
+
+        func adjust(_ id: UUID, from: DebugNoteMark, to: DebugNoteMark) {
+            guard from != to else { return }
+            if var edit = draft, edit.id == id {
+                guard edit.mark == from else { return }
+                edit.note.mark = to
+                draft = edit
+                update(edit)
+                let manager = board.picker?.undoManager
+                manager?.registerUndo(withTarget: draftActions) { [weak self] _ in self?.adjust(id, from: to, to: from)
+                }
+                manager?.setActionName("Adjust Mark")
+                refresh()
+            } else {
+                perform(.move(id, from: from, to: to), title: "Adjust Mark")
             }
+        }
+
+        private func perform(_ change: DebugCommentChange, title: String) {
+            guard let store = board.store else { return }
+            do {
+                let reverse = try store.apply(change)
+                register(reverse, title: title)
+                if case .remove = change { deselect() }
+            } catch { board.issue = error.localizedDescription }
+            board.refresh()
+            refresh()
+        }
+
+        private func register(_ change: DebugCommentChange, title: String) {
+            guard let manager = board.picker?.undoManager else { return }
+            manager.registerUndo(withTarget: self) { session in session.perform(change, title: title) }
+            manager.setActionName(title)
         }
 
         // Some floating controls close on any click outside them. Keep their own window
