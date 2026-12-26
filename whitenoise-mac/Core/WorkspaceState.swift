@@ -77,15 +77,15 @@ final class WorkspaceState {
     var archivedChatsByAccount: [String: [ChatItem]] = [:]
     var pinnedChatIdsByAccount: [String: Set<String>] = [:]
     /// Account id → group id → the peer that conversation was last a two-person chat with.
-    /// Observed: the sidebar names a direct chat this account left from it (MDK presents no peer
-    /// once the account is no longer a member), and must re-render when a peer is recorded.
+    /// Observed: the sidebar names a direct chat from it once this account or the peer has left it
+    /// (MDK presents nobody then), and must re-render when a peer is recorded.
     /// Writes are no-ops for an unchanged peer, so steady-state snapshots invalidate nothing.
     var rememberedDirectPeersByAccount: [String: [String: RememberedDirectPeer]] = [:]
-    /// Conversations whose transcript held no other sender, so no peer can be recovered from it —
-    /// a note-to-self chat is the ordinary case. Session-scoped, purely to avoid rescanning.
-    @ObservationIgnored var unrecoverableDirectPeerGroupIds = Set<String>()
-    /// How far back to look for the newest message from someone other than this account.
-    static let directPeerRecoveryScanLimit: UInt32 = 200
+    /// By group id, for the active account's chats that lost their peer before one was recorded.
+    @ObservationIgnored var departedPeerSearches: [String: DepartedPeerSearch] = [:]
+    static let departedPeerSearchRetryDelay: TimeInterval = 60
+    /// How many of a chat's newest messages the search looks through for who else wrote in it.
+    static let departedPeerSearchMessageLimit: UInt32 = 200
     @ObservationIgnored var chatLookupByAccount: [String: [String: ChatItem]] = [:]
     @ObservationIgnored var chatIndexByAccount: [String: [String: Int]] = [:]
     @ObservationIgnored var archivedChatLookupByAccount: [String: [String: ChatItem]] = [:]
@@ -449,9 +449,6 @@ final class WorkspaceState {
     var isProfileImagePickerPresented = false
     var profileImagePickerDestination: ProfileImagePickerDestination = .activeAccount
     var isUploadingProfileImage = false
-    /// Decrypted group avatars are account/group/content-addressed. Chat items retain the payload
-    /// they render; this lookup avoids a Blossom fetch on every chat-list enrichment pass.
-    @ObservationIgnored var groupImagePayloadCache: [String: DownloadedMediaPayload] = [:]
     var isGroupDetailsPresented = false
     var groupDetailsSnapshot: GroupDetailsSnapshot?
     /// Contact currently shown over the conversation/group-details pane. Unlike direct-chat
@@ -627,16 +624,8 @@ final class WorkspaceState {
     /// Requests for a different account cancel the stale reload, which writes nothing once cancelled.
     var reloadChatsTask: Task<Void, Never>?
     var reloadChatsTaskAccountId: String?
-    /// The chat list that went in last (`applyChatRows`). An older one does not replace it.
+    /// The chat list the chats are drawn from (`applyPresentedChatListSnapshot`). An older one does not replace it.
     @ObservationIgnored var newestChatList: ChatListReading?
-    var chatListEnrichmentTask: Task<Void, Never>?
-    /// Incremental, per-row chat-list enrichment task ownership (issue #40). Single-row updates
-    /// spawn one enrichment task per group; this tracker lets `cancelChatListEnrichment` cancel
-    /// them on reload / account switch and lets a newer update for the same group supersede
-    /// (coalesce) an in-flight one. Ownership tokens are process-monotonic and never reused, so a
-    /// stale canceled task can never match a future task's token and drop its tracking slot.
-    /// See `ChatListRowEnrichmentTracker`.
-    var chatListRowEnrichment = ChatListRowEnrichmentTracker()
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
     /// and explicit reloads (e.g. after removing the active account) — which can otherwise issue
@@ -697,7 +686,7 @@ final class WorkspaceState {
     /// Relay set used for targeted kind:0 fetches, cached per account. Seed relays alone
     /// miss a peer who publishes only to their own NIP-65 write relays.
     @ObservationIgnored var peerProfileLookupRelaysByAccountId: [String: [String]] = [:]
-    /// Ids whose cached lookup became usable since the last re-projection pass. Drained
+    /// Ids whose lookup brought something new since the last re-projection pass. Drained
     /// by `runPeerProfileReprojection`.
     @ObservationIgnored var pendingPeerProfileReprojectionIds = Set<String>()
     @ObservationIgnored var peerProfileReprojectionTask: Task<Void, Never>?
@@ -705,7 +694,7 @@ final class WorkspaceState {
     /// Bumped by every `schedulePeerProfileReprojection` call. The debounce compares it across
     /// its sleep to detect "more resolutions landed", without needing a clock it can trust.
     @ObservationIgnored var peerProfileReprojectionArrivals: UInt64 = 0
-    /// Bumped when a refresh actually made a peer's profile resolvable. Views that read a
+    /// Bumped when a lookup brought something new about a peer. Views that read a
     /// baked projection (rather than `peerProfileFFICache` directly) can observe this to
     /// invalidate. The re-projection itself is driven by `schedulePeerProfileReprojection`,
     /// not by polling this token, so a future push-based profile stream can share the same
@@ -724,11 +713,10 @@ final class WorkspaceState {
     /// than only at the end.
     static let maxPeerProfileReprojectionDebounceExtensions = 7
 
-    /// Per-group membership cache used by chat-list enrichment and timeline sender-name
-    /// projection. Group rows already carry the latest group metadata; these call sites only
-    /// need members to identify direct chats and provide member-name fallbacks, so cache just
-    /// that membership slice. The open chat's is replaced when its group changes
-    /// (`FollowsGroupChanges`), any other chat's when it is opened.
+    /// Per-group membership cache used by mentions, the invite prompt and timeline sender-name
+    /// projection. Group rows already carry the latest group metadata; these call sites only need
+    /// members and their name fallbacks, so cache just that membership slice. The open chat's is
+    /// replaced when its group changes (`FollowsGroupChanges`), any other chat's when it is opened.
     var groupMemberDetailsCache: [String: [GroupMemberDetailsFfi]] = [:]
     /// Who sent the welcome that put the local account in each group, from the same
     /// `groupDetails` read that fills `groupMemberDetailsCache` — the only place the inviter's
@@ -845,7 +833,7 @@ final class WorkspaceState {
     }
 
     /// Cached raw output of the per-sender profile FFI lookups.
-    struct ResolvedPeerFFI: Sendable {
+    struct ResolvedPeerFFI: Equatable, Sendable {
         var profileDisplayName: String?
         var profileName: String?
         var profilePicture: String?
@@ -895,7 +883,7 @@ final class WorkspaceState {
         var token: UInt64
         /// The whole record, not just `members`: the same read is what teaches the app who
         /// invited the local account (`AppGroupRecordFfi.welcomerAccountIdHex`), and a second
-        /// FFI hop for one string on the chat-list enrichment path would not be worth it.
+        /// FFI hop for one string would not be worth it.
         var task: Task<GroupDetailsFfi?, Never>
     }
 
@@ -1119,6 +1107,8 @@ final class WorkspaceState {
     }
 
     func setChats(_ chats: [ChatItem], forAccountId accountId: String) {
+        // Every name that arrives draws all of them again, mostly with nothing to change.
+        guard Self.deduplicatedChats(chats) != chatsByAccount[accountId] else { return }
         chatsByAccount[accountId] = chats
         rebuildChatIndexes(forAccountId: accountId)
     }

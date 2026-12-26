@@ -187,9 +187,28 @@ nonisolated extension RememberedDirectPeer {
         }
         self.init(accountIdHex: peerId, displayName: displayName ?? fallbackName, pictureURL: pictureURL)
     }
+
+    /// This person under the name and picture their profile has. What it lacks stays as recorded.
+    func updated(from profile: WorkspaceState.ResolvedPeerFFI?) -> RememberedDirectPeer {
+        RememberedDirectPeer(
+            accountIdHex: accountIdHex,
+            displayName: PublishedName.resolve(profile) ?? displayName,
+            pictureURL: profile?.profilePicture?.nilIfBlank ?? pictureURL
+        )
+    }
 }
 
 extension PresentedChatRowFfi {
+    /// Whether this was a chat of two, and this account or the other person has left it.
+    ///
+    /// MDK titles a chat `.unnamedGroup` when it has neither a name nor a person to name it after, and says how many
+    /// are in it. It names the other person of a chat of two for as long as both are in it. So with two, this account
+    /// has left; with one, the other person has. MDK calls the latter a `.group`, like a real unnamed group.
+    nonisolated var hasLostItsPeer: Bool {
+        guard case .unnamedGroup(let memberCount?) = presentation.title else { return false }
+        return memberCount <= 2
+    }
+
     /// MDK gives a named two-member conversation without a group image the peer's picture, but the app
     /// treats a named conversation as a group: `ChatItem.init(row:…)` drops its peer, so the header and
     /// chat info draw the group's placeholder. Its row drops the peer's picture too, URL and retained
@@ -273,7 +292,6 @@ extension ChatItem {
         activeAccountIdHex: String?,
         directPeer: ChatPeerProfile? = nil,
         groupAvatarURL: String? = nil,
-        groupImagePayload: DownloadedMediaPayload? = nil,
         selectedAvatarPayload: DownloadedMediaPayload? = nil,
         mentionNames: MarkdownMentionNames = [:],
         nicknames: ContactNicknames = .none
@@ -345,17 +363,15 @@ extension ChatItem {
             avatarSeed: peer?.accountIdHex ?? row.groupIdHex,
             directPeerAccountIdHex: peer?.accountIdHex,
             pictureURL: peer?.pictureURL ?? groupAvatarURL,
-            // MDK's own retained bytes for the avatar it selected apply to direct chats as well:
-            // for a DM they are the peer's picture. Only the legacy encrypted-group payload is
-            // group-only.
-            groupImagePayload: selectedAvatarPayload ?? (isDirect ? nil : groupImagePayload),
+            // MDK's own retained bytes for the avatar it selected. For a direct chat they are the
+            // peer's picture.
+            groupImagePayload: selectedAvatarPayload,
             groupImageHashHex: isDirect ? nil : row.avatar?.imageHashHex.nilIfBlank,
             unreadCount: Int(clamping: row.unreadCount),
             hasUnread: row.hasUnread,
             manuallyMarkedUnread: row.manuallyMarkedUnread,
             unreadMentionCount: Int(clamping: row.unreadMentionCount),
             isDirect: isDirect,
-            hasAuthoritativeConversationKind: row.conversationKind != .unknown,
             isAuthoritativeGroup: row.conversationKind == .group,
             muted: row.muted,
             mutedUntilMs: row.mutedUntilMs,

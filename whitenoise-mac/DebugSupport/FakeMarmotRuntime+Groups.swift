@@ -897,10 +897,6 @@
             avatarBytes.removeAll { references.contains($0.reference) }
             return SendSummaryFfi(published: 1, messageIds: ["group-image-clear"])
         }
-        func downloadGroupBlossomImage(accountRef: String, groupIdHex: String) async throws -> Data {
-            downloadGroupImageCallCount += 1
-            return downloadedGroupImage
-        }
         func releaseGroupAvatarUpdateGate() {
             groupAvatarUpdateGate.release()
         }

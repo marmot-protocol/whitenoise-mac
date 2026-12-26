@@ -86,7 +86,7 @@ struct PollTests {
     }
 
     /// A direct chat seeds its avatar with the resolved peer, which is what makes it a DM with a
-    /// known person rather than one still waiting on roster enrichment.
+    /// known person.
     private static func chat(
         isDirect: Bool = false,
         pendingConfirmation: Bool = false,

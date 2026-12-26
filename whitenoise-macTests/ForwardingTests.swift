@@ -89,16 +89,15 @@ struct ForwardingTests {
                 avatarAsset: nil
             )
         }
-        // The chat list passes the block-list answer for the row's peer id either way.
         let named = ChatItem(
             presented: presented("named", groupName: "Book club", kind: .group),
             activeAccountIdHex: "me",
-            isBlockedDirectPeer: true
+            isBlocked: { $0 == blocked }
         )
         let direct = ChatItem(
             presented: presented("direct", groupName: "", kind: .direct),
             activeAccountIdHex: "me",
-            isBlockedDirectPeer: true
+            isBlocked: { $0 == blocked }
         )
 
         #expect(MessageForwardSheet.targets(in: [named, direct], matching: "").map(\.id) == ["named"])

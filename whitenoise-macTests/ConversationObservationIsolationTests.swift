@@ -373,6 +373,17 @@ struct ConversationObservationIsolationTests {
         #expect(workspace.selectedChat == nil)
     }
 
+    /// Every name that arrives draws all chats again, mostly with nothing to change.
+    @MainActor
+    @Test func chatsDrawnAgainWithoutAChangeTellNobody() throws {
+        let workspace = WorkspaceState.preview()
+        let accountId = try #require(workspace.activeAccountId)
+        let chats = workspace.activeChats
+
+        #expect(!Self.changes(workspace.activeChats) { workspace.setChats(chats, forAccountId: accountId) })
+        #expect(Self.changes(workspace.activeChats) { workspace.setChats([], forAccountId: accountId) })
+    }
+
     /// Archiving changes nothing about the chat itself, so the menu has to follow the archive.
     @MainActor
     @Test func conversationMenuFollowsAChatOutOfTheArchive() throws {

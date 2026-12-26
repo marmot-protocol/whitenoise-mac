@@ -114,9 +114,8 @@ final class ManageStorageViewModel {
         return ChatItem(
             presented: presented,
             activeAccountIdHex: activeAccountIdHex,
-            nickname: presented.presentation.peerId.flatMap {
-                nicknames.nickname(forContactAccountIdHex: $0)
-            }
+            nicknames: nicknames,
+            rememberedPeer: chatList?.rememberedDirectPeer ?? { _ in nil }
         )
     }
 

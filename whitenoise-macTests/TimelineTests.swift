@@ -3030,72 +3030,6 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func lateArrivingPeerMetadataRelabelsDirectChatRow() async throws {
-        // When a peer's kind:0 lands after the chat list was hydrated, profile re-projection
-        // re-titles the direct-chat sidebar row and updates its picture URL.
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        // Blank roster name and no profile: the npub fallback is the only name available.
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "",
-            otherProfile: UserProfileMetadataFfi(
-                name: nil,
-                displayName: nil,
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.accountIdsMissingProfiles.insert(aliceId)
-        let clock = MutableClock(now: Date(timeIntervalSince1970: 2_000_000_000))
-        let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
-
-        await state.bootstrap()
-        let activeAccount = try #require(state.activeAccount)
-        _ = await state.cachedGroupMembers(groupIdHex: "direct-group", account: activeAccount, client: runtime)
-        await state.settlePeerProfileRefreshQueue()
-
-        // The relays were asked, which is what eventually makes the metadata available.
-        #expect(runtime.refreshedProfileIds.contains(aliceId))
-
-        // Alice's kind:0 lands. Advance past the gate's first backoff rung so the peer is
-        // admitted again.
-        runtime.accountIdsMissingProfiles.remove(aliceId)
-        runtime.installProfile(
-            accountIdHex: aliceId,
-            profile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice Cooper",
-                about: nil,
-                picture: "https://example.com/alice.png",
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        clock.now = clock.now.addingTimeInterval(PeerProfileRefreshGate.retryCooldown + 1)
-        state.requestPeerProfileRefresh([aliceId])
-        await state.settlePeerProfileRefreshQueue()
-        await state.runPeerProfileReprojectionForTesting()
-
-        // The sidebar row for the direct chat picks the peer up.
-        #expect(state.activeChats.first?.title == "Alice Cooper")
-        #expect(state.activeChats.first?.pictureURL == "https://example.com/alice.png")
-    }
-
-    @MainActor
     @Test func steadyStatePeerProfileRefreshMakesNoRequestsForResolvedPeers() async throws {
         // Projection paths call `requestPeerProfileRefresh` unconditionally, so the completeness
         // short-circuit is what keeps them affordable. With a peer already nameable in the cache,
@@ -3325,10 +3259,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.peerProfileRefreshRequestCount > requestsBefore)
 
         await state.settlePeerProfileRefreshQueue()
-        await state.runPeerProfileReprojectionForTesting()
 
-        // The row lands on the published name rather than sitting on the fallback.
-        #expect(state.activeChats.first?.title == "Alice Cooper")
+        #expect(state.peerProfileFFICache[aliceId]?.resolved.profileDisplayName == "Alice Cooper")
     }
 
     @MainActor

@@ -53,7 +53,6 @@ enum AccountExit {
         workspace.removeChats(forAccountId: account.id)
         if wasActive {
             workspace.cancelChatListReload()
-            workspace.cancelChatListEnrichment()
             workspace.resetActiveAccountUIState()
             workspace.activeAccountId = nil
         }

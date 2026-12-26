@@ -509,12 +509,7 @@ extension GroupInfoEditHooks {
             savingDidChange: { saving in
                 workspace.isSavingGroupProfile = saving
             },
-            groupDidChange: { imageChanged in
-                if imageChanged {
-                    workspace.groupImagePayloadCache = workspace.groupImagePayloadCache.filter {
-                        !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
-                    }
-                }
+            groupDidChange: {
                 guard workspace.activeAccountId == accountId else { return }
                 await workspace.reloadChats(forceFreshSnapshot: true)
                 guard workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex else { return }

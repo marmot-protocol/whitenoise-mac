@@ -761,7 +761,6 @@
         var groupImageChangeError: Error?
         /// Thrown by `updateGroupAvatarUrl` the same way.
         var updateGroupAvatarUrlError: Error?
-        var downloadGroupImageCallCount = 0
         var downloadedGroupImage = Data([0x89, 0x50, 0x4E, 0x47])
         /// Advisory refusals the fake core raises on group changes, by group: each stands until the
         /// test clears it, exactly as MDK's does until the group catches up or the relay accepts.
@@ -883,8 +882,7 @@
         }
         var _userProfileCallCount = 0
         var accountRelayListsCallCount = 0
-        /// Per-group call count for `groupDetails`, used to assert chat-list enrichment runs
-        /// through the incremental per-row path (issue #40 regression).
+        /// Per-group call count for `groupDetails`.
         var groupDetailsCallCounts: [String: Int] {
             recordedStateLock.withLock { _groupDetailsCallCounts }
         }

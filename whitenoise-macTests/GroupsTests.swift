@@ -154,7 +154,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let groupChat = try #require(state.activeChats.first)
-        #expect(runtime.downloadGroupImageCallCount == 0)
         state.showGroupImagePicker(for: groupChat)
         await state.clearGroupImage()
 
@@ -565,9 +564,9 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(currentPage() == nil)
     }
 
-    /// The roster on screen names a direct chat's other member even when the row has not
-    /// resolved its peer yet, and outranks whatever the row carries. The fake's enrichment always
-    /// resolves the peer, so this is pinned here rather than through `WorkspaceState`.
+    /// The roster on screen names a direct chat's other member even when the row names nobody,
+    /// and outranks whatever the row carries. The fake always presents the peer, so this is pinned
+    /// here rather than through `WorkspaceState`.
     @Test func directPeerComesFromTheRosterBeforeTheRowsAvatarSeed() {
         func member(_ id: String, isSelf: Bool) -> GroupMemberItem {
             GroupMemberItem(
@@ -1836,9 +1835,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Wait for bootstrap's background enrichment to finish before advancing past the cache
-        // TTL, so Bob's picture always comes from the fill pass's gated `userProfile` lookup.
-        await state.chatListEnrichmentTask?.value
+        // Wait for the profiles requested at bootstrap before advancing past the cache TTL, so
+        // Bob's picture always comes from the fill pass's gated `userProfile` lookup.
+        await state.settlePeerProfileRefreshQueue()
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true
         let refresh = Task { await state.refreshComposeContacts() }
@@ -1928,7 +1927,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.groupDetailsSnapshot?.name == "Test Group")
 
         // Hold a reload in-flight at the gate, then close group details before it completes.
-        // Opening first avoids the chat-list enrichment task racing to consume the test gate.
         runtime.groupDetailsGateEnabled = true
         async let inflight: Void = state.reloadSelectedGroupDetails()
         while !(state.isLoadingGroupDetails && runtime.didReachGroupDetailsGate) {
@@ -5482,8 +5480,7 @@ struct GroupsTests: WorkspaceTestSupport {
         )
     }
 
-    /// A direct chat row whose peer is already resolved, the way the chat list leaves it after
-    /// enrichment.
+    /// A direct chat row that names its peer, the way the chat list leaves it.
     private static func directChat(_ id: String, peer: String, updatedAt: Date) -> ChatItem {
         ChatItem(
             id: id,
