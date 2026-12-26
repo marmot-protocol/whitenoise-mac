@@ -617,9 +617,7 @@ struct PostQuantumAndMultiDeviceAdoptionTests {
         #expect(model.resetOutcome == .succeeded)
 
         // Busy
-        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-            details: "device group refused: device_group_busy"
-        )
+        runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "device_group_busy")
         await model.resetForRepair()
         #expect(model.resetOutcome == .busy)
 
