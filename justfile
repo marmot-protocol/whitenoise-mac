@@ -36,6 +36,13 @@ DESTINATION := "platform=macOS"
 # unsigned as before. Release builds and CI never use this.
 LOCAL_SIGNING := `team=""; if [ -z "${WN_UNSIGNED:-}" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q '"Apple Development'; then team="$(security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p')"; fi; if [ -n "$team" ]; then echo "DEVELOPMENT_TEAM=$team CODE_SIGN_IDENTITY=\"Apple Development\" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO ENABLE_USER_SELECTED_FILES= ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER="; else echo "CODE_SIGNING_ALLOWED=NO"; fi`
 
+# Shared local build caches so Xcode CAS caching (`COMPILATION_CACHE_ENABLE_CACHING=YES`) and a
+# single SwiftPM `SourcePackages` directory survive branch switches, flag changes, and fresh git
+# worktrees without re-cloning Sparkle or re-extracting the 234 MB MarmotKit binary artifact.
+# Disabled automatically on CI; opt out locally with WN_COMPILATION_CACHE=0 or
+# WN_SOURCE_PACKAGES_DIR="".
+BUILD_CACHE_ARGS := `args=""; if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then if [ "${WN_COMPILATION_CACHE:-1}" != "0" ]; then args="$args COMPILATION_CACHE_ENABLE_CACHING=YES"; fi; spm_dir="${WN_SOURCE_PACKAGES_DIR-$HOME/Library/Caches/whitenoise-mac/SourcePackages}"; if [ -n "$spm_dir" ]; then mkdir -p "$spm_dir" 2>/dev/null || true; args="$args -clonedSourcePackagesDirPath \"$spm_dir\""; fi; fi; echo "$args"`
+
 # Source roots checked by swift-format (matches the "Swift format lint" CI step).
 SWIFT_PATHS := "whitenoise-mac whitenoise-macTests whitenoise-macUITests"
 
@@ -183,6 +190,7 @@ test-only +TARGETS:
         -testPlan PR \
         -destination "{{DESTINATION}}" \
         -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         "${args[@]}" 2>&1 | tee "$log"
     if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
@@ -200,6 +208,7 @@ test:
         -destination "{{DESTINATION}}" \
         -resultBundlePath TestResults.xcresult \
         -enableCodeCoverage NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}}
 
 # Optional local diagnostic: run full unit tests with coverage instrumentation for `just coverage`
@@ -212,6 +221,7 @@ test-coverage:
         -destination "{{DESTINATION}}" \
         -resultBundlePath TestResults.xcresult \
         -enableCodeCoverage YES \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}}
 
 # CI step: Release build smoke (arm64; skips unused dSYM & coverage mapping)
@@ -226,6 +236,7 @@ build-release:
         DEBUG_INFORMATION_FORMAT=dwarf \
         ENABLE_CODE_COVERAGE=NO \
         CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         CODE_SIGNING_ALLOWED=NO
 
 # CI step: Direct DMG (Sparkle 2) Release build smoke (arm64, unsigned; daily and PRs into master)
@@ -240,6 +251,7 @@ build-direct:
         DEBUG_INFORMATION_FORMAT=dwarf \
         ENABLE_CODE_COVERAGE=NO \
         CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         CODE_SIGNING_ALLOWED=NO
 
 # Optional local diagnostic (not part of precommit or CI): reads the
@@ -266,6 +278,7 @@ run *ARGS:
         -derivedDataPath build \
         ENABLE_CODE_COVERAGE=NO \
         CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Dev" >/dev/null; then
@@ -311,6 +324,7 @@ run-staging *ARGS:
         -derivedDataPath build \
         ENABLE_CODE_COVERAGE=NO \
         CLANG_COVERAGE_MAPPING=NO \
+        {{BUILD_CACHE_ARGS}} \
         {{LOCAL_SIGNING}} \
         {{ARGS}}
     if pgrep -x "White Noise Staging" >/dev/null; then
