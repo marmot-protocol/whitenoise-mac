@@ -279,7 +279,7 @@ nonisolated enum UserFacingError {
             .InvalidHex, .InvalidAppComponent, .InvalidChatListQuery, .ChatWindowInvalidLimit, .ChatWindowStale,
             .ChatWindowClosed, .ChatWindowQuery, .ConversationWindowInvalidLimit, .ConversationWindowStale,
             .ConversationWindowWrongGeneration, .ConversationWindowClosed, .ConversationWindowQuery,
-            .ConversationWindowPresentation, .Runtime:
+            .ConversationWindowPresentation, .InvalidNetworkPolicy, .NetworkPolicyUnavailable, .Runtime, .Refused:
             fallback ?? L10n.string("Something went wrong. Please try again.")
         }
     }

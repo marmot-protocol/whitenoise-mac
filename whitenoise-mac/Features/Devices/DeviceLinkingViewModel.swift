@@ -482,9 +482,7 @@ final class DeviceLinkingViewModel {
         await perform(.startLink) { runtime, accountRef in
             do {
                 return try await runtime.startDeviceLink(accountRef: accountRef)
-            } catch MarmotKitError.Runtime(let details)
-                where details == DeviceLinkPresentation.refusalPrefix + "key_package_not_published"
-            {
+            } catch MarmotKitError.Refused(let code) where code == "key_package_not_published" {
                 // The request names a published KeyPackage this device has not joined a group by:
                 // publish one and ask again, rather than sending the user to Developer mode.
                 _ = try await runtime.rotateKeyPackage(accountRef: accountRef)
@@ -926,11 +924,9 @@ final class DeviceLinkingViewModel {
                     lastBusy = nil
                     self.settleThisDeviceName(request)
                     await self.refresh(.devices)
-                } catch MarmotKitError.Runtime(let details)
-                    where details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
-                {
+                } catch MarmotKitError.Refused(let code) where code == "device_group_busy" {
                     waitFirst = true
-                    lastBusy = MarmotKitError.Runtime(details: details)
+                    lastBusy = MarmotKitError.Refused(code: code)
                 } catch {
                     // A name the user typed says why it wasn't saved, unless a newer one has
                     // replaced it; the automatic one stays quiet.
@@ -1163,9 +1159,7 @@ final class DeviceLinkingViewModel {
                 )
             }
         } catch let error as MarmotKitError {
-            if case .Runtime(let details) = error,
-                details == DeviceLinkPresentation.refusalPrefix + "device_group_busy"
-            {
+            if case .Refused(let code) = error, code == "device_group_busy" {
                 resetOutcome = .busy
             } else if resetCompleted {
                 resetOutcome = .unclear(
@@ -1387,8 +1381,8 @@ final class DeviceLinkingViewModel {
     }
 
     private func isUnknownPromptRefusal(_ error: Error) -> Bool {
-        if case MarmotKitError.Runtime(let details) = error {
-            return details == DeviceLinkPresentation.refusalPrefix + "unknown_prompt"
+        if case MarmotKitError.Refused(let code) = error {
+            return code == "unknown_prompt"
         }
         return false
     }

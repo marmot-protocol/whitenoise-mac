@@ -374,8 +374,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     @Test func aRefusalIsShownInItsOwnWords() async {
         let runtime = makeRuntime()
         runtime.deviceLinking.snapshot = Self.snapshot(prompts: [Self.prompt("p1", .comparing(code: Self.code))])
-        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-            details: "device group refused: too_many_devices")
+        runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "too_many_devices")
         let model = makeModel(runtime)
         await model.refreshAll()
         model.showPrompt("p1")
@@ -540,8 +539,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
             runtime.deviceLinking.snapshot = Self.snapshot(prompts: [
                 Self.prompt("p-prep-fail", .preparing, slotIdHex: nil)
             ])
-            runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-                details: "device group refused: device_group_busy")
+            runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "device_group_busy")
             let model = makeModel(runtime)
             await model.refreshAll()
             model.showPrompt("p-prep-fail")
@@ -1045,8 +1043,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     /// failing the user's first try.
     @Test func startingWithoutAPublishedKeyPackagePublishesOneAndRetries() async {
         let runtime = makeRuntime()
-        runtime.deviceLinking.nextActionError = MarmotKitError.Runtime(
-            details: "device group refused: key_package_not_published")
+        runtime.deviceLinking.nextActionError = MarmotKitError.Refused(code: "key_package_not_published")
         let model = makeModel(runtime)
 
         await model.startLink()
@@ -1278,7 +1275,7 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
     @Test func refusalsOutsideTheDeviceGroupFallBackToTheGeneralCopy() {
         let other = MarmotKitError.Runtime(details: "something else")
         #expect(DeviceLinkPresentation.errorMessage(for: other) == UserFacingError.message(for: other))
-        let unknown = MarmotKitError.Runtime(details: "device group refused: brand_new_reason")
+        let unknown = MarmotKitError.Refused(code: "brand_new_reason")
         #expect(
             DeviceLinkPresentation.errorMessage(for: unknown)
                 == DeviceLinkPresentation.refusalMessage("brand_new_reason"))
@@ -3037,8 +3034,7 @@ struct ThisDeviceNameTests {
         let model = DeviceLinkingViewModel(
             accountRef: "a", accountIdHex: "a", runtime: runtime, nameRetries: 3, nameRetryDelay: .milliseconds(10))
         await model.refreshAll()
-        runtime.deviceLinking.renameError = MarmotKitError.Runtime(
-            details: DeviceLinkPresentation.refusalPrefix + "device_group_busy")
+        runtime.deviceLinking.renameError = MarmotKitError.Refused(code: "device_group_busy")
 
         model.saveThisDeviceName("Studio Mac")
         await DeviceLinkingTests.waitUntil { model.actionError != nil }
