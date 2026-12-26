@@ -27,6 +27,26 @@ the status and keeps the comments. The pink count includes open comments across
 branches and themes. Use ⌃⌥⌘T to switch between Light and Dark. The sun and moon
 show which appearances you have seen.
 
+Open **Sign In: wrong key** to try a mark. Pick the box and drag over the input,
+or choose a line or pin and click. The tools work once and return control to the app.
+When more than one fixture window is open, the window menu beside the pin chooses
+which one to mark. Settings or Media & Files is selected first.
+Use ⌃⌥⌘1 through ⌃⌥⌘4 for the box, vertical line, horizontal line and pin.
+**Add Comment** (⌃⌥⌘N) takes a picture without drawing. With several states selected,
+it saves one comment with the full list and a picture of the preview. Click a selected
+state last so its picture belongs to the selection.
+
+Type a comment, paste images with ⌘V and save with ⌘Return. The draft is saved
+locally as you type. Finish it before changing states or versions. **View Picture**
+opens the original with its mark. The live mark follows the window or pane when
+it resizes. The original is the reference if the layout changes.
+
+The picture comes from the fixture process's own windows, including sheets.
+A floating panel may disappear when you click the tool. In that case you draw on
+its last picture, kept briefly in memory. A mark on that picture stays with the
+picture. If the Mac is locked or a window closes while capturing, try again
+once you can see the state.
+
 Choose All Branches or This Branch above the comments. The sun or moon by a comment
 shows the theme it was written in. Choose Both Themes, Light Only or Dark Only to
 change where it appears. A shared comment stays one thread across the selection.

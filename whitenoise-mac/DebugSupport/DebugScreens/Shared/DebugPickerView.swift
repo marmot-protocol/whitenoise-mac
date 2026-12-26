@@ -19,7 +19,7 @@
             VStack(spacing: 0) {
                 DebugVersionHeader(
                     versions: controller.versions, state: controller.selection,
-                    appearance: controller.appearance, locked: controller.changingVersion, board: controller.board
+                    appearance: controller.appearance, locked: controller.locked, board: controller.board
                 )
                 .padding([.horizontal, .top], 12)
                 if let issue = controller.board.issue {
@@ -36,13 +36,35 @@
                 }
                 VSplitView {
                     DebugBrowserView(browser: controller.browser, appearance: $controller.appearance)
-                        .disabled(controller.changingVersion)
+                        .disabled(controller.locked)
                         .frame(minHeight: 235, idealHeight: 520, maxHeight: .infinity)
-                    ScrollView {
-                        DebugPickerDetails(controller: controller)
-                            .id(controller.selection)
+                    VStack(spacing: 0) {
+                        DebugMarkBar(session: controller.annotations)
+                            .disabled(controller.changingVersion)
+                        Divider()
+                        ScrollView {
+                            if let draft = controller.annotations.draft {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if let error = controller.annotations.draftError {
+                                        Text(verbatim: error).font(.callout).textSelection(.enabled)
+                                    }
+                                    DebugCommentEditor(
+                                        draft: draft, update: controller.annotations.update,
+                                        publish: controller.annotations.publish, discard: controller.annotations.discard
+                                    )
+                                }
+                                .padding(12)
+                                .id(draft.id)
+                            } else {
+                                DebugPickerDetails(controller: controller)
+                                    .id(controller.selection)
+                            }
+                        }
+                        .id(controller.annotations.draft?.id)
                     }
-                    .frame(minHeight: 135, idealHeight: 250, maxHeight: .infinity)
+                    .frame(
+                        minHeight: controller.annotations.draft == nil ? 175 : 248, idealHeight: 290,
+                        maxHeight: .infinity)
                 }
             }
             .frame(minWidth: 340, idealWidth: Self.width, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
@@ -72,7 +94,26 @@
                     last = (name, theme)
                 }
             }
-            .onExitCommand { controller.browser.search = "" }
+            .task {
+                while !Task.isCancelled {
+                    controller.annotations.sync { [weak controller] in
+                        guard let controller, let app = controller.app, let name = controller.visibleState,
+                            controller.selection == name, controller.picker?.isVisible == true,
+                            !controller.changingVersion
+                        else { return nil }
+                        return (app, name, controller.theme)
+                    }
+                    try? await Task.sleep(for: .milliseconds(180))
+                }
+            }
+            .onDisappear { controller.annotations.detach() }
+            .onExitCommand {
+                if controller.annotations.tool != nil || controller.annotations.capturing {
+                    controller.annotations.cancelTool()
+                } else if controller.annotations.draft == nil {
+                    controller.browser.search = ""
+                }
+            }
             .background {
                 DebugWindowReader {
                     controller.picker = $0
@@ -102,6 +143,7 @@
                         } label: {
                             Text(verbatim: "Start Over")
                         }
+                        .disabled(controller.locked)
                         if let values = controller.selectedPart?.valuesToPaste, !values.isEmpty {
                             Menu {
                                 ForEach(values) { item in
@@ -127,7 +169,7 @@
                 if let name = controller.selection {
                     Divider()
                     DebugCommentHistory(board: controller.board, name: name, theme: scheme == .dark ? "dark" : "light")
-                        .disabled(controller.changingVersion)
+                        .disabled(controller.locked)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

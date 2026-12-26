@@ -1,0 +1,72 @@
+import AppKit
+import Testing
+
+@testable import whitenoise_mac
+
+@MainActor
+struct DebugScreensAnnotationTests {
+    @Test func aRecoveredDraftKeepsTheOriginalVersionAndAcceptsConsecutiveEdits() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DebugNoteStore(root: root)
+        let name = "Sign In: wrong key"
+        let other = "Retired example"
+        let original = DebugNoteDraft(
+            names: [name, other], captured: name,
+            version: .init(branch: "spacing", inputs: ["spacing": "first"]),
+            window: "Main/Sheet", theme: "dark", mark: nil, picture: Data([5]), text: "Move")
+        _ = try store.saveDraft(original)
+        let board = DebugReviewBoard(
+            root: root,
+            build: .init(
+                id: "test", branch: "develop", inputs: ["develop": "second"], builtAt: 0,
+                app: "", areas: [], screens: [], shared: false))
+        let session = DebugAnnotationSession(board: board)
+        var edit = try #require(session.draft)
+        edit.images.append(Data([4]))
+        session.update(edit)
+        // The editor can send the next change before SwiftUI provides the new revision.
+        edit.text += " both labels."
+        edit.scope = "dark"
+        session.update(edit)
+        #expect(try store.draft()?.text == "Move both labels.")
+        #expect(try store.load().comments.isEmpty)
+        session.publish()
+        #expect(!session.busy)
+        #expect(try store.draft() == nil)
+        let saved = try #require(board.notes.comments.first)
+        #expect(saved.names == [name, other])
+        #expect(saved.version == original.version)
+        #expect(saved.window == original.window)
+        #expect(saved.scope == "dark")
+        #expect(saved.theme == "dark")
+        #expect(try Data(contentsOf: store.url(for: saved.picture)) == Data([5]))
+        let image = try #require(saved.images.first)
+        #expect(try Data(contentsOf: store.url(for: image)) == Data([4]))
+        #expect(board.browser.ordered.contains(other))
+        #expect(board.notes.openCount(name) == 1)
+        #expect(board.notes.openCount(other) == 1)
+    }
+
+    @Test func aStaleEditorKeepsTheUnsavedTextAndDoesNotOverwriteTheNewerDraft() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DebugNoteStore(root: root)
+        var previous = try store.saveDraft(
+            .init(
+                names: ["Example"], captured: "Example",
+                version: .init(branch: "develop", inputs: [:]), window: "Main", theme: "light",
+                mark: nil, picture: Data([1]), text: "First"))
+        let session = DebugAnnotationSession(board: DebugReviewBoard(root: root, build: nil))
+        var edit = previous
+        previous.text = "Saved elsewhere"
+        _ = try store.saveDraft(previous)
+        edit.text = "My edit"
+        session.update(edit)
+        session.publish()
+        #expect(session.draftError != nil)
+        #expect(session.draft?.text == "My edit")
+        #expect(try store.draft()?.text == "Saved elsewhere")
+        #expect(try store.load().comments.isEmpty)
+    }
+}

@@ -65,7 +65,8 @@
                 HStack(spacing: 6) {
                     if comment.mark != nil {
                         Text(verbatim: String(comment.number))
-                            .font(.callout.bold().monospacedDigit()).foregroundStyle(.pink)
+                            .font(.callout.bold().monospacedDigit()).foregroundStyle(
+                                Color(nsColor: DebugMarkCanvas.ink))
                     }
                     Image(systemName: comment.theme == "light" ? "sun.max" : "moon")
                     Text(verbatim: DebugBuild.title(comment.version.branch))
@@ -100,6 +101,29 @@
                 }
                 if !comment.text.isEmpty {
                     Text(verbatim: comment.text).font(.body).textSelection(.enabled)
+                }
+                if let store = board.store {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            Button {
+                                DebugPictureViewer.open(
+                                    comment, image: NSImage(contentsOf: store.url(for: comment.picture)), original: true
+                                )
+                            } label: {
+                                Text(verbatim: "View Picture")
+                            }
+                            .help(Text(verbatim: "\(comment.captured) · \(comment.window)"))
+                            ForEach(comment.images.indices, id: \.self) { index in
+                                let url = store.url(for: comment.images[index])
+                                Button {
+                                    DebugPictureViewer.open(comment, image: NSImage(contentsOf: url), original: false)
+                                } label: {
+                                    Text(verbatim: "Image \(index + 1)")
+                                }
+                            }
+                        }
+                        .controlSize(.small).padding(.vertical, 2)
+                    }
                 }
                 ForEach(comment.replies.indices, id: \.self) { index in
                     let reply = comment.replies[index]

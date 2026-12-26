@@ -15,7 +15,7 @@ struct DebugScreensCaptureTests {
         let sections = DebugParts.all.flatMap(\.sections)
         var names = [
             "Sign In: wrong key", "Welcome: adding another profile", "Link This Mac: offer",
-            "Profile Settings: find a photo", "Media and Files: all chats",
+            "Approve a Device: compare emoji", "Profile Settings: find a photo", "Media and Files: all chats",
         ]
         if #available(macOS 26, *) { names.append("Chat List Filters: panel open") }
         for name in names {
@@ -42,10 +42,66 @@ struct DebugScreensCaptureTests {
                 if let sheet = root.attachedSheet { #expect(picture.windows[sheet.windowNumber] == sheet.frame) }
                 let bitmap = try #require(NSBitmapImageRep(data: picture.png))
                 #expect(bitmap.pixelsWide >= Int(root.frame.width * root.backingScaleFactor))
+                if name == "Sign In: wrong key" || name == "Profile Settings: find a photo"
+                    || name == "Media and Files: all chats"
+                {
+                    try await checkPin(host, on: root.attachedSheet ?? root, name: name)
+                }
                 try picture.png.write(to: destination.appendingPathComponent(name + ".png"))
             } catch {
                 Issue.record("Capture failed for \(name): \(error)")
             }
         }
+    }
+
+    private func checkPin(_ host: HostedDebugApp, on target: NSWindow, name: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let board = DebugReviewBoard(
+            root: directory,
+            build: .init(
+                id: "sample", branch: "develop", inputs: ["develop": "sample"], builtAt: 0,
+                app: "", areas: [], screens: [], shared: false))
+        board.browser.reveal(name)
+        let session = DebugAnnotationSession(board: board)
+        defer { session.detach() }
+        session.sync { (host.app, name, "light") }
+        session.choose(.pin)
+        print("Drawing on", name, session.role, session.available, session.canDraw, session.frozen)
+        let panel = try #require(target.childWindows?.first { $0.contentView is DebugMarkCanvas })
+        let surface = try #require(panel.contentView)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: 60, y: 80), modifierFlags: [],
+                    timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: 1))
+        }
+        surface.mouseDown(with: try event(.leftMouseDown))
+        surface.mouseUp(with: try event(.leftMouseUp))
+        try #require(await host.settle { session.draft != nil || board.issue != nil })
+        var draft = try #require(session.draft, "\(board.issue ?? "No draft")")
+        #expect(draft.captured == name)
+        #expect(draft.mark?.originalSize == target.frame.size)
+        #expect(
+            draft.window
+                == (host.settings != nil ? "Settings/Sheet" : host.mediaLibrary != nil ? "Media & Files" : "Main"))
+        draft.text = "Check the spacing."
+        session.update(draft)
+        session.publish()
+        session.sync { (host.app, name, "light") }
+        let ink = try #require(target.childWindows?.first { $0.contentView is DebugMarkCanvas })
+        #expect(ink.ignoresMouseEvents)
+        #expect((ink.contentView as? DebugMarkCanvas)?.marks.first?.number == 1)
+        session.choose(nil)
+        try #require(await host.settle { session.draft != nil || board.issue != nil })
+        let next = try #require(session.draft, "\(board.issue ?? "No second draft")")
+        let pixels = try #require(NSBitmapImageRep(data: next.picture))
+        let mark = try #require(draft.mark)
+        let point = DebugMarkGeometry.map(mark.rect, into: mark.targetRect)
+        let x = Int(point.minX * CGFloat(pixels.pixelsWide))
+        let y = Int(point.minY * CGFloat(pixels.pixelsHigh))
+        let color = try #require(pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        #expect(!(color.redComponent > 0.9 && color.greenComponent < 0.15 && color.blueComponent > 0.4))
     }
 }

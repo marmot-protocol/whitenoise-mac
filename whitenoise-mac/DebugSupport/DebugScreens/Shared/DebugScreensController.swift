@@ -28,6 +28,8 @@
             return visibleState
         }
         let board: DebugReviewBoard
+        let annotations: DebugAnnotationSession
+        var locked: Bool { changingVersion || annotations.busy }
         var browser: DebugBrowser { board.browser }
         var theme: String {
             switch appearance {
@@ -39,7 +41,7 @@
         }
 
         func toggleAppearance() {
-            guard !versions.switching else { return }
+            guard !locked else { return }
             appearance = theme == "dark" ? .light : .dark
         }
         /// The app on screen. None in between two states.
@@ -61,6 +63,7 @@
 
         init() {
             board = DebugReviewBoard(root: DebugDesignFiles.root, build: versions.current)
+            annotations = DebugAnnotationSession(board: board)
             // Only read: these are White Noise Dev's own.
             let defaults = UserDefaults.standard
             chosenAppearance =
@@ -98,6 +101,7 @@
 
         func select(_ id: String?) {
             guard !versions.switching, handoff == nil || selection == nil, let id, id != selection else { return }
+            annotations.detach()
             selection = id
             if browser.active != id { browser.reveal(id) }
             guard selectedScreen != nil else {
@@ -115,7 +119,7 @@
         }
 
         func move(_ offset: Int) {
-            guard !changingVersion else { return }
+            guard !locked else { return }
             browser.move(offset)
         }
 
@@ -129,6 +133,7 @@
                 return
             }
             // Moving through the list with the arrow keys: they go on moving through it.
+            annotations.detach()
             let keepsPickerKey = picker?.isKeyWindow == true
             visibleState = nil
             let previous = opening
@@ -348,6 +353,7 @@
                 visibleState = nil
             }
             guard closed === window || closed === picker else { return }
+            annotations.detach()
             Task {
                 // Closing has to end first. A window in the Dock isn't visible, but it is open.
                 await Task.yield()

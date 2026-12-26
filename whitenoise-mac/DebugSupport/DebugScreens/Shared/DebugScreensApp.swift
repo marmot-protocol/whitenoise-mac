@@ -128,6 +128,23 @@
                     Text(verbatim: "Switch Light and Dark")
                 }
                 .keyboardShortcut("t", modifiers: [.control, .option, .command])
+                .disabled(controller.locked)
+                ForEach(DebugMarkTool.allCases, id: \.self) { tool in
+                    Button {
+                        controller.annotations.choose(tool)
+                    } label: {
+                        Text(verbatim: tool.title)
+                    }
+                    .keyboardShortcut(tool.shortcut, modifiers: [.control, .option, .command])
+                    .disabled(!controller.annotations.canDraw || controller.changingVersion)
+                }
+                Button {
+                    controller.annotations.choose(nil)
+                } label: {
+                    Text(verbatim: "Add Comment")
+                }
+                .keyboardShortcut("n", modifiers: [.control, .option, .command])
+                .disabled(!controller.annotations.canComment || controller.changingVersion)
                 Button {
                     controller.move(-1)
                 } label: {
@@ -146,7 +163,7 @@
                     Text(verbatim: "Start Debug State Over")
                 }
                 .keyboardShortcut("r", modifiers: [.command, .option])
-                .disabled(controller.selection == nil)
+                .disabled(controller.selection == nil || controller.locked)
             }
         }
     }

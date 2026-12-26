@@ -29,7 +29,7 @@
                 else { return }
                 result.append(window)
                 let children = window.childWindows ?? []
-                for child in children.reversed() where child !== window.attachedSheet { collect(child) }
+                for child in children where child !== window.attachedSheet { collect(child) }
                 if let sheet = window.attachedSheet { collect(sheet) }
             }
             collect(root)
@@ -44,6 +44,13 @@
             let area = frames.reduce(CGRect.null) { $0.union($1) }
             let scale = root.backingScaleFactor
             for window in layers where window.sharingType == .none { window.sharingType = .readOnly }
+            let canvases = NSApp.windows.compactMap { window -> DebugMarkCanvas? in
+                guard excluding.contains(window.windowNumber) else { return nil }
+                return window.contentView as? DebugMarkCanvas
+            }
+            canvases.forEach { $0.suppressInk(true) }
+            defer { canvases.forEach { $0.suppressInk(false) } }
+            CATransaction.flush()
             let content = try await SCShareableContent.currentProcess
             guard
                 let context = CGContext(
@@ -52,7 +59,11 @@
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { throw Failure.empty }
             context.scaleBy(x: scale, y: scale)
-            for (id, frame) in zip(ids, frames) {
+            // Glass needs its backdrop. Capture one tree, including sheets, on macOS 26.
+            // Earlier releases composite each layer at its own offset.
+            let together: Bool
+            if #available(macOS 26, *) { together = true } else { together = false }
+            for (id, frame) in zip(ids, together ? [area] : frames) {
                 guard let window = content.windows.first(where: { Int($0.windowID) == id }) else {
                     throw Failure.unavailable
                 }
@@ -61,7 +72,7 @@
                 if #available(macOS 26, *) {
                     let config = SCScreenshotConfiguration()
                     config.ignoreShadows = true
-                    config.includeChildWindows = false
+                    config.includeChildWindows = true
                     config.showsCursor = false
                     config.dynamicRange = .sdr
                     config.width = Int(ceil(frame.width * scale))
@@ -73,6 +84,7 @@
                 } else {
                     let config = SCStreamConfiguration()
                     config.ignoreShadowsSingleWindow = true
+                    config.includeChildWindows = false
                     config.showsCursor = false
                     config.width = Int(ceil(frame.width * scale))
                     config.height = Int(ceil(frame.height * scale))

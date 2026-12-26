@@ -26,7 +26,7 @@
             detail.textColor = .secondaryLabelColor
             detail.lineBreakMode = .byTruncatingTail
             count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            count.textColor = .systemPink
+            count.textColor = DebugMarkCanvas.ink
             for image in [sun, moon, symbol] {
                 image.contentTintColor = .secondaryLabelColor
                 image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
