@@ -972,9 +972,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.users.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { !model.users.isEmpty })
         #expect(model.users.map(\.publicKey) == ["blocked"])
 
         await model.setBlocked(false, accountID: "blocked")
@@ -1053,9 +1051,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
 
         blockedUsers.start()
         model.start()
-        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { blockedUsers.isLoaded && !model.presentedRows.isEmpty })
 
         let chat = try #require(model.chats(view: .chats, nicknames: .none).first)
         #expect(chat.preview == "content that must be hidden")
@@ -1069,9 +1065,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [])
         let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
         model.start()
-        for _ in 0..<100 where !model.isLoaded {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.isLoaded })
         runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
 
         await model.setBlocked(true, accountID: "PEER")
@@ -1124,9 +1118,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = AccountAttentionViewModel(runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.valuesByAccountId.count != 2 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.valuesByAccountId.count == 2 })
 
         #expect(model.unreadCount(accountIdHex: "ready") == 7)
         #expect(model.unreadCount(accountIdHex: "unavailable") == nil)
@@ -1616,10 +1608,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let diagnostics = scope.settingsModel.diagnostics
 
         scope.start(connectivityAvailable: true)
-        for _ in 0..<100 where !runtime.didReachAuditLogFilesGate {
-            await Task.yield()
-        }
-        #expect(runtime.didReachAuditLogFilesGate)
+        #expect(await waitFor { runtime.didReachAuditLogFilesGate })
 
         await scope.cancelAll()
         runtime.releaseAuditLogFilesGate()
@@ -1673,9 +1662,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 3 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 3 })
 
         #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["active"])
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["active"])
@@ -1740,9 +1727,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 4 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 4 })
 
         #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["active"])
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["active"])
@@ -1798,9 +1783,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.presentedRows.count != 3 {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.presentedRows.count == 3 })
 
         #expect(model.chats(view: .unread, nicknames: .none).map(\.id) == ["unread", "marked"])
         // The invite Unread leaves out has a tab of its own.
@@ -1920,9 +1903,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
 
         model.start()
-        for _ in 0..<100 where model.windowSnapshot?.sequence != 1 || model.presentedRows.isEmpty {
-            await Task.yield()
-        }
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && !model.presentedRows.isEmpty })
 
         #expect(runtime.chatListWindowSubscriptionCount == 1)
         #expect(runtime.lastChatListWindowInitialRows == 50)
@@ -2783,11 +2764,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         )
 
         model.start(mode: .latest)
-        for _ in 0..<100 where model.snapshot?.revision.sequence != 2 {
-            await Task.yield()
-        }
-
-        #expect(model.snapshot?.revision.sequence == 2)
+        #expect(await waitFor { model.snapshot?.revision.sequence == 2 })
         #expect(model.snapshot?.header.selected.title == .literal(text: "Replacement"))
         #expect(model.snapshot?.readState.unreadCount == 3)
         model.stop()
@@ -2810,9 +2787,7 @@ struct ProjectionMigrationTests: WorkspaceTestSupport {
         }
 
         model.start(mode: .latest)
-        for _ in 0..<100 where observedSequences.count != 2 {
-            await Task.yield()
-        }
+        #expect(await waitFor { observedSequences.count == 2 })
 
         #expect(observedSequences == [1, 2])
         model.stop()

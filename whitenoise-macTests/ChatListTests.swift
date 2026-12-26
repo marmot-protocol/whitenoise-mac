@@ -3935,10 +3935,7 @@ struct ChatListTests: WorkspaceTestSupport {
 
         blockedUsers.start()
         model.start()
-        for _ in 0..<100 where !blockedUsers.isLoaded || model.presentedRows.count < 2 {
-            await Task.yield()
-        }
-        try #require(blockedUsers.isLoaded)
+        try #require(await waitFor { blockedUsers.isLoaded && model.presentedRows.count >= 2 })
 
         let chats = model.chats(view: .chats, nicknames: .none)
         let english = Locale(identifier: "en")

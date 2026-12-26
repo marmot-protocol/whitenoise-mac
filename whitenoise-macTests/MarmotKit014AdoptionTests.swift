@@ -103,38 +103,38 @@ struct MarmotKit014AdoptionTests {
 
     // MARK: - Prompter
 
-    @Test func newerRequestDeclinesTheOlderOne() async {
+    @Test func newerRequestDeclinesTheOlderOne() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let first = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        let firstPrompt = await Self.awaitPrompt(prompter)
+        let firstPrompt = try await Self.awaitPrompt(prompter)
         let second = Task { await prompter.requestConsent(for: .commitUndelivered, isInvite: true) }
         #expect(await first.value == false)
-        let secondPrompt = await Self.awaitPrompt(prompter, other: firstPrompt?.id)
-        #expect(secondPrompt?.advisory == .commitUndelivered)
-        #expect(secondPrompt?.isInvite == true)
+        let secondPrompt = try await Self.awaitPrompt(prompter, other: firstPrompt.id)
+        #expect(secondPrompt.advisory == .commitUndelivered)
+        #expect(secondPrompt.isInvite)
 
         // A late answer for the first prompt cannot answer the second.
-        if let firstPrompt { prompter.resolve(id: firstPrompt.id, approved: true) }
+        prompter.resolve(id: firstPrompt.id, approved: true)
         #expect(prompter.prompt != nil)
-        if let secondPrompt { prompter.resolve(id: secondPrompt.id, approved: true) }
+        prompter.resolve(id: secondPrompt.id, approved: true)
         #expect(await second.value == true)
         #expect(prompter.prompt == nil)
     }
 
-    @Test func cancelPendingDeclines() async {
+    @Test func cancelPendingDeclines() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let request = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        _ = await Self.awaitPrompt(prompter)
+        _ = try await Self.awaitPrompt(prompter)
         prompter.cancelPending()
         #expect(await request.value == false)
     }
 
     /// A closed prompter has no alert host left, so it declines the waiting prompt and every later
     /// one without ever showing it.
-    @Test func closeDeclinesTheWaitingPromptAndEveryLaterOne() async {
+    @Test func closeDeclinesTheWaitingPromptAndEveryLaterOne() async throws {
         let prompter = GroupChangeAdvisoryPrompter()
         let request = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
-        _ = await Self.awaitPrompt(prompter)
+        _ = try await Self.awaitPrompt(prompter)
         prompter.close()
         #expect(await request.value == false)
 
@@ -231,15 +231,11 @@ struct MarmotKit014AdoptionTests {
 
     // MARK: - Helpers
 
-    /// The prompt is published on the main actor as soon as the refused attempt returns; no disk,
-    /// Keychain or FFI work sits between, so yielding is enough to reach it.
+    /// Waits until a prompt is up, another one than `previous`.
     private static func awaitPrompt(
         _ prompter: GroupChangeAdvisoryPrompter, other previous: UUID? = nil
-    ) async -> GroupChangeAdvisoryPrompter.Prompt? {
-        for _ in 0..<10_000 {
-            if let prompt = prompter.prompt, prompt.id != previous { return prompt }
-            await Task.yield()
-        }
-        return nil
+    ) async throws -> GroupChangeAdvisoryPrompter.Prompt {
+        try #require(await waitFor { prompter.prompt != nil && prompter.prompt?.id != previous })
+        return try #require(prompter.prompt)
     }
 }
