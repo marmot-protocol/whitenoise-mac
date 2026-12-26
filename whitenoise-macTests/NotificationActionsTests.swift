@@ -502,6 +502,62 @@ struct NotificationActionsTests {
         #expect(center.deliveredRequests.map(\.identifier) == ["other-chat", "other-profile"])
     }
 
+    /// Also one that came in while MarmotKit was still removing it.
+    @Test(arguments: [false, true])
+    func deletingAProfileClearsItsNotificationsAndNoOthers(signedOutBefore: Bool) async throws {
+        var deleted = Self.secondaryAccount
+        deleted.signedOut = signedOutBefore
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(accounts: [Self.primaryAccount, deleted])
+        center.seedDelivered(
+            Self.makeDelivered("this-profile", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        center.seedDelivered(
+            Self.makeDelivered("other-profile", account: Self.primaryAccount, groupIdHex: Self.secondaryGroupId))
+        runtime.onRemoveAccountMidFlight = { _ in
+            await center.seedDelivered(
+                Self.makeDelivered("during-the-removal", account: Self.secondaryAccount, groupIdHex: nil))
+        }
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await workspace.removeAccount(account)
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["other-profile"])
+    }
+
+    /// Also one of a profile that is no longer listed, and also when some files could not be deleted.
+    @Test(arguments: [false, true])
+    func deletingAllDataClearsEveryNotification(someFilesStay: Bool) async {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace(accounts: [Self.primaryAccount])
+        center.seedDelivered(
+            Self.makeDelivered("open-profile", account: Self.primaryAccount, groupIdHex: Self.primaryGroupId))
+        center.seedDelivered(
+            Self.makeDelivered("deleted-before", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        if someFilesStay {
+            runtime.deleteAllLocalDataError = MarmotLocalDataDeletionError.runtimeInvalidated(
+                underlying: FakeMarmotRuntimeError.unused)
+        }
+
+        await workspace.deleteAllData()
+
+        #expect(center.deliveredRequests.isEmpty)
+    }
+
+    /// The profile and its chats are still there then.
+    @Test func aDeletionThatFailsKeepsTheNotifications() async throws {
+        let (runtime, workspace, center, _) = await Self.makeWorkspace()
+        center.seedDelivered(
+            Self.makeDelivered("kept", account: Self.secondaryAccount, groupIdHex: Self.secondaryGroupId))
+        runtime.removeAccountError = FakeMarmotRuntimeError.unused
+        runtime.deleteAllLocalDataError = FakeMarmotRuntimeError.unused
+        let account = try #require(
+            workspace.accounts.first { $0.accountIdHex == Self.secondaryAccount.accountIdHex })
+
+        await workspace.removeAccount(account)
+        await workspace.deleteAllData()
+
+        #expect(center.deliveredRequests.map(\.identifier) == ["kept"])
+    }
+
     @Test func replySendsToExactInactiveAccountMarksReadAndKeepsOpenTapWorking() async {
         let (runtime, workspace, center, _) = await Self.makeWorkspace()
         let info = Self.makeUserInfo()
