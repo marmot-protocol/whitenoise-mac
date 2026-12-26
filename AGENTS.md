@@ -139,12 +139,24 @@ just checks
 just test-only TimelineTests TranscriptTableViewTests
 just test-only 'TimelineTests/someTestName()'
 
+# Faster multi-suite iteration: build once, then retest without rebuilding (~4s vs ~35s)
+just build-tests
+just test-retest TimelineTests TranscriptTableViewTests
+
+# Direct Swift Testing runner (~1s per non-GUI suite; works even over headless SSH without testmanagerd)
+just test-fast ChatListTests
+just test-fast --build AccountTests
+
 # Full unit test suite (PR test plan, arm64)
 just test
 
 # Full local pre-PR verification gate (checks, test, build-release)
 just precommit
 ```
+
+Do not block a shell tool call in `gh run watch`, `gh pr checks --watch`, or `while ... sleep`
+polling loops to wait on CI or background jobs — use asynchronous PR watching (`watch_pull_request`)
+or check status on demand instead.
 
 `just test` and `just test-only` sign with `LOCAL_SIGNING` (your local Apple Development identity
 when present, with `ENABLE_APP_SANDBOX=NO` and no entitlements) so macOS preserves Removable
