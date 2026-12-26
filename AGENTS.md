@@ -176,7 +176,7 @@ xcodebuild test -scheme "whitenoise-mac (Production)" -configuration Debug -test
 
 GitHub Actions `Full CI` runs on `macos-26` (Xcode 26 / Swift 6.2) with
 `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, while local machines may run newer Xcode releases
-(e.g. Xcode 27.2) whose compiler is more permissive in two places. Because `develop` PR CI runs
+(e.g. Xcode 27.2) whose compiler is more permissive in three places. Because `develop` PR CI runs
 static checks only, these compile locally and fail post-merge `Full CI` unless avoided up front:
 
 1. **Mark extensions and nested types on `nonisolated` types explicitly `nonisolated`.** Under
@@ -188,6 +188,10 @@ static checks only, these compile locally and fail post-merge `Full CI` unless a
    `struct`.** Even when the `private var` has a default value, Swift 6.2 synthesizes the
    memberwise initializer as `private`, blocking same-file callers (such as a parent view in the
    same file). Use `fileprivate var` or write an explicit `init` instead.
+3. **Do not make a view's longest expression longer.** Xcode 26 stops with "unable to type-check this
+   expression in reasonable time" where Xcode 27 compiles without a word: one more `.onChange` on
+   `MessengerShellView.body` was enough. Put the modifier on the smaller view it is about, and compute
+   a key or a condition before the expression instead of in it.
 
 Unit tests live in `whitenoise-macTests/`, split by domain across `TimelineTests`,
 `ChatListTests`, `GroupsTests`, `MediaTests`, `SettingsTests`, `AccountTests` and
@@ -515,6 +519,10 @@ build.
   attention, conversation windows, transfer snapshots, block lists, and
   onboarding snapshots are complete replacements; do not merge them with an
   older snapshot or restart per-row enrichment.
+- Nothing tells the app who joined, left or became an admin of a group while its chat is closed. The
+  open chat reads its group again when MarmotKit's header changes (`FollowsGroupChanges`), and a list
+  that looks into many groups asks `GroupMemberIds` each time it is shown. `groupMemberDetailsCache` is
+  as old as the last read of that group, so do not answer who is in a group from it alone.
 - MarmotKit 0.10.4 upgrades account databases through migrations 57–89, 0.11.0
   through 90–98, 0.12.0 through 99–101, 0.13.0 through 102–107, 0.14.0 through 108–116
   (plus the directory cache from schema 1 to 2), and 0.15.0 through 117–153, 160–180, 200 and 201
@@ -525,8 +533,8 @@ build.
   refuses. 0.19.0 moves account databases through 217–218 (schema 216 → 218), which 0.18.0
   refuses. 0.20.0 (which introduced agent items, multi-device readiness/auto-activation and Gen-3
   recovery) moves them through 219–233 (schema 218 → 233), which 0.19.0 refuses. Check
-  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `82b4e405`,
-  `marmotkit-v0.23.0-rc.1`). An older app must not
+  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `aac22cbe`,
+  `marmotkit-v0.25.0-rc.3`). An older app must not
   reopen an upgraded database (0.10.4 refuses a 0.11.0 one with `UnsupportedSchemaVersion`; locally that
   shows as a `storage_backend` startup error after a branch switch). 0.14.0 also rekeys every
   database once to a raw SQLCipher key, which 0.13.0 cannot open at all, so the only way back is a
@@ -588,18 +596,18 @@ and per-account lifetime. `Features` are self-contained panes that own their own
 view-agnostic services and value types. A `Core` type never imports a feature, and no layer reads
 the layer above it.
 
-Where the tree actually stands, measured at `82b4e405` — quote these numbers rather than guessing,
+Where the tree actually stands, measured at `aac22cbe` — quote these numbers rather than guessing,
 and never write a rule's target as though it were already true:
 
-| | Today (`82b4e405`) |
+| | Today (`aac22cbe`) |
 | --- | --- |
-| `WorkspaceState` family | 15,527 lines across 32 files (`WorkspaceState.swift` + 31 `WorkspaceState+*.swift`) |
-| `@Environment(WorkspaceState.self)` reads | 87, spread over 49 files |
-| computed `var …: some View` (excluding `body`) | 24 |
-| `#Preview` blocks | 404, against 852 `View` structs |
-| mutable `…Generation` stored properties | 26 in app code (21 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
-| `*ViewModel` types | 40 (all under `Features/`) |
-| `Session/`, `Features/`, `AccountScope` | `Session/` (3 files, incl. `AccountScope`), `Features/` (127 files across 22 slices) |
+| `WorkspaceState` family | 14,480 lines across 32 files (`WorkspaceState.swift` + 31 `WorkspaceState+*.swift`) |
+| `@Environment(WorkspaceState.self)` reads | 89, spread over 53 files |
+| computed `var …: some View` (excluding `body`) | 29 |
+| `#Preview` blocks | 470, against 927 `View` structs |
+| mutable `…Generation` stored properties | 29 in app code (20 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
+| `*ViewModel` types | 50 (49 under `Features/`) |
+| `Session/`, `Features/`, `AccountScope` | `Session/` (4 files, incl. `AccountScope`), `Features/` (175 files across 26 slices) |
 
 The rules, in the order they are most often broken:
 
@@ -616,7 +624,7 @@ The rules, in the order they are most often broken:
 - **A new `…Generation` counter needs a written reason, at the declaration, why cancelling the
   owning scope's task cannot do the job.** Hand-rolled staleness tokens are a failure mode this
   refactor exists to remove: a trailing fire-and-forget task steals the counter, the test passes
-  locally, and it flakes only in CI. There are 26 left in app code; any new one without that
+  locally, and it flakes only in CI. There are 29 in app code; any new one without that
   comment is a review rejection.
 - **A feature view takes its model through `init`** — e.g. `let model: RelaySettingsViewModel`,
   `ConversationViewModel`, `ChatListViewModel`, or `DeviceLinkingViewModel` — not `@Environment`.

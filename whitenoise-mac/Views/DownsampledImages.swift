@@ -24,6 +24,8 @@ struct DownsampledImage<Subject: Equatable, Content: View, Placeholder: View>: V
     @ViewBuilder let placeholder: () -> Placeholder
 
     @State private var loaded: Loaded?
+    /// The cache wipe this view last started over for. Cancelling cannot do this job: the wipe has
+    /// cancelled the load already, and only another task id makes SwiftUI start a new one.
     @State private var wipeGeneration: UInt64 = 0
 
     private struct Key: Equatable {
