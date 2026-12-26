@@ -83,8 +83,8 @@ struct Notes {
             let commit = args[4]
             let reserved = ["develop", "master", "ui-debug-views", "debug-view-comments", "wn-debug-mix"]
             guard let revision = UUID(uuidString: args[2]), !branch.isEmpty, !branch.hasPrefix("@"),
-                !reserved.contains(branch),
-                commit.utf8.count == 40, commit.allSatisfy(\.isHexDigit)
+                !reserved.contains(branch), !branch.hasPrefix("release/"), !branch.hasPrefix("automation/"),
+                commit.utf8.count == 40, commit.allSatisfy({ $0.isASCII && $0.isHexDigit })
             else { throw Usage() }
             let version = DebugNoteVersion(branch: branch, inputs: [branch: commit.lowercased()])
             try store.ready(id: id, revision: revision, version: version, names: Set(args.dropFirst(5)))

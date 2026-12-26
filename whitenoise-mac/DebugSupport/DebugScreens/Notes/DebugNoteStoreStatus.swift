@@ -37,7 +37,9 @@
                 let note = comments[index]
                 for (name, target) in note.targets {
                     guard let row = rows[name], let next = row.targets[note.id],
-                        next != target || row.status != states[name]?.status || row.version != states[name]?.version
+                        next != target
+                            || (target.status != .closed
+                                && (row.status != states[name]?.status || row.version != states[name]?.version))
                     else { continue }
                     comments[index].targets[name] = next
                     comments[index].revision = UUID()

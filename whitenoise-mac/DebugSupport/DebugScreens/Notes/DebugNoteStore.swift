@@ -175,7 +175,9 @@
             let lock = open(root.appending(path: "notes.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
             guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             defer { close(lock) }
-            guard flock(lock, LOCK_EX) == 0 else { throw POSIXError(.EIO) }
+            while flock(lock, LOCK_EX) != 0 {
+                if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            }
             defer { flock(lock, LOCK_UN) }
             let file = root.appending(path: "notes.json")
             let existing = try read(DebugNotes.self, from: file)
@@ -208,7 +210,12 @@
             guard (raw as? [String: Any])?["schema"] as? Int == 1 else { throw DebugNoteError.incompatible }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let value = try decoder.decode(type, from: data)
+            let value: Value
+            do {
+                value = try decoder.decode(type, from: data)
+            } catch is DecodingError {
+                throw DebugNoteError.incompatible
+            }
             // Codable ignores unknown keys. Refuse an additive change too, even if its writer forgot to bump schema.
             guard Self.sameFields(raw, try JSONSerialization.jsonObject(with: encode(value))) else {
                 throw DebugNoteError.incompatible
