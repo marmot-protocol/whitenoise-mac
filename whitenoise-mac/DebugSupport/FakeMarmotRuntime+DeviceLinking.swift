@@ -17,6 +17,10 @@
         var snapshotsByAccountRef: [String: DeviceLinkSnapshotFfi] = [:]
         var activity: [DeviceLinkAttemptFfi]? = []
         var devices: [LinkedDeviceFfi] = []
+        /// What one profile reports instead of `devices`, by account ref.
+        var devicesByAccountRef: [String: [LinkedDeviceFfi]] = [:]
+        /// Every change to a snapshot sends `DeviceLinkChanged`, as MDK does. Off for tests that count reads.
+        var announcesLinkChanges = false
         var signIns: [UnrecognizedSignInFfi] = []
         var compromiseItems: [CompromiseWarningItemFfi] = []
         var keyPackageRefreshOverdue = false
@@ -101,13 +105,36 @@
             return own
         }
 
-        fileprivate func updateDevice(_ slotIdHex: String, _ change: (inout LinkedDeviceFfi) -> Void) {
-            guard let index = devices.firstIndex(where: { $0.slotIdHex == slotIdHex }) else { return }
-            change(&devices[index])
+        /// Changes the devices `accountRef` reports: its own when it has them, as reading does.
+        fileprivate func updateDevices(for accountRef: String, _ change: (inout [LinkedDeviceFfi]) -> Void) {
+            guard var own = devicesByAccountRef[accountRef] else { return change(&devices) }
+            change(&own)
+            devicesByAccountRef[accountRef] = own
+        }
+
+        fileprivate func updateDevice(
+            _ slotIdHex: String, for accountRef: String, _ change: (inout LinkedDeviceFfi) -> Void
+        ) {
+            updateDevices(for: accountRef) { devices in
+                guard let index = devices.firstIndex(where: { $0.slotIdHex == slotIdHex }) else { return }
+                change(&devices[index])
+            }
         }
     }
 
     nonisolated extension FakeMarmotRuntime {
+        private func updateDeviceLink(
+            for accountRef: String, _ change: (inout DeviceLinkSnapshotFfi) -> Void
+        ) -> DeviceLinkSnapshotFfi {
+            let snapshot = deviceLinking.updateSnapshot(for: accountRef, change)
+            if deviceLinking.announcesLinkChanges,
+                let account = storedAccounts.first(where: { $0.label == accountRef })
+            {
+                eventHub.emit(.deviceLinkChanged(accountIdHex: account.accountIdHex, accountLabel: account.label))
+            }
+            return snapshot
+        }
+
         func deviceLinkSnapshot(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             deviceLinking.countSnapshotRead()
             try deviceLinking.read()
@@ -124,17 +151,17 @@
 
         func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .waitingForAnswer }
+            return updateDeviceLink(for: accountRef) { $0.newDevice = .waitingForAnswer }
         }
 
         func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .waitingForOtherDevice }
+            return updateDeviceLink(for: accountRef) { $0.newDevice = .waitingForOtherDevice }
         }
 
         func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .ended(reason: .cancelled) }
+            return updateDeviceLink(for: accountRef) { $0.newDevice = .ended(reason: .cancelled) }
         }
 
         func linkDevice(
@@ -142,7 +169,7 @@
         ) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
             deviceLinking.recordLink((promptId, label, addToAllChats, bringHistory))
-            let reply = deviceLinking.updateSnapshot(for: accountRef) { snapshot in
+            let reply = updateDeviceLink(for: accountRef) { snapshot in
                 guard let index = snapshot.prompts.firstIndex(where: { $0.promptId == promptId }) else { return }
                 snapshot.prompts[index].state = .linking
             }
@@ -154,7 +181,7 @@
             await deviceLinking.declineGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordDecline(promptId)
-            return deviceLinking.updateSnapshot(for: accountRef) { $0.prompts.removeAll { $0.promptId == promptId } }
+            return updateDeviceLink(for: accountRef) { $0.prompts.removeAll { $0.promptId == promptId } }
         }
 
         func dismissDeviceGroupMoveSibling(accountRef: String, moveId: String, slotIdHex: String) async throws
@@ -162,7 +189,7 @@
         {
             try deviceLinking.act()
             deviceLinking.recordMoveDismissal((moveId, slotIdHex))
-            return deviceLinking.updateSnapshot(for: accountRef) { snapshot in
+            return updateDeviceLink(for: accountRef) { snapshot in
                 guard let index = snapshot.moves.firstIndex(where: { $0.moveId == moveId }) else { return }
                 snapshot.moves[index].oldSiblings.removeAll { $0.slotIdHex == slotIdHex }
             }
@@ -171,14 +198,14 @@
         func resetDeviceGroupForRepair(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
             deviceLinking.recordReset()
-            deviceLinking.devices = []
-            return deviceLinking.updateSnapshot(for: accountRef) { $0.deviceGroupStalled = false }
+            deviceLinking.updateDevices(for: accountRef) { $0 = [] }
+            return updateDeviceLink(for: accountRef) { $0.deviceGroupStalled = false }
         }
 
         func linkedDevices(accountRef: String) async throws -> [LinkedDeviceFfi] {
             deviceLinking.countDeviceRead()
             try deviceLinking.read()
-            let devices = deviceLinking.devices
+            let devices = deviceLinking.devicesByAccountRef[accountRef] ?? deviceLinking.devices
             await deviceLinking.devicesReadGate.passIfArmed()
             return devices
         }
@@ -188,7 +215,7 @@
             if let error = deviceLinking.renameError { throw error }
             try deviceLinking.act()
             deviceLinking.recordRename((slotIdHex, label))
-            deviceLinking.updateDevice(slotIdHex) { $0.label = label }
+            deviceLinking.updateDevice(slotIdHex, for: accountRef) { $0.label = label }
         }
 
         func updateLinkedDeviceSettings(
@@ -197,7 +224,7 @@
         ) async throws {
             try deviceLinking.act()
             deviceLinking.recordSettings((slotIdHex, addToAllChats, bringHistory, keepWhileInactive))
-            deviceLinking.updateDevice(slotIdHex) { device in
+            deviceLinking.updateDevice(slotIdHex, for: accountRef) { device in
                 if let addToAllChats { device.addToAllChats = addToAllChats }
                 if let bringHistory { device.bringHistory = bringHistory }
                 if let keepWhileInactive { device.keepWhileInactive = keepWhileInactive }
@@ -207,7 +234,7 @@
         func removeLinkedDevice(accountRef: String, slotIdHex: String) async throws {
             try deviceLinking.act()
             deviceLinking.recordRemoval(slotIdHex)
-            deviceLinking.updateDevice(slotIdHex) { $0.removalPending = true }
+            deviceLinking.updateDevice(slotIdHex, for: accountRef) { $0.removalPending = true }
         }
 
         func chatsClosedToLinkedDevices(accountRef: String) async throws -> [ChatClosedToLinkedDevicesFfi] {

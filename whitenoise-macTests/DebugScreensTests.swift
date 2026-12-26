@@ -183,12 +183,32 @@ import Testing
         let app = DebugApp(try screen(named: "Sidebar Notices: repeated requests for another profile").scenario)
         defer { app.finish() }
         await app.open()
-        let other = DebugFixtures.otherAccount.label
-        #expect(try await !app.runtime.deviceLinkSnapshot(accountRef: other).prompts.isEmpty)
+        let requests = app.session.linkRequests
+        let watching = Task { await requests.observe(app.runtime, accounts: { app.workspace.signedInAccounts }) }
+        defer { watching.cancel() }
+        #expect(await waitFor { !requests.pending.isEmpty })
 
-        _ = try await app.runtime.declineDeviceLink(accountRef: other, promptId: DebugFixtures.promptId)
+        _ = try await app.runtime.declineDeviceLink(
+            accountRef: DebugFixtures.otherAccount.label, promptId: DebugFixtures.promptId)
 
-        #expect(try await app.runtime.deviceLinkSnapshot(accountRef: other).prompts.isEmpty)
+        // The sidebar reads this, and only looks again when the runtime says something changed.
+        #expect(await waitFor { requests.pending.isEmpty })
+    }
+
+    @Test func eachProfileHasItsOwnDevices() async throws {
+        let app = DebugApp(try screen(named: "Sidebar Notices: repeated requests for another profile").scenario)
+        defer { app.finish() }
+        await app.open()
+        let open = DebugFixtures.account.label
+        let before = try await app.runtime.linkedDevices(accountRef: open)
+
+        try await app.runtime.renameLinkedDevice(
+            accountRef: DebugFixtures.otherAccount.label, slotIdHex: DebugFixtures.thisSlot, label: "Bob’s Mac")
+
+        #expect(try await app.runtime.linkedDevices(accountRef: open) == before)
+        #expect(
+            try await app.runtime.linkedDevices(accountRef: DebugFixtures.otherAccount.label).map(\.label)
+                == ["Bob’s Mac"])
     }
 
     @Test func aChatsMissingHistoryCanBeDismissed() async throws {
@@ -319,8 +339,16 @@ import Testing
                 && workspace.signUpCreatedAccountRef == workspace.activeAccount?.accountRef
         case ("Sign In", _):
             let typed = workspace.loginIdentity
-            return workspace.authenticationMode == .login && typed.isEmpty == (title == "empty")
-                && LoginIdentityDraft(typed).isSubmittable == (title == "key entered" || title == "offline")
+            let key = LoginIdentityDraft(typed)
+            let isLink = BunkerLinkDraft.looksLikeBunkerLink(typed)
+            guard workspace.authenticationMode == .login else { return false }
+            return switch title {
+            case "empty": key == .empty
+            case "wrong key": key == .invalid && !isLink
+            case "signer link pasted": isLink && BunkerLinkDraft(typed).isSubmittable
+            case "wrong signer link": isLink && BunkerLinkDraft(typed) == .invalid
+            default: key == .valid
+            }
         case ("Create Profile", _):
             return workspace.authenticationMode == .signUp
                 && workspace.signUpDraft.isSubmittable == (title != "empty")
@@ -343,9 +371,13 @@ import Testing
             if case .failed = signer.step { return true }
             return false
         default:
-            return workspace.authenticationMode == .remoteSigner && signer.step == .enterLink
-                && signer.bunkerLink.isEmpty == (title == "empty")
-                && signer.draft.isSubmittable == (title == "link entered" || title == "offline")
+            guard workspace.authenticationMode == .remoteSigner, signer.step == .enterLink else { return false }
+            return switch title {
+            case "empty": signer.draft == .empty
+            case "wrong link": signer.draft == .invalid
+            case "private key, not a link": signer.draft == .privateKeyInstead
+            default: signer.draft.isSubmittable
+            }
         }
     }
 

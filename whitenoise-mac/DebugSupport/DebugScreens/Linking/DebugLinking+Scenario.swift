@@ -89,6 +89,7 @@
                     var snapshot = state.snapshot
                     snapshot.prompts = [DebugFixtures.prompt(.comparing(code: DebugFixtures.code))]
                     state.snapshotsByAccountRef[DebugFixtures.otherAccount.label] = snapshot
+                    state.devicesByAccountRef[DebugFixtures.otherAccount.label] = state.devices
                     recordRequests(isRepeated ? 3 : 0, for: DebugFixtures.otherAccountIdHex, in: app)
                 }
             )

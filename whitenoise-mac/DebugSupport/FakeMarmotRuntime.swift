@@ -396,7 +396,11 @@
         /// one that is finished already.
         var onboardingStateOnBegin: OnboardingSnapshotFfi?
         /// Thrown by reading a profile's setup.
-        var onboardingReadError: MarmotKitError?
+        var onboardingReadError: MarmotKitError? {
+            get { recordedStateLock.withLock { _onboardingReadError } }
+            set { recordedStateLock.withLock { _onboardingReadError = newValue } }
+        }
+        private var _onboardingReadError: MarmotKitError?
         var begunOnboardingIdentities: [String] = []
         /// Thrown by `beginOnboarding` instead of starting one, for a test of how a refused sign-in
         /// is reported.

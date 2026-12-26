@@ -69,6 +69,7 @@
             // As every released MarmotKit is.
             runtime.deviceGroupsEnabled = true
             runtime.keepsPublishedProfiles = true
+            runtime.deviceLinking.announcesLinkChanges = true
             return runtime
         }
 

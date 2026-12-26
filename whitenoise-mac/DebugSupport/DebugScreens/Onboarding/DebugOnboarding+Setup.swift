@@ -49,7 +49,7 @@
                     addingProfile { app in
                         await app.wait { app.onboarding?.hasReadCheckpoint == true }
                         guard let presentationID = app.addProfile.presentationID else { return }
-                        app.runtime.onboardingReadError = .TransportClosed
+                        app.runtime.onboardingReadError = .StorageBusy(details: "")
                         app.workspace.showLogin()
                         app.workspace.loginIdentity = DebugFixtures.privateKey
                         await app.session.signInForAddProfile(
