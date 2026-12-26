@@ -331,6 +331,9 @@ import Testing
             return workspace.authenticationMode == .signUp && workspace.lastError != nil
                 && workspace.signUpCreatedAccountRef != nil
                 && workspace.signUpCreatedAccountRef == workspace.activeAccount?.accountRef
+        case ("Create Profile", "finishing setup"):
+            return workspace.isAuthenticating && workspace.signUpCreatedAccountRef != nil
+                && app.runtime.publishUserProfileGate.didReach
         case ("Sign In", _):
             let typed = workspace.loginIdentity
             let key = LoginIdentityDraft(typed)

@@ -148,6 +148,17 @@
                 ) { $0.workspace.isProfileImagePickerPresented },
                 page(
                     .profile, "loading", "The saved profile has yet to arrive.",
+                    arrange: { app in
+                        // Each gate holds one read, and the page can start its own again.
+                        let reads = (0..<6).map { _ in app.holdRead() }
+                        let owner = app.owner.accountIdHex
+                        app.runtime.onUserProfileLookup = { id in
+                            if id == owner { reads.first { !$0.didReach }?.passIfArmed() }
+                        }
+                    }
+                ) { $0.workspace.isLoadingSettings && $0.workspace.publishedProfile == nil },
+                page(
+                    .profile, "refreshing", "The profile is being read again, and the form waits.",
                     act: { app in
                         await app.wait { app.workspace.publishedProfile != nil && !app.workspace.isLoadingSettings }
                         app.workspace.isLoadingSettings = true

@@ -82,7 +82,7 @@
                 else { return false }
                 guard let find else { return true }
                 let search = app.session.accountScope?.selectedConversationModel?.search
-                return search?.isActive == true && search?.query == find
+                return search?.isActive == true && search?.query == find && search?.matches.count == 1
             }
         }
 
@@ -104,8 +104,8 @@
                     "find in a thread", "The reader is looking for a crossing by the mill.",
                     .running,
                     [
-                        item("message", "Crossing found", 20, text: "The footbridge at the mill is open."),
-                        item("message", "Alternative route", 15, text: "The ferry is closed for the winter."),
+                        DebugMessage(scout, "The footbridge at the mill is open.", 20),
+                        DebugMessage(scout, "The ferry is closed for the winter.", 15),
                     ], find: "mill"),
                 thread("empty", "The assistant hasn’t posted in this thread yet.", .running, []),
                 thread(

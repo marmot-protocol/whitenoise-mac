@@ -37,7 +37,7 @@
         }
 
         private enum Compose {
-            case contacts, hover, keyboard, many, empty, loading, creating, invite, update, chooser, scroll
+            case contacts, hover, keyboard, many, empty, loading, creating, invite, update, chooser, scroll, overChat
             case results, none, searching, partial, failed, resolving, found, invalid
             case members, picked, chips, blank, absent, outlined
             case setup, named, source, photo, pickError, making, refused, some, all, unnamed
@@ -47,7 +47,7 @@
             let setup: [Compose] = [
                 .setup, .named, .source, .photo, .pickError, .making, .refused, .some, .all, .unnamed,
             ]
-            let choosing = state == .chooser || state == .scroll
+            let choosing = [Compose.chooser, .scroll, .overChat].contains(state)
             var scenario = DebugScenario(
                 prepare: { app in
                     identify(.farid, in: app)
@@ -113,7 +113,7 @@
                                 + w.composeContacts.prefix(18).filter { $0.id != Person.longName.id }.map(\.recipient)
                         }
                     case .picked: w.newChatRecipients = [Person.carol, .dan].map { contact($0).recipient }
-                    case .chooser, .scroll: await app.press("compose.contact.\(Person.carol.id)")
+                    case .chooser, .scroll, .overChat: await app.press("compose.contact.\(Person.carol.id)")
                     case .invite:
                         w.startChatInvitePrompt = .init(accountIdHex: Person.dan.id, recipientName: "Dan", query: "")
                     case .update: w.lastError = ChatCreationFailure.needsAppUpdateMessage(recipientName: "Dan")
@@ -132,6 +132,11 @@
                     default: break
                     }
                 })
+            if state == .overChat {
+                scenario.surround = {
+                    AnyView($1.environment(\.initialControlHover, "compose.chooser.chat.\(DebugChat.id(30))"))
+                }
+            }
             if state == .hover {
                 scenario.surround = { AnyView($1.environment(\.initialControlHover, "compose.newGroup")) }
             }
@@ -155,7 +160,7 @@
                 let w = app.workspace
                 guard w.isNewChatComposerVisible else { return false }
                 switch state {
-                case .chooser, .scroll: return app.shows("Start New Conversation")
+                case .chooser, .scroll, .overChat: return app.shows("Start New Conversation")
                 case .loading: return w.isLoadingComposeContacts
                 case .empty, .blank:
                     return w.composeContacts.isEmpty && app.shows(state == .blank ? "compose.next" : "compose.newGroup")
@@ -193,6 +198,7 @@
                 compose("down arrow", "The first row is highlighted from the search field.", .keyboard),
                 compose("existing chats", "Carol already has an active chat and an archived one.", .chooser),
                 compose("many existing chats", "The list of conversations with Carol scrolls.", .scroll),
+                compose("over an existing chat", "The pointer rests on the first chat with Carol.", .overChat),
                 compose("no contacts", "There is nobody to suggest yet.", .empty),
                 compose("finding contacts", "People from groups are still being found.", .loading),
                 compose("starting a chat", "The chat with Dan is opening.", .creating),

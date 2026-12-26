@@ -11,7 +11,7 @@
 
         private enum Library {
             case grid, files, more, empty, noFiles, loading, paging, failed, banner, saving, alert, filtered, newer,
-                noChats, viewer, switched, switching
+                noChats, viewer, switched, switching, olderFiles, olderPictures, pagingFiles
         }
         private nonisolated final class NewPictures: AccountAttachmentVersion, @unchecked Sendable {
             override func changeSince(previous: AccountAttachmentVersion) -> AttachmentHistoryChangeFfi { .additions }
@@ -94,7 +94,7 @@
 
         private static func library(_ title: String, _ note: String, _ state: Library, account: Bool) -> DebugScreen {
             let files = [Library.files, .saving, .alert].contains(state)
-            let more = [Library.more, .paging, .banner].contains(state)
+            let more = [Library.more, .paging, .banner, .olderFiles, .olderPictures, .pagingFiles].contains(state)
             var scenario = DebugScenario(
                 start: state == .noChats ? .noChats : .chats,
                 profiles: [.switched, .switching].contains(state)
@@ -107,6 +107,7 @@
                             .pdf("Reading list.pdf"), .text("Meeting notes.txt"), .zip("Book covers.zip"),
                             .pdf("Chapter three.pdf"), .text(),
                         ]
+                    case .olderPictures: media = [.pdf("Reading list.pdf"), .text("Meeting notes.txt")]
                     case .noChats, .empty, .noFiles, .loading, .failed: media = []
                     default: media = DebugPictures.Scene.allCases.prefix(more ? 3 : 8).map { .photo($0) }
                     }
@@ -141,15 +142,15 @@
                         await model.updateQuery(
                             .init(groups: [DebugChat.id(0)], senders: [], minTimelineAt: nil, maxTimelineAt: nil))
                     case .newer: await model.refreshIfVersionChanged()
-                    case .paging, .banner:
-                        if state == .paging {
+                    case .paging, .banner, .pagingFiles:
+                        if state != .banner {
                             let gate = app.holdAction()
                             app.runtime.accountAttachmentHistoryPageHook = { await gate.passIfArmed() }
                         } else {
                             app.runtime.accountAttachmentHistoryPageError = MarmotKitError.StorageBusy(
                                 details: "Locked")
                         }
-                        await model.loadMore()
+                        if state != .pagingFiles { await model.loadMore() }
                     case .switching:
                         app.holdsNextProfile = true
                         switchProfile(in: app)
@@ -168,7 +169,7 @@
                         return
                     }
                     await app.wait { app.showsText("View Shared Media") && !model.isLoading }
-                    if state == .loading || state == .paging {
+                    if state == .loading || state == .paging || state == .pagingFiles {
                         let gate = app.holdAction()
                         app.runtime.attachmentHistoryPageHook = { await gate.passIfArmed() }
                     }
@@ -179,8 +180,9 @@
                     await app.wait { app.shows("Files") }
                     if state == .paging || state == .banner { await model.loadMore() }
                 }
-                if files || state == .noFiles {
+                if files || [.noFiles, .olderFiles, .pagingFiles].contains(state) {
                     await app.press("Files")
+                    if state == .pagingFiles { await app.press("Load More") }
                     if state == .saving || state == .alert { await app.press("Save As…") }
                 }
             }
@@ -199,6 +201,10 @@
                 case .files: return app.showsText("Reading list.pdf") && app.showsText("Unsupported attachment")
                 case .empty: return app.showsText("No photos or videos")
                 case .noFiles: return app.showsText("No files")
+                case .olderFiles: return app.showsText("No files") && app.canPress("Load More")
+                case .olderPictures: return app.showsText("No photos or videos") && app.canPress("Load More")
+                case .pagingFiles:
+                    return loading && app.heldChatActions.last?.didReach == true && app.showsText("No files")
                 case .loading, .paging:
                     return loading && app.heldChatActions.last?.didReach == true && app.shows("Files")
                 case .banner, .failed: return error != nil && items.isEmpty == (state == .failed) && app.shows("Retry")
@@ -253,6 +259,15 @@
                 shared("older pictures", "Another page of pictures is available.", .more),
                 shared("no pictures", "There are no photos or videos in the chat.", .empty),
                 shared("no files", "There are no files in the chat.", .noFiles),
+                shared(
+                    "no recent files", "The newest page holds only pictures, and older ones can be loaded.", .olderFiles
+                ),
+                shared(
+                    "no recent pictures", "The newest page holds only files, and older ones can be loaded.",
+                    .olderPictures),
+                shared(
+                    "looking for older files", "Another page is loading while there are no files to show.", .pagingFiles
+                ),
                 shared("loading", "The first pictures are still loading.", .loading),
                 shared("loading older pictures", "More pictures are loading below the first row.", .paging),
                 shared("saving a file", "A copy of the reading list is being saved.", .saving),
@@ -273,6 +288,15 @@
                 account("switching profiles", "The next profile is still opening.", .switching),
                 account("no pictures", "The library has no photos or videos.", .empty),
                 account("no files", "There are no files in any chat.", .noFiles),
+                account(
+                    "no recent files", "The newest page holds only pictures, and older ones can be loaded.", .olderFiles
+                ),
+                account(
+                    "no recent pictures", "The newest page holds only files, and older ones can be loaded.",
+                    .olderPictures),
+                account(
+                    "looking for older files", "Another page is loading while there are no files to show.", .pagingFiles
+                ),
                 account("no chats", "A new profile has no chats to filter.", .noChats),
                 account("loading", "The first page is loading.", .loading),
                 account("loading more", "Older pictures are loading below the first row.", .paging),

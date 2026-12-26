@@ -289,6 +289,13 @@
                     "created, but not finished",
                     "The profile exists, but its name or photo didn’t go out. Trying again works, and leaving asks first.",
                     unfinished),
+                DebugScreen(
+                    "finishing setup", "The profile exists, and its name is being sent again.",
+                    unfinished.then { app in
+                        await unfinished.act(app)
+                        app.hold(app.runtime.publishUserProfileGate)
+                        await app.workspace.completeSignUp()
+                    }),
                 pressed(
                     "leave setup", "Back asks before leaving an already created profile.", on: unfinished,
                     "onboarding.back", showing: "Leave Setup", in: .cardWithAlert),

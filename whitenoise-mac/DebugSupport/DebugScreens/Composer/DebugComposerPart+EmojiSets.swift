@@ -179,6 +179,16 @@
                     ) { await $0.press("emojiSets.install") }
                 ).shows { $0.runtime.installEmojiSetGate.didReach && $0.shows("Cancel") },
                 DebugScreen(
+                    "updating", "The newer version is being downloaded.",
+                    detail(
+                        sets(installed: true, update: true).preparing {
+                            $0.runtime.installEmojiSetGate.isEnabled = true
+                        }, update: true
+                    ) { await $0.press("Update") }
+                ).shows {
+                    $0.runtime.installEmojiSetGate.didReach && $0.shows("Remove Set") && $0.shows("Cancel")
+                },
+                DebugScreen(
                     "removing", "You’ve confirmed that the set should be removed.",
                     detail(
                         sets(installed: true).preparing {

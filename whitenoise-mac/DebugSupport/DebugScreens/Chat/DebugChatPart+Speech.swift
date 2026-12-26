@@ -10,7 +10,7 @@
     import MarmotKit
 
     extension DebugChatPart {
-        private enum Reading { case playing, assistant, paused, selecting, left, fallback, missing, deleted }
+        private enum Reading { case playing, assistant, paused, recording, selecting, left, fallback, missing, deleted }
 
         static let reading = DebugSection(
             "Reading Messages Aloud",
@@ -18,6 +18,7 @@
                 read("playing", "The Mac is reading a message aloud.", .playing),
                 read("beside an assistant", "The voice controls sit above the assistant’s own bar.", .assistant),
                 read("paused", "The reader has paused between sentences.", .paused),
+                read("while recording", "Reading waits while the reader records a voice message.", .recording),
                 read("selecting messages", "The voice controls stay above the selection bar.", .selecting),
                 read("after leaving", "You can still listen to messages after leaving a group.", .left),
                 read("another voice", "The Mac is using a different voice for this language.", .fallback),
@@ -61,7 +62,17 @@
                             messageId: item.id, text: text,
                             sourceDigest: MessageTranslationSource.digest(of: item.body), language: "en"))
                     if state == .selecting { app.workspace.beginMessageSelection(item) }
-                    if state == .paused { reader.pause() }
+                    if state == .paused || state == .recording { reader.pause() }
+                    if state == .recording {
+                        app.workspace.isRecordingVoiceMessage = true
+                        for step in 1...40 {
+                            let time = Double(step) * VoiceRecordingLevelMeter.sampleIntervalSeconds
+                            let power = Float(-33 + 10 * sin(time * 9) + 7 * sin(time * 16))
+                            app.workspace.appendVoiceRecordingLevels(
+                                averagePower: power, peakPower: power + 7, recordedSeconds: time)
+                            app.workspace.voiceRecordingDurationSeconds = time
+                        }
+                    }
                     if state == .deleted { app.removeLastMessage() }
                 }
             ).shows { app in
@@ -72,6 +83,9 @@
                 case .selecting: return reader.isPlaying && app.workspace.isTimelineSelectionMode
                 case .left: return reader.isPlaying && app.workspace.selectedChat?.isNoLongerMember == true
                 case .paused: return reader.canResume
+                case .recording:
+                    return reader.isActive && !reader.isPlaying && !reader.canResume && app.shows("Resume Reading")
+                        && app.shows("composer.voiceRecording.send")
                 case .fallback: return reader.isPlaying && reader.notice == .fallbackVoice
                 case .missing: return reader.notice == .noVoice
                 case .deleted: return reader.notice == .sourceUnavailable

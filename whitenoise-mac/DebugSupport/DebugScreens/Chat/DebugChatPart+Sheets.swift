@@ -10,7 +10,7 @@
     import SwiftUI
 
     extension DebugChatPart {
-        private enum Page { case full, more, moreLoading, moreFailed, empty, loading, failed }
+        private enum Page { case full, more, moreLoading, moreFailed, empty, loading, failed, deleted }
 
         static let history = DebugSection(
             "Message Edit History",
@@ -44,7 +44,7 @@
                 switch page {
                 case .loading: app.runtime.editHistoryReadGate = app.holdRead()
                 case .failed: app.runtime.editHistoryReadError = MarmotKitError.StorageBusy(details: "Reading history")
-                case .empty: break
+                case .empty, .deleted: break
                 case .full, .more, .moreLoading, .moreFailed:
                     app.runtime.messageEditHistoryPages[record.messageIdHex] = versions.splitPages(more: page != .full)
                 }
@@ -67,7 +67,7 @@
                 case .moreLoading: app.runtime.editHistoryReadGate?.didReach == true && app.showsText(current)
                 case .failed: app.shows("Retry") && !app.showsText("Meet by the library at six.")
                 case .moreFailed: app.shows("Retry") && app.showsText("Meet by the library at six.")
-                case .empty: app.shows("Earlier versions aren’t available on this Mac.")
+                case .empty, .deleted: app.shows("Earlier versions aren’t available on this Mac.")
                 }
             }
         }
@@ -81,6 +81,7 @@
                 votes("loading more votes", "Load More was pressed.", .moreLoading),
                 votes("couldn’t load more votes", "The votes already read stay.", .moreFailed),
                 votes("no votes", "Nobody has chosen a day yet.", .empty),
+                votes("poll deleted", "The poll was deleted while you were reading the votes.", .deleted),
                 votes("loading votes", "The list of voters is still loading.", .loading),
                 votes("couldn’t load votes", "The list couldn’t be read.", .failed),
             ])
@@ -107,7 +108,7 @@
                 case .loading: app.runtime.pollVotesGates = [app.holdRead()]
                 case .failed: app.runtime.pollVotesError = MarmotKitError.NoUsableRelay
                 case .empty: break
-                case .full: app.runtime.pollVotePages = [.init(votes: votes, hasMoreAfter: false)]
+                case .full, .deleted: app.runtime.pollVotePages = [.init(votes: votes, hasMoreAfter: false)]
                 case .more, .moreLoading, .moreFailed:
                     // The first page comes through, the next one waits.
                     if page == .moreLoading { app.runtime.pollVotesGates = [BlockingFfiGate(), app.holdRead()] }
@@ -119,6 +120,10 @@
             }.then { app in
                 guard let item = await app.lastMessage(), let poll = item.poll else { return }
                 app.chatModel?.showPollVotes(messageIdHex: item.id, poll: poll)
+                if page == .deleted {
+                    await app.wait { app.chatModel?.pollVotes?.votes.isEmpty == false }
+                    app.removeLastMessage()
+                }
                 guard page == .moreLoading || page == .moreFailed else { return }
                 await app.wait { app.canPress("Load More") }
                 if page == .moreFailed { app.runtime.pollVotesError = MarmotKitError.NoUsableRelay }
@@ -129,7 +134,8 @@
                 switch page {
                 case .full: return model.votes.count == 3 && (!blocked || app.showsText("Blocked"))
                 case .more: return model.hasMoreAfter
-                case .empty: return model.showsNoVotes
+                case .empty: return model.showsNoVotes && model.poll != nil
+                case .deleted: return model.showsNoVotes && model.poll == nil
                 case .loading: return model.isLoading && app.heldChatReads.first?.didReach == true
                 case .moreLoading:
                     return model.isLoading && model.votes.count == 2 && app.heldChatReads.first?.didReach == true

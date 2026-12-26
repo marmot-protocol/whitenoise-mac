@@ -56,6 +56,7 @@
                 translation { app, model, draft in
                     if selected {
                         model.selectTarget(.init(identifier: "es"), for: draft)
+                        await model.run(using: WalkTranslator(fails: false))
                         await app.wait { app.shows("Use Translation") }
                     }
                     await app.press("composer.translation.language")

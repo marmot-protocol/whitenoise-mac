@@ -10,14 +10,14 @@
     extension DebugChatInfoPart {
         static let sole = DebugChats.all[0]
         static let alone = group([])
-        static func handoff(select: Bool = false, busy: Bool = false) -> @MainActor (DebugApp) async -> Void {
+        static func handoff(select: Bool = false, confirm: Bool = false) -> @MainActor (DebugApp) async -> Void {
             { app in
                 await app.workspace.prepareSelectedChatLeave()
                 if select {
                     await app.wait { app.shows("Make Admin & Leave") }
                     await app.pressDetailsButton(containing: "Carol")
                 }
-                if busy { app.workspace.handingOffAdminChatId = id }
+                if confirm { await app.press("Make Admin & Leave") }
             }
         }
         static func blockedLeave(cancel: Bool = true) -> @MainActor (DebugApp) -> Void {
@@ -57,28 +57,29 @@
                     place: .sheet, check: { $0.workspace.chatActionAlert != nil }),
                 info(
                     "one candidate", "Only Carol can take over.", group([.carol]),
-                    act: handoff(select: false, busy: false), place: .sheet,
+                    act: handoff(), place: .sheet,
                     check: { $0.workspace.chatPendingAdminHandoff != nil }),
                 info(
                     "choose a successor", "You need to pick another admin before leaving.", sole,
-                    act: handoff(select: false, busy: false), place: .sheet,
+                    act: handoff(), place: .sheet,
                     check: { $0.workspace.chatPendingAdminHandoff != nil }),
                 info(
                     "successor selected", "You chose Carol to take over.", sole,
-                    act: handoff(select: true, busy: false), place: .sheet,
+                    act: handoff(select: true), place: .sheet,
                     check: { $0.workspace.chatPendingAdminHandoff != nil && $0.canPress("Make Admin & Leave") }),
                 info(
                     "long list", "There are more candidates than fit in the sheet.", crowd,
-                    act: handoff(select: false, busy: false), place: .sheet,
+                    act: handoff(), place: .sheet,
                     check: { $0.workspace.chatPendingAdminHandoff != nil }),
                 info(
                     "unnamed group", "This group has no name to show in the explanation.",
-                    group([.carol, .dan], name: ""), act: handoff(select: false, busy: false), place: .sheet,
+                    group([.carol, .dan], name: ""), act: handoff(), place: .sheet,
                     check: { $0.workspace.chatPendingAdminHandoff != nil }),
                 info(
-                    "handing over", "You’re waiting for Carol to become an admin.", sole,
-                    act: handoff(select: true, busy: true), place: .sheet,
-                    check: { $0.workspace.chatPendingAdminHandoff != nil && $0.workspace.handingOffAdminChatId == id }),
+                    "handing over", "You’re waiting for Carol to become an admin.", sole, bottom: true,
+                    prepare: { $0.hold($0.runtime.groupMutationGate) }, act: handoff(select: true, confirm: true),
+                    see: ["Leave Group…"],
+                    check: { $0.runtime.groupMutationGate.didReach && $0.workspace.handingOffAdminChatId == id }),
             ])
         static let leave = DebugSection(
             "Leaving a Group",

@@ -79,6 +79,7 @@ private struct DirectChatChooserHeader: View {
 private struct DirectChatChoiceRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
+    @Environment(\.initialControlHover) private var initialControlHover
     let choice: DirectChatChoice
     let avatarSeed: String
     let action: () -> Void
@@ -135,6 +136,7 @@ private struct DirectChatChoiceRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .onAppear { if initialControlHover == "compose.chooser.chat.\(choice.id)" { isHovered = true } }
     }
 }
 
