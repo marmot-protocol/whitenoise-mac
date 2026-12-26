@@ -81,17 +81,13 @@ nonisolated enum GlobalMessageSearchText {
         return tokens
     }
 
-    static func matches(_ text: String, tokens: [String]) -> Bool {
-        matches(searchableText: searchableText(text), tokens: tokens)
-    }
-
     /// `text` folded the way `tokens(in:)` folds a query. Normalizing once and matching many
     /// queries against the result is what keeps an in-chat search's keystrokes cheap.
     static func searchableText(_ text: String) -> String {
         normalize(text)
     }
 
-    /// `matches(_:tokens:)` for text already passed through `searchableText(_:)`.
+    /// Whether every token appears in order in text already passed through `searchableText(_:)`.
     static func matches(searchableText normalized: String, tokens: [String]) -> Bool {
         guard !tokens.isEmpty else { return false }
         var searchStart = normalized.startIndex
@@ -102,21 +98,6 @@ nonisolated enum GlobalMessageSearchText {
             searchStart = range.upperBound
         }
         return true
-    }
-
-    /// The snippet around the first token, found loosely (case, diacritics and width ignored), for
-    /// the token searches that match that way.
-    static func snippet(from text: String, tokens: [String]) -> GlobalMessageSearchSnippet {
-        let flat = flattened(text)
-        guard let first = tokens.first,
-            let matchRange = flat.range(
-                of: first,
-                options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-            )
-        else {
-            return unmatchedSnippet(flat)
-        }
-        return snippet(in: flat, around: matchRange)
     }
 
     /// The snippet around a match MDK found as one literal string (case folded, nothing else). The

@@ -186,20 +186,6 @@ final class DiagnosticsSettingsViewModel {
         return true
     }
 
-    func flush() async {
-        guard let runtime else { return }
-        do {
-            try await runtime.flushProductAnalytics()
-            guard !Task.isCancelled else { return }
-            status = try await FFIExecutor.run { [runtime] in try runtime.usageDiagnosticsStatus() }
-            error = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            self.error = .unavailable(UserFacingError.message(for: error))
-        }
-    }
-
     func loadAuditLogs() async {
         guard let runtime, !isLoadingAuditLogs else { return }
         isLoadingAuditLogs = true
