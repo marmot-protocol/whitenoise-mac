@@ -108,20 +108,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/check-marmotkit-channel.sh
 
-      # Only the steps below here resolve SwiftPM, so the cache is restored late.
-      - name: Cache MarmotKit binary artifact
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/marmotkit-cache
-
-      - name: Show Xcode environment
-        if: ${{ !cancelled() }}
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcodebuild -showsdks
-          xcodebuild -list -project "$PROJECT"
-          xcodebuild -showTestPlans -project "$PROJECT" -scheme "$SCHEME"
-
       - name: macOS project sanity checks
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh

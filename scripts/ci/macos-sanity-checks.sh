@@ -50,6 +50,14 @@ assert_entitlement_true() {
   [[ "$actual" == "true" ]] || fail "$ENTITLEMENTS:$key expected true but found '$actual'"
 }
 
+USE_XCODEBUILD=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --xcodebuild) USE_XCODEBUILD=1; shift ;;
+    *) fail "unknown option: $1 (expected --xcodebuild)" ;;
+  esac
+done
+
 build_settings_file="$(mktemp)"
 staging_build_settings_file="$(mktemp)"
 debug_build_settings_file="$(mktemp)"
@@ -57,35 +65,49 @@ direct_release_settings_file="$(mktemp)"
 direct_debug_settings_file="$(mktemp)"
 trap 'rm -f "$build_settings_file" "$staging_build_settings_file" "$debug_build_settings_file" "$direct_release_settings_file" "$direct_debug_settings_file"' EXIT
 
-xcodebuild \
-  -project "$PROJECT" \
-  -target "$APP_TARGET" \
-  -configuration Release \
-  -showBuildSettings > "$build_settings_file"
-
-xcodebuild \
-  -project "$PROJECT" \
-  -target "$APP_TARGET" \
-  -configuration Release-Staging \
-  -showBuildSettings > "$staging_build_settings_file"
-
-xcodebuild \
-  -project "$PROJECT" \
-  -target "$APP_TARGET" \
-  -configuration Debug \
-  -showBuildSettings > "$debug_build_settings_file"
-
-xcodebuild \
-  -project "$PROJECT" \
-  -target "$DIRECT_TARGET" \
-  -configuration Release \
-  -showBuildSettings > "$direct_release_settings_file"
-
-xcodebuild \
-  -project "$PROJECT" \
-  -target "$DIRECT_TARGET" \
-  -configuration Debug \
-  -showBuildSettings > "$direct_debug_settings_file"
+if [[ "$USE_XCODEBUILD" -eq 1 ]]; then
+  xcodebuild \
+    -project "$PROJECT" \
+    -target "$APP_TARGET" \
+    -configuration Release \
+    -showBuildSettings > "$build_settings_file" &
+  p1=$!
+  xcodebuild \
+    -project "$PROJECT" \
+    -target "$APP_TARGET" \
+    -configuration Release-Staging \
+    -showBuildSettings > "$staging_build_settings_file" &
+  p2=$!
+  xcodebuild \
+    -project "$PROJECT" \
+    -target "$APP_TARGET" \
+    -configuration Debug \
+    -showBuildSettings > "$debug_build_settings_file" &
+  p3=$!
+  xcodebuild \
+    -project "$PROJECT" \
+    -target "$DIRECT_TARGET" \
+    -configuration Release \
+    -showBuildSettings > "$direct_release_settings_file" &
+  p4=$!
+  xcodebuild \
+    -project "$PROJECT" \
+    -target "$DIRECT_TARGET" \
+    -configuration Debug \
+    -showBuildSettings > "$direct_debug_settings_file" &
+  p5=$!
+  wait "$p1" "$p2" "$p3" "$p4" "$p5"
+else
+  # Resolve build settings directly from project.pbxproj + Config/*.xcconfig so static sanity checks
+  # do not trigger SwiftPM resolution or DerivedData setup in fresh worktrees or PR CI.
+  python3 -B scripts/ci/read-build-settings.py \
+    --pbxproj "$PROJECT/project.pbxproj" \
+    --write "$APP_TARGET:Release=$build_settings_file" \
+    --write "$APP_TARGET:Release-Staging=$staging_build_settings_file" \
+    --write "$APP_TARGET:Debug=$debug_build_settings_file" \
+    --write "$DIRECT_TARGET:Release=$direct_release_settings_file" \
+    --write "$DIRECT_TARGET:Debug=$direct_debug_settings_file"
+fi
 
 build_setting() {
   local key="$1"
@@ -238,7 +260,20 @@ assert_direct_debug_setting_equals "WN_FLAVOR" "development"
 
 # Production and Direct targets must always carry the exact same version and build number.
 python3 -B scripts/ci/read-app-version.py --target "$APP_TARGET" --target "$DIRECT_TARGET" --configuration Release >/dev/null
-python3 -B scripts/ci/test-update-appcast.py >/dev/null
+python3 -B - <<'PYTEST' >/dev/null
+import importlib.util, pathlib, sys, unittest
+suite = unittest.TestSuite()
+loader = unittest.TestLoader()
+for path in sorted(pathlib.Path("scripts/ci").glob("test-*.py")):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    suite.addTests(loader.loadTestsFromModule(mod))
+result = unittest.TextTestRunner(verbosity=0).run(suite)
+if not result.wasSuccessful():
+    sys.exit(1)
+PYTEST
 
 # MarmotKit is a pinned remote binary target, so there is no XCFramework in the
 # repo to inspect. What can drift instead is the pin itself: the three `let`s in
