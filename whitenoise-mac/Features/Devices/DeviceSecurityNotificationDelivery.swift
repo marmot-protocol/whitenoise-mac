@@ -46,6 +46,7 @@ final class DeviceSecurityNotificationDelivery {
             if Self.isRevokedOrUnavailable(account: account, in: workspace) {
                 await workspace.localNotificationCenter.removeNotifications(
                     forAccountIdHexes: [account.accountIdHex.lowercased()],
+                    groupIdHexes: nil,
                     includingIdentifiers: [request.identifier]
                 )
                 return false

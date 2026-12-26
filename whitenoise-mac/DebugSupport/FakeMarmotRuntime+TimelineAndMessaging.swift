@@ -136,7 +136,9 @@
             if let markTimelineMessageReadError {
                 throw markTimelineMessageReadError
             }
-            return groups.first(where: { $0.groupIdHex == groupIdHex }).map(chatListRow(for:))
+            // MDK reads the chat that has replaced this one, and answers with its row.
+            let currentId = reinitSuccessorIds[groupIdHex] ?? groupIdHex
+            return groups.first(where: { $0.groupIdHex == currentId }).map(chatListRow(for:))
         }
         func releaseMarkTimelineMessageReadGate() {
             markTimelineMessageReadGate.release()

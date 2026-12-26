@@ -89,7 +89,9 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
         }
     }
 
-    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+    func removeNotifications(
+        forAccountIdHexes accountIdHexes: Set<String>, groupIdHexes: Set<String>?, includingIdentifiers: [String]
+    ) async {
         // `add`'s completion means accepted, not shown: a request posted just before the unlink may
         // still be pending, so match the pending queue too. Pending is read first, so a request
         // delivered between the two reads is still caught by the second.
@@ -97,6 +99,7 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
         let delivered = await center.deliveredNotifications()
         let identifiers = Self.notificationIdentifiers(
             matchingAccountIdHexes: accountIdHexes,
+            groupIdHexes: groupIdHexes,
             in: pending.map { ($0.identifier, $0.content.userInfo) }
                 + delivered.map { ($0.request.identifier, $0.request.content.userInfo) },
             includingIdentifiers: includingIdentifiers
@@ -108,6 +111,7 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
 
     nonisolated static func notificationIdentifiers(
         matchingAccountIdHexes accountIdHexes: Set<String>,
+        groupIdHexes: Set<String>?,
         in notifications: [(identifier: String, userInfo: [AnyHashable: Any])],
         includingIdentifiers: [String] = []
     ) -> [String] {
@@ -117,6 +121,10 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
             guard let accountIdHex = entry.userInfo["accountIdHex"] as? String,
                 targets.contains(normalized(accountIdHex))
             else { return nil }
+            if let groupIdHexes {
+                guard let groupIdHex = entry.userInfo["groupIdHex"] as? String, groupIdHexes.contains(groupIdHex)
+                else { return nil }
+            }
             return entry.identifier
         }
         // One request can be read both pending and delivered.
