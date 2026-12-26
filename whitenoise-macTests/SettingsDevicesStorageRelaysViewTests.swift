@@ -676,7 +676,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         }
 
         // Automatic activation arrives as an ordinary group commit that advances the epoch:
-        // verify Group Info's `AccountDevicesLoadKey` hook loads `.eligible` and refreshes to
+        // verify Group Info's `GroupVersion` hook loads `.eligible` and refreshes to
         // `.alreadyEnabled` when the conversation epoch advances.
         let chat = try #require(workspace.activeChats.first(where: { $0.id == chatId }))
         await workspace.loadGroupDetails(groupIdHex: chatId)

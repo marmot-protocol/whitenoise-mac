@@ -897,9 +897,7 @@ struct ConversationView: View {
         .onChange(of: inspectorPresented.wrappedValue) { _, isPresented in
             if !isPresented { isChatInfoSettledOpen = false }
         }
-        .task(id: chat.id) {
-            await workspace.refreshConversationMetadata(for: chat)
-        }
+        .modifier(FollowsGroupChanges(workspace: workspace, chat: chat, model: model))
         .modifier(voicePlaybackLifecycleModifier(messageIDs: messageIDs))
         // Chat Info opens again at its root, and the window's viewer never outlives this chat.
         .onChange(of: workspace.isGroupDetailsPresented) { _, isPresented in

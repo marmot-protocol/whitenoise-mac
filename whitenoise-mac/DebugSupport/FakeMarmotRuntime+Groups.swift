@@ -483,6 +483,8 @@
                 throw FakeMarmotRuntimeError.unused
             }
             await groupDetailsGate.passIfArmed()
+            // As MarmotKit does for every async call.
+            try Task.checkCancellation()
             return result
         }
         func releaseGroupDetailsGate() {

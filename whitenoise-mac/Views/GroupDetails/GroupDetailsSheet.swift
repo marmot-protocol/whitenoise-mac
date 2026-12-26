@@ -372,13 +372,8 @@ struct GroupDetailsSheet: View {
                 // Rows scrolling up under the conversation's toolbar controls fade out beneath
                 // them instead of running into the glass.
                 .inspectorTopScrollEdgeEffect()
-                .task(
-                    id: AccountDevicesLoadKey(
-                        chatId: snapshot.groupIdHex,
-                        epoch: conversationModel.snapshot?.header.epoch,
-                        memberCount: conversationModel.snapshot?.header.memberCount
-                    )
-                ) {
+                // Also when MDK turns linked devices on by itself, which is a change to the group.
+                .task(id: GroupVersion(chatId: snapshot.groupIdHex, header: conversationModel.snapshot?.header)) {
                     await accountDevicesModel.load()
                 }
             } else if workspace.isLoadingGroupDetails {
