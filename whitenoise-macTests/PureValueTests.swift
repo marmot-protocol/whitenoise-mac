@@ -2265,8 +2265,8 @@ struct PureValueTests {
         #expect(madeYouAdmin.relabelingPreviewSender(accountIdHex: selfIdHex, nickname: "Me") == madeYouAdmin)
     }
 
-    /// Relabeling recomposes the line from the parts it was built from, so a rename lands without
-    /// re-running chat-list enrichment — and touches nothing else on the row.
+    /// Relabeling recomposes the line from the parts it was built from — and touches nothing else
+    /// on the row.
     @Test func chatRowPreviewRelabelsOnlyItsOwnLastSender() async throws {
         let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "Hi")
         let chat = ChatItem(row: row, activeAccountIdHex: "self")
@@ -5894,88 +5894,6 @@ struct PureValueTests {
         #expect(gate.attemptForTesting("alice") == 0)
         // One deferred run still counts, so a peer who stays unnameable keeps escalating.
         #expect(gate.failedRunsForTesting("alice") == 1)
-    }
-
-    // MARK: - ChatItem peer presentation
-
-    @Test func replacingPeerPresentationCarriesEveryFieldItDoesNotOwn() {
-        // This copy used to re-invoke the memberwise initializer and list the carried fields by
-        // hand, which silently dropped `previewAttachmentKind` the moment that field was added:
-        // every direct row whose peer resolved late lost its media glyph. Mutating a copy makes
-        // the carry total by construction.
-        let original = ChatItem(
-            id: "group-1",
-            title: "npub1abc…",
-            subtitle: "subtitle",
-            preview: "Photo",
-            previewAttachmentKind: .photo,
-            updatedAt: Date(timeIntervalSince1970: 1_000),
-            avatarSeed: hex("a"),
-            pictureURL: "https://example.com/old.png",
-            unreadCount: 3,
-            manuallyMarkedUnread: true,
-            unreadMentionCount: 2,
-            isDirect: true,
-            hasAuthoritativeConversationKind: true,
-            muted: true,
-            mutedUntilMs: 12_345,
-            leaveRequestPending: true,
-            pendingConfirmation: true,
-            selfMembership: .left
-        )
-
-        let updated = original.replacingPeerPresentation(
-            with: ChatPeerProfile(
-                accountIdHex: hex("a"),
-                publishedName: "Alice Cooper",
-                nickname: "Ali",
-                pictureURL: "https://example.com/new.png"
-            )
-        )
-
-        #expect(updated.title == "Ali")
-        #expect(updated.publishedTitle == "Alice Cooper")
-        #expect(updated.pictureURL == "https://example.com/new.png")
-        // Derived alongside `pictureURL`, never left pointing at the previous avatar.
-        #expect(updated.sanitizedPictureURL == URL(string: "https://example.com/new.png"))
-        // Everything else is row state a profile refresh has no business inventing.
-        #expect(updated.previewAttachmentKind == .photo)
-        #expect(updated.preview == "Photo")
-        #expect(updated.subtitle == "subtitle")
-        #expect(updated.unreadCount == 3)
-        #expect(updated.manuallyMarkedUnread)
-        #expect(updated.unreadMentionCount == 2)
-        #expect(updated.muted)
-        #expect(updated.mutedUntilMs == 12_345)
-        #expect(updated.leaveRequestPending)
-        #expect(updated.pendingConfirmation)
-        #expect(updated.selfMembership == .left)
-        #expect(updated.updatedAt == original.updatedAt)
-    }
-
-    @Test func replacingPeerPresentationKeepsTheExistingAvatarWhenNoneResolved() {
-        // A peer whose name resolved but whose picture did not must not be blanked back to no
-        // avatar; `nil` here means "nothing new", not "clear it".
-        let original = ChatItem(
-            id: "group-1",
-            title: "npub1abc…",
-            subtitle: "",
-            preview: "",
-            updatedAt: nil,
-            avatarSeed: hex("a"),
-            pictureURL: "https://example.com/old.png",
-            unreadCount: 0,
-            isDirect: true
-        )
-
-        let updated = original.replacingPeerPresentation(
-            with: ChatPeerProfile(accountIdHex: hex("a"), publishedName: "Alice Cooper", pictureURL: nil)
-        )
-
-        #expect(updated.title == "Alice Cooper")
-        #expect(updated.publishedTitle == nil)
-        #expect(updated.pictureURL == "https://example.com/old.png")
-        #expect(updated.sanitizedPictureURL == original.sanitizedPictureURL)
     }
 }
 

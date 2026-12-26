@@ -114,19 +114,18 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     private(set) var avatarSeed: String
     /// The other party's account hex, for a direct chat whose peer has actually resolved.
     ///
-    /// Nil for a group, before roster enrichment lands, and permanently for a note-to-self chat,
-    /// which has no other member. Contact affordances key off this so they never offer to act on
-    /// a group id or an avatar cache key as though it were a person.
+    /// Nil for a group, and for a note-to-self chat, which has no other member. Contact affordances
+    /// key off this so they never offer to act on a group id or an avatar cache key as though it
+    /// were a person.
     let directPeerAccountIdHex: String?
-    /// `private(set)` so the only in-place writer is `replacingPeerPresentation` below, which
-    /// re-derives `sanitizedPictureURL` alongside it. The two must never disagree.
+    /// `private(set)` so the only in-place writer is `init(presented:…)` below, which re-derives
+    /// `sanitizedPictureURL` alongside it. The two must never disagree.
     private(set) var pictureURL: String?
     /// Pre-sanitized avatar URL for chat rows/headers (`RemoteImageURLPolicy`).
     private(set) var sanitizedPictureURL: URL?
-    /// Locally held avatar bytes, drawn ahead of any URL: the decrypted encrypted-Blossom group
-    /// image, or — for any chat built from a prepared row — MDK's retained copy of the avatar it
-    /// selected, which for a direct chat is the peer's picture. The payload id is the content hash
-    /// or asset reference, so decoded-image caching invalidates when the image is replaced.
+    /// Locally held avatar bytes, drawn ahead of any URL: MDK's retained copy of the avatar it
+    /// selected, which for a direct chat is the peer's picture. The payload id is the asset
+    /// reference, so decoded-image caching invalidates when the image is replaced.
     private(set) var groupImagePayload: DownloadedMediaPayload?
     let groupImageHashHex: String?
     let unreadCount: Int
@@ -139,8 +138,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// The live account block list, overlaid by the host on MarmotKit's prepared row.
     /// Message text from a blocked direct peer must never remain visible in the inbox preview.
     private(set) var isBlockedDirectPeer: Bool
-    /// True when MDK supplied `.direct`/`.group`; false permits legacy roster enrichment.
-    let hasAuthoritativeConversationKind: Bool
     /// MarmotKit's own `.group` classification: the chat has a name or a member count other than
     /// two. Only then does MarmotKit count membership and admin changes as unread activity. Not
     /// `!isDirect`, which also treats a chat with a remembered peer as direct after MarmotKit has
@@ -288,9 +285,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// account sent it, or the wording of a group-system event that names them — or `self` when
     /// the line does not name that account.
     ///
-    /// Recomposing the line beats re-projecting the row: a nickname write must not put chat-list
-    /// enrichment (roster + profile FFI) back on a user gesture. Rows the nickname does not touch
-    /// return unchanged so an unrelated contact's rename never churns the chat-list generation.
+    /// Rows the nickname does not touch return unchanged, so an unrelated contact's rename never
+    /// churns the chat-list generation.
     nonisolated func relabelingPreviewSender(accountIdHex: String, nickname: String?) -> ChatItem {
         if let previewSystemEvent {
             guard
@@ -318,9 +314,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
 
     /// A copy whose title reflects `nickname`, leaving every other field identical.
     ///
-    /// Applying a private nickname must not re-run chat-list enrichment, so a nickname write
-    /// patches the affected rows through here instead. `publishedTitle` records the title being
-    /// overridden, which is also what restores it when the nickname is cleared.
+    /// `publishedTitle` records the title being overridden, which is also what restores it when the
+    /// nickname is cleared.
     nonisolated func applyingNickname(_ nickname: String?) -> ChatItem {
         let published = publishedTitle ?? title
         var copy = self
@@ -341,29 +336,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     nonisolated func replacingGroupImagePayload(_ payload: DownloadedMediaPayload?) -> ChatItem {
         var copy = self
         copy.groupImagePayload = payload
-        return copy
-    }
-
-    /// A copy whose peer-derived presentation — title, the published name a nickname is
-    /// overriding, and the avatar — reflects a profile that resolved after this row was built. A
-    /// name or picture the peer hasn't published leaves the row's own in place.
-    ///
-    /// Mutates a copy rather than re-invoking the memberwise initializer. Listing the carried
-    /// fields by hand reads as exhaustive but silently drops any field added to `ChatItem`
-    /// later, and every one of them (unread counts, mute and membership state, the preview's
-    /// attachment glyph) is row state a profile refresh has no business inventing.
-    nonisolated func replacingPeerPresentation(with peer: ChatPeerProfile) -> ChatItem {
-        var copy = self
-        if let publishedName = peer.publishedName {
-            copy.title = publishedName
-            copy.publishedTitle = nil
-            copy.hasPlaceholderTitle = false
-        }
-        copy = copy.applyingNickname(peer.nickname)
-        if let pictureURL = peer.pictureURL {
-            copy.pictureURL = pictureURL
-            copy.sanitizedPictureURL = RemoteImageURLPolicy.sanitizedURL(from: pictureURL)
-        }
         return copy
     }
 
@@ -408,7 +380,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         unreadMentionCount: Int = 0,
         isDirect: Bool = false,
         isBlockedDirectPeer: Bool = false,
-        hasAuthoritativeConversationKind: Bool = false,
         isAuthoritativeGroup: Bool = false,
         muted: Bool = false,
         mutedUntilMs: Int64? = nil,
@@ -446,7 +417,6 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.unreadMentionCount = unreadMentionCount
         self.isDirect = isDirect
         self.isBlockedDirectPeer = isBlockedDirectPeer
-        self.hasAuthoritativeConversationKind = hasAuthoritativeConversationKind
         self.isAuthoritativeGroup = isAuthoritativeGroup
         self.muted = muted
         self.mutedUntilMs = mutedUntilMs
@@ -472,93 +442,34 @@ nonisolated enum ChatMessageDeliveryState: Hashable, Sendable {
 }
 
 extension ChatItem {
-    /// Whether MDK names nobody for a conversation that is still one-to-one.
-    ///
-    /// MDK only presents a peer while this account is a member (`presentation_peer` requires
-    /// `SelfMembership::Member`), so a direct chat this account left keeps its two-person roster —
-    /// `conversationKind` stays `.direct` — but is titled `.unnamedGroup` with no `peerId`. The
-    /// remembered peer is what names it then, as it already does the open chat's header.
-    nonisolated static func presentsNoPeerForDirectChat(_ presented: PresentedChatRowFfi) -> Bool {
-        guard case .unnamedGroup = presented.presentation.title else { return false }
-        return presented.row.conversationKind == .direct
-            && presented.presentation.peerId?.nilIfBlank == nil
-            && PeerDisplayText.sanitize(presented.row.groupName) == nil
-    }
-
-    /// Whether MDK titles `presented` as an unnamed conversation with nobody to name it after —
-    /// the shape of both a direct chat this account left (`presentsNoPeerForDirectChat`) and one
-    /// the *other* person left.
-    ///
-    /// Once the peer leaves, the roster holds only this account, and MDK's `conversation_kind`
-    /// reports a one-member unnamed conversation as `.group`. So does it for a real unnamed group
-    /// of three or more, which the row alone cannot tell apart: a `.group` row only takes a
-    /// departed peer once its roster confirms nobody else is left (see
-    /// `departedDirectPeer(of:remembered:cachedRoster:)`).
-    nonisolated static func presentsNoPeerForUnnamedConversation(_ presented: PresentedChatRowFfi) -> Bool {
-        guard case .unnamedGroup = presented.presentation.title else { return false }
-        let kind = presented.row.conversationKind
-        return (kind == .direct || kind == .group)
-            && presented.presentation.peerId?.nilIfBlank == nil
-            && PeerDisplayText.sanitize(presented.row.groupName) == nil
-    }
-
-    /// Whether `presented` is an unnamed `.group` row MDK names nobody for — a direct chat whose
-    /// peer left, or a real unnamed group; only the roster tells which.
-    nonisolated static func presentsNoPeerForUnnamedGroup(_ presented: PresentedChatRowFfi) -> Bool {
-        presented.row.conversationKind == .group && presentsNoPeerForUnnamedConversation(presented)
-    }
-
-    /// Whether a fetched roster holds nobody but this account. A roster not fetched yet (`nil`)
-    /// proves nothing, so it is not "empty".
-    nonisolated static func rosterHasNoOtherMembers(_ roster: [GroupMemberDetailsFfi]?) -> Bool {
-        guard let roster else { return false }
-        return roster.allSatisfy(\.isSelf)
-    }
-
-    /// The remembered peer that names `presented`, or nil when MDK already names the row (or it is
-    /// not a one-to-one chat at all, where one remembered person would mislabel a group).
-    ///
-    /// A direct chat this account left names its peer from `remembered` alone. An unnamed `.group`
-    /// row does only when `cachedRoster` shows nobody else in it — the peer left — so a real
-    /// unnamed group, or one whose roster has not been read yet, keeps MDK's placeholder.
-    nonisolated static func departedDirectPeer(
-        of presented: PresentedChatRowFfi,
-        remembered: (String) -> RememberedDirectPeer?,
-        cachedRoster: (String) -> [GroupMemberDetailsFfi]? = { _ in nil }
-    ) -> RememberedDirectPeer? {
-        let groupIdHex = presented.row.groupIdHex
-        let qualifies =
-            presentsNoPeerForDirectChat(presented)
-            || (presentsNoPeerForUnnamedGroup(presented) && rosterHasNoOtherMembers(cachedRoster(groupIdHex)))
-        guard qualifies else { return nil }
-        return remembered(groupIdHex).flatMap { $0.accountIdHex.isEmpty ? nil : $0 }
-    }
-
     /// Builds the row from MarmotKit's selected presentation without any group/profile fan-out.
     /// Device-local nicknames are the only presentation overlay applied by the host, plus the
     /// names that turn the preview's canonical `@npub1…` mentions back into people — the core
     /// hands the preview over in wire form, exactly as it was sent.
     ///
-    /// `departedPeer` names a direct chat MDK presents without a peer (see
-    /// `departedDirectPeer(of:remembered:cachedRoster:)`); `nickname` is then that peer's.
+    /// `rememberedPeer` is asked, by group id, for the person of a chat that has lost its peer
+    /// (`PresentedChatRowFfi.hasLostItsPeer`). Any other chat MDK names itself, or is a group that
+    /// one remembered person would mislabel.
     init(
         presented: PresentedChatRowFfi,
         activeAccountIdHex: String,
-        nickname: String? = nil,
         nicknames: ContactNicknames = .none,
         avatarPayload: DownloadedMediaPayload? = nil,
-        isBlockedDirectPeer: Bool = false,
+        isBlocked: (String) -> Bool = { _ in false },
         mentionNames: MarkdownMentionNames = [:],
-        departedPeer: RememberedDirectPeer? = nil
+        rememberedPeer: (String) -> RememberedDirectPeer? = { _ in nil }
     ) {
-        // Re-checked rather than trusted: a caller can pass a remembered peer for any row, and on a
-        // group (or a row MDK already names) one remembered person would mislabel it.
-        let departedPeer = Self.presentsNoPeerForUnnamedConversation(presented) ? departedPeer : nil
+        let departedPeer = presented.hasLostItsPeer ? rememberedPeer(presented.row.groupIdHex) : nil
+        // MDK's own placeholder seed and cache key are never used: they are account-scoped and
+        // change with a photo, while the header seeds from `init(row:…)`. A blank `peerId` names
+        // nobody, so it must not become a seed or a direct peer.
+        let peerId = presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex
         // A named conversation is a group whatever its member count (see `init(row:…)`), so a
         // nickname for the one other member must not replace the name the group was given. MDK
-        // still hands such a row the peer's id, which is how the nickname reached it.
+        // still hands such a row the peer's id.
         let isNamedConversation = PeerDisplayText.sanitize(presented.row.groupName) != nil
-        let nickname = isNamedConversation ? nil : nickname
+        let nickname =
+            isNamedConversation ? nil : peerId.flatMap { nicknames.nickname(forContactAccountIdHex: $0) }
         let selectedName: String?
         let placeholder: String
         switch presented.presentation.title {
@@ -586,10 +497,7 @@ extension ChatItem {
         }
         let avatarPayload = presented.hasOnlyPeersPictureForNamedChat ? nil : avatarPayload
 
-        // MDK's own placeholder seed and cache key are never used: they are account-scoped and
-        // change with a photo, while the header seeds from `init(row:…)`. A blank `peerId` names
-        // nobody, so it must not become a seed or a direct peer.
-        let peer = (presented.presentation.peerId?.nilIfBlank ?? departedPeer?.accountIdHex).map {
+        let peer = peerId.map {
             ChatPeerProfile(
                 accountIdHex: $0,
                 publishedName: selectedTitle,
@@ -640,7 +548,7 @@ extension ChatItem {
         // `init(row:…)` dropped that peer: a group must not read "You blocked this user" or drop
         // out of the forward picker because one of its members is blocked. A departed peer of an
         // unnamed direct chat still counts, since it becomes this item's direct peer.
-        self.isBlockedDirectPeer = isBlockedDirectPeer && directPeerAccountIdHex != nil
+        isBlockedDirectPeer = directPeerAccountIdHex.map(isBlocked) ?? false
     }
 }
 

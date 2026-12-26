@@ -1117,7 +1117,6 @@ struct MarmotKit0104IntegrationTests {
         #expect(chat.updatedAt == Date(timeIntervalSince1970: 1_700_000_000))
         #expect(chat.preview == "\(isolated("Alice")): 2 photos")
         #expect(chat.isDirect)
-        #expect(chat.hasAuthoritativeConversationKind)
         #expect(chat.hasUnread && chat.manuallyMarkedUnread && chat.unreadCount == 0)
         #expect(chat.muted && chat.leaveRequestPending)
         #expect(chat.latestMessageDelivery == .failed)

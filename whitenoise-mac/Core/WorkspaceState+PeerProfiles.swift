@@ -306,107 +306,28 @@ extension WorkspaceState {
             else { break }
             extensions += 1
         }
-        await runPeerProfileReprojection(taskId: taskId)
+        runPeerProfileReprojection(taskId: taskId)
     }
 
-    private func runPeerProfileReprojection(taskId: UUID) async {
+    private func runPeerProfileReprojection(taskId: UUID) {
         guard peerProfileReprojectionTaskId == taskId else { return }
         let ids = pendingPeerProfileReprojectionIds
         pendingPeerProfileReprojectionIds.removeAll()
 
         defer { finishPeerProfileReprojection(taskId: taskId) }
-        guard !ids.isEmpty, let client, let account = activeAccount else { return }
+        guard !ids.isEmpty, client != nil, let account = activeAccount else { return }
         #if DEBUG
             peerProfileReprojectionCount += 1
         #endif
 
-        await reprojectChatRowsForPeerProfiles(ids: ids, account: account, client: client)
+        updateDepartedPeers(ids: ids, account: account)
+        redrawChats(account: account)
     }
 
     private func finishPeerProfileReprojection(taskId: UUID) {
         guard peerProfileReprojectionTaskId == taskId else { return }
         peerProfileReprojectionTask = nil
         peerProfileReprojectionTaskId = nil
-        // Resolutions that landed during the pass above own no task yet.
-        if !pendingPeerProfileReprojectionIds.isEmpty {
-            let pending = pendingPeerProfileReprojectionIds
-            pendingPeerProfileReprojectionIds.removeAll()
-            schedulePeerProfileReprojection(ids: pending)
-        }
-    }
-
-    /// Re-titles direct-chat rows whose peer just became nameable.
-    ///
-    /// Scoped to direct chats on purpose: a group row's title comes from the group's own
-    /// metadata, and its preview's "Alice: " prefix is resolved by MDK on every row read
-    /// (`hydrate_chat_list_rows`), so the next chat-list delta carries the new name
-    /// without any client work. Only the direct-chat title and avatar are projected from
-    /// a peer profile this app resolved itself, and only those can go stale here.
-    private func reprojectChatRowsForPeerProfiles(
-        ids: Set<String>,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) async {
-        // Resolve which groups are affected once, from the roster cache, instead of scanning
-        // every chat's member list per chat. Chat iteration then costs a set lookup per row.
-        var affectedGroupIds = Set<String>()
-        for (groupIdHex, members) in groupMemberDetailsCache
-        where members.contains(where: { ids.contains($0.memberIdHex) }) {
-            affectedGroupIds.insert(groupIdHex)
-        }
-
-        var updated: [ChatItem] = []
-        // Walk the two stored arrays in place. Concatenating them would copy every chat row
-        // on every re-projection; the outer array here only holds two copy-on-write handles.
-        for chats in [chatsByAccount[account.id] ?? [], archivedChatsByAccount[account.id] ?? []] {
-            for chat in chats {
-                guard !Task.isCancelled, activeAccountId == account.id else { return }
-                let peerTarget: (id: String, fallbackDisplayName: String?)
-                if let members = groupMemberDetailsCache[chat.id] {
-                    // The roster check also catches a row whose first enrichment ran before the
-                    // roster was cached.
-                    guard affectedGroupIds.contains(chat.id) || chat.directPeerAccountIdHex.map(ids.contains) == true
-                    else { continue }
-
-                    // Test two-party membership here rather than letting `directPeerProfile` return
-                    // nil for group rows. It is not a pure query: on a multi-member roster it calls
-                    // `forgetDirectPeer`, and it resolves the peer over FFI before it can answer. A
-                    // profile refresh has no business dropping remembered-peer state, and paying an
-                    // FFI resolve per group row on every pass is the cost this guard removes.
-                    let otherMembers = Self.otherMembers(in: members, activeAccount: account)
-                    guard otherMembers.count == 1, let otherMember = otherMembers.first else { continue }
-
-                    // A named two-person conversation is a group (MDK's `conversation_kind`), and its
-                    // title is the name its members gave it — projecting a peer profile onto it would
-                    // put the other member's name back over that name on every profile refresh. Rows
-                    // whose kind MDK did not supply stay eligible, since they are the legacy
-                    // roster-enriched ones this pass exists for.
-                    guard chat.isDirect || !chat.hasAuthoritativeConversationKind else { continue }
-
-                    peerTarget = (otherMember.memberIdHex, otherMember.displayName)
-                } else if chat.isDirect, let peerId = chat.directPeerAccountIdHex, ids.contains(peerId) {
-                    // Prepared direct-chat rows intentionally skip fetching `groupDetails`, so the
-                    // roster cache is absent even though MDK already identified the peer.
-                    peerTarget = (peerId, nil)
-                } else {
-                    continue
-                }
-
-                let peer = await directPeerProfile(
-                    forMemberId: peerTarget.id,
-                    fallbackDisplayName: peerTarget.fallbackDisplayName,
-                    groupIdHex: chat.id,
-                    activeAccount: account,
-                    client: client
-                )
-                let refreshed = chat.replacingPeerPresentation(with: peer)
-                guard refreshed != chat else { continue }
-                updated.append(refreshed)
-            }
-        }
-
-        guard !updated.isEmpty, !Task.isCancelled, activeAccountId == account.id else { return }
-        applyChatMetadataEnrichment(updated, account: account)
     }
 
     // MARK: - Lifecycle
@@ -437,7 +358,7 @@ extension WorkspaceState {
             peerProfileReprojectionTask?.cancel()
             peerProfileReprojectionTask = nil
             peerProfileReprojectionTaskId = taskId
-            await runPeerProfileReprojection(taskId: taskId)
+            runPeerProfileReprojection(taskId: taskId)
         }
     #endif
 }

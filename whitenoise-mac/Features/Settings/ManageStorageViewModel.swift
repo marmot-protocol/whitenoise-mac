@@ -111,13 +111,7 @@ final class ManageStorageViewModel {
             return item
         }
         guard let presented = fallbackRows[groupIdHex] else { return nil }
-        return ChatItem(
-            presented: presented,
-            activeAccountIdHex: activeAccountIdHex,
-            nickname: presented.presentation.peerId.flatMap {
-                nicknames.nickname(forContactAccountIdHex: $0)
-            }
-        )
+        return ChatItem(presented: presented, activeAccountIdHex: activeAccountIdHex, nicknames: nicknames)
     }
 
     /// Starts every figure and listing over.

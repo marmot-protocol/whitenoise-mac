@@ -25,8 +25,8 @@ struct PersonNameTests: WorkspaceTestSupport {
         #expect(PublishedName.resolve(known) == "Directory")
     }
 
-    /// Their picture arrives while the nickname is on, and still no name. All that refresh has to call
-    /// them is the nickname, which must not become what the chat goes back to without it.
+    /// Their picture arrives while the nickname is on, and still no name. The nickname must not become
+    /// what the chat goes back to without it.
     @Test func aNicknameTakenOffLeavesTheChatAsItWasThoughAPictureArrivedMeanwhile() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -44,9 +44,7 @@ struct PersonNameTests: WorkspaceTestSupport {
         state.setContactNickname("Mum", forContactAccountIdHex: alice)
 
         runtime.installProfile(accountIdHex: alice, profile: publish(picture: "https://example.com/alice.png"))
-        state.peerProfileFFICache = [:]
-        state.schedulePeerProfileReprojection(ids: [alice])
-        await state.runPeerProfileReprojectionForTesting()
+        await state.reloadChats(forceFreshSnapshot: true)
         let named = state.activeChats.first
         #expect(named?.title == "Mum")
         #expect(named?.pictureURL == "https://example.com/alice.png")

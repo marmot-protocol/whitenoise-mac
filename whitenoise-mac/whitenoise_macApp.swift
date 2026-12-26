@@ -430,12 +430,9 @@ struct whitenoise_macApp: App {
         chatListModel.rememberedDirectPeer = { [weak workspace] groupIdHex in
             workspace?.rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
         }
-        chatListModel.cachedRoster = { [weak workspace] groupIdHex in
-            workspace?.groupMemberDetailsCache[groupIdHex]
-        }
         chatListModel.picturesRead = { [weak workspace, weak chatListModel] in
             guard let workspace, let chatListModel else { return }
-            workspace.showChatPictures(chatListModel.avatarBytesByReference, account: account)
+            workspace.redrawChats(account: account, pictures: chatListModel.avatarBytesByReference)
         }
         await chatListModel.setSnapshotObserver { [weak workspace, weak chatListModel] reading in
             guard let workspace, let chatListModel else { return }

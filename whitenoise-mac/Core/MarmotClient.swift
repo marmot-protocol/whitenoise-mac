@@ -426,7 +426,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func updateGroupImage(accountRef: String, groupIdHex: String, plaintext: Data, mediaType: String) async throws
         -> SendSummaryFfi
     func clearGroupImage(accountRef: String, groupIdHex: String) async throws -> SendSummaryFfi
-    func downloadGroupBlossomImage(accountRef: String, groupIdHex: String) async throws -> Data
     func updateGroupProfile(accountRef: String, groupIdHex: String, name: String?, description: String?) async throws
         -> SendSummaryFfi
     func openChatListWindow(accountRef: String, view: ChatListViewFfi, initialRows: UInt32?) async throws

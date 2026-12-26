@@ -451,7 +451,8 @@
                 includeArchived: includeArchived
             )
         }
-        private func makePresentedChatListSnapshot(
+        /// The list MDK would make of these rows, given the installed groups and profiles.
+        func makePresentedChatListSnapshot(
             rows sourceRows: [ChatListRowFfi],
             includeArchived: Bool
         ) -> PresentedChatListSnapshotFfi {

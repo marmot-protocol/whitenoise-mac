@@ -161,6 +161,14 @@ extension WorkspaceTestSupport {
 }
 
 extension WorkspaceState {
+    /// Applies the chat list MDK would make of these rows, given what the test's fake runtime has installed.
+    @MainActor
+    func applyChatRows(_ rows: [ChatListRowFfi], account: AccountItem) async {
+        let runtime = client as? FakeMarmotRuntime ?? FakeMarmotRuntime(accounts: [])
+        await applyPresentedChatListSnapshot(
+            runtime.makePresentedChatListSnapshot(rows: rows, includeArchived: true), account: account)
+    }
+
     /// Settles every queued relay profile refresh, including a drain already in flight, by
     /// awaiting the drain task the workspace keeps — never by starting a second drain, which would
     /// race the live one: that pass may already have popped the ids under test and still be

@@ -47,7 +47,6 @@ struct SupportChatTests {
             pictureURL: nil,
             unreadCount: 0,
             isDirect: false,
-            hasAuthoritativeConversationKind: true,
             isAuthoritativeGroup: true
         )
     }

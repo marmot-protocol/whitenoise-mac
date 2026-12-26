@@ -118,8 +118,8 @@ extension WorkspaceState {
 
     /// Handles a rail tap on the avatar that is *already* active. Running the real switch here
     /// would drop the open transcript, stop the chat-list listener, reset the filter/search, and
-    /// re-subscribe through `reloadChats()` — so the open conversation blanks and every row
-    /// re-enriches, reading as a full window reload for a tap that changes nothing.
+    /// re-subscribe through `reloadChats()` — so the open conversation blanks and every row is
+    /// drawn again, reading as a full window reload for a tap that changes nothing.
     ///
     /// Doing literally nothing is not enough, though: with no chat open the tap still opens one, only
     /// through the ordinary chat-selection path rather than an account switch.
@@ -172,7 +172,6 @@ extension WorkspaceState {
         invalidateSidebarMessageSearch(clearQuery: true)
         leaveActiveConversation()
         cancelChatListReload()
-        cancelChatListEnrichment()
         closeGroupDetails()
         clearEnteredLoginIdentity()
         activeAccountId = account.id
@@ -202,7 +201,6 @@ extension WorkspaceState {
         peerProfileFFICache.removeAll()
         clearPeerProfileRefreshState()
         clearGroupMemberCache()
-        groupImagePayloadCache.removeAll()
         // Read markers are keyed by groupIdHex only; stale entries from the
         // previous account suppress the first legitimate advance for a shared
         // group id under the new identity. See #429.
@@ -710,7 +708,6 @@ extension WorkspaceState {
         do {
             if wasActive {
                 cancelChatListReload()
-                cancelChatListEnrichment()
             }
             // An account another device unlinked is signed out too, but MDK asks for its wipe: for an
             // unlinked device it skips the relay stages and clears what's left here, reporting what
@@ -869,12 +866,10 @@ extension WorkspaceState {
     func resetActiveAccountUIState() {
         leaveActiveConversation()
         cancelChatListReload()
-        cancelChatListEnrichment()
         startEmptyTranscript()
         peerProfileFFICache.removeAll()
         clearPeerProfileRefreshState()
         clearGroupMemberCache()
-        groupImagePayloadCache.removeAll()
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
         RemoteImageCaches.clearAll()
@@ -932,7 +927,6 @@ extension WorkspaceState {
             await flushComposerDraftPersistence(forAccountId: account.id)
             if wasActive {
                 cancelChatListReload()
-                cancelChatListEnrichment()
             }
             // Another device's unlink signs the account out in MDK before the app hears of it, so a
             // Sign Out racing that event has only the app's side left (`AccountExit`). MDK's own
@@ -1007,7 +1001,6 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        cancelChatListEnrichment()
 
         // Marmot only owns its storage root; plaintext media scratch directories live
         // outside it, so purge those before the potentially throwing Marmot deletion.
@@ -1171,7 +1164,6 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        cancelChatListEnrichment()
         accountRoster.clear()
         resetChats()
         clearPendingChatDestructiveActions()

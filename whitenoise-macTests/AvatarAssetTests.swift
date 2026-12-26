@@ -230,11 +230,14 @@ struct AvatarAssetTests {
         await workspace.reloadChats(forceFreshSnapshot: true)
         #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([1])])
 
-        workspace.showChatPictures(
-            ["new-team-ref": Self.bytes(reference: "new-team-ref", data: Data([2]))], account: active)
+        workspace.redrawChats(
+            account: active, pictures: ["new-team-ref": Self.bytes(reference: "new-team-ref", data: Data([2]))])
+        #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([2])])
+        // Drawn again for another reason, such as a new name, the chat keeps it.
+        workspace.redrawChats(account: active)
         #expect(workspace.activeChats.map(\.groupImagePayload?.data) == [Data([2])])
         // One that could not be read is not drawn, as in the sidebar.
-        workspace.showChatPictures([:], account: active)
+        workspace.redrawChats(account: active, pictures: [:])
         #expect(workspace.activeChats.map(\.groupImagePayload) == [nil])
     }
 

@@ -33,11 +33,11 @@ nonisolated enum DirectChatChoices {
     /// A chat either person has left, one the viewer is leaving and one that has ended are not
     /// offered; starting a new one is. Archived chats are offered and marked, the way iOS does.
     ///
-    /// Matching relies on `directPeerAccountIdHex`, which the chat list fills in when it enriches
-    /// a row. A direct chat whose peer is not resolved yet is not found here, so the chooser would
-    /// create another chat instead of asking. That gap predates the chooser (the old reuse path had
-    /// it too); the group composer avoids it by comparing member sets, an async roster read per
-    /// chat that this synchronous decision does not make.
+    /// Matching relies on `directPeerAccountIdHex`, the person MDK presents the chat with. A direct
+    /// chat MDK presents without one is not found here, so the chooser would create another chat
+    /// instead of asking. That gap predates the chooser (the old reuse path had it too); the group
+    /// composer avoids it by comparing member sets, an async roster read per chat that this
+    /// synchronous decision does not make.
     static func existing(
         withPeer peerAccountIdHex: String,
         active: [ChatItem],
