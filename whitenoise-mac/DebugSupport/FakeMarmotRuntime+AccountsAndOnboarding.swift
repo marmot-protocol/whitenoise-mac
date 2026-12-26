@@ -90,6 +90,11 @@
         func installProfile(accountIdHex: String, profile: UserProfileMetadataFfi) {
             profilesByAccountId[accountIdHex] = profile
         }
+        /// Has everyone see `profile` from now on, where `keepsPublishedProfiles` asks for it.
+        func keepPublishedProfile(_ profile: UserProfileMetadataFfi, accountIdHex: String?) {
+            guard keepsPublishedProfiles, let accountIdHex else { return }
+            installProfile(accountIdHex: accountIdHex, profile: profile)
+        }
         func installRelayLists(
             defaultRelays: [String],
             bootstrapRelays: [String],
@@ -131,7 +136,10 @@
             guard let createdAccount else { throw FakeMarmotRuntimeError.missingCreatedAccount }
             await createIdentityGate.passIfArmed()
             addOrReplaceAccount(createdAccount)
-            if !ignoresInitialProfile { profile = initialProfile }
+            if !ignoresInitialProfile {
+                profile = initialProfile
+                keepPublishedProfile(initialProfile, accountIdHex: createdAccount.accountIdHex)
+            }
             return IdentityCreationResultFfi(account: createdAccount, profile: profile, readiness: setupReadiness)
         }
         func releaseCreateIdentityGate() {
@@ -325,6 +333,8 @@
                 throw publishUserProfileError
             }
             self.profile = profile
+            keepPublishedProfile(
+                profile, accountIdHex: storedAccounts.first { $0.label == accountRef }?.accountIdHex)
             lastPublishedProfile = profile
             await publishUserProfileGate.passIfArmed()
             return profile
@@ -484,7 +494,8 @@
             onboardingState?.recoveryEpoch != nil
         }
         func onboardingSnapshot(accountRef: String) throws -> OnboardingSnapshotFfi? {
-            onboardingState
+            if let onboardingReadError { throw onboardingReadError }
+            return onboardingState
         }
         func subscribeOnboarding(accountRef: String) throws -> OnboardingSubscription {
             guard let onboardingState else { throw FakeMarmotRuntimeError.unused }

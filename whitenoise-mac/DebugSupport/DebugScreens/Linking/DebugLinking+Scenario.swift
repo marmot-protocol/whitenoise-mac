@@ -90,15 +90,6 @@
                     snapshot.prompts = [DebugFixtures.prompt(.comparing(code: DebugFixtures.code))]
                     state.snapshotsByAccountRef[DebugFixtures.otherAccount.label] = snapshot
                     recordRequests(isRepeated ? 3 : 0, for: DebugFixtures.otherAccountIdHex, in: app)
-                },
-                act: { app in
-                    await app.wait { app.workspace.activeAccount?.accountIdHex == DebugFixtures.otherAccountIdHex }
-                    guard !Task.isCancelled else { return }
-                    // Answering acts on the open profile's requests, which are Bob's from now on.
-                    let state = app.runtime.deviceLinking
-                    guard let requests = state.snapshotsByAccountRef[DebugFixtures.otherAccount.label] else { return }
-                    state.snapshotsByAccountRef = [DebugFixtures.account.label: state.snapshot]
-                    state.snapshot = requests
                 }
             )
         }
@@ -141,8 +132,13 @@
                     state.snapshot.prompts = [DebugFixtures.prompt(.comparing(code: DebugFixtures.code))]
                 case .linking:
                     state.snapshot.prompts = [DebugFixtures.prompt(.linked)]
-                    let name = state.linkCalls.last?.label ?? "Alice’s iPhone"
-                    state.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(label: name, linkedDaysAgo: 0)]
+                    var phone = DebugFixtures.phone(linkedDaysAgo: 0)
+                    if let choices = state.linkCalls.last {
+                        phone.label = choices.label
+                        phone.addToAllChats = choices.addToAllChats
+                        phone.bringHistory = choices.bringHistory
+                    }
+                    state.devices = [DebugFixtures.thisMac(), phone]
                 default:
                     return false
                 }

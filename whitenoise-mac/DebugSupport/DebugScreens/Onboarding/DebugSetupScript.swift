@@ -83,11 +83,18 @@
         var refusal: MarmotKitError?
         /// Try Again goes on until another state is chosen.
         var retriesForever = false
+        /// So does the check setup starts by itself.
+        var checksForever = false
 
         func install(on runtime: FakeMarmotRuntime) {
             let script = self
             runtime.onboardingScript = { [weak runtime] command, snapshot in
-                try await script.answer(command, to: snapshot) { runtime?.onboardingSubscription?.deliver($0) }
+                if case .approve = command, let profile = snapshot.proposal?.profile, script.refusal == nil {
+                    runtime?.keepPublishedProfile(profile, accountIdHex: snapshot.accountIdHex)
+                }
+                return try await script.answer(command, to: snapshot) {
+                    runtime?.onboardingSubscription?.deliver($0)
+                }
             }
         }
 
@@ -109,7 +116,7 @@
                 Self.set(DebugSetup.step(current, .checking), in: &next)
                 next.revision += 1
                 report(next)
-                try await Task.sleep(for: .milliseconds(900))
+                try await Task.sleep(for: checksForever ? .seconds(3_600) : .milliseconds(900))
                 Self.set(firstAnswers[current] ?? DebugSetup.step(current, .passed), in: &next)
             case .retry(let step):
                 try await Task.sleep(for: retriesForever ? .seconds(3_600) : .milliseconds(1_200))

@@ -184,7 +184,7 @@
                     subscriptionGeneration: "window",
                     sequence: 1,
                     view: view,
-                    rows: makePresentedChatListSnapshot(includeArchived: false).rows,
+                    rows: makePresentedChatListSnapshot(includeArchived: false, for: accountRef).rows,
                     hasMoreBefore: false,
                     hasMoreAfter: false,
                     anchor: .top
@@ -222,7 +222,7 @@
         func chatListIds(accountRef: String, view: ChatListViewFfi) async throws -> [String] {
             chatListIdsCallCount += 1
             if !chatListIdsErrors.isEmpty { throw chatListIdsErrors.removeFirst() }
-            return fakeChatListIds(view: view)
+            return ownsChats(accountRef) ? fakeChatListIds(view: view) : []
         }
         func revalidateChatListIds(accountRef: String, view: ChatListViewFfi, groupIds: [String]) async throws
             -> [String]
@@ -378,7 +378,7 @@
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
-            let snapshot = makePresentedChatListSnapshot(includeArchived: includeArchived)
+            let snapshot = makePresentedChatListSnapshot(includeArchived: includeArchived, for: accountRef)
             var rawRows = snapshot.rows.map(\.row)
             let legacyUpdates = chatListUpdates.enumerated().map { index, update in
                 switch update {
@@ -431,12 +431,18 @@
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
-            return makePresentedChatListSnapshot(includeArchived: includeArchived)
+            return makePresentedChatListSnapshot(includeArchived: includeArchived, for: accountRef)
         }
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {
-            makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == groupIdHex }
+            makePresentedChatListSnapshot(includeArchived: true, for: accountRef).rows
+                .first { $0.row.groupIdHex == groupIdHex }
         }
-        private func makePresentedChatListSnapshot(includeArchived: Bool) -> PresentedChatListSnapshotFfi {
+        private func ownsChats(_ accountRef: String) -> Bool {
+            chatsOwnerAccountRef == nil || chatsOwnerAccountRef == accountRef
+        }
+        private func makePresentedChatListSnapshot(
+            includeArchived: Bool, for accountRef: String
+        ) -> PresentedChatListSnapshotFfi {
             if let presentedChatListSnapshot {
                 if includeArchived { return presentedChatListSnapshot }
                 return PresentedChatListSnapshotFfi(
@@ -445,7 +451,7 @@
                 )
             }
             return makePresentedChatListSnapshot(
-                rows: chatListRows(includeArchived: includeArchived),
+                rows: ownsChats(accountRef) ? chatListRows(includeArchived: includeArchived) : [],
                 includeArchived: includeArchived
             )
         }

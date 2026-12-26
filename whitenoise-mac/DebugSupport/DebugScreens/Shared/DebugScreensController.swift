@@ -7,6 +7,7 @@
 
 #if DEBUG
     import AppKit
+    import Combine
     import SwiftUI
 
     @Observable
@@ -28,6 +29,8 @@
         @ObservationIgnored private var openWindow: OpenWindowAction?
         @ObservationIgnored private var opening: Task<Void, Never>?
         @ObservationIgnored private var tidying: Task<Void, Never>?
+        /// Its own, because a view stops listening once its window is closed.
+        @ObservationIgnored private var closing: AnyCancellable?
         @ObservationIgnored private weak var appOnScreen: DebugApp?
 
         init() {
@@ -139,6 +142,10 @@
             app = next
             openWindow?(id: whitenoise_macApp.mainWindowID)
             await waitUntilSettled(next)
+            if case .launching(failure: nil) = next.scenario.start {
+                // The app keeps its window unseen for the first second of a launch without a profile.
+                try? await Task.sleep(for: .seconds(1))
+            }
             guard !Task.isCancelled, app === next else { return }
             setVisible(true)
             if keepingPickerKey {
@@ -161,8 +168,8 @@
         private func waitUntilSettled(_ next: DebugApp) async {
             var frame = NSRect.null
             var steadyLooks = 0
-            for _ in 0..<60 where steadyLooks < 4 {
-                try? await Task.sleep(for: .milliseconds(40))
+            for _ in 0..<150 where steadyLooks < 10 {
+                try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled else { return }
                 // The app shows its window itself as it opens.
                 setVisible(false)
@@ -181,6 +188,8 @@
             guard isLaunch else { return }
             openWindow(id: DebugPickerView.id)
             tidying = Task { await keepWindowsTidy() }
+            closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+                .sink { [weak self] in self?.windowWillClose($0.object as? NSWindow) }
             move(0)
         }
 
@@ -191,7 +200,7 @@
             setVisible(isVisible)
         }
 
-        func windowWillClose(_ closed: NSWindow?) {
+        private func windowWillClose(_ closed: NSWindow?) {
             guard let closed else { return }
             if closed === window {
                 opening?.cancel()
@@ -232,12 +241,15 @@
                     // and screenshots are the point.
                     window.sharingType = .readOnly
                 }
-                // Settings has no id of its own to keep its place under, unlike the other windows.
-                if let settings = SettingsWindowIdentity.window, !settings.frameAutosaveName.isEmpty {
-                    settings.setFrameAutosaveName("")
-                }
+                if let settings = SettingsWindowIdentity.window { Self.leaveNoPlace(of: settings) }
                 try? await Task.sleep(for: .milliseconds(250))
             }
+        }
+
+        /// Settings has no id of its own to keep its place under, unlike the other windows: macOS would move
+        /// White Noise Dev's.
+        static func leaveNoPlace(of settings: NSWindow) {
+            if !settings.frameAutosaveName.isEmpty { settings.setFrameAutosaveName("") }
         }
     }
 #endif

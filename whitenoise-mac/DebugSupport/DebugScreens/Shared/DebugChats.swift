@@ -94,8 +94,9 @@
             }
         }()
 
-        /// Gives `owner` all the chats, as their admin.
+        /// Gives `owner`, and no other profile, all the chats, as their admin.
         static func install(on runtime: FakeMarmotRuntime, for owner: AccountSummaryFfi) {
+            runtime.chatsOwnerAccountRef = owner.label
             let me = Person(
                 id: owner.accountIdHex,
                 name: owner.accountIdHex == DebugFixtures.accountIdHex

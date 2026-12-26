@@ -96,6 +96,8 @@
             }
             await synchronizeAccountScope()
             await scenario.arrange(self)
+            // Nobody is watching yet for a profile that signed out.
+            if workspace.activeAccountId != session.accountScope?.account.id { await synchronizeAccountScope() }
         }
 
         /// The window is on screen: do what the user would.

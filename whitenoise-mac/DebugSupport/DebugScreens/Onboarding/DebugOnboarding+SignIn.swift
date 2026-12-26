@@ -32,7 +32,7 @@
                     "choose a profile", "The open profile signed out, and two others are still signed in.",
                     DebugScenario(
                         profiles: [DebugFixtures.account, DebugFixtures.otherAccount, DebugFixtures.thirdAccount],
-                        act: { app in
+                        arrange: { app in
                             guard let account = app.workspace.activeAccount else { return }
                             await app.workspace.signOutAccount(account)
                         }

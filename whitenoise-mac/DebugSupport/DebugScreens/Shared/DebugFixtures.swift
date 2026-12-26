@@ -68,6 +68,7 @@
             runtime.usageSettings.decision = .declined
             // As every released MarmotKit is.
             runtime.deviceGroupsEnabled = true
+            runtime.keepsPublishedProfiles = true
             return runtime
         }
 
@@ -141,4 +142,11 @@
         ) {}
     }
 
+    /// Keeps Launch at Login to itself.
+    final class DebugLaunchAtLoginService: LaunchAtLoginServicing {
+        private(set) var status = LaunchAtLoginStatus.notRegistered
+        func register() { status = .enabled }
+        func unregister() { status = .notRegistered }
+        func openSystemSettings() {}
+    }
 #endif

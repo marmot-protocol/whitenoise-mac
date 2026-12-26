@@ -33,6 +33,10 @@
                         DebugFixtures.otherMac(status: .leaving), moved,
                     ]
                 },
+                settings("couldn’t rename", "Click a device, change its name and press Done: it’s refused.") {
+                    $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
+                    $0.renameError = MarmotKitError.TransportClosed
+                },
                 settings("removing a device", "Removed here, not yet everywhere.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone(removalPending: true)]
                     $0.removedDeviceLeftoverChats = 3
@@ -74,6 +78,20 @@
                 settings("sign-in linked here before", "It’s missing from this Mac’s device list.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
                     $0.signIns = [DebugFixtures.signIn(wasLinkedHere: true)]
+                },
+                DebugScreen(
+                    "sign-in kept out of alerts", "It was marked as your own. Show in Alerts brings it back.",
+                    scenario(
+                        in: .settings,
+                        report: {
+                            $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]
+                            $0.signIns = [DebugFixtures.signIn()]
+                        },
+                        act: { $0.linking.setSignInIgnored(true, slotIdHex: DebugFixtures.unknownSlot) }
+                    )),
+                settings("started fresh", "“I Don’t Have Those Devices” was pressed.") {
+                    $0.signIns = [DebugFixtures.signIn(slot: DebugFixtures.phoneSlot, before: true, state: .notNow)]
+                    $0.startedFresh = true
                 },
                 settings("key may be stolen", "Both kinds of warning at once.") {
                     $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()]

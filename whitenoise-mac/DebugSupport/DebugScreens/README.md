@@ -21,8 +21,8 @@ quits with White Noise Dev, or when both of its windows are closed.
 `AGENTS.md` asks for one `White Noise Dev` at a time because two would share one set of data. This copy never
 opens that data, so the two can run side by side.
 
-Without White Noise Dev, start it with the launch argument `--debug-screens`, in Xcode's scheme or in a
-terminal. A sandboxed build can't pass that on, so its menu item is dimmed.
+Without White Noise Dev, start it with the launch arguments `--debug-screens -ApplePersistenceIgnoreState YES`,
+in Xcode's scheme or in a terminal. A sandboxed build can't pass that on, so its menu item is dimmed.
 
 ## This branch is never merged
 
@@ -55,8 +55,9 @@ and it doesn't cover `DebugScreensApp.swift`.
 
 The repository is public: no real names, keys, chats or screenshots of them. Debug Screens counts as a test
 run (`AppLaunchConfiguration.isRunningUnderTest`), so its files go to temporary folders, its preferences and
-its keys stay in memory, and it posts no notifications. From White Noise Dev it only reads the language and
-the appearance it starts in. macOS keeps the place of its windows under names of their own.
+its keys stay in memory, it posts no notifications, and Launch at Login changes nothing. Translate To lists
+only English and Spanish. From White Noise Dev it only reads the language and the appearance it starts in.
+macOS keeps the place of its windows under names of their own.
 
 ## Folders
 

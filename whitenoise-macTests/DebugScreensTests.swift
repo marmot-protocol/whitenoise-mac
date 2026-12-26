@@ -26,13 +26,16 @@ import Testing
 
     private static func place(of screen: DebugScreen, in section: String) -> Place {
         switch screen.name {
-        case "Welcome: adding another profile", "Setup: loading", "Group Changes: chat may be out of date",
+        case "Welcome: adding another profile", "Setup: loading", "Setup: couldn’t be read",
+            "Group Changes: chat may be out of date",
             "Group Changes: chat may be out of date, inviting", "Group Changes: last change not delivered":
             .sheet
         case "Sign In: this Mac was removed", "Remote Signer: this Mac was removed":
             .cardWithAlert
         case "Welcome: choose a profile":
             .window
+        case "Unlink and Sign Out: deleting a profile with other devices":
+            .settings
         default:
             switch section {
             case "Unlink and Sign Out": .cardWithAlert
@@ -153,6 +156,53 @@ import Testing
 
         #expect(app.runtime.onboardingState?.accountIdHex == app.workspace.activeAccount?.accountIdHex)
         #expect(app.addProfile.showsNewProfileSetup(in: app.workspace))
+        // Nor does it get the open one's chats.
+        let added = DebugFixtures.account.label
+        let open = DebugFixtures.otherAccount.label
+        #expect(try await app.runtime.presentedChatList(accountRef: added, includeArchived: true).rows.isEmpty)
+        #expect(try await !app.runtime.presentedChatList(accountRef: open, includeArchived: true).rows.isEmpty)
+    }
+
+    @Test func aNameSavedInSetupIsKept() async throws {
+        let app = DebugApp(try screen(named: "Setup Profile: no profile found").scenario)
+        defer { app.finish() }
+        await app.open()
+        var profile = DebugFixtures.profile("Maya")
+        profile.about = "Sails on weekends."
+        let account = DebugFixtures.account
+        _ = try await app.runtime.proposeOnboardingProfile(accountRef: account.label, profile: profile)
+        let proposal = try #require(app.runtime.onboardingState)
+
+        _ = try await app.runtime.approveOnboardingRepair(accountRef: account.label, revision: proposal.revision)
+
+        #expect(try app.runtime.userProfile(accountIdHex: account.accountIdHex) == profile)
+    }
+
+    /// The other profile's requests are its own: answering them there has to end them.
+    @Test func decliningAnotherProfilesRequestsEndsThem() async throws {
+        let app = DebugApp(try screen(named: "Sidebar Notices: repeated requests for another profile").scenario)
+        defer { app.finish() }
+        await app.open()
+        let other = DebugFixtures.otherAccount.label
+        #expect(try await !app.runtime.deviceLinkSnapshot(accountRef: other).prompts.isEmpty)
+
+        _ = try await app.runtime.declineDeviceLink(accountRef: other, promptId: DebugFixtures.promptId)
+
+        #expect(try await app.runtime.deviceLinkSnapshot(accountRef: other).prompts.isEmpty)
+    }
+
+    @Test func aChatsMissingHistoryCanBeDismissed() async throws {
+        let app = DebugApp(try screen(named: "Chat Recovery: missing history").scenario)
+        defer { app.finish() }
+        await app.open()
+        let scope = try #require(app.session.accountScope)
+        let safety = scope.safetyModel(groupIdHex: DebugFixtures.groupIdHex)
+        await safety.load(canModerate: false)
+        #expect(!safety.historyNoticeIds.isEmpty)
+
+        await safety.dismissHistoryNotice()
+
+        #expect(safety.historyNoticeIds.isEmpty)
     }
 
     @Test func aProfileThatWasntFinishedCanBe() async throws {
@@ -268,9 +318,14 @@ import Testing
                 && workspace.signUpCreatedAccountRef != nil
                 && workspace.signUpCreatedAccountRef == workspace.activeAccount?.accountRef
         case ("Sign In", _):
-            return workspace.authenticationMode == .login
+            let typed = workspace.loginIdentity
+            return workspace.authenticationMode == .login && typed.isEmpty == (title == "empty")
+                && LoginIdentityDraft(typed).isSubmittable == (title == "key entered" || title == "offline")
         case ("Create Profile", _):
             return workspace.authenticationMode == .signUp
+                && workspace.signUpDraft.isSubmittable == (title != "empty")
+                && (workspace.signUpDraft.image != nil) == (title == "with a photo")
+                && workspace.isUploadingProfileImage == (title == "preparing the photo")
         case (_, "link refused"):
             return signer.entryError != nil
         case (_, "permissions"):
@@ -289,6 +344,8 @@ import Testing
             return false
         default:
             return workspace.authenticationMode == .remoteSigner && signer.step == .enterLink
+                && signer.bunkerLink.isEmpty == (title == "empty")
+                && signer.draft.isSubmittable == (title == "link entered" || title == "offline")
         }
     }
 
@@ -304,10 +361,17 @@ import Testing
             return app.addProfile.showsNewProfileSetup(in: app.workspace)
                 && app.session.accountScope?.account.id != app.workspace.activeAccountId
         }
-        let isBusy = title == "preparing" || title == "approve in the browser"
+        if (section, title) == ("Setup", "couldn’t be read") {
+            return app.addProfile.showsNewProfileSetup(in: app.workspace) && setup.error != nil
+                && !setup.hasReadCheckpoint
+        }
+        let isChecking = title.hasPrefix("checking ") || title == "step skipped"
+        let isBusy = isChecking || title == "preparing" || title == "approve in the browser"
         // Pressed on that step's own screen.
         let openStep = title == "reconnecting the signer" ? .keyPackage : setupSteps[section]
-        guard let snapshot = setup.snapshot, snapshot == app.runtime.onboardingState, setup.isBusy == isBusy,
+        guard let snapshot = setup.snapshot, setup.isBusy == isBusy,
+            isChecking
+                ? snapshot.steps.contains(where: { $0.status == .checking }) : snapshot == app.runtime.onboardingState,
             setup.recoveryRequired == (section == "Setup Recovery"),
             snapshot.cancellationPending == (title == "closing sign-in"),
             (setup.error != nil) == (title == "check failed"), setup.reviewingStep == openStep
@@ -362,11 +426,14 @@ import Testing
     }
 
     private static func hasReachedLinking(_ title: String, in section: String, _ app: DebugApp) -> Bool {
-        if section == "Unlink and Sign Out" {
+        if section == "Unlink and Sign Out", title != "deleting a profile with other devices" {
             return app.session.wipeReportToShow != nil || app.session.deviceUnlinks.notice != nil
         }
         guard let scope = app.session.accountScope else { return false }
         let linking = scope.deviceLinking
+        if section == "Unlink and Sign Out" {
+            return app.settings.page == .deleteProfile && !linking.otherDevices.isEmpty
+        }
         let reported = app.runtime.deviceLinking
         let isUpToDate = linking.snapshot == reported.snapshot && linking.devices == reported.devices
         switch (section, title) {
@@ -383,6 +450,12 @@ import Testing
             return linking.actionError != nil
         case ("Devices Settings", "button failed"):
             return app.settings.page == .devices && linking.actionError != nil && isUpToDate
+        case ("Devices Settings", "chats that can’t sync yet"):
+            return app.settings.page == .devices && linking.closedChats.hasClosedChats && isUpToDate
+        case ("Devices Settings", "sign-in kept out of alerts"):
+            return app.settings.page == .devices && linking.isSignInIgnored(DebugFixtures.unknownSlot) && isUpToDate
+        case ("Devices Settings", "started fresh"):
+            return app.settings.page == .devices && linking.startedFresh && isUpToDate
         case ("Devices Settings", "approved device still joining"):
             return app.settings.page == .devices && linking.approvedLinkStillJoining
         case ("Devices Settings", "reset done"):
@@ -423,8 +496,12 @@ import Testing
         case ("Chats After Linking", "earlier messages arriving"), ("Chats After Linking", "still trying"):
             return linking.historyImportState(groupIdHex: DebugFixtures.groupIdHex) != nil
         case ("Chats After Linking", "end of synced history"):
-            return scope.selectedConversationModel?.snapshot?.messages.contains { $0.timeline.importedFrom != nil }
-                == true
+            let messages = scope.selectedConversationModel?.snapshot?.messages.map(\.timeline) ?? []
+            return messages.contains { $0.importedFrom != nil }
+                && messages.contains {
+                    if case .backup = $0.historyImportProvenance { return true }
+                    return false
+                }
         case ("Chats After Linking", _):
             return linking.linkedEmptyState != nil && isUpToDate
         case ("Linked Devices in Chat Info", _):

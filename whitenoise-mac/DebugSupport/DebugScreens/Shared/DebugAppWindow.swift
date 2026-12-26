@@ -25,9 +25,6 @@
             }
             .background { DebugWindowReader { controller.window = $0 } }
             .onAppear { controller.windowDidAppear(openWindow: openWindow) }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) {
-                controller.windowWillClose($0.object as? NSWindow)
-            }
         }
     }
 
@@ -37,15 +34,18 @@
         var body: some View {
             // Only while it is open. A closed window keeps its content, and Settings takes on whatever
             // window it is put in.
-            if let app = controller.app, app.settings.isPresented {
-                SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
-                    .id(ObjectIdentifier(app))
-            } else {
-                Color.clear
-                    .frame(
-                        width: MessagesLayout.settingsWindowSize.width,
-                        height: MessagesLayout.settingsWindowSize.height)
+            Group {
+                if let app = controller.app, app.settings.isPresented {
+                    SettingsWindowView(coordinator: app.settings, workspace: app.workspace, session: app.session)
+                        .id(ObjectIdentifier(app))
+                } else {
+                    Color.clear
+                        .frame(
+                            width: MessagesLayout.settingsWindowSize.width,
+                            height: MessagesLayout.settingsWindowSize.height)
+                }
             }
+            .background { DebugWindowReader { DebugScreensController.leaveNoPlace(of: $0) } }
         }
     }
 

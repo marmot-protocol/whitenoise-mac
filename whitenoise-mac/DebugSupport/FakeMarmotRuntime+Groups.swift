@@ -148,6 +148,12 @@
             dismissedHistoryNoticeIds.append(noticeId)
             guard let index = historyNoticeRecords.firstIndex(where: { $0.noticeId == noticeId }) else { return false }
             historyNoticeRecords.remove(at: index)
+            // The chat it was about names it too.
+            for (groupId, var status) in groupRecoveryStatuses where status.historyNoticeIds.contains(noticeId) {
+                status.historyNoticeIds.removeAll { $0 == noticeId }
+                status.historyMayBeIncomplete = !status.historyNoticeIds.isEmpty
+                groupRecoveryStatuses[groupId] = status
+            }
             return true
         }
         func accountRecoveryStatus(accountRef: String) async throws -> AccountRecoveryStatusFfi {

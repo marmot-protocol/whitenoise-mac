@@ -44,15 +44,22 @@
                         await app.session.signInForAddProfile(
                             app.addProfile, in: app.workspace, presentationID: presentationID)
                     }),
-                setup(
-                    "checking first step", "Right after signing in.",
-                    DebugSetup.step(.profile, .checking), opensStep: false),
-                setup(
-                    "checking later step", "Some steps are done, one is being checked.",
-                    DebugSetup.step(.inboxRelays, .checking), opensStep: false),
-                setup(
-                    "checking last step", "Only secure messaging is left.",
-                    DebugSetup.step(.keyPackage, .checking), opensStep: false),
+                DebugScreen(
+                    "couldn’t be read", "A new profile was added, but its setup didn’t load. Try Again works.",
+                    addingProfile { app in
+                        await app.wait { app.onboarding?.hasReadCheckpoint == true }
+                        guard let presentationID = app.addProfile.presentationID else { return }
+                        app.runtime.onboardingReadError = .TransportClosed
+                        app.workspace.showLogin()
+                        app.workspace.loginIdentity = DebugFixtures.privateKey
+                        await app.session.signInForAddProfile(
+                            app.addProfile, in: app.workspace, presentationID: presentationID)
+                        await app.wait { app.onboarding?.error != nil }
+                        app.runtime.onboardingReadError = nil
+                    }),
+                checking("checking first step", "Right after signing in.", .profile),
+                checking("checking later step", "Some steps are done, one is being checked.", .inboxRelays),
+                checking("checking last step", "Only secure messaging is left.", .keyPackage),
                 setup(
                     "can be skipped", "No profile was found. It can be skipped.",
                     DebugSetup.addProfile, opensStep: false
@@ -69,7 +76,7 @@
                     opensStep: false),
                 DebugScreen(
                     "step skipped", "The profile was skipped and setup went on.",
-                    scenario(setup: .init(snapshot: skippedProfile))),
+                    scenario(setup: .init(snapshot: skippedProfile), script: DebugSetupScript(checksForever: true))),
                 DebugScreen(
                     "check failed", "Setup couldn’t run. Try Again starts it once more.",
                     scenario(
@@ -100,8 +107,17 @@
             ]
         }
 
+        /// Setup starts the check by itself, and it goes on until another state is chosen.
+        private static func checking(_ title: String, _ note: String, _ step: OnboardingStepFfi) -> DebugScreen {
+            DebugScreen(
+                title, note,
+                scenario(
+                    setup: .init(snapshot: DebugSetup.snapshot(at: DebugSetup.step(step, .pending))),
+                    script: DebugSetupScript(checksForever: true)))
+        }
+
         private static var skippedProfile: OnboardingSnapshotFfi {
-            var snapshot = DebugSetup.snapshot(at: DebugSetup.step(.relays, .checking))
+            var snapshot = DebugSetup.snapshot(at: DebugSetup.step(.relays, .pending))
             snapshot.steps[0] = DebugSetup.step(.profile, .skipped)
             snapshot.steps[1] = DebugSetup.step(.follows, .skipped)
             return snapshot

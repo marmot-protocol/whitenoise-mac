@@ -395,6 +395,8 @@
         /// The setup a sign-in starts when there is none yet, for the debug screens. Nil keeps the default,
         /// one that is finished already.
         var onboardingStateOnBegin: OnboardingSnapshotFfi?
+        /// Thrown by reading a profile's setup.
+        var onboardingReadError: MarmotKitError?
         var begunOnboardingIdentities: [String] = []
         /// Thrown by `beginOnboarding` instead of starting one, for a test of how a refused sign-in
         /// is reported.
@@ -1171,7 +1173,16 @@
         var didReachSetAccountRelaysGate: Bool {
             setAccountRelaysGate.didReach
         }
-        var profilesByAccountId: [String: UserProfileMetadataFfi] = [:]
+        private var _profilesByAccountId: [String: UserProfileMetadataFfi] = [:]
+        var profilesByAccountId: [String: UserProfileMetadataFfi] {
+            get { recordedStateLock.withLock { _profilesByAccountId } }
+            set { recordedStateLock.withLock { _profilesByAccountId = newValue } }
+        }
+        /// Shows a profile as it was last published, for the debug screens. Otherwise an installed one stays
+        /// as it is.
+        var keepsPublishedProfiles = false
+        /// The only profile `groups` belong to, for the debug screens. Nil gives every profile the same chats.
+        var chatsOwnerAccountRef: String?
         var normalizedMembersByRef: [String: MemberRefFfi] = [:]
         var groupDetailsById: [String: GroupDetailsFfi] = [:]
         var groupManagementStateById: [String: GroupManagementStateFfi] = [:]

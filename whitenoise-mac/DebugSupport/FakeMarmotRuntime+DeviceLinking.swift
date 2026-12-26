@@ -88,9 +88,17 @@
         fileprivate func recordCompromiseDismissal() { compromiseDismissCount += 1 }
         fileprivate func recordKeyPackageRotation() { keyPackageRotationCount += 1 }
 
-        fileprivate func updatePrompt(_ promptId: String, to state: DeviceLinkPromptStateFfi) {
-            guard let index = snapshot.prompts.firstIndex(where: { $0.promptId == promptId }) else { return }
-            snapshot.prompts[index].state = state
+        /// Changes what `accountRef` reports: its own snapshot when it has one, as reading does.
+        fileprivate func updateSnapshot(
+            for accountRef: String, _ change: (inout DeviceLinkSnapshotFfi) -> Void
+        ) -> DeviceLinkSnapshotFfi {
+            guard var own = snapshotsByAccountRef[accountRef] else {
+                change(&snapshot)
+                return snapshot
+            }
+            change(&own)
+            snapshotsByAccountRef[accountRef] = own
+            return own
         }
 
         fileprivate func updateDevice(_ slotIdHex: String, _ change: (inout LinkedDeviceFfi) -> Void) {
@@ -116,20 +124,17 @@
 
         func startDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            deviceLinking.snapshot.newDevice = .waitingForAnswer
-            return deviceLinking.snapshot
+            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .waitingForAnswer }
         }
 
         func confirmDeviceLinkMatch(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            deviceLinking.snapshot.newDevice = .waitingForOtherDevice
-            return deviceLinking.snapshot
+            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .waitingForOtherDevice }
         }
 
         func cancelDeviceLink(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
-            deviceLinking.snapshot.newDevice = .ended(reason: .cancelled)
-            return deviceLinking.snapshot
+            return deviceLinking.updateSnapshot(for: accountRef) { $0.newDevice = .ended(reason: .cancelled) }
         }
 
         func linkDevice(
@@ -137,8 +142,10 @@
         ) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
             deviceLinking.recordLink((promptId, label, addToAllChats, bringHistory))
-            deviceLinking.updatePrompt(promptId, to: .linking)
-            let reply = deviceLinking.snapshot
+            let reply = deviceLinking.updateSnapshot(for: accountRef) { snapshot in
+                guard let index = snapshot.prompts.firstIndex(where: { $0.promptId == promptId }) else { return }
+                snapshot.prompts[index].state = .linking
+            }
             await deviceLinking.linkReplyGate.passIfArmed()
             return reply
         }
@@ -147,8 +154,7 @@
             await deviceLinking.declineGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordDecline(promptId)
-            deviceLinking.snapshot.prompts.removeAll { $0.promptId == promptId }
-            return deviceLinking.snapshot
+            return deviceLinking.updateSnapshot(for: accountRef) { $0.prompts.removeAll { $0.promptId == promptId } }
         }
 
         func dismissDeviceGroupMoveSibling(accountRef: String, moveId: String, slotIdHex: String) async throws
@@ -156,18 +162,17 @@
         {
             try deviceLinking.act()
             deviceLinking.recordMoveDismissal((moveId, slotIdHex))
-            if let index = deviceLinking.snapshot.moves.firstIndex(where: { $0.moveId == moveId }) {
-                deviceLinking.snapshot.moves[index].oldSiblings.removeAll { $0.slotIdHex == slotIdHex }
+            return deviceLinking.updateSnapshot(for: accountRef) { snapshot in
+                guard let index = snapshot.moves.firstIndex(where: { $0.moveId == moveId }) else { return }
+                snapshot.moves[index].oldSiblings.removeAll { $0.slotIdHex == slotIdHex }
             }
-            return deviceLinking.snapshot
         }
 
         func resetDeviceGroupForRepair(accountRef: String) async throws -> DeviceLinkSnapshotFfi {
             try deviceLinking.act()
             deviceLinking.recordReset()
-            deviceLinking.snapshot.deviceGroupStalled = false
             deviceLinking.devices = []
-            return deviceLinking.snapshot
+            return deviceLinking.updateSnapshot(for: accountRef) { $0.deviceGroupStalled = false }
         }
 
         func linkedDevices(accountRef: String) async throws -> [LinkedDeviceFfi] {

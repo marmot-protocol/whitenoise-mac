@@ -204,6 +204,10 @@
                 DebugScreen(
                     "this Mac was unlinked", "Another device removed this Mac.",
                     DebugScenario(start: .signedOut, profiles: [DebugFixtures.makeAccount(unlinked: true)])),
+                DebugScreen(
+                    "deleting a profile with other devices",
+                    "They keep the chats. Sign Out in the sidebar says so too, once its option is on.",
+                    deletingProfile),
                 wipe("signed out, devices not told", "The other devices couldn’t be reached.") {
                     $0.siblingsNotReached = true
                 },
@@ -220,6 +224,13 @@
                     $0.localCleanup = LocalCleanupReportFfi(completed: false, reason: "debug")
                 },
             ]
+        }
+
+        private static var deletingProfile: DebugScenario {
+            var scenario = scenario(
+                in: .settings, report: { $0.devices = [DebugFixtures.thisMac(), DebugFixtures.phone()] })
+            scenario.settingsPage = .deleteProfile
+            return scenario
         }
 
         private static func wipe(

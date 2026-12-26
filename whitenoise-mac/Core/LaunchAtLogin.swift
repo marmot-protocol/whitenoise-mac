@@ -65,9 +65,17 @@ final class LaunchAtLoginController {
     private(set) var errorMessage: String?
 
     init(service: (any LaunchAtLoginServicing)? = nil) {
-        let service = service ?? SystemLaunchAtLoginService()
+        let service = service ?? Self.makeServiceForCurrentProcess()
         self.service = service
         self.status = service.status
+    }
+
+    private static func makeServiceForCurrentProcess() -> any LaunchAtLoginServicing {
+        #if DEBUG
+            // Debug Screens is the same app to macOS, so the login item is White Noise Dev's.
+            if AppLaunchConfiguration.isDebugScreens { return DebugLaunchAtLoginService() }
+        #endif
+        return SystemLaunchAtLoginService()
     }
 
     var isEnabled: Bool {
