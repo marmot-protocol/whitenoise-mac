@@ -315,6 +315,46 @@ struct DebugScreensBrowseTests {
         if outline.selectedRow >= 0 {
             #expect((outline.item(atRow: outline.selectedRow) as? DebugBrowserNode)?.name == "Sign In: key")
         }
+        browser.click("Sign In: empty", visible: browser.ordered, shift: true, command: false)
+        #expect(browser.selected == ["Sign In: key", "Sign In: visible", "Sign In: empty"])
+    }
+
+    @Test func searchOnlyChangesTheChosenAreaWhenAResultIsOpened() {
+        let browser = browser()
+        browser.chooseArea("Other")
+        browser.search = "entry-preview"
+        #expect(browser.area == "Onboarding")
+        browser.search = ""
+        #expect(browser.area == "Other")
+        #expect(browser.active == nil)
+        browser.search = "entry-preview"
+        browser.click("Sign In: key", visible: browser.ordered, shift: false, command: false)
+        browser.search = ""
+        #expect(browser.area == "Onboarding")
+        #expect(browser.selected == ["Sign In: key"])
+    }
+
+    @Test func downArrowContinuesAfterThePreviewEvenWhenItsScreenIsFolded() throws {
+        let browser = browser()
+        let outline = DebugStateOutline(frame: NSRect(x: 0, y: 0, width: 340, height: 300))
+        outline.configure()
+        browser.reveal("Setup: first")
+        outline.update(browser)
+        browser.reveal("Sign In: visible")
+        outline.update(browser)
+        let screens = browser.groups.flatMap(\.children)
+        let signIn = try #require(screens.first { $0.title == "Sign In" })
+        let setup = try #require(screens.first { $0.title == "Setup" })
+        outline.collapseItem(signIn)
+        try #require(outline.isItemExpanded(setup))
+        try #require(browser.active == "Sign In: visible")
+        let down = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: 125))
+        outline.keyDown(with: down)
+        #expect(browser.active == "Sign In: empty")
+        #expect(outline.isItemExpanded(signIn))
     }
 
     @Test(arguments: [true, false])

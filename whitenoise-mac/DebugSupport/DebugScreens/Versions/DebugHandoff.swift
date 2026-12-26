@@ -61,15 +61,23 @@
             guard DebugDesignFiles.root != nil else { return }
             Task {
                 // AppKit may veto termination during the sheet dismissal animation.
+                var dismissing = Set<ObjectIdentifier>()
                 for _ in 0..<40 {
                     let parents = NSApp.windows.filter { $0.attachedSheet != nil }
                     if parents.isEmpty { break }
                     for window in parents {
-                        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+                        guard let sheet = window.attachedSheet, sheet.attachedSheet == nil,
+                            dismissing.insert(ObjectIdentifier(sheet)).inserted
+                        else { continue }
+                        window.endSheet(sheet)
                     }
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 NSApp.terminate(nil)
+                // Only the outgoing or failed fixture process reaches here. It has no documents
+                // or unsaved edits. A cancelled termination must not leave a second picker.
+                try? await Task.sleep(for: .seconds(1))
+                exit(EXIT_SUCCESS)
             }
         }
 

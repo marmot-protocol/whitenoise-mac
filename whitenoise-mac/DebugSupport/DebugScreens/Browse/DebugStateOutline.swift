@@ -50,7 +50,7 @@
             let filtering = filterRequest != browser.filterRequest
             let reset = area != browser.area || search != browser.search
             let cleared = filtering && (!browser.filtering || (!search.isEmpty && browser.search.isEmpty))
-            let reveal = revealRequest != browser.revealRequest || cleared
+            let reveal = revealRequest != browser.revealRequest || cleared || (filtering && area != browser.area)
             if reset || filtering || content.first !== groups.first {
                 let anchors = reset ? [] : scrollAnchors()
                 let previousOrigin = visibleRect.origin
@@ -217,13 +217,16 @@
                 return
             }
             let down = event.keyCode == 125
-            if let browser, browser.activeWasMoved || visibleNames.isEmpty {
+            let index = browser?.active.flatMap { name in
+                (0..<numberOfRows).first { node(at: $0)?.name == name }
+            }
+            // A folded screen hides the row but keeps its live preview. Continue from
+            // that state, even when an unrelated screen is still expanded.
+            if let browser, browser.activeWasMoved || (index == nil && (browser.active != nil || visibleNames.isEmpty))
+            {
                 browser.move(down ? 1 : -1)
                 update(browser)
                 return
-            }
-            let index = browser?.active.flatMap { name in
-                (0..<numberOfRows).first { node(at: $0)?.name == name }
             }
             var next = index ?? (down ? -1 : numberOfRows)
             repeat {

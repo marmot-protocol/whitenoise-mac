@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -5,6 +6,45 @@ import Testing
 
 @MainActor
 struct DebugScreensVersionTests {
+    @Test func stalledVersionLookupKeepsLastAnswerAndAllowsAnotherRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let bin = root.appending(path: "bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = bin.appending(path: "versions.py")
+        let reply = #"print('{"schema":1,"versions":[],"merged":[],"included":["first"]}')"#
+        try reply.write(to: script, atomically: true, encoding: .utf8)
+        let versions = DebugVersions(current: nil, catalogRoot: root)
+        await versions.refresh()
+        try #require(versions.list?.included == ["first"])
+
+        // Simulate a Git child that holds stdout open while the version tool waits for it.
+        let stalled = """
+            from pathlib import Path
+            import subprocess
+            child = subprocess.Popen(["/bin/sleep", "15"])
+            Path(__file__).with_name("child").write_text(str(child.pid))
+            child.wait()
+            """
+        try stalled.write(to: script, atomically: true, encoding: .utf8)
+        let start = ContinuousClock.now
+        await versions.refresh()
+        #expect(start.duration(to: ContinuousClock.now) < .seconds(10))
+        #expect(versions.list?.included == ["first"])
+        #expect(versions.unavailable != nil)
+        let child = try String(contentsOf: bin.appending(path: "child"), encoding: .utf8)
+        let pid = try #require(pid_t(child))
+        for _ in 0..<50 where kill(pid, 0) == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(kill(pid, 0) != 0)
+
+        try reply.replacingOccurrences(of: "first", with: "next").write(to: script, atomically: true, encoding: .utf8)
+        await versions.refresh()
+        #expect(versions.unavailable == nil)
+        #expect(versions.list?.included == ["next"])
+    }
+
     @Test func aCachedBuildMustStayInsideItsOwnFolder() throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()

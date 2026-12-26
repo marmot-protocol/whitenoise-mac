@@ -142,7 +142,7 @@
                 }
                 let elsewhere = names.filter { browser.rows[$0]?.detail != nil }
                 let recheck = names.count == 1 && !elsewhere.isEmpty
-                if status == .ready, recheck, let name = names.first, snapshot.states[name]?.status == .ready {
+                if status == .ready, recheck {
                     let alert = NSAlert()
                     alert.messageText = "Mark ready in this version?"
                     alert.informativeText = "This replaces the earlier fix references for this state."

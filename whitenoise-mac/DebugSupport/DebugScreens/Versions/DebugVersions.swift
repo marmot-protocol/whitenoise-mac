@@ -1,6 +1,7 @@
 // coverage:ignore-file
 #if DEBUG
     import AppKit
+    import Darwin
     import SwiftUI
 
     enum DebugDesignFiles {
@@ -79,9 +80,11 @@
         var notice: String?
         var unavailable: String?
         @ObservationIgnored private var loading = false
+        private let catalogRoot: URL?
 
-        init(current: DebugBuild? = DebugBuild.read(.main)) {
+        init(current: DebugBuild? = DebugBuild.read(.main), catalogRoot: URL? = DebugDesignFiles.root) {
             self.current = current
+            self.catalogRoot = catalogRoot
         }
 
         var entry: DebugVersionList.Item? { list?.versions.first { $0.branch == current?.branch } }
@@ -102,7 +105,7 @@
 
         func refresh(fixes: Set<String>? = nil) async {
             if let fixes { self.fixes = fixes }
-            guard !loading, building == nil, let root = DebugDesignFiles.root else { return }
+            guard !loading, building == nil, let root = catalogRoot else { return }
             loading = true
             defer { loading = false }
             do {
@@ -116,7 +119,8 @@
                         "--fixes", self.fixes.sorted().joined(separator: ","),
                     ]
                 }
-                let data = try await Self.run(root, arguments)
+                // A slow Git query must not hold the first state offscreen indefinitely.
+                let data = try await Self.run(root, arguments, deadline: .now() + .seconds(4))
                 let result = try JSONDecoder().decode(DebugVersionList.self, from: data)
                 guard result.schema == 1 else { throw DebugBuildError(message: "Update the version tools.") }
                 if !switching { list = result }
@@ -155,33 +159,57 @@
             }
         }
 
-        nonisolated private static func run(_ root: URL, _ arguments: [String]) async throws -> Data {
-            try await Task.detached(priority: .utility) {
-                let script = root.appending(path: "bin/versions.py")
-                guard FileManager.default.fileExists(atPath: script.path) else {
-                    throw DebugBuildError(message: "Install the Debug Screens version tools.")
+        nonisolated private static func run(
+            _ root: URL, _ arguments: [String], deadline: DispatchTime = .distantFuture
+        ) async throws -> Data {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result { try invoke(root, arguments, deadline: deadline) })
                 }
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-                process.arguments = [script.path] + arguments
-                let output = Pipe()
-                process.standardOutput = output
-                let errors = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-                try Data().write(to: errors, options: .withoutOverwriting)
-                defer { try? FileManager.default.removeItem(at: errors) }
-                let log = try FileHandle(forWritingTo: errors)
-                defer { try? log.close() }
-                process.standardError = log
-                try process.run()
-                let data = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else {
-                    let detail = try String(contentsOf: errors, encoding: .utf8)
-                    throw DebugBuildError(
-                        message: detail.isEmpty ? "Couldn’t load this version." : String(detail.suffix(1200)))
+            }
+        }
+
+        nonisolated private static func invoke(_ root: URL, _ arguments: [String], deadline: DispatchTime) throws
+            -> Data
+        {
+            let script = root.appending(path: "bin/versions.py")
+            guard FileManager.default.fileExists(atPath: script.path) else {
+                throw DebugBuildError(message: "Install the Debug Screens version tools.")
+            }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            process.arguments = [script.path] + arguments
+            // A stalled descendant can hold a pipe open even after the launcher exits.
+            let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try Data().write(to: output, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: output) }
+            let catalog = try FileHandle(forWritingTo: output)
+            defer { try? catalog.close() }
+            process.standardOutput = catalog
+            let errors = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try Data().write(to: errors, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: errors) }
+            let log = try FileHandle(forWritingTo: errors)
+            defer { try? log.close() }
+            process.standardError = log
+            let finished = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in finished.signal() }
+            try process.run()
+            guard finished.wait(timeout: deadline) == .success else {
+                // Stop the read-only lookup and its Git subprocess together. Never target
+                // our own process group if the launcher didn't create a private one.
+                let pid = process.processIdentifier
+                if pid > 1, process.isRunning {
+                    kill(getpgid(pid) == pid ? -pid : pid, SIGKILL)
                 }
-                return data
-            }.value
+                throw DebugBuildError(message: "Checking versions took too long. Trying again soon.")
+            }
+            guard process.terminationStatus == 0 else {
+                let detail = try String(contentsOf: errors, encoding: .utf8)
+                throw DebugBuildError(
+                    message: detail.isEmpty ? "Couldn’t load this version." : String(detail.suffix(1200)))
+            }
+            return try Data(contentsOf: output)
         }
     }
 

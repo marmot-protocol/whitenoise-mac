@@ -85,6 +85,8 @@
         private(set) var filterRequest = UUID()
         private let catalog: DebugBrowserCatalog
         private let names: Set<String>
+        /// Search can temporarily show another area without changing where browsing resumes.
+        private var preferredArea = ""
         private var rangeAnchor: String?
         private var hiddenSelection: String?
         /// Keep both neighbors from the moment of selection. The next action can move the
@@ -97,6 +99,7 @@
             catalog = index
             names = Set(index.groups.flatMap(\.entries).map(\.name))
             rebuild(filtering: true)
+            preferredArea = area
         }
 
         var groups: [DebugBrowserNode] { pages[area] ?? [] }
@@ -104,6 +107,8 @@
         var filtering: Bool { filter != .all || changedOnly || !search.isEmpty }
 
         func chooseArea(_ title: String) {
+            if preferredArea != title { hiddenSelection = nil }
+            preferredArea = title
             guard title != area else { return }
             area = title
             hiddenSelection = nil
@@ -191,6 +196,7 @@
         }
 
         private func remember(_ name: String) {
+            preferredArea = area
             hiddenSelection = nil
             active = name
             priorOrder = ordered
@@ -222,19 +228,12 @@
             }
             areas = titles
             pages = remaining.merging(finished, uniquingKeysWith: +)
-            if filtering, let hiddenSelection, hiddenSelection == active,
-                let restored = titles.first(where: {
-                    pages[$0]?.contains { $0.shown.contains(hiddenSelection) } == true
-                })
-            {
-                area = restored
+            if filtering, titles.contains(preferredArea) {
+                area = preferredArea
             } else if !titles.contains(area), filtering || !groups.contains(where: { $0.area == area }) {
                 area = titles.first ?? area
             }
-            if filtering {
-                filterRequest = UUID()
-                rangeAnchor = nil
-            }
+            if filtering { filterRequest = UUID() }
             let shown = Set(self.groups.flatMap(\.shown))
             // A temporary search with no matches can hide the preview's highlight. Restore
             // just that single selection, never a batch or a Command-deselected row.
@@ -246,6 +245,13 @@
                 }
             }
             selected.formIntersection(shown)
+            if filtering {
+                if selected.count == 1 {
+                    rangeAnchor = selected.first
+                } else if rangeAnchor.map(selected.contains) != true {
+                    rangeAnchor = nil
+                }
+            }
         }
 
         private func makeNode(

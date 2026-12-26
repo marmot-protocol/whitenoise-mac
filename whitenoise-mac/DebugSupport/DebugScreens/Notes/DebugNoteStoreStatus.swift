@@ -66,7 +66,7 @@
                 }
 
                 let after: [String: DebugNoteUndo.Row] = before.mapValues { row in
-                    let replace = recheck && names.count == 1 && row.status == status
+                    let replace = recheck && names.count == 1
                     if row.status == status, !replace, status == .ready || status == .settled { return row }
                     var next = row
                     next.status = status

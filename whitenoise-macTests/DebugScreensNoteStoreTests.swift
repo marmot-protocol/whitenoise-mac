@@ -251,10 +251,15 @@ nonisolated struct DebugScreensNoteStoreTests {
         #expect(try store.load().states["Sign In"]?.version == fix)
     }
 
-    @Test func explicitlyCheckingReadyAgainReplacesOnlyThatSharedTarget() throws {
+    @Test(arguments: [true, false]) func explicitlyCheckingReadyAgainReplacesOnlyThatSharedTarget(afterClear: Bool)
+        throws
+    {
         defer { try? FileManager.default.removeItem(at: store.root) }
         let comment = try store.publish(draft(["Sign In", "Loading"]))
         try store.ready(id: comment.id, revision: comment.revision, version: fix)
+        if afterClear {
+            _ = try store.setStatus(nil, names: ["Sign In"], version: source, expected: store.load())
+        }
         let change = try store.setStatus(
             .ready, names: ["Sign In"], version: source, expected: store.load(), recheck: true)
         let result = try #require(try store.load().comments.first)
