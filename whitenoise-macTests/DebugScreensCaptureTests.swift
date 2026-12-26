@@ -47,6 +47,9 @@ struct DebugScreensCaptureTests {
                 {
                     try await checkPin(host, on: root.attachedSheet ?? root, name: name)
                 }
+                if name == "Chat List Filters: panel open" {
+                    try await checkClosingPanel(host, name: name, picture: picture)
+                }
                 try picture.png.write(to: destination.appendingPathComponent(name + ".png"))
             } catch {
                 Issue.record("Capture failed for \(name): \(error)")
@@ -54,16 +57,43 @@ struct DebugScreensCaptureTests {
         }
     }
 
-    private func checkPin(_ host: HostedDebugApp, on target: NSWindow, name: String) async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func makeSession(_ name: String, directory: URL) -> DebugAnnotationSession {
         let board = DebugReviewBoard(
             root: directory,
             build: .init(
                 id: "sample", branch: "develop", inputs: ["develop": "sample"], builtAt: 0,
                 app: "", areas: [], screens: [], shared: false))
         board.browser.reveal(name)
-        let session = DebugAnnotationSession(board: board)
+        return DebugAnnotationSession(board: board)
+    }
+
+    private func checkClosingPanel(_ host: HostedDebugApp, name: String, picture: DebugWindowPicture) async throws {
+        let panel = try #require(DebugWindowPicture.layers(of: host.main).dropFirst().first)
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let session = makeSession(name, directory: directory)
+        defer { session.detach() }
+        session.sync(isActive: true) { (host.app, name, "light") }
+        try await Task.sleep(for: .milliseconds(900))
+        session.sync(isActive: true) { (host.app, name, "light") }
+        // A command shortcut closes the floating filter before Add Comment runs.
+        panel.orderOut(nil)
+        session.choose(nil, fromShortcut: true)
+        try #require(await host.settle { session.draft != nil || session.board.issue != nil })
+        let draft = try #require(session.draft)
+        #expect(draft.window == "Main/Panel snapshot")
+        let saved = try #require(NSBitmapImageRep(data: draft.picture))
+        let original = try #require(NSBitmapImageRep(data: picture.png))
+        #expect(saved.pixelsHigh == original.pixelsHigh)
+        #expect(saved.pixelsWide == original.pixelsWide)
+        try session.finishWriting()
+    }
+
+    private func checkPin(_ host: HostedDebugApp, on target: NSWindow, name: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let session = makeSession(name, directory: directory)
+        let board = session.board
         defer { session.detach() }
         session.sync { (host.app, name, "light") }
         session.choose(.pin)

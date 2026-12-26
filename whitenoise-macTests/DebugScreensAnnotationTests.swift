@@ -49,6 +49,28 @@ struct DebugScreensAnnotationTests {
         #expect(board.notes.openCount(other) == 1)
     }
 
+    @Test func aDraftBecomesEditableAgainWhenItsFileReturns() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DebugNoteStore(root: root)
+        let saved = try store.saveDraft(
+            .init(
+                names: ["Example"], captured: "Example",
+                version: .init(branch: "develop", inputs: [:]), window: "Main", theme: "light",
+                mark: nil, picture: Data([1]), text: "Keep this draft"))
+        let file = root.appending(path: "draft.json")
+        let original = try Data(contentsOf: file)
+        try Data(#"{"schema":2}"#.utf8).write(to: file)
+        let session = DebugAnnotationSession(board: DebugReviewBoard(root: root, build: nil))
+        session.retryDraftIfNeeded()
+        #expect(session.draft == nil)
+        #expect(session.board.issue != nil)
+        try original.write(to: file)
+        session.retryDraftIfNeeded()
+        #expect(session.draft == saved)
+        #expect(session.board.issue == nil)
+    }
+
     @Test func saveRetriesTheLastEditWhenStorageBecomesAvailableAgain() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

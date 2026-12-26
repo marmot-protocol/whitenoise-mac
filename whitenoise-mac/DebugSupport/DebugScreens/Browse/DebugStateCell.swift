@@ -22,14 +22,16 @@
             title.lineBreakMode = .byTruncatingTail
             title.setContentHuggingPriority(.defaultLow, for: .horizontal)
             title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            let caption = NSFont.preferredFont(forTextStyle: .caption1)
+            detail.font = .monospacedDigitSystemFont(ofSize: caption.pointSize, weight: .regular)
             detail.textColor = .secondaryLabelColor
             detail.lineBreakMode = .byTruncatingTail
-            count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+            count.font = .monospacedDigitSystemFont(
+                ofSize: NSFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .semibold)
             count.textColor = DebugMarkCanvas.ink
             for image in [sun, moon, symbol] {
                 image.contentTintColor = .secondaryLabelColor
-                image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+                image.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: caption.pointSize, weight: .regular)
             }
             sun.image = NSImage(systemSymbolName: "sun.max", accessibilityDescription: "Seen in Light")
             moon.image = NSImage(systemSymbolName: "moon", accessibilityDescription: "Seen in Dark")
@@ -45,9 +47,9 @@
 
         func configure(_ node: DebugBrowserNode, status: DebugBrowserStatus?) {
             title.stringValue = node.title
-            title.font = .systemFont(ofSize: 13)
+            title.font = .preferredFont(forTextStyle: .body)
             title.textColor = .labelColor
-            if case .group = node.id { title.font = .systemFont(ofSize: 13, weight: .semibold) }
+            if case .group = node.id { title.font = .preferredFont(forTextStyle: .headline) }
             if case .settled = node.id { title.textColor = .secondaryLabelColor }
             let value = status ?? DebugBrowserStatus()
             detail.stringValue = value.detail ?? node.progress ?? ""

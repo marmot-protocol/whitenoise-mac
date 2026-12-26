@@ -88,6 +88,7 @@
                     guard !Task.isCancelled else { return }
                     guard controller.annotations.draft == nil else { continue }
                     controller.board.refresh()
+                    controller.annotations.retryDraftIfNeeded()
                     guard let name = controller.visibleForReview, NSApp.isActive
                     else {
                         last = nil

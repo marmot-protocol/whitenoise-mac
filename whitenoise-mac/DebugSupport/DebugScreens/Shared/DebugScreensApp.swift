@@ -146,7 +146,7 @@
                     .disabled(!controller.annotations.canDraw || controller.changingVersion)
                 }
                 Button {
-                    controller.annotations.choose(nil)
+                    controller.annotations.choose(nil, fromShortcut: true)
                 } label: {
                     Text(verbatim: "Add Comment")
                 }

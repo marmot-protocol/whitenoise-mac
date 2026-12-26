@@ -172,12 +172,14 @@
             if [
                 "error", "failed", "failure", "couldn’t", "can’t", "offline", "unavailable", "invalid", "wrong",
                 "timed out", "expired", "denied", "not found", "didn’t", "too long", "too large",
+                "unsupported", "too many words", "refused", "not responding", "no retry available",
                 "not delivered", "missing", "device removed", "no longer", "timeout", "out of space",
                 "unreachable", "interrupted", "rejected", "disconnected", "couldn't", "can't", "didn't",
             ]
             .contains(where: title.contains) {
                 return Kind.error.rawValue
             }
+            if title == "before searching" || title == "before checking" { return Kind.empty.rawValue }
             if words.contains(where: busy.contains) || title.contains("signing ") || title.contains("in progress") {
                 return Kind.loading.rawValue
             }

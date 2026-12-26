@@ -24,7 +24,8 @@
         private(set) var draftError: String?
         @ObservationIgnored private var writer: DebugDraftWriter?
         @ObservationIgnored private var input: Any?
-        private var readable = true
+        private var readIssue: String?
+        private var readable: Bool { readIssue == nil }
         var busy: Bool { tool != nil || capturing || draft != nil }
         var canComment: Bool {
             available && readable && board.readable && draft == nil && !capturing
@@ -61,11 +62,19 @@
         private func recover() {
             do {
                 draft = try board.store?.draft()
-                readable = true
+                if let readIssue, board.issue == readIssue { board.issue = nil }
+                readIssue = nil
             } catch {
-                readable = false
-                board.issue = error.localizedDescription
+                if readIssue != error.localizedDescription {
+                    readIssue = error.localizedDescription
+                    board.issue = readIssue
+                }
             }
+        }
+
+        func retryDraftIfNeeded() {
+            guard !readable, board.readable, !busy else { return }
+            recover()
         }
 
         isolated deinit {
@@ -115,12 +124,12 @@
             lastTransient = .distantPast
         }
 
-        func sync(_ current: @escaping () -> Fixture?) {
+        func sync(isActive: Bool = NSApp.isActive, _ current: @escaping () -> Fixture?) {
             fixture = current
-            refresh()
+            refresh(rememberPanels: isActive)
         }
 
-        private func refresh() {
+        private func refresh(rememberPanels: Bool = false) {
             guard let (app, name, appearance) = fixture(), board.version != nil, board.store != nil else {
                 detach()
                 return
@@ -159,7 +168,7 @@
                 cancelTool()
                 board.issue = "The window moved. Choose the tool again."
             }
-            if !busy && snapshot == nil && NSApp.isActive && readable && board.readable {
+            if !busy && snapshot == nil && rememberPanels && readable && board.readable {
                 rememberPanel(in: window, app: app)
             }
             let history = board.notes.history(
@@ -202,7 +211,7 @@
             overlays.clear()
         }
 
-        func choose(_ choice: DebugMarkTool?) {
+        func choose(_ choice: DebugMarkTool?, fromShortcut: Bool = false) {
             guard draft == nil, !capturing else { return }
             if choice == tool, tool != nil {
                 cancelTool()
@@ -222,13 +231,15 @@
             }
             caching?.cancel()
             caching = nil
-            // A keyboard note on a still-focused fixture can take a fresh picture in
-            // place, even if hover just changed or results arrived after the last capture.
-            let liveNote = choice == nil && (root.isKeyWindow || root.attachedSheet?.isKeyWindow == true)
-            if !liveNote, snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
+            if snapshot == nil, let transient, Date().timeIntervalSince(lastTransient) < 1,
                 transient.windows[root.windowNumber] == root.frame
             {
-                freeze(transient)
+                // Only an in-window overlay that still has focus can refresh in place.
+                // A floating filter starts closing on the shortcut while its parent stays key.
+                let liveNote =
+                    fromShortcut && choice == nil && transient.windows.count == 1 && root.isKeyWindow
+                    && fixture().map { needsFocus(root, app: $0.app) } == true
+                if !liveNote { freeze(transient) }
             }
             tool = choice
             refresh()

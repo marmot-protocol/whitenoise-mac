@@ -51,6 +51,14 @@ struct DebugScreensBrowseTests {
         let browser = DebugBrowser()
         let names = DebugParts.all.flatMap(\.sections).flatMap(\.screens).map(\.name)
         #expect(browser.ordered.sorted() == names.sorted())
+        for (loading, error) in [
+            ("GIF Search: searching", "GIF Search: too many words"),
+            ("Translating Messages: translating", "Translating Messages: unsupported language"),
+        ] {
+            let waiting = try #require(browser.ordered.firstIndex(of: loading))
+            let failed = try #require(browser.ordered.firstIndex(of: error))
+            #expect(waiting < failed)
+        }
         let diagnostic = try #require(names.first { $0.hasPrefix("Diagnostic Log Settings: ") })
         browser.reveal(diagnostic)
         #expect(browser.area == "Settings")
