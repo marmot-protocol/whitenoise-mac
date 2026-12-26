@@ -87,7 +87,7 @@
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     if comment.mark != nil {
-                        DebugCommentBadge(number: comment.number, status: comment.targets[name]?.status ?? .open)
+                        DebugCountBadge(number: comment.number, status: comment.targets[name]?.status ?? .open)
                             .help(Text(verbatim: "Mark \(comment.number)"))
                     }
                     Image(systemName: comment.theme == "light" ? "sun.max" : "moon")

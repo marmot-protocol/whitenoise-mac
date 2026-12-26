@@ -6,6 +6,10 @@
         @Bindable var browser: DebugBrowser
         @Binding var appearance: AppearancePreference
 
+        private func allSelection<Value: Hashable>(_ selection: Binding<Set<Value>>) -> Binding<Bool> {
+            Binding(get: { selection.wrappedValue.isEmpty }, set: { _ in selection.wrappedValue = [] })
+        }
+
         private func membership<Value: Hashable>(_ value: Value, in selection: Binding<Set<Value>>) -> Binding<Bool> {
             Binding(
                 get: { selection.wrappedValue.contains(value) },
@@ -13,14 +17,6 @@
                     if enabled { selection.wrappedValue.insert(value) }
                     else { selection.wrappedValue.remove(value) }
                 })
-        }
-
-        private func areaTitle(_ area: String) -> String {
-            let counts = browser.areaCounts[area, default: [:]]
-            let summary = DebugBrowser.Review.allCases.compactMap { review in
-                counts[review].map { "\(review.dot) \($0)" }
-            }
-            return area + "   " + (summary.isEmpty ? "0" : summary.joined(separator: "  "))
         }
 
         private var areaLabel: String {
@@ -39,22 +35,29 @@
             VStack(spacing: 0) {
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        Menu {
-                            Button { browser.selectedAreas = [] } label: {
+                        DebugFilterButton(title: areaLabel) {
+                            Toggle(isOn: allSelection($browser.selectedAreas)) {
                                 Text(verbatim: "All Areas")
-                                if browser.selectedAreas.isEmpty { Image(systemName: "checkmark") }
                             }
                             Divider()
                             ForEach(browser.areas, id: \.self) { area in
                                 Toggle(isOn: membership(area, in: $browser.selectedAreas)) {
-                                    Text(verbatim: areaTitle(area))
+                                    HStack(spacing: 4) {
+                                        Text(verbatim: area)
+                                        Spacer(minLength: 12)
+                                        let counts = browser.areaCounts[area, default: [:]]
+                                        if counts.isEmpty {
+                                            DebugCountBadge(number: 0, review: .unreviewed)
+                                        }
+                                        ForEach(DebugBrowser.Review.allCases, id: \.self) { review in
+                                            if let count = counts[review] {
+                                                DebugCountBadge(number: count, review: review)
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        } label: {
-                            Text(verbatim: areaLabel).lineLimit(1).truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .help(Text(verbatim: areaLabel))
                         Picker(selection: $appearance) {
                             Text(verbatim: "System").tag(AppearancePreference.system)
                             Text(verbatim: "Light").tag(AppearancePreference.light)
@@ -69,16 +72,18 @@
                         .help(Text(verbatim: "Switch between Light and Dark (⌃⌥⌘T)"))
                     }
                     HStack(spacing: 8) {
-                        Menu {
-                            Button { browser.reviews = [] } label: {
+                        DebugFilterButton(title: statusLabel) {
+                            Toggle(isOn: allSelection($browser.reviews)) {
                                 Text(verbatim: "All Statuses")
-                                if browser.reviews.isEmpty { Image(systemName: "checkmark") }
                             }
                             Divider()
                             ForEach(DebugBrowser.Review.allCases, id: \.self) { review in
                                 Toggle(isOn: membership(review, in: $browser.reviews)) {
-                                    let count = browser.reviewCounts[review, default: 0]
-                                    Text(verbatim: "\(review.dot) \(review.rawValue) (\(count))")
+                                    HStack {
+                                        Text(verbatim: review.rawValue)
+                                        Spacer(minLength: 12)
+                                        DebugCountBadge(number: browser.reviewCounts[review, default: 0], review: review)
+                                    }
                                 }
                             }
                             Divider()
@@ -87,9 +92,7 @@
                             }
                             .disabled(browser.changed == nil)
                             Text(verbatim: "Estimated from files. Shared changes can be missed.")
-                        } label: {
-                            Text(verbatim: statusLabel).lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         Picker(selection: $browser.comments) {
                             ForEach(DebugBrowser.Comments.allCases, id: \.self) { option in
@@ -138,6 +141,47 @@
             }
             .tint(.primary)
         }
+    }
+
+    /// A popover keeps multiple choices available and preserves the custom badge layout.
+    private struct DebugFilterButton<Options: View>: View {
+        let title: String
+        @ViewBuilder let options: () -> Options
+        @State private var isPresented = false
+
+        var body: some View {
+            Button {
+                isPresented.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(verbatim: title).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .help(Text(verbatim: title))
+            .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+                let list = VStack(alignment: .leading, spacing: 8, content: options)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.regular)
+                    .padding(12)
+                ViewThatFits(in: .vertical) {
+                    list.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { list }
+                }
+                .frame(width: DebugPickerView.width)
+                .frame(maxHeight: 440)
+            }
+        }
+    }
+
+    #Preview("Review filter") {
+        DebugFilterButton(title: "All Statuses") {
+            Toggle(isOn: .constant(true)) { Text(verbatim: "All Statuses") }
+            DebugCountBadge(number: 178, review: .unreviewed)
+        }
+        .padding()
     }
 
     private struct DebugBrowserOutline: NSViewRepresentable {

@@ -3,26 +3,36 @@
     import AppKit
     import SwiftUI
 
-    struct DebugCommentBadge: View {
+    struct DebugCountBadge: View {
         let number: Int
-        let status: DebugNoteTargetStatus
+        let review: DebugBrowser.Review
+
+        init(number: Int, review: DebugBrowser.Review) {
+            self.number = number
+            self.review = review
+        }
+
+        init(number: Int, status: DebugNoteTargetStatus) {
+            self.init(number: number, review: status == .open ? .needsWork : status == .ready ? .ready : .settled)
+        }
 
         private var fill: Color {
-            switch status {
-            case .open: .red
+            switch review {
+            case .unreviewed: .gray
+            case .needsWork: .red
             case .ready: .yellow
-            case .closed: .green
+            case .settled: .green
             }
         }
 
         var body: some View {
             Text(verbatim: String(number))
-                .font(.caption.bold().monospacedDigit())
+                .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, number < 10 ? 0 : 6)
                 .frame(minWidth: 20, minHeight: 20)
                 .background {
-                    Capsule().fill(fill).brightness(status == .ready ? -0.32 : -0.18)
+                    Capsule().fill(fill).brightness(review == .ready ? -0.32 : -0.18)
                 }
                 .fixedSize()
         }
@@ -35,7 +45,7 @@
             HStack(spacing: 4) {
                 ForEach([DebugNoteTargetStatus.open, .ready, .closed], id: \.self) { status in
                     if let number = counts[status] {
-                        DebugCommentBadge(number: number, status: status)
+                        DebugCountBadge(number: number, status: status)
                     }
                 }
             }

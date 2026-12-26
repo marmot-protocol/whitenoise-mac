@@ -15,7 +15,7 @@ work in the list too. In Onboarding, **Copy Test Value** has a key and a signer 
 ## Review states
 
 Start in All Areas or check one or more areas. Each area shows matching state counts
-by status. Pick one or more statuses in All Statuses. White means Unreviewed, red
+by status. Pick one or more statuses in All Statuses. Gray means Unreviewed, red
 Needs Work (including open comments and missing fixes), yellow Ready to Check and
 green Settled. With Open Comments follows the red badges across branches and themes.
 With Any Comments includes ready and closed threads. Without Comments excludes all

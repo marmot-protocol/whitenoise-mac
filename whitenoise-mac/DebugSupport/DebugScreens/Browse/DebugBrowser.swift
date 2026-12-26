@@ -59,15 +59,6 @@
             case needsWork = "Needs Work"
             case ready = "Ready to Check"
             case settled = "Settled"
-
-            var dot: String {
-                switch self {
-                case .unreviewed: "⚪️"
-                case .needsWork: "🔴"
-                case .ready: "🟡"
-                case .settled: "🟢"
-                }
-            }
         }
 
         enum Comments: String, CaseIterable, Codable {
