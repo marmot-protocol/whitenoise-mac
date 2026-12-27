@@ -18,12 +18,20 @@ import Foundation
 func withIsolatedSharedMediaCaches<T>(
     operation: @MainActor () async throws -> T
 ) async throws -> T {
+    // Materialize the process-default singletons before installing any task-local override so
+    // `ProfileImageLoader.$shared`'s lazy default (`ProfileImageLoader(decoder: .shared)`) binds
+    // to the process-default `RemoteImageLoader` rather than capturing this test's `remote`.
+    _ = RemoteImageLoader.shared
+    _ = ProfileImageLoader.shared
+    _ = GiphyPlaybackCache.shared
+    _ = LinkPreviewLoader.shared
+
     let remote = RemoteImageLoader()
     let profiles = ProfileImageLoader(decoder: remote)
     let giphy = GiphyPlaybackCache()
     let linkPreviews = LinkPreviewLoader()
-    return try await RemoteImageLoader.$shared.withValue(remote) {
-        try await ProfileImageLoader.$shared.withValue(profiles) {
+    return try await ProfileImageLoader.$shared.withValue(profiles) {
+        try await RemoteImageLoader.$shared.withValue(remote) {
             try await GiphyPlaybackCache.$shared.withValue(giphy) {
                 try await LinkPreviewLoader.$shared.withValue(linkPreviews) {
                     try await operation()
