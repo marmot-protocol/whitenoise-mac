@@ -223,15 +223,34 @@ final class MessageTranslationSettingsViewModel {
     /// regional one it does not list (`es-CL`) is never installed even when `es` is.
     private func installReferences(offered: [Locale.Language]) -> [Locale.Language] {
         let candidates = [defaultLanguage(), Locale.Language(identifier: "en")] + catalog.preferredLanguages()
-        return Self.uniqued(
-            candidates.compactMap { candidate in
-                let regionless = Locale.Language(
-                    languageCode: candidate.languageCode,
-                    script: Locale.Language(identifier: candidate.maximalIdentifier).script)
-                return offered.first { $0.minimalIdentifier == candidate.minimalIdentifier }
-                    ?? offered.first { $0.minimalIdentifier == regionless.minimalIdentifier }
-                    ?? offered.first { MessageLanguageDetection.isSameLanguage($0, candidate) }
-            })
+        return Self.uniqued(candidates.compactMap { Self.offeredLanguage(for: $0, in: offered) })
+    }
+
+    /// The language Apple Translation offers for `candidate`: itself, the one without its region, or
+    /// another region's.
+    private static func offeredLanguage(
+        for candidate: Locale.Language, in offered: [Locale.Language]
+    ) -> Locale.Language? {
+        let regionless = Locale.Language(
+            languageCode: candidate.languageCode,
+            script: Locale.Language(identifier: candidate.maximalIdentifier).script)
+        return offered.first { $0.minimalIdentifier == candidate.minimalIdentifier }
+            ?? offered.first { $0.minimalIdentifier == regionless.minimalIdentifier }
+            ?? offered.first { MessageLanguageDetection.isSameLanguage($0, candidate) }
+    }
+
+    /// Whether `language` is on this Mac now, whatever the picker's list last read: together with
+    /// `other` when given, else with any language the person is likely to have.
+    func isInstalled(_ language: Locale.Language, with other: Locale.Language?) async -> Bool {
+        let offered = Self.uniqued(await catalog.supportedLanguages())
+        let language = Self.offeredLanguage(for: language, in: offered) ?? language
+        let references =
+            other.map { [Self.offeredLanguage(for: $0, in: offered) ?? $0] }
+            ?? installReferences(offered: offered)
+        let isOther = { !MessageLanguageDetection.isSameLanguage($0, language) }
+        let others = references.filter(isOther)
+        // English on a Mac that prefers only English has no reference left: any other language will do.
+        return await isInstalled(language, withAnyOf: others.isEmpty ? offered.filter(isOther) : others)
     }
 
     /// Stops at the first reference that says yes.

@@ -810,9 +810,12 @@ struct ConversationView: View {
             }
         }
         // The conversation's one translation session, here rather than on the reused rows.
-        .background { MessageTranslationHost(translation: model.translation) }
+        .background { MessageTranslationHost(translation: model.translation, downloads: model.translationDownloads) }
         // The composer's, for drafts, into the language chosen for them.
-        .background { ComposerTranslationHost(translation: model.composerTranslation) }
+        .background {
+            ComposerTranslationHost(
+                translation: model.composerTranslation, downloads: model.translationDownloads)
+        }
         .conversationToolbar(
             messenger: messengerContext,
             chat: chatWithHeaderAvatar,
