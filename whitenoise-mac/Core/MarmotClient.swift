@@ -1035,6 +1035,13 @@ nonisolated enum MarmotStorageRoot {
         }
     }
 
+    /// The root's path without creating anything, or `nil` without an Application Support
+    /// directory. For deciding whether launch may open a runtime.
+    static func existingRootPath(fileManager: FileManager = .default) -> String? {
+        fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            .map { storageRootURL(baseURL: $0).path }
+    }
+
     // Best-effort display label used before bootstrap; resolve() is the authoritative path.
     static func expectedPath(fileManager: FileManager = .default) -> String {
         guard let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {

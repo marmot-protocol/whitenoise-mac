@@ -151,6 +151,15 @@ final class WorkspaceState {
     var isOffline = false
     @ObservationIgnored let connectivityWatcher: ConnectivityWatcher
     @ObservationIgnored var connectivityMonitorTask: Task<Void, Never>?
+    /// Monitoring was asked for while no runtime existed; it starts once one opens, since the
+    /// relay probe contacts relays and no route is chosen before then.
+    @ObservationIgnored var connectivityMonitoringWaitsForRuntime = false
+
+    /// Launch on an empty root, or a completed "Delete All Local Data", shows onboarding without
+    /// a runtime: opening one fixes MarmotKit's network policy for the whole process. It opens
+    /// when the user signs in or signs up (`clientForAuthentication()`).
+    var runtimeDeferredUntilSignIn = false
+    @ObservationIgnored let runtimeLaunchGate: RuntimeLaunchGate
 
     /// Profile reference from a marmot:// deep link that arrived before the workspace
     /// reached `.ready` (cold start or signed out). Never read by a view body; flushed
@@ -923,6 +932,7 @@ final class WorkspaceState {
         quickReactionStore: (any QuickReactionStoring)? = nil,
         mediaDownloadDestinationStore: (any MediaDownloadDestinationStoring)? = nil,
         clientFactory: @escaping @MainActor () throws -> any MarmotRuntime = { try MarmotClient() },
+        runtimeLaunchGate: RuntimeLaunchGate = .production,
         // Constructing either of these is inert — the monitor starts no path observation and the
         // probe opens no socket until `startConnectivityMonitoring()` asks — so the production
         // implementations are safe as defaults even in tests that never go near the network.
@@ -965,6 +975,7 @@ final class WorkspaceState {
             mediaDownloadDestinationStore
             ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
+        self.runtimeLaunchGate = runtimeLaunchGate
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,

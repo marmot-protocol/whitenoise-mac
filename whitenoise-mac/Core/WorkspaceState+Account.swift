@@ -27,23 +27,18 @@ extension WorkspaceState {
         try? await FFIExecutor.run {
             MediaScratch.purge()
         }
+        // Decided before any runtime exists: constructing one fixes the network policy for this
+        // process, and an empty root has neither accounts nor a saved choice.
+        if client == nil, !runtimeLaunchGate.rootHoldsData() {
+            runtimeDeferredUntilSignIn = true
+            authenticationMode = .landing
+            phase = .onboarding
+            return
+        }
         do {
             let runtime = try clientFactory()
             performanceRuntime = runtime
-            client = runtime
-            storageRootPath = runtime.storageRootPath
-            if hiddenMessageStore == nil {
-                hiddenMessageStore = HiddenMessageFileStore(storageRootPath: storageRootPath)
-            }
-            if pinnedChatStore == nil {
-                pinnedChatStore = PinnedChatFileStore(storageRootPath: storageRootPath)
-            }
-            if contactNicknameStore == nil {
-                contactNicknameStore = ContactNicknameFileStore(storageRootPath: storageRootPath)
-            }
-            if directPeerMemoryStore == nil {
-                directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: storageRootPath)
-            }
+            adoptRuntime(runtime)
             loadHiddenMessages()
             loadContactNicknames()
             loadRememberedDirectPeers()
@@ -1017,7 +1012,7 @@ extension WorkspaceState {
                 await mediaDiskCache.purgeAll(removeEncryptionKey: true)
                 await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
                 transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
-                if let recreationError = await recreateClientForOnboarding() {
+                if let recreationError = await reopenRuntimeAfterDeletion() {
                     setBackgroundStatus(recreationError.localizedDescription)
                 }
                 lastError = errorMessage
@@ -1031,7 +1026,7 @@ extension WorkspaceState {
         await mediaDiskCache.purgeAll(removeEncryptionKey: true)
         await LinkPreviewLoader.shared.purgeAll(removeEncryptionKey: true)
         transitionToPostDeletionOnboarding(storageRootPath: client.storageRootPath)
-        if let recreationError = await recreateClientForOnboarding() {
+        if let recreationError = await reopenRuntimeAfterDeletion() {
             lastError = recreationError.localizedDescription
         }
     }
@@ -1051,18 +1046,49 @@ extension WorkspaceState {
         localNotificationCenter.removeAllNotifications()
     }
 
+    /// Installs a newly opened runtime and the host stores that live under its root.
+    private func adoptRuntime(_ runtime: any MarmotRuntime) {
+        client = runtime
+        runtimeDeferredUntilSignIn = false
+        storageRootPath = runtime.storageRootPath
+        if hiddenMessageStore == nil {
+            hiddenMessageStore = HiddenMessageFileStore(storageRootPath: storageRootPath)
+        }
+        if pinnedChatStore == nil {
+            pinnedChatStore = PinnedChatFileStore(storageRootPath: storageRootPath)
+        }
+        if contactNicknameStore == nil {
+            contactNicknameStore = ContactNicknameFileStore(storageRootPath: storageRootPath)
+        }
+        if directPeerMemoryStore == nil {
+            directPeerMemoryStore = DirectPeerMemoryFileStore(storageRootPath: storageRootPath)
+        }
+        if connectivityMonitoringWaitsForRuntime {
+            startConnectivityMonitoring()
+        }
+    }
+
     private func recreateClientForOnboarding() async -> Error? {
         guard client == nil else { return nil }
         do {
             let runtime = try clientFactory()
-            client = runtime
-            storageRootPath = runtime.storageRootPath
+            adoptRuntime(runtime)
             await configureObservabilityRuntimeBestEffort()
             return nil
         } catch {
             client = nil
             return error
         }
+    }
+
+    /// After "Delete All Local Data" the root is empty again, so the runtime waits for sign-in
+    /// as on a first launch; a root that still holds data reopens at once, as before.
+    private func reopenRuntimeAfterDeletion() async -> Error? {
+        guard runtimeLaunchGate.rootHoldsData() else {
+            runtimeDeferredUntilSignIn = true
+            return nil
+        }
+        return await recreateClientForOnboarding()
     }
 
     /// The runtime an authentication path runs against, recreating it if onboarding tore it down.

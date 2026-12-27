@@ -24,6 +24,10 @@ final class SoftwareUpdateController {
     #if DIRECT_DISTRIBUTION && canImport(Sparkle)
         private let updaterController: SPUStandardUpdaterController?
     #endif
+    /// Whether this launch may run Sparkle at all (not a test host, a fixture or a build
+    /// without a signing key).
+    private let mayStart: Bool
+    private var started = false
 
     /// Production initializer used by the app shell.
     ///
@@ -36,28 +40,23 @@ final class SoftwareUpdateController {
         #if DIRECT_DISTRIBUTION && canImport(Sparkle)
             self.isSupported = true
             let hasPublicKey = Self.hasConfiguredPublicKey(in: bundle)
-            let shouldStart = shouldStartUpdater && hasPublicKey
+            self.mayStart = shouldStartUpdater && hasPublicKey
+            // Started later (`startIfAllowed()`): Sparkle connects to the update server, and
+            // nothing may connect before the user has chosen a route.
             let controller = SPUStandardUpdaterController(
-                startingUpdater: shouldStart,
+                startingUpdater: false,
                 updaterDelegate: nil,
                 userDriverDelegate: nil
             )
             self.updaterController = controller
-            self.canCheckForUpdates = shouldStart ? controller.updater.canCheckForUpdates : false
+            self.canCheckForUpdates = false
             self.checkAction = { [weak controller] in
                 controller?.checkForUpdates(nil)
-            }
-            if shouldStart {
-                controller.updater.publisher(for: \.canCheckForUpdates)
-                    .receive(on: RunLoop.main)
-                    .sink { [weak self] canCheck in
-                        self?.canCheckForUpdates = canCheck
-                    }
-                    .store(in: &cancellables)
             }
         #else
             _ = shouldStartUpdater
             _ = bundle
+            self.mayStart = false
             self.isSupported = false
             self.canCheckForUpdates = false
             self.checkAction = {}
@@ -73,8 +72,27 @@ final class SoftwareUpdateController {
         self.isSupported = isSupported
         self.canCheckForUpdates = canCheckForUpdates
         self.checkAction = onCheckForUpdates
+        self.mayStart = false
         #if DIRECT_DISTRIBUTION && canImport(Sparkle)
             self.updaterController = nil
+        #endif
+    }
+
+    /// Starts Sparkle once the app may connect: after the Marmot runtime opened, so the route
+    /// is chosen. Does nothing on later calls or where Sparkle never runs.
+    func startIfAllowed() {
+        guard mayStart, !started else { return }
+        started = true
+        #if DIRECT_DISTRIBUTION && canImport(Sparkle)
+            guard let controller = updaterController else { return }
+            controller.startUpdater()
+            canCheckForUpdates = controller.updater.canCheckForUpdates
+            controller.updater.publisher(for: \.canCheckForUpdates)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] canCheck in
+                    self?.canCheckForUpdates = canCheck
+                }
+                .store(in: &cancellables)
         #endif
     }
 
