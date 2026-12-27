@@ -26,6 +26,8 @@ struct ComposerTrailingControls: View {
     let showsSend: Bool
     let isEditing: Bool
     let canSend: Bool
+    /// Overrides the system Reduce Motion preference when set (production leaves this `nil`).
+    var reducesMotion: Bool? = nil
     var emojiAnchor: ComposerControlAnchor? = nil
     let onEmoji: () -> Void
     let onVoiceMessage: () -> Void
@@ -36,9 +38,11 @@ struct ComposerTrailingControls: View {
     var onCancelEdit: (() -> Void)? = nil
 
     var body: some View {
-        let transition: AnyTransition = reduceMotion ? .identity : .scale(scale: 0.6).combined(with: .opacity)
+        let effectiveReduceMotion = reducesMotion ?? reduceMotion
+        let transition: AnyTransition =
+            effectiveReduceMotion ? .identity : .scale(scale: 0.6).combined(with: .opacity)
         let sendTransition: AnyTransition =
-            reduceMotion ? .identity : .asymmetric(insertion: transition, removal: .opacity)
+            effectiveReduceMotion ? .identity : .asymmetric(insertion: transition, removal: .opacity)
         let showsSendButton = showsSend && (!isEditing || canSend || isSending)
         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
             ComposerInlineIconButton(
@@ -93,8 +97,8 @@ struct ComposerTrailingControls: View {
                 .transition(sendTransition)
             }
         }
-        .animation(reduceMotion ? nil : .snappy, value: showsSendButton)
-        .animation(reduceMotion ? nil : .snappy, value: showsVoiceMessage)
+        .animation(effectiveReduceMotion ? nil : .snappy, value: showsSendButton)
+        .animation(effectiveReduceMotion ? nil : .snappy, value: showsVoiceMessage)
     }
 }
 

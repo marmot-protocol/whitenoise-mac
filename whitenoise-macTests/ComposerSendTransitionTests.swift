@@ -37,6 +37,7 @@ private struct ComposerSendTransitionHarnessControls: View {
                 showsSend: state.showsSend,
                 isEditing: state.isEditing,
                 canSend: state.canSend,
+                reducesMotion: state.reduceMotion,
                 onEmoji: {},
                 onVoiceMessage: { state.voiceCount += 1 },
                 onDictate: {},
@@ -245,4 +246,8 @@ struct ComposerSendTransitionTests {
         #expect(await host.settle { state.voiceCount == 1 })
         #expect(state.sendCount == 2)
     }
+}
+
+#Preview("Composer send transition harness") {
+    ComposerSendTransitionHarnessControls(state: ComposerSendTransitionHarnessState())
 }
