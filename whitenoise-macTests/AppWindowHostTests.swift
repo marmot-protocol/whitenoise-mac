@@ -1,10 +1,14 @@
 import AppKit
 import Testing
 
-/// Requires the SwiftUI app host. The headless test-fast runner uses its own entry point.
 @MainActor
 struct AppWindowHostTests {
-    @Test func unitTestHostKeepsWindowsOffTheDesktop() {
+    // scripts/test-fast.sh supplies /dev/null in place of Xcode's test configuration.
+    @Test(
+        .disabled(
+            if: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == "/dev/null",
+            "The direct runner bypasses the SwiftUI app initializer."))
+    func unitTestHostKeepsWindowsOffTheDesktop() {
         #expect(NSApplication.shared.activationPolicy() == .accessory)
         let screens = NSScreen.screens.map(\.frame)
         let visible = NSApplication.shared.windows.filter { window in
