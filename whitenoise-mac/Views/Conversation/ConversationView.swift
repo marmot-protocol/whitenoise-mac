@@ -129,6 +129,12 @@ struct ConversationView: View {
     @State private var pagingState = TimelinePaginationEdgeState()
     /// Revision generation of the window `pagingState` belongs to; a replaced window resets it.
     @State private var pagingWindowGeneration: String?
+    /// A viewport or foot report arrived while `model.isPaging` was true (for example when
+    /// MarmotKit delivered the page snapshot on the stream before returning the command reply) and
+    /// needs one post-page re-evaluation once `model.isPaging` clears.
+    @State private var deferredViewportCheckDuringPaging = false
+    /// Whether `reachedFoot` flipped true while `model.isPaging` was true.
+    @State private var deferredReachedFootDuringPaging = false
     /// Brings the latest search match on screen. Each one waits for the one before it, because two
     /// window jumps quoting the same revision would leave the loser stale.
     @State private var searchRevealTask: Task<Void, Never>?
@@ -1299,8 +1305,7 @@ struct ConversationView: View {
         guard workspace.selectedChat?.id == chat.id else { return .failed }
         // The window holds the message but the transcript does not draw it (hidden, blocked).
         guard workspace.transcript.containsMessage(id: messageId) else { return .unavailable }
-        pagingState.reset()
-        pagingWindowGeneration = model.snapshot?.revision.generation
+        resetPagingState(generation: model.snapshot?.revision.generation)
         // A message in a subagent's thread opens that thread (and the ones around it) at it; one in
         // the main chat closes any thread open in its place.
         let request = TranscriptScrollRequest(target: .center(id: messageId))
@@ -1331,15 +1336,13 @@ struct ConversationView: View {
             await model.returnToLatest()
         }
         guard workspace.selectedChat?.id == chat.id else { return }
-        pagingState.reset()
-        pagingWindowGeneration = model.snapshot?.revision.generation
+        resetPagingState(generation: model.snapshot?.revision.generation)
         model.agents.scroll(TranscriptScrollRequest(target: .bottom), inThreads: [])
     }
 
     private func resetForNewChat() {
         pinnedDate.reset()
-        pagingState.reset()
-        pagingWindowGeneration = nil
+        resetPagingState(generation: nil)
         coveredFindToRefresh = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
@@ -1364,8 +1367,7 @@ struct ConversationView: View {
         guard key.isShown, openedModel != key.model else { return }
         openedModel = key.model
         hasLanded = false
-        pagingState.reset()
-        pagingWindowGeneration = model.snapshot?.revision.generation
+        resetPagingState(generation: model.snapshot?.revision.generation)
         if let navigation = workspace.pendingMessageNavigation, navigation.groupId == chat.id {
             return
         }
@@ -1392,8 +1394,7 @@ struct ConversationView: View {
     private func land() {
         openingRequestId = nil
         hasLanded = true
-        pagingState.reset()
-        pagingWindowGeneration = model.snapshot?.revision.generation
+        resetPagingState(generation: model.snapshot?.revision.generation)
         readingPositionChanged()
     }
 
@@ -1407,12 +1408,19 @@ struct ConversationView: View {
         if !returnsToLatest { requestPageIfNeeded() }
     }
 
+    /// Resets edge-pagination and deferred-replay state for a fresh or replaced window.
+    private func resetPagingState(generation: String?) {
+        pagingState.reset()
+        pagingWindowGeneration = generation
+        deferredViewportCheckDuringPaging = false
+        deferredReachedFootDuringPaging = false
+    }
+
     /// Resets paging state when MarmotKit replaces the conversation window behind the same model.
     private func syncPagingWindowGeneration() {
         let generation = model.snapshot?.revision.generation
         if pagingWindowGeneration != generation {
-            pagingWindowGeneration = generation
-            pagingState.reset()
+            resetPagingState(generation: generation)
         }
     }
 
@@ -1479,7 +1487,11 @@ struct ConversationView: View {
     /// A stationary edge arrival starts one page and rests until the reader scrolls, except while
     /// initial viewport fill is still growing the window without evicting the opposite edge.
     private func requestPageIfNeeded(allowFootLoadNewer: Bool = false) {
-        guard hasLanded, !model.isPaging, !isShowingThread else { return }
+        guard hasLanded, !isShowingThread else { return }
+        if model.isPaging {
+            deferredViewportCheckDuringPaging = true
+            return
+        }
         syncPagingWindowGeneration()
         let paging = workspace.transcript.paging
         let messageIDs = workspace.transcript.messageIDs
@@ -1506,6 +1518,8 @@ struct ConversationView: View {
         let edgesBefore = [messageIDs.first, messageIDs.last]
         let drawnCountBefore = drawnMessageIDsBefore.count
         let generationBefore = pagingWindowGeneration
+        deferredViewportCheckDuringPaging = false
+        deferredReachedFootDuringPaging = false
         Task {
             let succeeded = await model.page(
                 request.direction,
@@ -1520,14 +1534,24 @@ struct ConversationView: View {
                 direction: request.direction,
                 edgesBefore: edgesBefore,
                 edgesAfter: edgesAfter,
+                rawCountAfter: updatedMessageIDs.count,
                 wasUnfilledBeforePage: wasUnfilledBeforePage,
                 drawnCountBefore: drawnCountBefore,
                 drawnMessageIDsAfter: agentTranscript().mainMessageIds,
                 visibleMessageIds: model.visibleMessageIds,
                 succeeded: succeeded
             )
-            if shouldContinue {
-                requestPageIfNeeded()
+            let replayDeferred = deferredViewportCheckDuringPaging
+            let replayReachedFoot = deferredReachedFootDuringPaging
+            deferredViewportCheckDuringPaging = false
+            deferredReachedFootDuringPaging = false
+            let hasPendingLiveFootArrival =
+                !pagingState.didEvictNewerOnLastPage && workspace.transcript.paging.hasMoreAfter && isPinnedToBottom
+            if shouldContinue || replayDeferred || hasPendingLiveFootArrival {
+                let returnsToLatest = handleFoot(reachedFoot: replayReachedFoot)
+                if !returnsToLatest {
+                    requestPageIfNeeded()
+                }
             }
         }
     }
@@ -1536,7 +1560,12 @@ struct ConversationView: View {
     /// (`timelineFootAction`). Returns whether it re-attached.
     @discardableResult
     private func handleFoot(reachedFoot: Bool) -> Bool {
-        guard hasLanded, !model.isPaging, !isShowingThread else { return false }
+        guard hasLanded, !isShowingThread else { return false }
+        if model.isPaging {
+            deferredViewportCheckDuringPaging = true
+            if reachedFoot { deferredReachedFootDuringPaging = true }
+            return false
+        }
         syncPagingWindowGeneration()
         switch timelineFootAction(
             isAtBottom: isPinnedToBottom,
@@ -1555,8 +1584,7 @@ struct ConversationView: View {
             Task {
                 await model.returnToLatest()
                 guard workspace.selectedChat?.id == groupIdHex else { return }
-                pagingState.reset()
-                pagingWindowGeneration = model.snapshot?.revision.generation
+                resetPagingState(generation: model.snapshot?.revision.generation)
             }
             return true
         }

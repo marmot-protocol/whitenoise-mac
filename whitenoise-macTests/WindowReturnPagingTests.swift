@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import MarmotKit
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -10,18 +11,37 @@ import Testing
 /// outside it is refused, and a return to the latest starts again from the opening size.
 private nonisolated final class BoundedConversationWindow: @unchecked Sendable {
     private let lock = NSLock()
-    private let rowCount: Int
     private var limit = 50
     private var slice = 0..<0
     private var anchor: Int?
     private var sequence: UInt64 = 0
     private let template: ConversationWindowSnapshotFfi
-    private let rows: [ConversationMessageFfi]
+    private var rows: [ConversationMessageFfi]
+    private var rowCount: Int { rows.count }
 
     init(rows: [ConversationMessageFfi], template: ConversationWindowSnapshotFfi) {
-        rowCount = rows.count
         self.rows = rows
         self.template = template
+    }
+
+    /// Appends a live message past the retained window's end without moving `slice`, returning a
+    /// fresh snapshot with `hasMoreAfter == true` ready to push on the subscription stream.
+    func appendLiveRow(_ row: ConversationMessageFfi) -> ConversationWindowSnapshotFfi {
+        lock.lock()
+        defer { lock.unlock() }
+        rows.append(row)
+        sequence += 1
+        var snapshot = template
+        snapshot.revision = ConversationWindowRevisionFfi(generation: "bounded", sequence: sequence)
+        snapshot.messages = Array(rows[slice])
+        let anchorIndex = anchor ?? (slice.upperBound - 1)
+        snapshot.anchor = ConversationAnchorOutcomeFfi(
+            kind: anchor == nil ? .latest : .retained,
+            index: UInt32(max(0, anchorIndex - slice.lowerBound))
+        )
+        snapshot.hasMoreBefore = slice.lowerBound > 0
+        snapshot.hasMoreAfter = slice.upperBound < rowCount
+        return snapshot
     }
 
     func answer(_ command: String) throws -> ConversationWindowSnapshotFfi {
@@ -312,6 +332,7 @@ struct WindowReturnPagingTests {
             direction: .older,
             edgesBefore: ["raw-100", "raw-299"],
             edgesAfter: ["raw-50", "raw-249"],
+            rawCountAfter: 200,
             wasUnfilledBeforePage: false,
             drawnCountBefore: idsBefore.count,
             drawnMessageIDsAfter: idsAfter,
@@ -381,6 +402,7 @@ struct WindowReturnPagingTests {
             direction: .older,
             edgesBefore: ["raw-250", "raw-299"],
             edgesAfter: ["raw-250", "raw-299"],
+            rawCountAfter: 50,
             wasUnfilledBeforePage: true,
             drawnCountBefore: ids.count,
             drawnMessageIDsAfter: ids,
@@ -413,6 +435,7 @@ struct WindowReturnPagingTests {
             direction: .older,
             edgesBefore: ["raw-200", "raw-299"],
             edgesAfter: ["raw-150", "raw-299"],
+            rawCountAfter: 150,
             wasUnfilledBeforePage: false,
             drawnCountBefore: 10,
             drawnMessageIDsAfter: ids,
@@ -447,6 +470,7 @@ struct WindowReturnPagingTests {
             direction: .older,
             edgesBefore: ["raw-250", "raw-299"],
             edgesAfter: ["raw-200", "raw-299"],
+            rawCountAfter: 100,
             wasUnfilledBeforePage: true,
             drawnCountBefore: 2,
             drawnMessageIDsAfter: ids,
@@ -458,5 +482,173 @@ struct WindowReturnPagingTests {
             state.nextRequest(
                 visibleMessageIds: visible, messageIDs: ids, hasMoreBefore: true, hasMoreAfter: false
             )?.direction == .older)
+    }
+
+    @Test func initialViewportFillStopsAtWindowCapWithoutEvictingLiveEdge() {
+        var state = TimelinePaginationEdgeState()
+        let ids = ["m200", "m300"]
+        let visible = Set(ids)
+
+        #expect(
+            state.nextRequest(
+                visibleMessageIds: visible, messageIDs: ids, hasMoreBefore: true, hasMoreAfter: false
+            )?.direction == .older)
+
+        // Window reached its 200-row cap while every drawn row still fits onscreen: stop automatic
+        // filling so the next `.older` page does not slide off and evict the newest row.
+        let shouldContinue = state.pageCompleted(
+            direction: .older,
+            edgesBefore: ["raw-150", "raw-299"],
+            edgesAfter: ["raw-100", "raw-299"],
+            rawCountAfter: TimelinePaginationEdgeState.maxAutoFillWindowRows,
+            wasUnfilledBeforePage: true,
+            drawnCountBefore: 2,
+            drawnMessageIDsAfter: ids,
+            visibleMessageIds: visible,
+            succeeded: true
+        )
+        #expect(!shouldContinue)
+        #expect(!state.didEvictNewerOnLastPage)
+        #expect(
+            state.nextRequest(
+                visibleMessageIds: visible, messageIDs: ids, hasMoreBefore: true, hasMoreAfter: false
+            ) == nil)
+    }
+
+    @Test func ultraSparseChatStopsAutoFillAtWindowCapAndKeepsNewestRowVisible() async throws {
+        typealias F = AgentPreviewFixtures
+        let rows = Self.sparseRows(oneIn: 100)
+        let window = BoundedConversationWindow(
+            rows: rows, template: ProjectionMigrationTests.conversationSnapshot(sequence: 0, title: "Codex"))
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1),
+            showing: try window.answer("latest")
+        ) { chat in
+            let subscription = try #require(chat.runtime.openedConversationWindows[F.groupIdHex])
+            subscription.answers = window.answer
+            let filledToCap = await chat.host.settle(timeout: .seconds(20)) {
+                chat.workspace.transcript.messageIDs.count == TimelinePaginationEdgeState.maxAutoFillWindowRows
+            }
+            #expect(filledToCap)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            let quietCommands = subscription.commands
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            #expect(subscription.commands == quietCommands)
+            #expect(quietCommands.filter { $0 == "page:older" }.count == 3)
+            #expect(quietCommands.filter { $0 == "page:newer" }.isEmpty)
+            #expect(!chat.workspace.transcript.paging.hasMoreAfter)
+            #expect(chat.model.visibleMessageIds.contains(F.eventId(300)))
+        }
+    }
+
+    @Test func streamBeforeReplyFillReplaysDeferredViewportDecision() async throws {
+        typealias F = AgentPreviewFixtures
+        let rows = Self.sparseRows(oneIn: 20)
+        let window = BoundedConversationWindow(
+            rows: rows, template: ProjectionMigrationTests.conversationSnapshot(sequence: 0, title: "Codex"))
+        let firstReplyGate = AsyncFfiGate()
+        firstReplyGate.isEnabled = true
+        defer { firstReplyGate.release() }
+
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1),
+            showing: try window.answer("latest")
+        ) { chat in
+            let subscription = try #require(chat.runtime.openedConversationWindows[F.groupIdHex])
+            subscription.answers = window.answer
+            subscription.echoesCommandsOnStream = true
+            let gatedOnce = OSAllocatedUnfairLock(initialState: false)
+            subscription.beforePageReply = { direction, _ in
+                guard direction == .older else { return }
+                let shouldGate = gatedOnce.withLock { already -> Bool in
+                    if already { return false }
+                    already = true
+                    return true
+                }
+                if shouldGate {
+                    await firstReplyGate.passIfArmed()
+                }
+            }
+
+            // Wait until page 1's echoed stream snapshot has already been laid out while
+            // `model.isPaging` is still true (so `viewportChanged` ran and was deferred).
+            await firstReplyGate.waitUntilReached()
+            let echoedLaidOut = await chat.host.settle(timeout: .seconds(10)) {
+                chat.model.isPaging
+                    && chat.model.visibleMessageIds.contains(F.eventId(220))
+                    && chat.model.visibleMessageIds.contains(F.eventId(300))
+            }
+            #expect(echoedLaidOut)
+
+            // Release the command reply: `install` drops the duplicate sequence and the table
+            // emits no new viewport change, so only the deferred replay can continue filling.
+            firstReplyGate.release()
+            let continuedFilling = await chat.host.settle(timeout: .seconds(10)) {
+                subscription.commands.filter { $0 == "page:older" }.count >= 2
+            }
+            #expect(continuedFilling)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            let quietCommands = subscription.commands
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            #expect(subscription.commands == quietCommands)
+            #expect(quietCommands.filter { $0 == "page:newer" }.isEmpty)
+            #expect(chat.model.visibleMessageIds.contains(F.eventId(300)))
+        }
+    }
+
+    @Test func liveArrivalDuringInFlightOlderPageReplaysFootCheckOnCompletion() async throws {
+        typealias F = AgentPreviewFixtures
+        let rows = Self.sparseRows(oneIn: 10)
+        let window = BoundedConversationWindow(
+            rows: rows, template: ProjectionMigrationTests.conversationSnapshot(sequence: 0, title: "Codex"))
+        let firstReplyGate = AsyncFfiGate()
+        firstReplyGate.isEnabled = true
+        defer { firstReplyGate.release() }
+
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1),
+            showing: try window.answer("latest")
+        ) { chat in
+            let subscription = try #require(chat.runtime.openedConversationWindows[F.groupIdHex])
+            subscription.answers = window.answer
+            subscription.echoesCommandsOnStream = true
+            let gatedOnce = OSAllocatedUnfairLock(initialState: false)
+            subscription.beforePageReply = { direction, _ in
+                guard direction == .older else { return }
+                let shouldGate = gatedOnce.withLock { already -> Bool in
+                    if already { return false }
+                    already = true
+                    return true
+                }
+                if shouldGate {
+                    await firstReplyGate.passIfArmed()
+                }
+            }
+
+            await firstReplyGate.waitUntilReached()
+            let echoedInstalled = await chat.host.settle(timeout: .seconds(10)) {
+                chat.model.isPaging && chat.workspace.transcript.messageIDs.count == 100
+            }
+            #expect(echoedInstalled)
+
+            // A live message arrives while the non-evicting `.older` page is still in flight,
+            // flipping `hasMoreAfter = true` while the reader stays at the foot.
+            var liveRow = ProjectionMigrationTests.conversationMessage(
+                F.words(id: F.eventId(301), text: "Message 301", turn: nil, at: 301))
+            liveRow.timeline.groupIdHex = F.groupIdHex
+            subscription.push(window.appendLiveRow(liveRow))
+            let flippedHasMoreAfter = await chat.host.settle(timeout: .seconds(10)) {
+                chat.model.isPaging && chat.workspace.transcript.paging.hasMoreAfter
+            }
+            #expect(flippedHasMoreAfter)
+
+            // Releasing the `.older` reply must replay the skipped foot check and load `.newer`.
+            firstReplyGate.release()
+            let loadedLiveRow = await chat.host.settle(timeout: .seconds(10)) {
+                subscription.commands.contains("page:newer")
+                    && chat.workspace.transcript.containsMessage(id: F.eventId(301))
+            }
+            #expect(loadedLiveRow)
+        }
     }
 }

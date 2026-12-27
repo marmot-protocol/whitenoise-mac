@@ -71,6 +71,11 @@ func timelineFootAction(isAtBottom: Bool, hasMoreAfter: Bool, isFollowingTail: B
 /// edge, one more fill page in that same direction is allowed. Once a page evicts the opposite
 /// edge, makes no progress, fails, or fills the viewport, paging rests until the reader scrolls.
 nonisolated struct TimelinePaginationEdgeState: Equatable {
+    /// MarmotKit's conversation window caps its slice at 200 raw rows. Automatic initial viewport
+    /// filling stops once the raw window reaches this cap so a stationary sparse chat does not
+    /// slide the 200-row window backward and evict the newest visible rows.
+    static let maxAutoFillWindowRows = 200
+
     private(set) var awaitingReaderMove = false
     private(set) var preferredDirection: ConversationPageDirectionFfi?
     private(set) var didEvictNewerOnLastPage = false
@@ -156,6 +161,7 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
         direction: ConversationPageDirectionFfi,
         edgesBefore: [String?],
         edgesAfter: [String?],
+        rawCountAfter: Int,
         wasUnfilledBeforePage: Bool,
         drawnCountBefore: Int,
         drawnMessageIDsAfter: [String],
@@ -164,7 +170,9 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
     ) -> Bool {
         didEvictNewerOnLastPage = succeeded && direction == .older && edgesAfter.last != edgesBefore.last
         pendingViewportFillDirection = nil
-        guard succeeded, edgesAfter != edgesBefore, wasUnfilledBeforePage else { return false }
+        guard succeeded, edgesAfter != edgesBefore, wasUnfilledBeforePage,
+            rawCountAfter < Self.maxAutoFillWindowRows
+        else { return false }
 
         let grewWithoutEvictingOppositeEdge: Bool =
             switch direction {
