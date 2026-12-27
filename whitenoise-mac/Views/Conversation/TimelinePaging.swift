@@ -61,3 +61,140 @@ func timelineFootAction(isAtBottom: Bool, hasMoreAfter: Bool, isFollowingTail: B
     if hasMoreAfter { return .loadNewer }
     return isFollowingTail ? .none : .returnToLatest
 }
+
+/// Edge-triggered pagination state for the conversation transcript.
+///
+/// One arrival at an edge triggers at most one page and then latches until the reader moves
+/// (`readerScrolled(toward:)`) or the window is reset. The one exception is initial viewport
+/// filling: when every drawn row in the window fits on screen (so the reader cannot scroll yet)
+/// and a page grows the window strictly in the requested direction without evicting the opposite
+/// edge, one more fill page in that same direction is allowed. Once a page evicts the opposite
+/// edge, makes no progress, fails, or fills the viewport, paging rests until the reader scrolls.
+nonisolated struct TimelinePaginationEdgeState: Equatable {
+    private(set) var awaitingReaderMove = false
+    private(set) var preferredDirection: ConversationPageDirectionFfi?
+    private(set) var didEvictNewerOnLastPage = false
+    private var pendingViewportFillDirection: ConversationPageDirectionFfi?
+    private var requestedEdges: Set<ConversationPageDirectionFfi> = []
+
+    mutating func reset() {
+        awaitingReaderMove = false
+        preferredDirection = nil
+        didEvictNewerOnLastPage = false
+        pendingViewportFillDirection = nil
+        requestedEdges.removeAll()
+    }
+
+    /// Re-arms paging after genuine reader scrolling and records which direction the reader moved
+    /// so a short window (where both edges sit within `edgeRows`) pages toward that scroll.
+    mutating func readerScrolled(toward direction: ConversationPageDirectionFfi) {
+        awaitingReaderMove = false
+        preferredDirection = direction
+        didEvictNewerOnLastPage = false
+        pendingViewportFillDirection = nil
+        requestedEdges.remove(direction)
+    }
+
+    /// Evaluates the current viewport and returns the next page request, if any.
+    mutating func nextRequest(
+        visibleMessageIds: Set<String>,
+        messageIDs: [String],
+        hasMoreBefore: Bool,
+        hasMoreAfter: Bool,
+        edgeRows: Int = 15,
+        allowFootLoadNewer: Bool = false
+    ) -> TimelinePageRequest? {
+        let visibleIndices = messageIDs.indices.filter { visibleMessageIds.contains(messageIDs[$0]) }
+        guard let first = visibleIndices.first, let last = visibleIndices.last else { return nil }
+
+        let nearOlder = hasMoreBefore && first < edgeRows
+        let nearNewer = hasMoreAfter && last >= messageIDs.count - edgeRows
+        let allDrawnRowsVisible = first == 0 && last == messageIDs.count - 1
+
+        if !nearOlder { requestedEdges.remove(.older) }
+        if !nearNewer { requestedEdges.remove(.newer) }
+
+        if let fillDirection = pendingViewportFillDirection {
+            pendingViewportFillDirection = nil
+            let canContinueFill =
+                allDrawnRowsVisible
+                && (fillDirection == .older ? hasMoreBefore : hasMoreAfter)
+            if canContinueFill {
+                awaitingReaderMove = false
+                requestedEdges.remove(fillDirection)
+            }
+        }
+
+        let footLoadNewer = allowFootLoadNewer && hasMoreAfter && !didEvictNewerOnLastPage
+        guard !awaitingReaderMove || footLoadNewer else { return nil }
+
+        let direction: ConversationPageDirectionFfi?
+        if footLoadNewer {
+            direction = .newer
+        } else if nearOlder && nearNewer {
+            let preferred = preferredDirection ?? .older
+            direction = requestedEdges.contains(preferred) ? nil : preferred
+        } else if nearOlder, !requestedEdges.contains(.older) {
+            direction = .older
+        } else if nearNewer, !requestedEdges.contains(.newer) {
+            direction = .newer
+        } else {
+            direction = nil
+        }
+
+        guard let direction else { return nil }
+        requestedEdges.insert(direction)
+        awaitingReaderMove = true
+        return TimelinePageRequest(direction: direction, visibleAnchorMessageId: messageIDs[first])
+    }
+
+    /// Records completion of a page request and returns whether the transcript should immediately
+    /// issue another fill page in the same direction (when a non-evicting page added zero drawn
+    /// rows to an unfilled viewport, so the table will report no viewport change).
+    @discardableResult
+    mutating func pageCompleted(
+        direction: ConversationPageDirectionFfi,
+        edgesBefore: [String?],
+        edgesAfter: [String?],
+        wasUnfilledBeforePage: Bool,
+        drawnCountBefore: Int,
+        drawnMessageIDsAfter: [String],
+        visibleMessageIds: Set<String>,
+        succeeded: Bool
+    ) -> Bool {
+        didEvictNewerOnLastPage = succeeded && direction == .older && edgesAfter.last != edgesBefore.last
+        pendingViewportFillDirection = nil
+        guard succeeded, edgesAfter != edgesBefore, wasUnfilledBeforePage else { return false }
+
+        let grewWithoutEvictingOppositeEdge: Bool =
+            switch direction {
+            case .older:
+                edgesAfter.first != edgesBefore.first && edgesAfter.last == edgesBefore.last
+            case .newer:
+                edgesAfter.last != edgesBefore.last && edgesAfter.first == edgesBefore.first
+            }
+        guard grewWithoutEvictingOppositeEdge else { return false }
+
+        // If new drawn rows arrived, defer the viewport-full check to the table's layout report
+        // (`viewportChanged`) so we see the actual laid-out visibility.
+        if drawnMessageIDsAfter.count != drawnCountBefore {
+            pendingViewportFillDirection = direction
+            return false
+        }
+
+        // The raw window grew with zero new drawn rows (for example hidden agent work rows), so the
+        // table will not emit a viewport change. Keep filling only while every drawn row fits on screen.
+        let visibleIndices = drawnMessageIDsAfter.indices.filter {
+            visibleMessageIds.contains(drawnMessageIDsAfter[$0])
+        }
+        guard let first = visibleIndices.first, let last = visibleIndices.last,
+            first == 0, last == drawnMessageIDsAfter.count - 1
+        else {
+            return false
+        }
+
+        awaitingReaderMove = false
+        requestedEdges.remove(direction)
+        return true
+    }
+}

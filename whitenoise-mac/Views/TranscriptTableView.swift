@@ -142,6 +142,9 @@ where Row.ID == String {
     /// The reader moved the viewport themselves (any scroll the table did not make, mouse wheel
     /// included, which posts no live-scroll notifications), for chrome shown only while scrolling.
     var onReaderScrolled: (() -> Void)? = nil
+    /// Signed vertical scroll delta (`newY - oldY`, flipped table coordinates: negative toward
+    /// older rows, positive toward newer rows) whenever the reader scrolls the viewport themselves.
+    var onReaderScrollDelta: ((CGFloat) -> Void)? = nil
     let onScrollRequestApplied: (UUID) -> Void
     /// The conversation footer, hosted below the rows in a split-item accessory on macOS 26 and
     /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
@@ -1017,10 +1020,14 @@ where Row.ID == String {
     private func clipBoundsChanged() {
         if let bounds = scrollView?.contentView.bounds {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
+                let deltaY = bounds.origin.y - lastClipBounds.origin.y
                 heldTarget = nil
                 topHeldRowId = nil
-                if configuration?.onReaderScrolled != nil {
-                    report { $0.onReaderScrolled?() }
+                if configuration?.onReaderScrolled != nil || configuration?.onReaderScrollDelta != nil {
+                    report {
+                        $0.onReaderScrolled?()
+                        $0.onReaderScrollDelta?(deltaY)
+                    }
                 }
             }
             lastClipBounds = bounds

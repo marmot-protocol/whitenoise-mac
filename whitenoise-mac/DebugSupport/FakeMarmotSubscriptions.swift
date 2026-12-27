@@ -288,6 +288,8 @@
         var beforeStalePage: (@MainActor () async -> Void)?
         /// Mirrors MDK's stream-echo behaviour when `true`, yielding accepted command results to `next()`.
         var echoesCommandsOnStream = false
+        /// Answers each page, anchor and return by its entry in `commands`, in place of the replies above.
+        var answers: ((String) throws -> ConversationWindowSnapshotFfi)?
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             current = nil
@@ -383,6 +385,12 @@
                 if let beforeStalePage { await beforeStalePage() }
                 throw MarmotKitError.ConversationWindowStale
             }
+            if let answers {
+                let next = try answers(direction == .newer ? "page:newer" : "page:older")
+                current = next
+                if echoesCommandsOnStream { pushedContinuation?.yield(next) }
+                return next
+            }
             guard let current else { throw FakeMarmotRuntimeError.unused }
             if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
@@ -397,6 +405,12 @@
                 staleReturnsRemaining -= 1
                 throw MarmotKitError.ConversationWindowStale
             }
+            if let answers {
+                let next = try answers("latest")
+                current = next
+                if echoesCommandsOnStream { pushedContinuation?.yield(next) }
+                return next
+            }
             if let latestSnapshot { current = latestSnapshot }
             guard let current else { throw FakeMarmotRuntimeError.unused }
             if echoesCommandsOnStream { pushedContinuation?.yield(current) }
@@ -409,6 +423,12 @@
             timeoutMs: UInt32
         ) async throws -> ConversationWindowSnapshotFfi {
             commands.append("anchor:\(messageIdHex)")
+            if let answers {
+                let next = try answers("anchor:\(messageIdHex)")
+                current = next
+                if echoesCommandsOnStream { pushedContinuation?.yield(next) }
+                return next
+            }
             guard let current else { throw FakeMarmotRuntimeError.unused }
             if echoesCommandsOnStream { pushedContinuation?.yield(current) }
             return current
