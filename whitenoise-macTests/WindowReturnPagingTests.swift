@@ -651,4 +651,118 @@ struct WindowReturnPagingTests {
             #expect(loadedLiveRow)
         }
     }
+
+    @Test func failedFootNewerPageStaysLatchedWithoutLooping() async throws {
+        typealias F = AgentPreviewFixtures
+        let rows = Self.sparseRows(oneIn: 10)
+        let window = BoundedConversationWindow(
+            rows: rows, template: ProjectionMigrationTests.conversationSnapshot(sequence: 0, title: "Codex"))
+        let failNewer = OSAllocatedUnfairLock(initialState: false)
+
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1),
+            showing: try window.answer("latest")
+        ) { chat in
+            let subscription = try #require(chat.runtime.openedConversationWindows[F.groupIdHex])
+            subscription.answers = { command in
+                if command == "page:newer", failNewer.withLock({ $0 }) {
+                    throw MarmotKitError.StorageBusy(details: "busy")
+                }
+                return try window.answer(command)
+            }
+            let landed = await chat.host.settle(timeout: .seconds(20)) {
+                chat.model.visibleMessageIds.contains(F.eventId(300))
+            }
+            #expect(landed)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+
+            // Push a live row so `hasMoreAfter` becomes true while the reader sits at the foot,
+            // and make `page:newer` fail immediately.
+            failNewer.withLock { $0 = true }
+            var liveRow = ProjectionMigrationTests.conversationMessage(
+                F.words(id: F.eventId(301), text: "Message 301", turn: nil, at: 301))
+            liveRow.timeline.groupIdHex = F.groupIdHex
+            subscription.push(window.appendLiveRow(liveRow))
+
+            // Trigger one reader scroll at the foot to request `page:newer`.
+            let tableView = try #require(Self.transcriptTableView(in: chat.host))
+            let maxY = max(0, tableView.bounds.height - (tableView.enclosingScrollView?.contentView.bounds.height ?? 0))
+            Self.scrollTranscriptByReader(tableView, toY: max(0, maxY - 20))
+            _ = await chat.host.settle(timeout: .milliseconds(200)) { false }
+            Self.scrollTranscriptByReader(tableView, toY: maxY)
+
+            let attemptedOnce = await chat.host.settle(timeout: .seconds(10)) {
+                subscription.commands.contains("page:newer")
+            }
+            #expect(attemptedOnce)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            let afterFailure = subscription.commands
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            #expect(subscription.commands == afterFailure)
+            #expect(afterFailure.filter { $0 == "page:newer" }.count == 1)
+            #expect(chat.workspace.transcript.paging.hasMoreAfter)
+        }
+    }
+
+    @Test func largeDownwardScrollFromOlderEdgePagesNewerWithUpdatedViewport() async throws {
+        typealias F = AgentPreviewFixtures
+        let rows = Self.sparseRows(oneIn: 5)
+        let window = BoundedConversationWindow(
+            rows: rows, template: ProjectionMigrationTests.conversationSnapshot(sequence: 0, title: "Codex"))
+
+        try await HostedConversation.with(
+            chatListRow(groupIdHex: F.groupIdHex, title: "Codex", preview: "", sender: F.agent, timelineAt: 1),
+            showing: try window.answer("latest")
+        ) { chat in
+            let subscription = try #require(chat.runtime.openedConversationWindows[F.groupIdHex])
+            subscription.answers = window.answer
+            let landed = await chat.host.settle(timeout: .seconds(20)) {
+                chat.model.visibleMessageIds.contains(F.eventId(300))
+            }
+            #expect(landed)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+
+            // Scroll up until the 200-row window slides off the newest rows (`hasMoreAfter == true`)
+            // and the reader sits near the older edge.
+            let tableView = try #require(Self.transcriptTableView(in: chat.host))
+            for _ in 0..<4 where !chat.workspace.transcript.paging.hasMoreAfter {
+                let olderBefore = subscription.commands.filter { $0 == "page:older" }.count
+                Self.scrollTranscriptByReader(tableView, toY: 0)
+                let paged = await chat.host.settle(timeout: .seconds(10)) {
+                    subscription.commands.filter { $0 == "page:older" }.count > olderBefore
+                }
+                #expect(paged)
+                _ = await chat.host.settle(timeout: .milliseconds(300)) { false }
+            }
+            #expect(chat.workspace.transcript.paging.hasMoreAfter)
+            #expect(chat.workspace.transcript.paging.hasMoreBefore)
+
+            // Wait at the top of the capped window so the previous visible set is at the older edge.
+            Self.scrollTranscriptByReader(tableView, toY: 0)
+            _ = await chat.host.settle(timeout: .milliseconds(500)) { false }
+            let staleTopVisible = chat.model.visibleMessageIds
+            let commandsBeforeJump = subscription.commands
+            let olderBeforeJump = commandsBeforeJump.filter { $0 == "page:older" }.count
+
+            // One large downward jump straight to the foot must evaluate the NEW bottom viewport,
+            // page `.newer`, and never submit a stale `.older` page.
+            let maxY = max(0, tableView.bounds.height - (tableView.enclosingScrollView?.contentView.bounds.height ?? 0))
+            #expect(maxY > 0)
+            Self.scrollTranscriptByReader(tableView, toY: maxY)
+
+            let pagedNewer = await chat.host.settle(timeout: .seconds(10)) {
+                subscription.commands.count > commandsBeforeJump.count
+                    && subscription.commands.dropFirst(commandsBeforeJump.count).contains("page:newer")
+            }
+            #expect(pagedNewer)
+            _ = await chat.host.settle(timeout: .seconds(1)) { false }
+            let newCommands = Array(subscription.commands.dropFirst(commandsBeforeJump.count))
+            #expect(subscription.commands.filter { $0 == "page:older" }.count == olderBeforeJump)
+            #expect(newCommands.contains("page:newer"))
+            if let anchorCommand = newCommands.first(where: { $0.hasPrefix("anchor:") }) {
+                let anchorId = String(anchorCommand.dropFirst("anchor:".count))
+                #expect(!staleTopVisible.contains(anchorId))
+            }
+        }
+    }
 }

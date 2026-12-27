@@ -1398,14 +1398,39 @@ struct ConversationView: View {
         readingPositionChanged()
     }
 
-    /// Genuine reader scrolling re-arms paging toward the direction the reader moved.
-    private func readerScrolled(deltaY: CGFloat) {
-        guard hasLanded, !isShowingThread, deltaY != 0 else { return }
+    /// Applies a viewport report to visible-row and foot state, returning whether the main chat
+    /// just transitioned onto its foot.
+    @discardableResult
+    private func applyViewport(_ viewport: TranscriptViewport) -> Bool {
+        let ids = Set(viewport.visibleRowIds)
+        model.setVisibleMessageIds(
+            ids.filter(workspace.transcript.containsMessage),
+            isAtBottom: viewport.isAtBottom && !isShowingThread
+        )
+        let wasPinnedToBottom = isPinnedToBottom
+        if isShowingThread {
+            isThreadAtBottom = viewport.isAtBottom
+        } else {
+            isPinnedToBottom = viewport.isAtBottom
+        }
+        return !isShowingThread && !wasPinnedToBottom && isPinnedToBottom
+    }
+
+    /// Genuine reader scrolling applies the updated viewport first, then re-arms paging toward
+    /// the direction the reader moved so large jumps page from the rows they actually reached.
+    private func readerScrolled(deltaY: CGFloat, viewport: TranscriptViewport) {
+        let reachedFoot = applyViewport(viewport)
+        guard hasLanded else { return }
         syncPagingWindowGeneration()
-        let direction: ConversationPageDirectionFfi = deltaY < 0 ? .older : .newer
-        pagingState.readerScrolled(toward: direction)
-        let returnsToLatest = direction == .newer && isPinnedToBottom ? handleFoot(reachedFoot: true) : false
-        if !returnsToLatest { requestPageIfNeeded() }
+        if !isShowingThread, deltaY != 0 {
+            let direction: ConversationPageDirectionFfi = deltaY < 0 ? .older : .newer
+            pagingState.readerScrolled(toward: direction)
+            let returnsToLatest = handleFoot(reachedFoot: reachedFoot || (direction == .newer && isPinnedToBottom))
+            readingPositionChanged(pages: !returnsToLatest)
+        } else {
+            let returnsToLatest = handleFoot(reachedFoot: reachedFoot)
+            readingPositionChanged(pages: !returnsToLatest)
+        }
     }
 
     /// Resets edge-pagination and deferred-replay state for a fresh or replaced window.
@@ -1426,22 +1451,11 @@ struct ConversationView: View {
 
     /// The table's visible rows or foot changed.
     private func viewportChanged(_ viewport: TranscriptViewport) {
-        let ids = Set(viewport.visibleRowIds)
-        model.setVisibleMessageIds(
-            ids.filter(workspace.transcript.containsMessage),
-            isAtBottom: viewport.isAtBottom && !isShowingThread
-        )
-        let wasPinnedToBottom = isPinnedToBottom
-        if isShowingThread {
-            isThreadAtBottom = viewport.isAtBottom
-        } else {
-            isPinnedToBottom = viewport.isAtBottom
-        }
+        let reachedFoot = applyViewport(viewport)
         guard hasLanded else { return }
         syncPagingWindowGeneration()
         // A foot that re-attaches the window must not also start an older page in the same turn:
         // both would quote one revision, and the loser's retry could page the re-attached tail.
-        let reachedFoot = !isShowingThread && !wasPinnedToBottom && isPinnedToBottom
         let returnsToLatest = handleFoot(reachedFoot: reachedFoot)
         readingPositionChanged(pages: !returnsToLatest)
     }
@@ -1516,6 +1530,7 @@ struct ConversationView: View {
         TimelineSignpost.scroll.emitEvent(request.direction == .older ? "loadOlderTriggered" : "loadNewerTriggered")
         let groupIdHex = model.groupIdHex
         let edgesBefore = [messageIDs.first, messageIDs.last]
+        let hadMoreAfterBefore = paging.hasMoreAfter
         let drawnCountBefore = drawnMessageIDsBefore.count
         let generationBefore = pagingWindowGeneration
         deferredViewportCheckDuringPaging = false
@@ -1545,9 +1560,13 @@ struct ConversationView: View {
             let replayReachedFoot = deferredReachedFootDuringPaging
             deferredViewportCheckDuringPaging = false
             deferredReachedFootDuringPaging = false
-            let hasPendingLiveFootArrival =
-                !pagingState.didEvictNewerOnLastPage && workspace.transcript.paging.hasMoreAfter && isPinnedToBottom
-            if shouldContinue || replayDeferred || hasPendingLiveFootArrival {
+            // Replay a foot load only when `hasMoreAfter` freshly flipped true during this page
+            // (a live arrival while the reader sat at the foot without newer eviction), never for
+            // an already-true `hasMoreAfter` left behind by a failed or no-progress newer page.
+            let hasFreshLiveFootArrival =
+                !hadMoreAfterBefore && workspace.transcript.paging.hasMoreAfter
+                && !pagingState.didEvictNewerOnLastPage && isPinnedToBottom
+            if shouldContinue || replayDeferred || hasFreshLiveFootArrival {
                 let returnsToLatest = handleFoot(reachedFoot: replayReachedFoot)
                 if !returnsToLatest {
                     requestPageIfNeeded()

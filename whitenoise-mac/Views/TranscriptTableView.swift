@@ -143,8 +143,9 @@ where Row.ID == String {
     /// included, which posts no live-scroll notifications), for chrome shown only while scrolling.
     var onReaderScrolled: (() -> Void)? = nil
     /// Signed vertical scroll delta (`newY - oldY`, flipped table coordinates: negative toward
-    /// older rows, positive toward newer rows) whenever the reader scrolls the viewport themselves.
-    var onReaderScrollDelta: ((CGFloat) -> Void)? = nil
+    /// older rows, positive toward newer rows) delivered together with the updated viewport
+    /// whenever the reader scrolls the viewport themselves.
+    var onReaderScrollDelta: ((CGFloat, TranscriptViewport) -> Void)? = nil
     let onScrollRequestApplied: (UUID) -> Void
     /// The conversation footer, hosted below the rows in a split-item accessory on macOS 26 and
     /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
@@ -1018,21 +1019,16 @@ where Row.ID == String {
     /// records the new size itself; otherwise the reader's next scroll would compare against the
     /// old size, pass for a resize, and leave the target held.
     private func clipBoundsChanged() {
+        var readerDeltaY: CGFloat?
         if let bounds = scrollView?.contentView.bounds {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
-                let deltaY = bounds.origin.y - lastClipBounds.origin.y
+                readerDeltaY = bounds.origin.y - lastClipBounds.origin.y
                 heldTarget = nil
                 topHeldRowId = nil
-                if configuration?.onReaderScrolled != nil || configuration?.onReaderScrollDelta != nil {
-                    report {
-                        $0.onReaderScrolled?()
-                        $0.onReaderScrollDelta?(deltaY)
-                    }
-                }
             }
             lastClipBounds = bounds
         }
-        viewportMoved()
+        viewportMoved(readerScrollDelta: readerDeltaY)
     }
 
     // MARK: NSTableViewDataSource / NSTableViewDelegate
@@ -1383,7 +1379,7 @@ where Row.ID == String {
         }
     }
 
-    private func viewportMoved() {
+    private func viewportMoved(readerScrollDelta: CGFloat? = nil) {
         // An empty table has no viewport to speak of; it keeps a fresh table's state (not at the
         // foot) until rows arrive.
         guard !rows.isEmpty, let tableView, let scrollView else { return }
@@ -1405,8 +1401,23 @@ where Row.ID == String {
         updateCellVisibility(visibleRange: range)
         reportTopRow(in: visible, of: tableView, insetBy: scrollView.contentInsets.top + topInset)
         let viewport = TranscriptViewport(visibleRowIds: ids, isAtBottom: isAtBottom)
-        guard viewport != lastViewport else { return }
-        lastViewport = viewport
+        let viewportDidChange = viewport != lastViewport
+        if viewportDidChange {
+            lastViewport = viewport
+        }
+        if let deltaY = readerScrollDelta {
+            if configuration?.onReaderScrollDelta != nil {
+                report {
+                    $0.onReaderScrolled?()
+                    $0.onReaderScrollDelta?(deltaY, viewport)
+                }
+                return
+            }
+            if configuration?.onReaderScrolled != nil {
+                report { $0.onReaderScrolled?() }
+            }
+        }
+        guard viewportDidChange else { return }
         report { $0.onViewportChanged(viewport) }
     }
 

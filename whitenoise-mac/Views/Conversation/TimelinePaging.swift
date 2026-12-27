@@ -130,7 +130,8 @@ nonisolated struct TimelinePaginationEdgeState: Equatable {
             }
         }
 
-        let footLoadNewer = allowFootLoadNewer && hasMoreAfter && !didEvictNewerOnLastPage
+        let footLoadNewer =
+            allowFootLoadNewer && hasMoreAfter && !didEvictNewerOnLastPage && !requestedEdges.contains(.newer)
         guard !awaitingReaderMove || footLoadNewer else { return nil }
 
         let direction: ConversationPageDirectionFfi?
