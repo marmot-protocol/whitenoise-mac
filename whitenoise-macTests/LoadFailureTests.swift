@@ -55,8 +55,14 @@ struct LoadFailureTests: WorkspaceTestSupport {
         try await withMainWindow(runtime) { host, scope in
             await runtime.openPresentedChatListGate.waitUntilReached()
             let failed = try #require(await host.steadyDrawing(timeout: .seconds(20)))
-            #expect(DrawnText.contains("Couldn't load chats", in: failed))
-            #expect(DrawnText.contains("out of storage", in: failed))
+            // Reading both columns can insert "No Chat Selected" between lines of the error.
+            let sidebar = CGRect(
+                x: 0, y: 0, width: MessagesLayout.chatListColumnWidth * HostedViewWindow.scale,
+                height: CGFloat(failed.pixelsHigh))
+            let image = try #require(failed.cgImage?.cropping(to: sidebar))
+            let chatList = NSBitmapImageRep(cgImage: image)
+            #expect(DrawnText.contains("Couldn't load chats", in: chatList))
+            #expect(DrawnText.contains("out of storage", in: chatList))
             #expect(!DrawnText.contains("Start a new chat", in: failed))
 
             // An account that really has none is told so once its list has been read.
